@@ -3,7 +3,6 @@ import {
   applySessionCookie,
   consumeMagicLink,
   createSession,
-  endAllSessions,
   isMissingRelation,
   setPasswordHash,
   voidMagicLinks,
@@ -28,11 +27,11 @@ export async function POST(request: NextRequest) {
     }
 
     // New password first, so the old one can't start new sessions, then sign out everywhere else.
-    await setPasswordHash(user.id, await hashPassword(password))
-    await endAllSessions(user.id)
+    // One step: the password and the end of every earlier session (setPasswordHash).
+    const version = await setPasswordHash(user.id, await hashPassword(password))
     // Other links sent before this one (an earlier reset, a sign-in link) stop working too.
     await voidMagicLinks(user.email)
-    const sessionToken = await createSession(user.id)
+    const sessionToken = await createSession(user.id, version)
     const response = NextResponse.json({ success: true })
     return applySessionCookie(response, sessionToken)
   } catch (err) {

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendStaffPasswordLink } from '@/lib/email/gmail'
+import { overLimit } from '@/lib/security/rate-limit'
 import { logAccess } from './access-log'
 
 /**
@@ -99,6 +100,10 @@ export async function requestPasswordLink(rawEmail: string, origin: string): Pro
   // Sent to the address on the staff row, not to what was typed into the form.
   const to = staff.email.trim().toLowerCase()
 
+  // Counted in one atomic step (the shared counter), so two requests at once can't both pass a count
+  // that each read before the other wrote.
+  if (await overLimit('staff-password-link', staff.auth_user_id, { max: REQUESTS_PER_HOUR, windowSeconds: 3600 })) return
+  // And the links already on record (the counter above is per server until migration 038 is applied).
   const hourAgo = new Date(Date.now() - 3_600_000).toISOString()
   const { count } = await db.from(TABLE).select('id', { count: 'exact', head: true }).eq('auth_user_id', staff.auth_user_id).gt('created_at', hourAgo)
   if ((count ?? 0) >= REQUESTS_PER_HOUR) return
@@ -114,8 +119,8 @@ export async function requestPasswordLink(rawEmail: string, origin: string): Pro
       expires_at: new Date(now.getTime() + REQUEST_VALID_MINUTES * 60_000).toISOString(),
       created_by: 'forgot-password form',
     })
-    .select('id')
-    .single<{ id: string }>()
+    .select('id, created_at')
+    .single<{ id: string; created_at: string }>()
   if (error || !created) {
     console.error('[password-setup] could not store a link:', error?.message)
     return
@@ -129,8 +134,9 @@ export async function requestPasswordLink(rawEmail: string, origin: string): Pro
     await db.from(TABLE).update({ used_at: now.toISOString() }).eq('id', created.id)
     return
   }
-  // The new link is in their inbox: now the earlier ones stop working.
-  await db.from(TABLE).update({ used_at: now.toISOString() }).eq('auth_user_id', staff.auth_user_id).is('used_at', null).neq('id', created.id)
+  // The new link is in their inbox: now the earlier ones stop working. Only earlier ones: a link
+  // issued after this one by a request running at the same time is not undone by this one.
+  await db.from(TABLE).update({ used_at: now.toISOString() }).eq('auth_user_id', staff.auth_user_id).is('used_at', null).lt('created_at', created.created_at)
   await logAccess({ email: to, name: staff.name }, 'password_setup_sent', to, { by: 'forgot-password form', validMinutes: REQUEST_VALID_MINUTES })
 }
 
@@ -143,7 +149,7 @@ export function passwordProblem(password: string, confirm: string): string | nul
 }
 
 /** Signs a login out everywhere: Supabase's admin API signs out by access token, so mint one first. */
-async function revokeAllSessions(email: string): Promise<void> {
+export async function revokeAllSessions(email: string): Promise<void> {
   const admin = createAdminClient()
   const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: 'magiclink', email })
   const tokenHash = link?.properties?.hashed_token

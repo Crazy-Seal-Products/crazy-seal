@@ -119,6 +119,8 @@ export interface StaffRow {
   role: string | null
   is_active: boolean
   created_at?: string
+  /** Sessions started before this don't count (migration 047): set when a login became a staff login. */
+  sessions_valid_from?: string | null
 }
 
 async function activeStaff(column: 'email' | 'auth_user_id', value: string): Promise<StaffRow | null> {
@@ -163,7 +165,12 @@ async function getStaffAdmin(): Promise<PortalAdmin | null> {
   if (!userId) return null
   // Deactivating someone takes effect within a minute.
   const staff = await memo(`staff:${userId}`, 60_000, () => activeStaff('auth_user_id', userId))
-  return staff ? staffAdmin(staff) : null
+  if (!staff) return null
+  // A token issued before the login became a staff login (someone held a session for it then)
+  // doesn't carry the role.
+  const issuedAt = Number(data?.claims.iat) * 1000
+  if (staff.sessions_valid_from && !(issuedAt >= Date.parse(staff.sessions_valid_from))) return null
+  return staffAdmin(staff)
 }
 
 /** The signed-in admin from either path. Cached per request. */

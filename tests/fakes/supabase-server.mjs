@@ -3,7 +3,8 @@
 export async function createClient() {
   return {
     auth: {
-      getClaims: async () => ({ data: globalThis.__cs.staffUserId ? { claims: { sub: globalThis.__cs.staffUserId } } : null, error: null }),
+      // iat: when the token was issued (seconds); a test can set __cs.staffTokenIssuedAt to an older time.
+      getClaims: async () => ({ data: globalThis.__cs.staffUserId ? { claims: { sub: globalThis.__cs.staffUserId, iat: Math.floor((globalThis.__cs.staffTokenIssuedAt ?? Date.now()) / 1000) } } : null, error: null }),
       signOut: async () => ({ error: null }),
       signInWithPassword: async () => ({ data: { user: null }, error: { message: 'fake: no password sign-in in tests' } }),
     },

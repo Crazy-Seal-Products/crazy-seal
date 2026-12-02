@@ -84,7 +84,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -150,7 +150,7 @@ const lookup = (await db.query('select source, destination, permanent from manag
 await db.query('reset role')
 ok(notes === 'denied' && lookup === 1, 'the public key can still look redirects up but can no longer read notes', `(notes ${notes}, lookup rows ${lookup})`)
 const led = (await db.query(`select count(*) filter (where applied_by = 'baseline')::int baseline, count(*) filter (where applied_by = 'recorded by 045')::int found, count(*)::int total from schema_migrations`)).rows[0]
-ok(led.baseline === 42 && led.found === 7 && led.total === 51, 'the ledger has 42 baseline rows, 038 to 044 as found, 045 and 046', JSON.stringify(led))
+ok(led.baseline === 42 && led.found === 7 && led.total === files.length, 'the ledger has 42 baseline rows, 038 to 044 as found, and each later file recorded by itself', JSON.stringify(led))
 const settings = (await db.query('select rep_max_discount_pct::text r, account_terms_admin_only a, close_expired_checkouts c from pricing_settings')).rows[0]
 ok(settings.r === '99.99' && settings.a === false && settings.c === false, 'the three new settings default to today\'s behaviour', JSON.stringify(settings))
 let subj = 'ok'
@@ -270,6 +270,18 @@ ok((await begin(0)).r.decision === 'run', 'a lock that ran out (the run died) do
 let badName = 'ok'
 try { await one(`select scheduled_job_begin('', 0, 0, 60, 'schedule', null) r`) } catch (e) { badName = e.message }
 ok(/bad job name/.test(badName), 'an empty job name is refused')
+// Pro passwords (047): the new password, a new version and no sessions, together.
+await db.query(`delete from pro_sessions; delete from pro_users where email = 'fence@example.com'`)
+const pro = (await one(`insert into pro_users (email, password_hash) values ('fence@example.com', 'old-hash-xxxxxxxxxxxxxxxxxxxx') returning id, credential_version v`))
+await db.query(`insert into pro_sessions (pro_user_id, token_hash, expires_at, credential_version) values ($1, 'a', now() + interval '1 day', 0), ($1, 'b', now() + interval '1 day', 0)`, [pro.id])
+const v1 = (await one(`select pro_set_password($1, 'new-hash-xxxxxxxxxxxxxxxxxxxx') v`, [pro.id])).v
+const fenced = await one(`select credential_version v, password_hash h, (select count(*)::int from pro_sessions where pro_user_id = $1) s from pro_users where id = $1`, [pro.id])
+ok(pro.v === 0 && v1 === 1 && fenced.v === 1 && fenced.h === 'new-hash-xxxxxxxxxxxxxxxxxxxx' && fenced.s === 0, 'pro_set_password saves the password, bumps the version and ends every session', JSON.stringify(fenced))
+let noAccount = 'ok'
+try { await one(`select pro_set_password(gen_random_uuid(), 'new-hash-xxxxxxxxxxxxxxxxxxxx') v`) } catch (e) { noAccount = e.message }
+ok(/no such account/.test(noAccount), 'and refuses an account that does not exist')
+const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
+ok(staffCol.n === 1, 'staff has sessions_valid_from')
 await db.end()
 
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nAll migration checks passed.')

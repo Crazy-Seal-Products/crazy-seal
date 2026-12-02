@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/pro/login/?error=expired`)
   }
 
-  const sessionToken = await createSession(user.id)
+  const sessionToken = await createSession(user.id, (user as { credential_version?: number }).credential_version ?? null)
   // Into the portal (the Pro Hub now lives there), or the safe /portal/ page the link carries.
   const response = NextResponse.redirect(`${origin}${pageAfterSignIn(request.nextUrl.searchParams.get('next'))}`)
   return applySessionCookie(response, sessionToken)

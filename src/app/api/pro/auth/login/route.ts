@@ -46,7 +46,9 @@ export async function POST(request: NextRequest) {
 
     await clearSignInFailures('pro', email, ip)
     await touchLogin(user.id)
-    const sessionToken = await createSession(user.id)
+    // The version read with the password checked above: if it changes before this session is
+    // saved, the session is refused when used.
+    const sessionToken = await createSession(user.id, (user as { credential_version?: number }).credential_version ?? null)
     const response = NextResponse.json({ success: true })
     return applySessionCookie(response, sessionToken)
   } catch (err) {

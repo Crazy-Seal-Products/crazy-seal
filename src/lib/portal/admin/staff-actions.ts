@@ -21,6 +21,7 @@ import {
   isDeveloperOnly,
   type AdminRole,
 } from './sections'
+import { revokeAllSessions } from './password-setup'
 import { findAuthUserIdByEmail } from './users'
 
 /**
@@ -104,6 +105,14 @@ export async function addStaff(_prev: AddStaffState, formData: FormData): Promis
       // password, so it gets a new one before it becomes a staff login.
       const { error } = await db.auth.admin.updateUserById(unvouched, { password, email_confirm: true, user_metadata: { name } })
       if (error) return { ok: false, error: 'They already have a login, and its password could not be replaced. Try again.' }
+      // And it is signed out everywhere, so a session started before it was a staff login can't
+      // be refreshed into one (the staff row's sessions_valid_from refuses the tokens it holds).
+      try {
+        await revokeAllSessions(email)
+      } catch (err) {
+        console.error('[staff] could not sign the existing login out everywhere:', err)
+        return { ok: false, error: 'They already have a login, and it could not be signed out everywhere. Try again.' }
+      }
       authUserId = unvouched
       replacedLogin = true
     } else {
@@ -118,9 +127,15 @@ export async function addStaff(_prev: AddStaffState, formData: FormData): Promis
     }
   }
 
-  const { error } = row
-    ? await db.from('staff').update({ name, auth_user_id: authUserId, role, is_active: true }).eq('id', row.id)
-    : await db.from('staff').insert({ name, email, auth_user_id: authUserId, role, is_active: true })
+  // A login that becomes a staff login now: only sessions started from now on count for it (047).
+  const fresh = !row?.auth_user_id ? { sessions_valid_from: new Date().toISOString() } : {}
+  const save = (extra: Record<string, unknown>) =>
+    row
+      ? db.from('staff').update({ name, auth_user_id: authUserId, role, is_active: true, ...extra }).eq('id', row.id)
+      : db.from('staff').insert({ name, email, auth_user_id: authUserId, role, is_active: true, ...extra })
+  let { error } = await save(fresh)
+  // Before migration 047 there is no sessions_valid_from: the sign-out above still stands.
+  if (error && (error.code === 'PGRST204' || error.code === '42703')) ({ error } = await save({}))
   if (error) return { ok: false, error: 'Could not save the staff record.' }
 
   await logAccess(admin, 'staff_added', email, { role: roleLabel(role), newLogin: Boolean(password) && !replacedLogin, replacedPassword: replacedLogin })

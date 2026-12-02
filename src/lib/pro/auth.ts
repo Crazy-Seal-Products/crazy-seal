@@ -144,13 +144,29 @@ export async function getProUserByEmail(email: string): Promise<ProUser | null> 
   return (data as ProUser) ?? null
 }
 
-export async function setPasswordHash(userId: string, passwordHash: string): Promise<void> {
+/** No such column or function yet: the migration that adds it (047) isn't applied. */
+const notThereYet = (error: { code?: string } | null | undefined) => ['PGRST202', 'PGRST204', '42883', '42703'].includes(error?.code ?? '')
+
+/**
+ * Saves a new password and signs the account out everywhere, in one step
+ * (pro_set_password, migration 047): the account's credential version goes up,
+ * so every session made before, even one a sign-in with the old password is
+ * still creating, stops working. Returns the new version, for the session
+ * that signs this browser back in (createSession). Before 047 is applied: the
+ * password, then the sessions, as before, and null.
+ */
+export async function setPasswordHash(userId: string, passwordHash: string): Promise<number | null> {
   const supabase = createAdminClient()
-  const { error } = await supabase
+  const { data, error } = await supabase.rpc('pro_set_password', { p_user: userId, p_hash: passwordHash })
+  if (!error) return Number(data)
+  if (!notThereYet(error)) throw error
+  const { error: updateError } = await supabase
     .from('pro_users')
     .update({ password_hash: passwordHash, last_login_at: new Date().toISOString() })
     .eq('id', userId)
-  if (error) throw error
+  if (updateError) throw updateError
+  await endAllSessions(userId)
+  return null
 }
 
 export async function touchLogin(userId: string): Promise<void> {
@@ -193,15 +209,20 @@ export async function consumeMagicLink(token: string): Promise<ProUser | null> {
   return { ...user, last_login_at: new Date().toISOString() }
 }
 
-export async function createSession(proUserId: string): Promise<string> {
+/**
+ * A new session for the account. `credentialVersion` is the account's version
+ * as it was when the caller checked the password or link (the user row it
+ * read): if the password has changed since, the session is born stale and
+ * getProUserFromToken refuses it.
+ */
+export async function createSession(proUserId: string, credentialVersion?: number | null): Promise<string> {
   const supabase = createAdminClient()
   const token = newSecretToken()
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString()
-  const { error } = await supabase.from('pro_sessions').insert({
-    pro_user_id: proUserId,
-    token_hash: hashToken(token),
-    expires_at: expires,
-  })
+  const row = { pro_user_id: proUserId, token_hash: hashToken(token), expires_at: expires }
+  const versioned = typeof credentialVersion === 'number' ? { ...row, credential_version: credentialVersion } : row
+  let { error } = await supabase.from('pro_sessions').insert(versioned)
+  if (error && versioned !== row && notThereYet(error)) ({ error } = await supabase.from('pro_sessions').insert(row))
   if (error) throw error
   return token
 }
@@ -263,9 +284,10 @@ export async function getProUser(): Promise<ProUser | null> {
 
 export async function getProUserFromToken(token: string): Promise<ProUser | null> {
   const supabase = createAdminClient()
+  // Every column, so this works before and after migration 047 adds credential_version.
   const { data: session } = await supabase
     .from('pro_sessions')
-    .select('id, pro_user_id, expires_at')
+    .select('*')
     .eq('token_hash', hashToken(token))
     .gt('expires_at', new Date().toISOString())
     .maybeSingle()
@@ -277,6 +299,11 @@ export async function getProUserFromToken(token: string): Promise<ProUser | null
     .select('*')
     .eq('id', session.pro_user_id)
     .maybeSingle()
+
+  // Made before the password last changed: not a session any more.
+  const sessionVersion = (session as { credential_version?: number | null }).credential_version
+  const userVersion = (user as { credential_version?: number | null } | null)?.credential_version
+  if (typeof sessionVersion === 'number' && typeof userVersion === 'number' && sessionVersion < userVersion) return null
 
   return (user as ProUser) ?? null
 }

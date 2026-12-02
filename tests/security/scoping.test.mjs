@@ -205,3 +205,85 @@ test('a claim or transfer is tied only to the asker’s own registration for tha
   await post(transfer, '/api/warranty/transfer/', { ...t, original_owner_email: 'eve@example.com' }, { ip: '203.0.113.54' })
   assert.deepEqual(db.tables.warranty_transfers.map((x) => x.warranty_registration_id), ['r-ruth', null])
 })
+
+test('a sign-in that checked the old password just before it changed gets no working session (R10)', async () => {
+  const { POST: login } = await import('@/app/api/pro/auth/login/route')
+  const { getProUserFromToken } = await import('@/lib/pro/auth')
+  const db = world({ pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', password_hash: await hashPassword('old-password-123'), credential_version: 0 }], pro_sessions: [], pro_magic_links: [], rate_limits: [] })
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-1', 0))
+  // Two requests at once: a sign-in with the old password, held just before it saves its session
+  // (it has already checked the password), and the owner changing the password from their session.
+  let release
+  const held = new Promise((r) => (release = r))
+  let reachedSave
+  const atSave = new Promise((r) => (reachedSave = r))
+  let first = true
+  db.hooks.before.push(async ({ table, op }) => {
+    if (table === 'pro_sessions' && op === 'insert' && first) {
+      first = false
+      reachedSave()
+      await held
+    }
+  })
+  const signIn = login(request('/api/pro/auth/login/', { method: 'POST', body: { email: 'mike@mikesroofing.com', password: 'old-password-123', turnstileToken: 'ok' }, ip: '203.0.113.77' }))
+  await atSave
+  const change = await post(changePassword, '/api/pro/auth/password/', { current: 'old-password-123', password: 'new-password-456', confirm: 'new-password-456' })
+  assert.equal(change.status, 200)
+  release()
+  const signedIn = await signIn
+  assert.equal(signedIn.status, 200, 'the old password was right when it was checked')
+  const staleToken = (signedIn.headers.get('set-cookie') || '').match(/cs_pro_session=([0-9a-f]{64})/)[1]
+  assert.equal(await getProUserFromToken(staleToken), null, 'but the session it made is refused: the password changed first')
+  const freshToken = (change.headers.get('set-cookie') || '').match(/cs_pro_session=([0-9a-f]{64})/)[1]
+  assert.equal((await getProUserFromToken(freshToken))?.id, 'pro-1', 'the browser that changed it stays signed in')
+})
+
+test('a session left over from before a password change stops working even if it was not deleted (R10)', async () => {
+  const { getProUserFromToken, setPasswordHash } = await import('@/lib/pro/auth')
+  const db = world({ pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', password_hash: 'x', credential_version: 3 }], pro_sessions: [], pro_magic_links: [] })
+  const old = await createSession('pro-1', 3)
+  await setPasswordHash('pro-1', await hashPassword('another-password-1'))
+  // A copy of the old session row that survived (the clean-up failed, or it raced in afterwards).
+  db.tables.pro_sessions.push({ id: 's-left', pro_user_id: 'pro-1', token_hash: (await import('node:crypto')).createHash('sha256').update(old).digest('hex'), expires_at: new Date(Date.now() + 86_400_000).toISOString(), credential_version: 3 })
+  assert.equal(db.tables.pro_users[0].credential_version, 4)
+  assert.equal(await getProUserFromToken(old), null)
+})
+
+test('a token issued before a login became a staff login does not carry the staff role (R10)', async () => {
+  const db = world()
+  db.tables.staff.push({ id: 'staff-new', auth_user_id: 'auth-new', name: 'New', email: 'new@crazyseal.com', role: 'admin', is_active: true, sessions_valid_from: new Date().toISOString() })
+  globalThis.__cs.staffUserId = 'auth-new'
+  globalThis.__cs.staffTokenIssuedAt = Date.now() - 10 * 60_000
+  const { getPortalAdmin } = await import('@/lib/portal/admin/auth')
+  clearAdminCache()
+  assert.equal(await getPortalAdmin(), null, 'a token from before')
+  globalThis.__cs.staffTokenIssuedAt = Date.now() + 1000
+  clearAdminCache()
+  assert.equal((await getPortalAdmin())?.email, 'new@crazyseal.com', 'a session started since')
+  delete globalThis.__cs.staffTokenIssuedAt
+  void db
+})
+
+test('two recovery requests at once leave the newer emailed link working (R15)', async () => {
+  const staff = [{ id: 's1', name: 'Sam Staff', email: 'sam@crazyseal.com', auth_user_id: 'auth-1', is_active: true }]
+  const db = world({ staff, staff_password_setups: [], rate_limits: [] })
+  // Each insert gets its own moment, as Postgres gives each transaction its own now().
+  let tick = Date.now()
+  db.hooks.before.push(({ table, op, query }) => {
+    if (table === 'staff_password_setups' && op === 'insert') query.payload = query.payload.map((r) => ({ ...r, created_at: new Date((tick += 5)).toISOString() }))
+  })
+  await Promise.all([requestPasswordLink('sam@crazyseal.com', 'https://crazyseal.com'), requestPasswordLink('sam@crazyseal.com', 'https://crazyseal.com')])
+  assert.equal(mail().length, 2, 'both were sent')
+  const live = db.tables.staff_password_setups.filter((l) => !l.used_at)
+  assert.equal(live.length, 1, 'one link works: the newer')
+  const newest = [...db.tables.staff_password_setups].sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0]
+  assert.equal(live[0].id, newest.id)
+})
+
+test('the hourly cap on recovery links holds for requests at once (R15)', async () => {
+  const staff = [{ id: 's1', name: 'Sam Staff', email: 'sam@crazyseal.com', auth_user_id: 'auth-1', is_active: true }]
+  const db = world({ staff, staff_password_setups: [], rate_limits: [] })
+  await Promise.all(Array.from({ length: 8 }, () => requestPasswordLink('sam@crazyseal.com', 'https://crazyseal.com')))
+  assert.equal(db.tables.staff_password_setups.length, 3, 'three an hour, however many arrive together')
+  assert.equal(mail().length, 3)
+})

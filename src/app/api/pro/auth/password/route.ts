@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { applySessionCookie, createSession, endAllSessions, getProUser, isMissingRelation, setPasswordHash, voidMagicLinks } from '@/lib/pro/auth'
+import { applySessionCookie, createSession, getProUser, isMissingRelation, setPasswordHash, voidMagicLinks } from '@/lib/pro/auth'
 import { hashPassword, passwordError, verifyPassword } from '@/lib/pro/password'
 import { isViewingAs, VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
 
@@ -28,11 +28,11 @@ export async function POST(request: NextRequest) {
     // New password first, so the old one can't start new sessions, then sign out everywhere and
     // sign this browser back in (as a reset does). Someone who learned the old password, or left a
     // session open on another device, is out the moment the password changes.
-    await setPasswordHash(user.id, await hashPassword(password))
-    await endAllSessions(user.id)
+    // One step: the password and the end of every earlier session (setPasswordHash).
+    const version = await setPasswordHash(user.id, await hashPassword(password))
     // And any sign-in or reset link still sitting unused in an inbox.
     await voidMagicLinks(user.email)
-    const sessionToken = await createSession(user.id)
+    const sessionToken = await createSession(user.id, version)
     return applySessionCookie(NextResponse.json({ success: true }), sessionToken)
   } catch (err) {
     console.error('[pro/auth/password]', err)

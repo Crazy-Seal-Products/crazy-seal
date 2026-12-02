@@ -48,6 +48,17 @@ export function fakeFunctions() {
       rows.push(...keep)
       return null
     },
+    // 047_credential_fencing.sql: the new password, a new version, and no sessions, in one step.
+    pro_set_password: ({ p_user, p_hash }, db) => {
+      const user = db.rows('pro_users').find((u) => u.id === p_user)
+      if (!user) throw new Error('pro_set_password: no such account')
+      Object.assign(user, { password_hash: p_hash, credential_version: (user.credential_version ?? 0) + 1, last_login_at: new Date().toISOString() })
+      const sessions = db.rows('pro_sessions')
+      const keep = sessions.filter((r) => r.pro_user_id !== p_user)
+      sessions.length = 0
+      sessions.push(...keep)
+      return user.credential_version
+    },
     // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller) a minimum
     // time since the last success, or since a failed attempt.
     scheduled_job_begin: ({ p_job, p_min_interval_seconds = 0, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {
