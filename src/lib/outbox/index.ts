@@ -64,7 +64,7 @@ export interface OutboxRow {
   payload: unknown
   subject_table: string | null
   subject_id: string | null
-  status: 'pending' | 'sending' | 'sent' | 'dead'
+  status: 'pending' | 'sending' | 'sent' | 'dead' | 'dismissed'
   attempts: number
   max_attempts: number
   next_attempt_at: string
@@ -300,6 +300,20 @@ export async function outboxHealth(): Promise<OutboxHealth> {
   } catch (err) {
     return { available: false, pending: 0, dead: 0, oldestPendingMinutes: null, error: errorText(err) }
   }
+}
+
+/** Marks dead rows as needing no further try (Dismiss in the admin), with who decided. Returns how many. */
+export async function dismiss(ids: string[], by: string): Promise<number> {
+  if (!ids.length) return 0
+  const now = new Date().toISOString()
+  const { data, error } = await createAdminClient()
+    .from('outbox')
+    .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: by, dismissed_at: now } })
+    .in('id', ids)
+    .eq('status', 'dead')
+    .select('id')
+  if (error) throw new Error(`outbox: ${error.message}`)
+  return (data ?? []).length
 }
 
 /** Puts dead or waiting rows back at the front of the queue with a fresh set of attempts (Send again in the admin). */

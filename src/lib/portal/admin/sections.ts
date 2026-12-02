@@ -88,6 +88,7 @@ export const ADMIN_SECTIONS = [
   { key: 'redirects', label: 'Redirects', group: 'Site', href: '/portal/admin/redirects/' },
   { key: 'sitemap', label: 'Sitemap', group: 'Site', href: '/portal/admin/sitemap/' },
   { key: 'archive', label: 'Form archive', group: 'Site', href: '/portal/admin/archive/' },
+  { key: 'deliveries', label: 'Deliveries', group: 'Site', href: '/portal/admin/deliveries/' },
   { key: 'support', label: 'Support inbox', group: 'Support', href: '/portal/admin/support/' },
   { key: 'ai_review', label: 'AI review', group: 'Support', href: '/portal/admin/ai/' },
   { key: 'assistant', label: 'Assistant', group: 'Support', href: '/portal/admin/assistant/' },

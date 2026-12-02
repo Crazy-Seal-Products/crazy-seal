@@ -1,9 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 
 /**
- * `admin_access_log`: admin sign-ins and every change to who can do what in
- * the admin. Writing never throws, so a logging hiccup can't block a sign-in
- * or a role change.
+ * `admin_access_log`: admin sign-ins, every change to who can do what in the
+ * admin, and what staff did about failed deliveries. Writing never throws, so
+ * a logging hiccup can't block a sign-in or a role change.
  */
 
 export type AccessAction =
@@ -19,6 +19,12 @@ export type AccessAction =
   | 'password_setup_sent'
   | 'password_set_link'
   | 'sales_rep_link'
+  // Deliveries page: emails and CRM pushes staff sent again or dismissed.
+  | 'delivery_retried'
+  | 'deliveries_retried'
+  | 'delivery_dismissed'
+  | 'lead_sent_to_zoho'
+  | 'leads_sent_to_zoho'
 
 export interface AccessLogRow {
   id: string

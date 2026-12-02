@@ -3,10 +3,11 @@ import { notFound } from 'next/navigation'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getLead, LEAD_STATUSES, leadInterest, leadStatus, leadType } from '@/lib/portal/admin/leads'
 import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
+import { sendLeadToZoho } from '@/lib/portal/admin/delivery-actions'
 import { customerName } from '@/lib/portal/admin/sales'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
 import { BackLink, Badge, CellLink, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
-import { StatusSelect } from '@/components/portal/admin/controls'
+import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
 
 type Params = Promise<{ id: string }>
 
@@ -109,6 +110,13 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
                 ['Synced', r.zoho_synced_at ? dateTime(r.zoho_synced_at) : '—'],
               ]}
             />
+            {/* A lead that didn't reach Zoho can be sent again here. A repeat enquiry is linked to
+                the lead Zoho already has, with a note, so sending twice never makes a duplicate. */}
+            {!r.zoho_lead_id && !r.contractor_id && (
+              <div className="border-t border-adm-line-soft px-3 py-2">
+                <ActionButton action={sendLeadToZoho.bind(null, r.id)}>Send to Zoho</ActionButton>
+              </div>
+            )}
           </Panel>
         </div>
       </div>

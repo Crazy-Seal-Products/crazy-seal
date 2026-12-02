@@ -1,4 +1,5 @@
 import { verifyGmail } from '@/lib/email/gmail'
+import { recentErrors } from '@/lib/ops/errors'
 import { outboxHealth } from '@/lib/outbox'
 import { getShopifyAdminToken } from '@/lib/shopify/admin'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -12,8 +13,8 @@ import { verifyZohoAccess } from '@/lib/zoho/client'
  *         a required setting is missing, Gmail refuses the login). The check
  *         answers 503 so an uptime monitor alerts.
  *   warn  it works, but someone should look: failed deliveries, a stale
- *         Shopify copy, leads that never reached Zoho, a migration that isn't
- *         applied. The check still answers 200, with status "degraded".
+ *         Shopify copy, leads that never reached Zoho, errors in the last
+ *         hour, a migration that isn't applied. The check still answers 200, with status "degraded".
  *
  * The always-on checks read only this site's own database and settings, so
  * the check is cheap enough to poll every minute. `deep` also signs in to
@@ -153,6 +154,22 @@ async function zohoBacklogCheck(): Promise<HealthCheck> {
   }
 }
 
+async function errorsCheck(): Promise<HealthCheck> {
+  try {
+    const errors = await recentErrors(new Date(Date.now() - 3_600_000).toISOString(), 20)
+    if (!errors.length) return { name: 'errors', level: 'ok', detail: 'No errors in the last hour.' }
+    const total = errors.reduce((n, e) => n + e.count, 0)
+    const latest = errors[0]
+    return {
+      name: 'errors',
+      level: 'warn',
+      detail: `${errors.length} different error(s) in the last hour (${total} today in all). Latest, on ${latest.route ?? latest.path ?? 'an unknown page'}: ${latest.message.slice(0, 160)}`,
+    }
+  } catch (err) {
+    return { name: 'errors', level: 'warn', detail: `Errors can’t be read (is 041_error_events.sql applied?): ${message(err)}. They are still written to the log.` }
+  }
+}
+
 async function signIn(name: string, work: () => Promise<unknown>, level: HealthLevel): Promise<HealthCheck> {
   try {
     await work()
@@ -166,7 +183,7 @@ export async function runHealthChecks({ deep = false }: { deep?: boolean } = {})
   const database = await databaseCheck()
   const checks: HealthCheck[] = [settingsCheck(), database]
   // With the database down the rest would only repeat it.
-  if (database.level !== 'fail') checks.push(...(await Promise.all([outboxCheck(), rateLimitCheck(), shopifyCopyCheck(), zohoBacklogCheck()])))
+  if (database.level !== 'fail') checks.push(...(await Promise.all([outboxCheck(), rateLimitCheck(), shopifyCopyCheck(), zohoBacklogCheck(), errorsCheck()])))
   if (deep) {
     checks.push(
       ...(await Promise.all([

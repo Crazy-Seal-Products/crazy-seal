@@ -15,14 +15,16 @@
 --   topic        what it is for, e.g. lead.notification, warranty.confirmation
 --   dedupe_key   unique: the same job is never queued twice
 --   subject_*    the lead or warranty row it belongs to (for the admin)
---   status       pending -> sending -> sent, or dead after max_attempts
+--   status       pending -> sending -> sent, or dead after max_attempts;
+--                dismissed when staff decide a dead one needs no further try
 --   locked_until a 'sending' row past this time was cut off mid-send and is
 --                picked up again
 -- outbox_claim(ids, limit, lock_seconds): takes rows that are due, marks them
 --   sending and counts the attempt in one statement (FOR UPDATE SKIP LOCKED),
 --   so the request and the cron can never both send the same row.
--- outbox_prune(): deletes sent rows older than 30 days (they hold a copy of
---   the email). Dead rows stay until staff retry or dismiss them.
+-- outbox_prune(): deletes sent and dismissed rows older than 30 days (they
+--   hold a copy of the email). Dead rows stay until staff retry or dismiss
+--   them.
 -- leads.zoho_sync_error: why the last Zoho push failed, shown in the admin.
 --
 -- Service role only. Add-only and safe to re-run. Until it is applied the app
@@ -40,7 +42,7 @@ CREATE TABLE IF NOT EXISTS public.outbox (
   payload JSONB NOT NULL,
   subject_table TEXT,
   subject_id TEXT,
-  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'sent', 'dead')),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'sent', 'dead', 'dismissed')),
   attempts INTEGER NOT NULL DEFAULT 0,
   max_attempts INTEGER NOT NULL DEFAULT 10 CHECK (max_attempts >= 1),
   next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -90,7 +92,9 @@ AS $function$
 DECLARE
   removed INTEGER;
 BEGIN
-  DELETE FROM outbox WHERE status = 'sent' AND sent_at < NOW() - INTERVAL '30 days';
+  DELETE FROM outbox
+   WHERE (status = 'sent' AND sent_at < NOW() - INTERVAL '30 days')
+      OR (status = 'dismissed' AND updated_at < NOW() - INTERVAL '30 days');
   GET DIAGNOSTICS removed = ROW_COUNT;
   RETURN removed;
 END;

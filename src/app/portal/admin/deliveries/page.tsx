@@ -1,0 +1,203 @@
+import type { Metadata } from 'next'
+import { requirePortalAdmin } from '@/lib/portal/admin/auth'
+import { dismissDelivery, retryAllFailed, retryDelivery, sendLeadToZoho, sendMissingLeadsToZoho } from '@/lib/portal/admin/delivery-actions'
+import { getDeliveries, subjectHref, TOPIC_LABEL, type DeliveryRow } from '@/lib/portal/admin/deliveries'
+import { ago, dateTime, num } from '@/lib/portal/admin/format'
+import { ActionButton } from '@/components/portal/admin/controls'
+import { Badge, CellLink, Empty, PageHeader, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+
+export const metadata: Metadata = { title: 'Deliveries' }
+export const dynamic = 'force-dynamic'
+
+const LEVEL = { ok: ['good', 'OK'], warn: ['warn', 'Check'], fail: ['bad', 'Down'] } as const
+
+function DeliveryTable({ rows, failed }: { rows: DeliveryRow[]; failed: boolean }) {
+  return (
+    <Table>
+      <THead>
+        <Th>What</Th>
+        <Th>For</Th>
+        <Th className="hidden @md:table-cell">{failed ? 'Why it failed' : 'Last problem'}</Th>
+        <Th align="right">Tries</Th>
+        <Th align="right">{failed ? 'Since' : 'Next try'}</Th>
+        <Th />
+      </THead>
+      <TBody>
+        {rows.map((r) => {
+          const href = subjectHref(r.subject)
+          return (
+            <Tr key={r.id}>
+              <Td>{href ? <CellLink href={href}>{TOPIC_LABEL[r.topic] ?? r.topic}</CellLink> : (TOPIC_LABEL[r.topic] ?? r.topic)}</Td>
+              <Td muted className="break-all">
+                {r.to ?? '—'}
+              </Td>
+              <Td muted className="hidden max-w-[28rem] @md:table-cell">
+                <span className="line-clamp-2 break-words">{r.lastError ?? '—'}</span>
+              </Td>
+              <Td align="right" muted>
+                {r.attempts} of {r.maxAttempts}
+              </Td>
+              <Td align="right" muted>
+                {failed ? ago(r.createdAt) : r.status === 'sending' ? 'sending now' : dateTime(r.nextAttemptAt)}
+              </Td>
+              <Td align="right">
+                <span className="inline-flex flex-wrap justify-end gap-1.5">
+                  <ActionButton action={retryDelivery.bind(null, r.id)}>{failed ? 'Send again' : 'Send now'}</ActionButton>
+                  {failed && (
+                    <ActionButton action={dismissDelivery.bind(null, r.id)} confirm="Dismiss this one? It won’t be tried again." tone="danger">
+                      Dismiss
+                    </ActionButton>
+                  )}
+                </span>
+              </Td>
+            </Tr>
+          )
+        })}
+      </TBody>
+    </Table>
+  )
+}
+
+export default async function AdminDeliveriesPage() {
+  await requirePortalAdmin('deliveries')
+  const { outbox, missingLeads, errors, health, zohoDays } = await getDeliveries()
+  const failed = outbox?.failed ?? []
+  const waiting = outbox?.waiting ?? []
+  const problems = health.checks.filter((c) => c.level !== 'ok')
+
+  return (
+    <>
+      <PageHeader
+        title="Deliveries"
+        description="Emails, Zoho CRM pushes and Meta events the site sends after a form is submitted. Each is tried again automatically for about three days; the ones that still didn’t go are listed here, with the site’s recent errors and health checks."
+      >
+        <StatGrid className="md:grid-cols-4 xl:grid-cols-4">
+          <Stat hero label="Need a person" value={outbox ? num(failed.length) : '—'} sub="gave up after every retry" tone={failed.length ? 'dealers' : 'info'} />
+          <Stat label="Waiting to retry" value={outbox ? num(waiting.length) : '—'} sub="will be tried again automatically" tone="info" />
+          <Stat label="Leads not in Zoho" value={missingLeads ? num(missingLeads.length) : '—'} sub={`site leads, last ${zohoDays} days`} tone="info" />
+          <Stat label="Errors, last 24 hours" value={errors ? num(errors.length) : '—'} sub="different errors the site threw" tone="info" />
+        </StatGrid>
+      </PageHeader>
+
+      <div className="grid gap-2">
+        <Panel
+          title="Deliveries that gave up"
+          meta={failed.length ? 'send again once the cause is fixed, or dismiss' : undefined}
+          tone="dealers"
+          actions={failed.length > 1 ? <ActionButton action={retryAllFailed}>Send all again</ActionButton> : undefined}
+        >
+          {!outbox ? (
+            <Empty>The delivery queue isn’t available yet (database migration 039_outbox.sql hasn’t been applied). Until it is, emails and CRM pushes are sent once, with no retry.</Empty>
+          ) : failed.length ? (
+            <DeliveryTable rows={failed} failed />
+          ) : (
+            <Empty>Nothing has given up. Every email, Zoho push and Meta event either went or is still being retried.</Empty>
+          )}
+        </Panel>
+
+        {waiting.length > 0 && (
+          <Panel title="Waiting to be tried again" meta="these retry automatically" tone="info">
+            <DeliveryTable rows={waiting} failed={false} />
+          </Panel>
+        )}
+
+        <Panel
+          title="Leads not in Zoho CRM"
+          meta={`site leads from the last ${zohoDays} days with no Zoho id`}
+          tone="sales"
+          actions={missingLeads && missingLeads.length > 1 ? <ActionButton action={sendMissingLeadsToZoho.bind(null, zohoDays)}>Send all to Zoho</ActionButton> : undefined}
+        >
+          {!missingLeads ? (
+            <Empty>Leads couldn’t be read just now.</Empty>
+          ) : missingLeads.length ? (
+            <>
+              <p className="border-b border-adm-line-soft px-3 py-2 text-[12px] leading-snug text-adm-muted">
+                Sending a lead again is safe to repeat: when Zoho already has a lead with that email, this one is linked to it and the enquiry is added there as a
+                note, rather than creating a second lead. Quote requests from contractor pages aren’t listed; they were never sent to Zoho.
+              </p>
+              <Table>
+                <THead>
+                  <Th>Lead</Th>
+                  <Th>Email</Th>
+                  <Th className="hidden @md:table-cell">What Zoho said</Th>
+                  <Th align="right">Received</Th>
+                  <Th />
+                </THead>
+                <TBody>
+                  {missingLeads.map((l) => (
+                    <Tr key={l.id}>
+                      <Td>
+                        <CellLink href={`/portal/admin/leads/${l.id}/`}>{l.name}</CellLink>
+                      </Td>
+                      <Td muted className="break-all">
+                        {l.email}
+                      </Td>
+                      <Td muted className="hidden max-w-[28rem] @md:table-cell">
+                        <span className="line-clamp-2 break-words">{l.error ?? 'Not tried, or the reason wasn’t recorded'}</span>
+                      </Td>
+                      <Td align="right" muted>
+                        {ago(l.createdAt)}
+                      </Td>
+                      <Td align="right">
+                        <ActionButton action={sendLeadToZoho.bind(null, l.id)}>Send to Zoho</ActionButton>
+                      </Td>
+                    </Tr>
+                  ))}
+                </TBody>
+              </Table>
+            </>
+          ) : (
+            <Empty>Every site lead from the last {zohoDays} days is in Zoho.</Empty>
+          )}
+        </Panel>
+
+        <Panel title="Health checks" meta={health.status === 'ok' ? 'everything is working' : `${problems.length} to look at`} tone={health.ok ? 'info' : 'dealers'}>
+          <ul className="divide-y divide-adm-line-soft text-[12.5px]">
+            {health.checks.map((c) => (
+              <li key={c.name} className="flex flex-wrap items-start gap-x-2.5 gap-y-1 px-3 py-2">
+                <Badge tone={LEVEL[c.level][0]}>{LEVEL[c.level][1]}</Badge>
+                <span className="font-semibold capitalize text-adm-ink">{c.name}</span>
+                <span className="min-w-0 flex-1 basis-64 break-words text-adm-muted">{c.detail}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Errors in the last 24 hours" meta="each different error once, with how often it happened" tone="info">
+          {!errors ? (
+            <Empty>Errors aren’t being kept yet (database migration 041_error_events.sql hasn’t been applied). They are still written to Vercel’s logs.</Empty>
+          ) : errors.length ? (
+            <Table>
+              <THead>
+                <Th>Error</Th>
+                <Th className="hidden @md:table-cell">Where</Th>
+                <Th align="right">Times</Th>
+                <Th align="right">Last seen</Th>
+              </THead>
+              <TBody>
+                {errors.map((e) => (
+                  <Tr key={e.fingerprint}>
+                    <Td className="max-w-[34rem]">
+                      <span className="line-clamp-2 break-words text-adm-ink">{e.message}</span>
+                      {e.digest && <span className="block text-[11px] text-adm-faint">Reference shown to the visitor: {e.digest}</span>}
+                    </Td>
+                    <Td muted className="hidden break-all @md:table-cell">
+                      {e.route ?? e.path ?? '—'}
+                      <span className="block text-[11px] text-adm-faint">{e.source === 'client' ? 'in a visitor’s browser' : 'on the server'}</span>
+                    </Td>
+                    <Td align="right">{num(e.count)}</Td>
+                    <Td align="right" muted>
+                      {ago(e.last_seen_at)}
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          ) : (
+            <Empty>No errors in the last 24 hours.</Empty>
+          )}
+        </Panel>
+      </div>
+    </>
+  )
+}

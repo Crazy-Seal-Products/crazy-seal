@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Bot,
   LifeBuoy,
+  MailWarning,
   Sparkles,
   BadgePercent,
   Calculator,
@@ -122,6 +123,7 @@ const GROUPS: Group[] = [
       { href: '/portal/admin/redirects/', label: 'Redirects', icon: Shuffle, section: 'redirects' },
       { href: '/portal/admin/sitemap/', label: 'Sitemap', icon: MapIcon, section: 'sitemap' },
       { href: '/portal/admin/archive/', label: 'Form archive', icon: Archive, section: 'archive' },
+      { href: '/portal/admin/deliveries/', label: 'Deliveries', icon: MailWarning, section: 'deliveries' },
     ],
   },
   {

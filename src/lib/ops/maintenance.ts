@@ -8,6 +8,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * - Rate-limit windows older than two days (rate_limits_prune).
  * - Delivered outbox rows older than 30 days (outbox_prune). They hold a copy
  *   of the email that was sent.
+ * - Error reports older than 30 days (error_events_prune).
  * - Pro Hub sessions past their expiry.
  * - Pro Hub sign-in and reset links, and staff set-password links, a week
  *   past their expiry (kept that long so "that link was already used" can
@@ -45,6 +46,7 @@ export async function runMaintenance(): Promise<Record<string, number | string>>
 
   await step('rate_limits', () => rpc('rate_limits_prune'))
   await step('outbox_sent', () => rpc('outbox_prune'))
+  await step('error_events', () => rpc('error_events_prune'))
   await step('pro_sessions', () => removeBefore('pro_sessions', now))
   await step('pro_magic_links', () => removeBefore('pro_magic_links', weekAgo))
   await step('staff_password_setups', () => removeBefore('staff_password_setups', weekAgo))

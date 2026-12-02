@@ -11,15 +11,20 @@ export function createFakeDb({ tables = {}, unique = {}, functions = {} } = {}) 
   for (const name of Object.keys(unique)) db.tables[name] ??= []
   db.from = (table) => new Query(db, table)
   db.rows = (table) => (db.tables[table] ??= [])
-  db.rpc = async (name, args = {}) => {
-    await Promise.resolve()
-    const fn = db.functions[name]
-    if (!fn) return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name} in the schema cache` } }
-    try {
-      return { data: await fn(args, db), error: null }
-    } catch (err) {
-      return { data: null, error: { code: err?.code ?? 'P0001', message: err?.message ?? String(err) } }
+  db.rpc = (name, args = {}) => {
+    const run = async () => {
+      await Promise.resolve()
+      const fn = db.functions[name]
+      if (!fn) return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name} in the schema cache` } }
+      try {
+        return { data: await fn(args, db), error: null }
+      } catch (err) {
+        return { data: null, error: { code: err?.code ?? 'P0001', message: err?.message ?? String(err) } }
+      }
     }
+    // Thenable like supabase-js's builder, with the abortSignal() it offers.
+    const call = { then: (resolve, reject) => run().then(resolve, reject), abortSignal: () => call }
+    return call
   }
   return db
 }
@@ -28,10 +33,13 @@ class Query {
   constructor(db, table) {
     Object.assign(this, { db, table, op: 'select', filters: [], returning: false, mode: null, rangeArgs: null, limitN: null })
   }
-  // select('id', { count: 'exact', head: true }) answers with a count and no rows.
-  select(_cols, opts) {
+  // select('id', { count: 'exact', head: true }) answers with a count and no rows. Rows come back
+  // whole whatever columns are named, plus any JSON-path aliases ("to:payload->to",
+  // "email:payload->lead->>Email"), which PostgREST computes and the code reads by alias.
+  select(cols, opts) {
     if (this.op !== 'select') this.returning = true
     else if (opts?.count) { this.counting = true; this.head = Boolean(opts.head) }
+    this.aliases = [...String(cols ?? '').matchAll(/(?:^|,)\s*(\w+):(\w+)((?:->>?\w+)+)/g)].map(([, alias, column, path]) => ({ alias, column, keys: path.split(/->>?/).filter(Boolean) }))
     return this
   }
   insert(rows) { this.op = 'insert'; this.payload = [rows].flat(); return this }
@@ -101,7 +109,11 @@ class Query {
       if (this.mode === 'maybe') return { data: list[0] ?? null, error: null }
       return { data: list, error: null }
     }
-    const copy = (r) => structuredClone(r)
+    const copy = (r) => {
+      const out = structuredClone(r)
+      for (const { alias, column, keys } of this.aliases ?? []) out[alias] = keys.reduce((v, k) => (v == null ? null : v[k]), out[column]) ?? null
+      return out
+    }
     if (this.op === 'select') {
       let list = rows.filter(match)
       if (this.sortBy) {

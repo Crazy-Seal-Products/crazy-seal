@@ -94,7 +94,7 @@ test('the report of existing links: by email, by something weaker, or by nothing
       shopify_customers: [
         { shopify_id: 'S1', email: 'Chase@RoadsideRV.com', phone: null, first_name: 'Chase', last_name: 'Stiver', display_name: 'Chase Stiver', company: null, number_of_orders: 12, amount_spent: '18450.00', deleted_at: null },
         { shopify_id: 'S2', email: 'other@example.com', phone: '205-555-0101', first_name: 'Sam', last_name: 'Buyer', display_name: 'Sam Buyer', company: null, number_of_orders: 3, amount_spent: '900.00', deleted_at: null },
-        { shopify_id: 'S3', email: 'x@example.com', phone: null, first_name: 'X', last_name: 'Y', display_name: 'X Y', company: 'Roadside RV Repair LLC', number_of_orders: 1, amount_spent: null, deleted_at: null },
+        { shopify_id: 'S3', email: 'x@example.com', phone: null, first_name: 'X', last_name: 'Y', display_name: 'X Y', default_address: { company: 'Roadside RV Repair LLC' }, number_of_orders: 1, amount_spent: null, deleted_at: null },
         { shopify_id: 'S4', email: 'z@example.com', phone: null, first_name: 'Zed', last_name: 'Zee', display_name: 'Zed Zee', company: null, number_of_orders: 2, amount_spent: '50.00', deleted_at: null },
         { shopify_id: 'S5', email: 'gone@example.com', phone: null, first_name: 'Gone', last_name: 'Away', display_name: 'Gone Away', company: null, number_of_orders: 0, amount_spent: null, deleted_at: '2026-11-01' },
         { shopify_id: 'S6', email: 'OWNER@teamco.com', phone: null, first_name: 'Tee', last_name: 'Em', display_name: 'Tee Em', company: null, number_of_orders: 4, amount_spent: '10.00', deleted_at: null },

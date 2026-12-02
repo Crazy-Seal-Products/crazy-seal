@@ -28,6 +28,18 @@ export function fakeFunctions() {
       for (const r of due) Object.assign(r, { status: 'sending', attempts: r.attempts + 1, locked_until: new Date(Date.now() + p_lock_seconds * 1000).toISOString(), updated_at: now })
       return structuredClone(due)
     },
+    // 041_error_events.sql: one row per distinct error per day, counted.
+    error_event_record: (args, db) => {
+      const day = new Date().toISOString().slice(0, 10)
+      const rows = db.rows('error_events')
+      let row = rows.find((r) => r.fingerprint === args.p_fingerprint && r.day === day)
+      const now = new Date().toISOString()
+      if (!row) rows.push((row = { fingerprint: args.p_fingerprint, day, source: args.p_source, message: args.p_message, digest: args.p_digest, path: args.p_path, route: args.p_route, method: args.p_method, stack: args.p_stack, count: 0, first_seen_at: now }))
+      row.count += 1
+      row.last_seen_at = now
+      if (args.p_path) row.path = args.p_path
+      return row.count
+    },
     rate_limit_clear: ({ p_bucket }, db) => {
       const rows = db.rows('rate_limits')
       const keep = rows.filter((r) => r.bucket !== p_bucket)

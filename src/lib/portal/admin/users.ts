@@ -254,6 +254,11 @@ const ACCESS_TEXT: Record<string, string> = {
   password_setup_sent: 'Emailed a set-password link',
   password_set_link: 'Set their password from the emailed link',
   sales_rep_link: 'Sales rep link changed',
+  delivery_retried: 'Sent a failed delivery again',
+  deliveries_retried: 'Sent all failed deliveries again',
+  delivery_dismissed: 'Dismissed a failed delivery',
+  lead_sent_to_zoho: 'Sent a lead to Zoho',
+  leads_sent_to_zoho: 'Sent the leads missing from Zoho',
 }
 
 export function accessText(row: AccessLogRow): string {
