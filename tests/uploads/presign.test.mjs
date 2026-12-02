@@ -172,3 +172,14 @@ test('a contractor project file is stored under the extension of the type it was
   assert.match(mediaKey('c-1', 'p-1', 'clip.MOV', 'video/quicktime'), /-clip\.mov$/)
   assert.match(mediaKey('c-1', 'p-1', 'x', 'application/x-unknown'), /\.bin$/)
 })
+
+test('a request refused by its own limits does not use up the site-wide hour (R4)', async () => {
+  const db = world()
+  // One address keeps asking long after its own limit: 81 are allowed through to the site count at
+  // most (80 links, and the 81st is refused before reaching it).
+  for (let i = 0; i < 300; i++) await ask()
+  const siteRows = db.tables.rate_limits.filter((r) => r.bucket.startsWith('upload-site-hour'))
+  const siteHits = siteRows.reduce((n, r) => n + r.hits, 0)
+  assert.equal(siteHits, 80, 'only the 80 links actually issued count against everyone')
+  assert.equal((await ask({}, { ip: '198.51.100.77' })).status, 200)
+})

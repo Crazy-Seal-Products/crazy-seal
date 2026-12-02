@@ -79,14 +79,13 @@ export async function POST(request: NextRequest) {
     }
 
     const ip = `ip:${clientIp(request) ?? 'unknown'}`
-    const [burst, day, site] = await Promise.all([
-      hit('upload-ip-10m', ip, PER_IP_BURST.windowSeconds),
-      hit('upload-ip-day', ip, PER_IP_DAY.windowSeconds),
-      hit('upload-site-hour', 'all', SITE_HOUR.windowSeconds),
-    ])
+    const [burst, day] = await Promise.all([hit('upload-ip-10m', ip, PER_IP_BURST.windowSeconds), hit('upload-ip-day', ip, PER_IP_DAY.windowSeconds)])
     if (burst > PER_IP_BURST.max || day > PER_IP_DAY.max) {
       return NextResponse.json({ error: 'Too many uploads from here. Wait a few minutes and try again.', code: 'rate_limited' }, { status: 429 })
     }
+    // The site-wide hour is charged only for a request that passed its own limits, so someone
+    // already refused can't use up everyone else's uploads.
+    const site = await hit('upload-site-hour', 'all', SITE_HOUR.windowSeconds)
     if (site > SITE_HOUR.max) {
       console.error(`[Upload] site-wide upload limit reached (${site} links this hour); refusing ${caller}`)
       return NextResponse.json({ error: 'Uploads are busy right now. Try again in a few minutes.', code: 'rate_limited' }, { status: 429 })
