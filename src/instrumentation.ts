@@ -27,13 +27,12 @@ export async function onRequestError(error: unknown, request: RequestInfo, conte
   const err = error as { message?: string; stack?: string; digest?: string }
   // redirect() and notFound() travel as thrown errors. They aren't failures.
   if (typeof err?.digest === 'string' && /^(NEXT_REDIRECT|NEXT_NOT_FOUND|NEXT_HTTP_ERROR_FALLBACK)/.test(err.digest)) return
-  const { reportError } = await import('@/lib/ops/errors')
+  const { errorKind, reportError } = await import('@/lib/ops/errors')
+  // The kind of error, the route and the digest only: never the message, stack or address.
   await reportError({
     source: 'server',
-    message: err?.message || String(error),
-    stack: err?.stack ?? null,
+    kind: errorKind(error),
     digest: err?.digest ?? null,
-    path: request?.path ?? null,
     method: request?.method ?? null,
     route: context ? `${context.routePath} (${context.routeType})` : null,
   })
