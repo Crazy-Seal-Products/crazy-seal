@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { uploadUrls } from '@/lib/forms/input'
 import type { ProUser } from '@/lib/pro/auth'
 import { loadJobsForPro } from '@/lib/pro/context'
 import { orderNumberVariants } from '@/lib/pro/status'
@@ -227,13 +228,14 @@ export async function contractorProject(contractorId: string, projectId: unknown
   return data
 }
 
-/** Uploaded photo links from a form (https only, at most `max`). */
+/**
+ * Uploaded photo links from a portal form: only files on Crazy Seal's own
+ * media host (what the upload and the project's photos hand back), at most
+ * `max`. The same rule as the public forms, so a signed-in account can't put
+ * a link to somewhere else into the emails and the admin either.
+ */
 export function photoUrls(value: unknown, max = 30): string[] {
-  if (!Array.isArray(value)) return []
-  return value
-    .filter((v): v is string => typeof v === 'string' && /^https:\/\/\S+$/.test(v.trim()) && v.length <= 1000)
-    .map((v) => v.trim())
-    .slice(0, max)
+  return uploadUrls(value, max)
 }
 
 /** Which of these projects already have a warranty registration. */
