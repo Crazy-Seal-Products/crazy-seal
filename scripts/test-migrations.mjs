@@ -177,9 +177,10 @@ const claims = await Promise.all(Array.from({ length: 6 }, async () => { const c
 const all = claims.flat()
 ok(all.length === 30 && new Set(all).size === 30, 'six workers claiming at once take each of 30 rows exactly once', `(${claims.map((c) => c.length).join('+')})`)
 ok((await one(`select count(*)::int n from outbox_claim(null, 10, 300)`)).n === 0, 'a claimed row is not claimed again while its lock holds')
-await db.query(`update outbox set locked_until = now() - interval '1 second' where dedupe_key = 'k1'`)
-const again = await one(`select attempts from outbox_claim(null, 10, 300)`)
-ok(again?.attempts === 2, 'a row cut off mid-send is claimed again once its lock runs out, as attempt 2')
+ok((await one(`select count(*)::int n from outbox where attempts > 0`)).n === 0, 'claiming a row does not count a try (the worker counts it when it starts the row)')
+await db.query(`update outbox set attempts = 1, locked_until = now() - interval '1 second' where dedupe_key = 'k1'`)
+const again = await one(`select dedupe_key k, attempts from outbox_claim(null, 10, 300)`)
+ok(again?.k === 'k1' && again.attempts === 1, 'a row cut off mid-send is claimed again once its lock runs out, with the try it used counted')
 let dup = 'inserted'
 try { await db.query(`insert into outbox (kind, topic, payload, dedupe_key) values ('email', 'x', '{}', 'k1')`) } catch { dup = 'refused' }
 ok(dup === 'refused', 'the same dedupe key cannot be queued twice')

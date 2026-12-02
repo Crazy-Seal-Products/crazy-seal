@@ -24,9 +24,10 @@
 --                its result only while the token still matches, so a worker
 --                whose lock ran out can't overwrite the one that took over
 -- outbox_claim(ids, limit, lock_seconds): takes rows that are due, marks them
---   sending, counts the attempt and gives the claim a new token in one
---   statement (FOR UPDATE SKIP LOCKED), so the request and the cron can never
---   both send the same row.
+--   sending and gives the claim a new token in one statement (FOR UPDATE SKIP
+--   LOCKED), so the request and the cron can never both send the same row.
+--   The attempt is counted by the worker when it starts the row (under its
+--   token), so rows in a batch the worker never got to keep their tries.
 -- insert_with_outbox(table, row, jobs): saves a form submission (a lead or a
 --   warranty registration, claim or transfer) and its outbox rows in one
 --   transaction: a saved submission always has its deliveries queued.
@@ -93,7 +94,6 @@ BEGIN
   RETURN QUERY
   UPDATE outbox o
      SET status = 'sending',
-         attempts = o.attempts + 1,
          locked_until = NOW() + make_interval(secs => GREATEST(COALESCE(p_lock_seconds, 300), 30)),
          claim_token = gen_random_uuid(),
          updated_at = NOW()

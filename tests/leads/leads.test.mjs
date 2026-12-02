@@ -369,3 +369,21 @@ test('a repeat enquiry whose note Zoho could not add yet stays queued and adds i
   assert.equal(db.tables.leads[0].zoho_sync_error, null)
   assert.equal(calls.zohoNotes.length, 1, 'one note, added once Zoho was back')
 })
+
+test('a claimed batch is charged an attempt only for the rows actually started (final check, R7)', async () => {
+  const { db } = world()
+  await send({}, { ip: '203.0.113.209' })
+  // The worker claims all four, starts the first, and is stopped there (a send that never returns).
+  let started = 0
+  globalThis.__cs.mailFails = () => {
+    started++
+    return new Promise(() => {})
+  }
+  void deliverDue({ limit: 4 })
+  await new Promise((r) => setTimeout(r, 50))
+  const rows = db.tables.outbox
+  assert.ok(rows.every((r) => r.status === 'sending'), 'all four were claimed')
+  assert.equal(rows.filter((r) => r.attempts === 1).length, 1, 'one was started, and only it was charged')
+  assert.equal(rows.filter((r) => r.attempts === 0).length, 3, 'the three never started keep all their tries')
+  assert.equal(started, 1)
+})

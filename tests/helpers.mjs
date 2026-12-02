@@ -17,7 +17,7 @@ export function fakeFunctions() {
     },
     rate_limit_peek: ({ p_bucket, p_window_seconds }, db) =>
       db.rows('rate_limits').find((r) => r.bucket === p_bucket && r.window_start === windowStart(p_window_seconds))?.hits ?? 0,
-    // 039_outbox.sql: rows that are due (or whose lock ran out) become 'sending', one more attempt counted.
+    // 039_outbox.sql: rows that are due (or whose lock ran out) become 'sending' under a new claim token.
     // A row cut off on its last attempt is dead, not claimed again; each claim gets its own token.
     outbox_claim: ({ p_ids = null, p_limit = 25, p_lock_seconds = 300 }, db) => {
       const now = new Date().toISOString()
@@ -32,7 +32,8 @@ export function fakeFunctions() {
         .filter((r) => !p_ids || p_ids.includes(r.id))
         .sort((a, b) => (a.next_attempt_at < b.next_attempt_at ? -1 : 1))
         .slice(0, p_limit)
-      for (const r of due) Object.assign(r, { status: 'sending', attempts: r.attempts + 1, locked_until: new Date(Date.now() + p_lock_seconds * 1000).toISOString(), claim_token: randomUUID(), updated_at: now })
+      // The attempt is counted when the worker starts the row, not here.
+      for (const r of due) Object.assign(r, { status: 'sending', locked_until: new Date(Date.now() + p_lock_seconds * 1000).toISOString(), claim_token: randomUUID(), updated_at: now })
       return structuredClone(due)
     },
     // 039_outbox.sql: a submission and its outbox jobs, in one step (either both or neither).

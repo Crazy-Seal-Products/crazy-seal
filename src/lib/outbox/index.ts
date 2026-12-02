@@ -267,10 +267,14 @@ export async function deliverDue({ ids, limit = 25 }: { ids?: string[]; limit?: 
     return { update: (values: Record<string, unknown>) => (row.claim_token ? q.update(values).eq('id', row.id).eq('claim_token', row.claim_token) : q.update(values).eq('id', row.id)).select('id') }
   }
 
-  for (const row of rows) {
+  for (const claimed of rows) {
     // Too little of its lock left to start safely: another run may take it over mid-send. Left for
-    // the lock to run out and a later run to claim (counted as a try, like any other cut-off one).
-    if (row.locked_until && Date.parse(row.locked_until) - Date.now() < LEASE_MARGIN_MS) continue
+    // the lock to run out and a later run to claim (not counted: it was never started).
+    if (claimed.locked_until && Date.parse(claimed.locked_until) - Date.now() < LEASE_MARGIN_MS) continue
+    // Starting it counts the attempt (claiming a batch doesn't), under this run's claim.
+    const row = { ...claimed, attempts: claimed.attempts + 1 }
+    const { data: begun, error: beginError } = await mine(claimed).update({ attempts: row.attempts, updated_at: new Date().toISOString() })
+    if (beginError || !begun?.length) continue
     const now = new Date().toISOString()
     try {
       const result = await deliverJob(row.kind, row.payload, row.id)
