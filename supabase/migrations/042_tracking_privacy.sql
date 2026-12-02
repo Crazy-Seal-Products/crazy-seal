@@ -89,4 +89,14 @@ END $$;
 REVOKE SELECT ON public.managed_redirects FROM anon, authenticated;
 GRANT SELECT (source, destination, permanent, enabled) ON public.managed_redirects TO anon, authenticated;
 
+-- Into the record of applied migrations (045), when it is there: in this file's own transaction.
+DO $$
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+    INSERT INTO public.schema_migrations (version, name, applied_at, applied_by)
+    VALUES ('042', '042_tracking_privacy', NOW(), 'self')
+    ON CONFLICT (version) DO NOTHING;
+  END IF;
+END $$;
+
 COMMIT;

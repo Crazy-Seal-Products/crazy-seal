@@ -179,4 +179,14 @@ GRANT EXECUTE ON FUNCTION public.insert_with_outbox(TEXT, JSONB, JSONB) TO servi
 
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS zoho_sync_error TEXT;
 
+-- Into the record of applied migrations (045), when it is there: in this file's own transaction.
+DO $$
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+    INSERT INTO public.schema_migrations (version, name, applied_at, applied_by)
+    VALUES ('039', '039_outbox', NOW(), 'self')
+    ON CONFLICT (version) DO NOTHING;
+  END IF;
+END $$;
+
 COMMIT;

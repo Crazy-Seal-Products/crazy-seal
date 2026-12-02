@@ -101,4 +101,14 @@ GRANT EXECUTE ON FUNCTION public.rate_limit_peek(TEXT, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rate_limit_clear(TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.rate_limits_prune() TO service_role;
 
+-- Into the record of applied migrations (045), when it is there: in this file's own transaction.
+DO $$
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+    INSERT INTO public.schema_migrations (version, name, applied_at, applied_by)
+    VALUES ('038', '038_rate_limits', NOW(), 'self')
+    ON CONFLICT (version) DO NOTHING;
+  END IF;
+END $$;
+
 COMMIT;

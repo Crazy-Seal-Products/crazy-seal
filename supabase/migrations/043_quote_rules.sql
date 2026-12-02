@@ -267,4 +267,14 @@ $function$;
 REVOKE ALL ON FUNCTION public.quote_link_order(UUID, TEXT, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.quote_link_order(UUID, TEXT, TEXT, TEXT, JSONB) TO service_role;
 
+-- Into the record of applied migrations (045), when it is there: in this file's own transaction.
+DO $$
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+    INSERT INTO public.schema_migrations (version, name, applied_at, applied_by)
+    VALUES ('043', '043_quote_rules', NOW(), 'self')
+    ON CONFLICT (version) DO NOTHING;
+  END IF;
+END $$;
+
 COMMIT;

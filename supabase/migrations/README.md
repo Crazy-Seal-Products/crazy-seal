@@ -9,11 +9,9 @@ node scripts/apply-migration.mjs --status                                   # wh
 node scripts/apply-migration.mjs supabase/migrations/038_rate_limits.sql    # apply one (or several, in order)
 ```
 
-`apply-migration.mjs` runs each file in one go against `DATABASE_URL` from `.env.local` (that is production), records it in `schema_migrations`, and refuses a file that is already recorded. `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f <file>` works too, but then record it yourself:
+`apply-migration.mjs` runs each file in one go against `DATABASE_URL` from `.env.local` (that is production; `MIGRATE_DATABASE_URL` points it elsewhere), records it in `schema_migrations`, and refuses a file that is already recorded. It holds a database advisory lock while it applies, so two runs at once can't both apply the same file. `--status` also shows files from 038 on that are in the schema but not recorded.
 
-```sql
-insert into schema_migrations (version, name, applied_at, applied_by) values ('047', '047_whatever', now(), 'your name');
-```
+**Apply `045_schema_migrations.sql` first** when the ledger isn't there yet (production, December 2026): it records what is already applied, and from then on every file from 038 on records itself inside its own transaction, so a run that stops part way leaves an accurate record, and `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f <file>` records too. A new file should end with the same `DO` block (see 046) before its `COMMIT`.
 
 ## Rules
 
@@ -26,7 +24,7 @@ insert into schema_migrations (version, name, applied_at, applied_by) values ('0
 
 ## Testing
 
-`scripts/test-migrations.mjs` applies every file to throwaway databases on a local Postgres and checks the result: a fresh database ends in the state production is in, 038 onward re-run cleanly, a database at 037 with data takes the rest, and the functions behave under concurrent use.
+`scripts/test-migrations.mjs` applies every file to throwaway databases on a local Postgres and checks the result: a fresh database ends in the state production is in, 038 onward re-run cleanly, a database at 037 with data takes the rest, the functions behave under concurrent use, and `apply-migration.mjs` itself (status before and after the ledger, two runs at once) works.
 
 ```bash
 npm install --no-save pg@8
@@ -37,4 +35,4 @@ It refuses any host that is not local. CI runs it against a Postgres 17 service 
 
 ## Not done yet
 
-There is no staging database, and the Supabase CLI's own migration history is not used. Moving to `supabase db push` with a staging project would replace `apply-migration.mjs` and this ledger.
+There is no staging database, and the Supabase CLI's own migration history is not used. Moving to `supabase db push` with a staging project would replace `apply-migration.mjs` and this ledger. Files before 038 don't record themselves (045 records them as the baseline).

@@ -6,7 +6,9 @@
 //   3. a database at 037 (where production was) with data in it takes 038 onward: stored secret
 //      links are redacted, nothing is deleted, the new settings default to today's behaviour;
 //   4. the functions the app relies on behave under concurrent use (rate limits, the outbox claim,
-//      error counts, the order-linking trigger, the two roof transactions, the scheduled-job guard).
+//      error counts, the order-linking trigger, the two roof transactions, the scheduled-job guard);
+//   5. scripts/apply-migration.mjs itself, on a database at 037: --status before and after the
+//      ledger, two runs at once, and files recording themselves.
 //
 // It needs a Postgres 15+ server it may create and drop databases on, and never touches any
 // other database:
@@ -17,6 +19,7 @@
 // It creates (and replaces) the databases cs_migrations_fresh and cs_migrations_upgrade on that
 // server. Do not point it at production: it refuses any host that isn't local.
 // `pg` is not one of the app's dependencies: run `npm install --no-save pg@8` first (CI does).
+import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import pg from 'pg'
@@ -381,6 +384,41 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
 
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
 ok(staffCol.n === 1, 'staff has sessions_valid_from')
+await db.end()
+
+// ───────── 5. The migration runner (scripts/apply-migration.mjs) ─────────
+console.log('\n5. The migration runner, on a database at 037')
+db = await fresh('cs_migrations_runner')
+for (const f of files.filter((f) => f < '038')) await apply(db, f)
+const runnerUrl = new URL(base); runnerUrl.pathname = '/cs_migrations_runner'
+const runApply = (...args) => new Promise((resolve) => {
+  const child = spawn(process.execPath, [path.resolve(import.meta.dirname, 'apply-migration.mjs'), ...args], { env: { ...process.env, MIGRATE_DATABASE_URL: runnerUrl.href, PGSSLMODE: 'disable' }, cwd: path.resolve(import.meta.dirname, '..') })
+  let out = ''
+  child.stdout.on('data', (d) => (out += d)); child.stderr.on('data', (d) => (out += d))
+  child.on('close', (code) => resolve({ code, out }))
+})
+const mig = (f) => path.join('supabase/migrations', f)
+// 038 applied by hand before the ledger exists: --status says it is there but not recorded.
+await apply(db, '038_rate_limits.sql')
+let st = await runApply('--status')
+ok(/PRESENT\s+038_rate_limits/.test(st.out) && /NOT YET\s+039_outbox/.test(st.out) && /apply .*045_schema_migrations\.sql first/.test(st.out), '--status before the ledger: 038 present but unrecorded, 039 not yet')
+// 045 first: it records 038 from the schema.
+ok((await runApply(mig('045_schema_migrations.sql'))).code === 0, '045 applied through the runner')
+st = await runApply('--status')
+ok(/applied\s+038_rate_limits.*recorded by 045/.test(st.out) && /applied\s+045_schema_migrations/.test(st.out), '--status after it: 038 recorded by 045')
+// Two runs at once of the same file: one applies it, the other waits for the lock and then refuses.
+const [r1, r2] = await Promise.all([runApply(mig('039_outbox.sql')), runApply(mig('039_outbox.sql'))])
+ok([r1.code, r2.code].sort().join(',') === '0,1' && /already recorded/.test(r1.out + r2.out), 'two runs at once: one applies 039, the other is refused', `(${r1.code}, ${r2.code})`)
+// A file applied straight with psql (not the runner) now records itself, in its own transaction.
+await apply(db, '040_warranty_order_check.sql')
+const self040 = await db.query(`select applied_by from schema_migrations where version = '040'`)
+ok(self040.rows[0]?.applied_by === 'self', 'a file applied without the runner records itself once the ledger exists')
+// A file that fails part way records nothing (its record is in the same transaction).
+// (an error_events table of the wrong shape makes 041 stop part way)
+await db.query(`create table public.error_events (x int)`)
+const r041 = await runApply(mig('041_error_events.sql'))
+const rec041 = await db.query(`select 1 from schema_migrations where version = '041'`)
+ok(r041.code !== 0 && rec041.rowCount === 0, 'a file that fails is not recorded', `(exit ${r041.code})`)
 await db.end()
 
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nAll migration checks passed.')

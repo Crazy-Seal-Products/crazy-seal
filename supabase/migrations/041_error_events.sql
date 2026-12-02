@@ -96,4 +96,14 @@ REVOKE ALL ON FUNCTION public.error_events_prune() FROM PUBLIC, anon, authentica
 GRANT EXECUTE ON FUNCTION public.error_event_record(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.error_events_prune() TO service_role;
 
+-- Into the record of applied migrations (045), when it is there: in this file's own transaction.
+DO $$
+BEGIN
+  IF to_regclass('public.schema_migrations') IS NOT NULL THEN
+    INSERT INTO public.schema_migrations (version, name, applied_at, applied_by)
+    VALUES ('041', '041_error_events', NOW(), 'self')
+    ON CONFLICT (version) DO NOTHING;
+  END IF;
+END $$;
+
 COMMIT;

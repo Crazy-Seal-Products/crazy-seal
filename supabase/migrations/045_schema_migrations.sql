@@ -19,8 +19,12 @@
 --   - 001 to 037 are recorded as the baseline. Both reviews confirmed from
 --     the live schema that they are all applied (029 and 037 were checked by
 --     name), and README.md records 027, 031 to 033, 035 and 036.
---   - 038 to 044 are recorded only when what they create is present, so this
---     file gives the right answer whichever order it is applied in.
+--   - 038 to 044, and 046 to 048, are recorded only when what they create is
+--     present, so this file gives the right answer whichever order it is
+--     applied in.
+-- Apply this file FIRST of the new batch: every later file (038 to 048)
+-- then records itself in its own transaction, so a run that stops part way
+-- leaves an accurate record.
 -- If you apply this to a database that is NOT the production database or a
 -- copy of it, the baseline rows will be wrong for it: delete them.
 --
@@ -90,7 +94,7 @@ SELECT v.version, v.name, NULL, 'baseline', 'Applied before the ledger existed (
   ) AS v(version, name)
 ON CONFLICT (version) DO NOTHING;
 
--- ─── 038 to 044: recorded when what they create is there ───
+-- ─── 038 to 044 and 046 to 048: recorded when what they create is there ───
 
 INSERT INTO public.schema_migrations (version, name, applied_at, applied_by, note)
 SELECT v.version, v.name, NOW(), 'recorded by 045', 'Found already applied when the ledger was created.'
@@ -102,7 +106,10 @@ SELECT v.version, v.name, NOW(), 'recorded by 045', 'Found already applied when 
     -- 042 changes rows and grants, not structure: the public key can no longer read redirect notes.
     ('042', '042_tracking_privacy', NOT has_column_privilege('anon', 'public.managed_redirects', 'notes', 'SELECT')),
     ('043', '043_quote_rules', EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'pricing_settings' AND column_name = 'rep_max_discount_pct')),
-    ('044', '044_roof_transactions', EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'roof_inspections' AND column_name = 'request_id'))
+    ('044', '044_roof_transactions', EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'roof_inspections' AND column_name = 'request_id')),
+    ('046', '046_scheduled_jobs', to_regclass('public.scheduled_jobs') IS NOT NULL),
+    ('047', '047_credential_fencing', EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'pro_users' AND column_name = 'credential_version')),
+    ('048', '048_audited_changes', to_regprocedure('public.pricing_change(text, text, jsonb, jsonb, jsonb)') IS NOT NULL)
   ) AS v(version, name, present)
  WHERE v.present
 ON CONFLICT (version) DO NOTHING;
