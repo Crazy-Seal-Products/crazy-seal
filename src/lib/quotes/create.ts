@@ -4,7 +4,7 @@ import { loadPricing, type PricingContext } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, HANDOFF_LABEL, usd, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
-import { discardDraft, NO_DRAFT } from './checkout'
+import { NO_DRAFT, retireDraft } from './checkout'
 import { addQuoteEvent } from './events'
 import { toQuote } from './data'
 import { newQuoteToken } from './token'
@@ -186,8 +186,9 @@ async function contractorFor(q: Pick<QuoteRow, 'contractor_id'>): Promise<QuoteC
  * contractor's order count as of now) and settings: revision + 1, priced_at
  * now, and a new live offer of offer_hours. Keeps any staff override, or with
  * `opts.override` sets it (null removes it). A quote at checkout goes back to
- * open, and its draft order (for the old revision) is closed: its columns
- * cleared in the same update and the draft deleted in Shopify.
+ * open, and its draft order (for the old revision) is closed first: deleted
+ * in Shopify, and only then cleared from the quote. If Shopify can't delete
+ * it, nothing changes.
  *
  * The override and the prices worked out from it are written in one update
  * that only lands if the quote is still at the revision that was read, so two
@@ -196,6 +197,9 @@ async function contractorFor(q: Pick<QuoteRow, 'contractor_id'>): Promise<QuoteC
  */
 export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reason?: string; override?: QuoteRow['price_override'] }): Promise<QuoteRow> {
   if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}; it can’t be repriced.`)
+  // Its open invoice is deleted in Shopify first; if that can't be done, nothing changes (the
+  // route answers with its usual "try again").
+  if (!(await retireDraft(quote, { actor: opts.actor, reason: `repriced as revision ${quote.revision + 1}` }))) throw new Error(`reprice ${quote.number}: its Shopify draft couldn't be closed`)
   const contractor = await contractorFor(quote)
   const { ctx, orderCount } = await pricingFor(contractor)
   const now = Date.now()
@@ -205,7 +209,7 @@ export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reaso
 
   const expires = offerExpiresAt(now, ctx.settings.offer_hours)
   const revision = quote.revision + 1
-  let update = createAdminClient()
+  const update = createAdminClient()
     .from('quotes')
     .update({
       ...priced(r),
@@ -220,13 +224,12 @@ export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reaso
     .eq('id', quote.id)
     .eq('revision', quote.revision)
     .in('status', ['open', 'checkout'])
-  // Only the draft read here is closed below; one made since then means the quote changed.
-  update = quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
+    // The draft is gone (above); one made since then means the quote changed.
+    .is('shopify_draft_order_id', null)
   const { data, error } = await update.select('*').maybeSingle()
   if (error) throw new QuoteError(error.message)
   if (!data) throw new QuoteError('This quote changed while you were working. Reload and try again.')
   const next = toQuote(data as Record<string, unknown>)
-  await discardDraft(quote, { actor: opts.actor, reason: `repriced as revision ${revision}` })
   const change = next.total === quote.total ? 'unchanged' : `${usd(quote.total)} → ${usd(next.total)}`
   await addQuoteEvent(
     next.id,
@@ -272,19 +275,21 @@ export async function updateBuyerInfo(
     !sameShipTo(shipTo, quote.ship_to) ||
     ('name' in patch && patch.name !== quote.name) ||
     ('company' in patch && patch.company !== quote.company)
-  // New details close the draft read here (it carries the old ones); one made since then means the quote changed.
-  const closeDraft = detailsChanged ? { ...NO_DRAFT, ...(quote.status === 'checkout' && quote.shopify_draft_order_id ? { status: 'open' } : {}) } : {}
+  // New details close the open invoice (it carries the old ones): deleted in Shopify first, and if
+  // that can't be done nothing changes (the route answers with its usual "try again").
+  if (detailsChanged && !(await retireDraft(quote, { actor, reason: 'the buyer’s details changed' }))) throw new Error(`details for ${quote.number}: its Shopify draft couldn't be closed`)
+  const closeDraft = detailsChanged ? NO_DRAFT : {}
   let update = createAdminClient()
     .from('quotes')
     .update({ ...patch, ...closeDraft })
     .eq('id', quote.id)
     .in('status', ['open', 'checkout'])
-  if (detailsChanged) update = quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
+  // The draft is gone (above); one made since then means the quote changed.
+  if (detailsChanged) update = update.is('shopify_draft_order_id', null)
   const { data, error } = await update.select('*').maybeSingle()
   if (error) throw new QuoteError(error.message)
   if (!data) throw new QuoteError('This quote changed while you were working. Reload and try again.')
   const next = toQuote(data as Record<string, unknown>)
-  if (detailsChanged) await discardDraft(quote, { actor, reason: 'the buyer’s details changed' })
   const filled = [phone !== quote.phone && phone ? 'phone' : null, !sameShipTo(shipTo, quote.ship_to) && shipTo ? 'ship-to address' : null].filter(Boolean)
   if (filled.length) await addQuoteEvent(next.id, 'note', `Added ${filled.join(' and ')}`, { actor })
   return next

@@ -25,13 +25,16 @@
 --    Shopify order arrives, trusted any order carrying cs_quote = <quote id>.
 --    It now:
 --      - ignores test orders and orders already cancelled when they arrive;
---      - closes the quote only for an order Shopify says is paid (PAID,
---        AUTHORIZED, or PARTIALLY_REFUNDED: it was paid), for the quote's
---        current revision (cs_quote_rev, added to new drafts), at the quote's
---        total (with or without sales tax on top). Any other order is not
---        linked: one line in the quote's history (order_unmatched) tells
---        staff why, and they can link it by hand. An order that arrives
---        unpaid is linked when Shopify later says it is paid;
+--      - closes the quote for an order Shopify says is paid (PAID,
+--        AUTHORIZED, or PARTIALLY_REFUNDED: it was paid), as it always did.
+--        An order that arrives unpaid is not linked: one line in the quote's
+--        history (order_unmatched) says so, and it is linked when Shopify
+--        later says it is paid;
+--      - when the paid order was for another revision (cs_quote_rev, added to
+--        new drafts) or its own lines come to a different amount than the
+--        quote's lines (Shopify's subtotal: before the shipping and tax it
+--        adds), the quote is still closed, and its history says so for staff
+--        to check;
 --      - when an order already linked to a quote is cancelled later, adds a
 --        line to the quote's history. It doesn't reopen the quote by itself.
 --    The trigger now also runs when an order's cancelled_at, test or
@@ -84,6 +87,9 @@ DECLARE
   other_quote TEXT;
   note TEXT := '';
   reason TEXT;
+  q_lines_json JSONB;
+  q_lines NUMERIC;
+  order_lines NUMERIC;
 BEGIN
   IF NEW.deleted_at IS NOT NULL OR jsonb_typeof(NEW.custom_attributes) IS DISTINCT FROM 'array' THEN
     RETURN NEW;
@@ -103,9 +109,10 @@ BEGIN
       RETURN NEW;
     END IF;
 
-    SELECT id, project_id, shopify_order_id, revision, total, shipping_total, number
-      INTO q_id, q_project, q_order, q_revision, q_total, q_shipping, q_number
-      FROM quotes WHERE id = quote_ref::UUID;
+    SELECT id, project_id, shopify_order_id, revision, total, shipping_total, number, lines
+      INTO q_id, q_project, q_order, q_revision, q_total, q_shipping, q_number, q_lines_json
+      FROM quotes WHERE id = quote_ref::UUID
+      FOR UPDATE;  -- read and closed as one step: a reprice can't slip in between
     IF q_id IS NULL THEN
       RETURN NEW;
     END IF;
@@ -147,11 +154,25 @@ BEGIN
       RETURN NEW;
     END IF;
 
-    -- Whether it was paid, which revision's invoice it paid, and for how much. Only a paid order
-    -- for the quote as it stands closes it; anything else is left for staff, with the reason.
+    -- Not paid yet: left for staff, with the reason, until Shopify says it is (the trigger runs
+    -- again then).
     IF upper(COALESCE(NEW.financial_status, '')) NOT IN ('PAID', 'AUTHORIZED', 'PARTIALLY_REFUNDED') THEN
-      note := note || ' Shopify shows it as ' || COALESCE(lower(replace(NEW.financial_status, '_', ' ')), 'not paid') || ', not paid.';
+      reason := md5('unpaid:' || COALESCE(NEW.financial_status, ''));
+      IF NOT EXISTS (
+        SELECT 1 FROM quote_events
+         WHERE quote_id = q_id AND kind = 'order_unmatched' AND data->>'shopify_order_id' = NEW.shopify_id AND data->>'reason' = reason
+      ) THEN
+        INSERT INTO quote_events (quote_id, kind, actor, summary, data)
+        VALUES (q_id, 'order_unmatched', 'Shopify',
+                'Order ' || COALESCE(NEW.name, '') || ' names this quote, but Shopify shows it as ' || COALESCE(lower(replace(NEW.financial_status, '_', ' ')), 'not paid')
+                  || ', so the quote is not marked ordered yet. It will be once Shopify shows it paid; or link it by hand.',
+                jsonb_build_object('shopify_order_id', NEW.shopify_id, 'name', NEW.name, 'total', NEW.total_price, 'financial_status', NEW.financial_status, 'reason', reason));
+      END IF;
+      RETURN NEW;
     END IF;
+
+    -- Paid. Which revision's invoice it paid, and whether its lines come to the quote's: a
+    -- difference is written in the quote's history for staff, and doesn't stop the close.
     SELECT a->>'value' INTO paid_rev
       FROM jsonb_array_elements(NEW.custom_attributes) a
       WHERE jsonb_typeof(a) = 'object' AND a->>'key' = 'cs_quote_rev'
@@ -159,27 +180,14 @@ BEGIN
     IF paid_rev ~ '^[0-9]{1,9}$' AND paid_rev::INTEGER <> q_revision THEN
       note := note || ' It paid the invoice for revision ' || paid_rev || '; the quote is now revision ' || q_revision || '.';
     END IF;
-    -- The same total, or the same total plus sales tax (charged by Shopify on top of the quote).
-    IF NEW.total_price IS NOT NULL AND q_total IS NOT NULL
-       AND abs(NEW.total_price - q_total) > 0.01
-       AND abs(NEW.total_price - COALESCE(NEW.total_tax, 0) - q_total) > 0.01 THEN
-      note := note || ' The order total (' || to_char(NEW.total_price, 'FM$999,999,990.00') || ') differs from the quote (' || to_char(q_total, 'FM$999,999,990.00') || ').';
-    END IF;
-
-    IF note <> '' THEN
-      -- Once per order and reason, however often Shopify sends the order again.
-      reason := md5(note);
-      IF NOT EXISTS (
-        SELECT 1 FROM quote_events
-         WHERE quote_id = q_id AND kind = 'order_unmatched' AND data->>'shopify_order_id' = NEW.shopify_id AND data->>'reason' = reason
-      ) THEN
-        INSERT INTO quote_events (quote_id, kind, actor, summary, data)
-        VALUES (q_id, 'order_unmatched', 'Shopify',
-                'Order ' || COALESCE(NEW.name, '') || ' names this quote but was not linked to it.' || note || ' Check it, and link it by hand if it is the order for this quote.',
-                jsonb_build_object('shopify_order_id', NEW.shopify_id, 'name', NEW.name, 'total', NEW.total_price, 'financial_status', NEW.financial_status,
-                                   'paid_revision', paid_rev, 'quote_revision', q_revision, 'quote_total', q_total, 'reason', reason));
-      END IF;
-      RETURN NEW;
+    -- The quote's own lines, and the order's (Shopify's subtotal: after discounts, before the
+    -- shipping and tax it adds; worked out from the total when the copy doesn't have it).
+    SELECT COALESCE(sum(CASE WHEN jsonb_typeof(l->'line_total') = 'number' THEN (l->>'line_total')::NUMERIC END), 0)
+      INTO q_lines
+      FROM jsonb_array_elements(CASE WHEN jsonb_typeof(q_lines_json) = 'array' THEN q_lines_json ELSE '[]'::jsonb END) l;
+    order_lines := COALESCE(NEW.subtotal_price, NEW.total_price - COALESCE(NEW.total_tax, 0) - COALESCE(NEW.total_shipping, 0));
+    IF order_lines IS NOT NULL AND q_lines > 0 AND abs(order_lines - q_lines) > 0.01 THEN
+      note := note || ' Its items came to ' || to_char(order_lines, 'FM$999,999,990.00') || ', which differs from the quote''s (' || to_char(q_lines, 'FM$999,999,990.00') || ').';
     END IF;
 
     UPDATE quotes
@@ -195,9 +203,9 @@ BEGIN
 
     INSERT INTO quote_events (quote_id, kind, actor, summary, data)
     VALUES (q_id, 'ordered', 'Shopify',
-            'Ordered as ' || COALESCE(NEW.name, 'a Shopify order'),
-            jsonb_build_object('shopify_order_id', NEW.shopify_id, 'name', NEW.name, 'total', NEW.total_price,
-                               'paid_revision', paid_rev, 'quote_revision', q_revision, 'quote_total', q_total));
+            'Ordered as ' || COALESCE(NEW.name, 'a Shopify order') || CASE WHEN note <> '' THEN '.' || note || ' Check the amount.' ELSE '' END,
+            jsonb_build_object('shopify_order_id', NEW.shopify_id, 'name', NEW.name, 'total', NEW.total_price, 'items', order_lines,
+                               'paid_revision', paid_rev, 'quote_revision', q_revision, 'quote_items', q_lines, 'mismatch', note <> ''));
 
     IF q_project IS NOT NULL THEN
       INSERT INTO contractor_project_orders (project_id, shopify_order_id, linked_by)

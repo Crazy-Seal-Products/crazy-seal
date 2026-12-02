@@ -145,6 +145,30 @@ export async function discardDraft(
   }
 }
 
+/**
+ * Lets go of the quote's Shopify draft safely: deletes it in Shopify first,
+ * and only once Shopify confirms it is gone clears the quote's draft columns
+ * (a quote at checkout goes back to open). True when the quote no longer has
+ * a draft. False when Shopify couldn't delete it (the quote keeps it, so the
+ * change can be tried again and the old invoice isn't left payable with
+ * nothing pointing at it) or it has already been paid (its order closes the
+ * quote): the caller then changes nothing.
+ */
+export async function retireDraft(quote: QuoteRow, opts: { actor: string; reason: string }): Promise<boolean> {
+  const draftId = quote.shopify_draft_order_id
+  if (!draftId) return true
+  const outcome = await discardDraft(quote, opts)
+  if (outcome === 'failed' || outcome === 'paid') return false
+  const { error } = await createAdminClient()
+    .from('quotes')
+    .update({ ...NO_DRAFT, ...(quote.status === 'checkout' ? { status: 'open' } : {}), updated_at: new Date().toISOString() })
+    .eq('id', quote.id)
+    .eq('shopify_draft_order_id', draftId)
+    .in('status', ['open', 'checkout'])
+  if (error) throw new Error(`quotes: ${error.message}`)
+  return true
+}
+
 const money = (n: number) => ({ amount: n.toFixed(2), currencyCode: 'USD' })
 
 function draftInput(q: QuoteRow): Record<string, unknown> {

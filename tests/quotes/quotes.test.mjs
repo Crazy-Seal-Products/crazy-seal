@@ -18,7 +18,7 @@ const { POST: specialist } = await import('@/app/api/quotes/[token]/specialist/r
 const { POST: checkout } = await import('@/app/api/quotes/[token]/checkout/route')
 const { requestHandoff } = await import('@/lib/quotes/handoff')
 const { runQuoteFollowups } = await import('@/lib/quotes/followups')
-const { overrideQuotePrice, linkQuoteOrder } = await import('@/lib/quotes/admin-actions')
+const { overrideQuotePrice, linkQuoteOrder, cancelQuote } = await import('@/lib/quotes/admin-actions')
 const { saveContractorAccount } = await import('@/lib/portal/admin/contractor-portal-actions')
 const { normalizeSettings, DEFAULT_SETTINGS } = await import('@/lib/pricing/settings')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
@@ -462,4 +462,48 @@ test('linking an order by hand: not a test or cancelled order, and not while the
   assert.equal(db.tables.contractor_projects[0].stage, 'ordered', 'its project too')
   assert.equal(db.tables.contractor_project_orders.length, 1)
   assert.ok(db.tables.quote_events.some((e) => e.kind === 'ordered' && /Linked by hand to #1009/.test(e.summary)))
+})
+
+// ── Final check, R3: a quote lets go of its Shopify draft only once Shopify has deleted it ─────
+
+test('repricing, a buyer\'s new details and cancelling keep the draft when Shopify can\'t delete it, and nothing changes (final check)', async () => {
+  let shop = draftDeleter({ deleteFails: true })
+  const db = world({ quotes: [atCheckout({ expires_at: hours(-2) })], shopify: (u, i) => shop.fetch(u, i) })
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    // The buyer refreshes expired prices.
+    const r = await withToken(refresh)
+    assert.equal(r.status, 500)
+    assert.equal((await r.json()).error, 'Couldn’t refresh prices. Try again.', 'main\'s message for this route')
+    // The buyer adds a phone number (the draft carries the old details).
+    db.tables.quotes[0].expires_at = hours(24)
+    const i = await withToken(info, { phone: '205-555-0101' })
+    assert.equal(i.status, 500)
+    assert.equal((await i.json()).error, 'Couldn’t save that. Try again.', 'main\'s message for this route')
+    // Staff cancel it.
+    signIn('admin')
+    const c = await cancelQuote(QUOTE, 'Customer went elsewhere')
+    assert.equal(c.ok, false)
+  } finally {
+    console.error = quiet
+  }
+  const q = db.tables.quotes[0]
+  assert.deepEqual([q.status, q.shopify_draft_order_id, q.revision, q.phone], ['checkout', 'gid://shopify/DraftOrder/7', 2, '555-0199'], 'the quote still knows its draft, and nothing else changed')
+
+  // Shopify is back: the same changes go through, and the draft is gone from Shopify first.
+  shop = draftDeleter()
+  const ok = await withToken(info, { phone: '205-555-0101' })
+  assert.equal(ok.status, 200)
+  assert.deepEqual(shop.calls, ['status', 'delete'])
+  assert.deepEqual([db.tables.quotes[0].status, db.tables.quotes[0].shopify_draft_order_id, db.tables.quotes[0].phone], ['open', null, '205-555-0101'])
+})
+
+test('cancelling a quote at checkout deletes its draft in Shopify before the quote lets go of it (final check)', async () => {
+  const shop = draftDeleter()
+  const db = world({ quotes: [atCheckout()], shopify: shop.fetch })
+  signIn('admin')
+  assert.equal((await cancelQuote(QUOTE, 'Customer went elsewhere')).ok, true)
+  assert.deepEqual(shop.calls, ['status', 'delete'])
+  assert.deepEqual([db.tables.quotes[0].status, db.tables.quotes[0].shopify_draft_order_id], ['cancelled', null])
 })

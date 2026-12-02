@@ -7,7 +7,7 @@ import { requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { usd } from '@/lib/pricing/types'
-import { createCheckout, discardDraft, NO_DRAFT } from './checkout'
+import { createCheckout, discardDraft, NO_DRAFT, retireDraft } from './checkout'
 import { QuoteError, repriceQuote } from './create'
 import { getQuote } from './data'
 import { emailQuoteToBuyer } from './emails'
@@ -132,19 +132,22 @@ async function close(id: string, status: 'lost' | 'cancelled', reason: string): 
   if (!isActive(f.quote)) return { ok: false, error: `This quote is already ${f.quote.status}.` }
   const why = reason.trim().slice(0, 500)
   if (status === 'lost' && !why) return { ok: false, error: 'Say why it was lost.' }
-  // Its checkout closes with it: the draft read here is cleared in the same update and deleted
-  // in Shopify, so the invoice link can't be paid; one made since then means the quote changed.
-  let update = createAdminClient()
+  // Its checkout closes first: the draft is deleted in Shopify, so the invoice link can't be paid,
+  // and only then let go of. If Shopify can't delete it, nothing changes.
+  if (!(await retireDraft(f.quote, { actor: actorOf(f.admin), reason: status === 'lost' ? 'marked lost' : 'cancelled' }))) {
+    return { ok: false, error: 'Its Shopify invoice couldn’t be closed, so nothing was changed. Try again in a minute.' }
+  }
+  const { data, error } = await createAdminClient()
     .from('quotes')
     .update({ status, lost_reason: status === 'lost' ? why : f.quote.lost_reason, ...NO_DRAFT, updated_at: new Date().toISOString() })
     .eq('id', id)
     .in('status', ['open', 'checkout'])
-  update = f.quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', f.quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
-  const { data, error } = await update.select('id')
+    // The draft is gone (above); one made since then means the quote changed.
+    .is('shopify_draft_order_id', null)
+    .select('id')
   if (error) return { ok: false, error: error.message }
   if (!data?.length) return { ok: false, error: 'This quote changed. Reload and try again.' }
   await addQuoteEvent(id, status, status === 'lost' ? `Marked lost: ${why}` : `Cancelled${why ? `: ${why}` : ''}`, { actor: actorOf(f.admin) })
-  await discardDraft(f.quote, { actor: actorOf(f.admin), reason: status === 'lost' ? 'marked lost' : 'cancelled' })
   return done(id, status === 'lost' ? 'Marked lost' : 'Cancelled')
 }
 
