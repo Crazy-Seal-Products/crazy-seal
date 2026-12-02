@@ -59,6 +59,18 @@ export function fakeFunctions() {
       sessions.push(...keep)
       return user.credential_version
     },
+    // 048_audited_changes.sql: only the patched columns, only while the row still has `expected`,
+    // and the change-log line in the same step (a log line the table refuses undoes the change).
+    pricing_change: ({ p_table, p_id, p_patch, p_expected = {}, p_log }, db) => {
+      if (!['contractors', 'pricing_settings'].includes(p_table)) throw new Error(`pricing_change: ${p_table} is not a logged table`)
+      const row = db.rows(p_table).find((r) => String(r.id) === String(p_id))
+      if (!row) return false
+      for (const [k, v] of Object.entries(p_expected ?? {})) if ((row[k] ?? null) !== (v ?? null)) return false
+      if (!['settings', 'cost', 'tier', 'contractor'].includes(p_log.subject)) throw Object.assign(new Error('pricing_log_subject_check'), { code: '23514' })
+      Object.assign(row, structuredClone(p_patch))
+      db.rows('pricing_log').push({ id: db.rows('pricing_log').length + 1, at: new Date().toISOString(), ...structuredClone(p_log) })
+      return true
+    },
     // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller) a minimum
     // time since the last success, or since a failed attempt.
     scheduled_job_begin: ({ p_job, p_min_interval_seconds = 0, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {

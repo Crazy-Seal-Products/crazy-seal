@@ -1,5 +1,6 @@
 'use server'
 
+import { savePricingChange } from './audited'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActionResult } from '@/components/portal/admin/controls'
@@ -137,13 +138,16 @@ export async function savePricingSettings(_prev: ActionResult | null, form: Form
   const changes = diff(before as unknown as Record<string, unknown>, next)
   if (!Object.keys(changes).length) return { ok: true, message: 'No changes' }
 
-  const { error } = await createAdminClient()
-    .from('pricing_settings')
-    .update({ ...next, updated_by: admin.email, updated_at: new Date().toISOString() })
-    .eq('id', true)
-  if (error) return { ok: false, error: missingColumn(error) ? NEEDS_036 : error.message }
-
-  await logPricing(admin, 'settings', null, `Changed ${Object.keys(changes).map((k) => SETTING_LABEL[k] ?? k).join(', ')}`, changes)
+  // Only the settings this save changes (so it doesn't put back one someone else changed meanwhile),
+  // and the change-log line in the same step (lib/pricing/audited).
+  const patch: Record<string, unknown> = Object.fromEntries(Object.keys(changes).map((k) => [k, next[k]]))
+  const saved = await savePricingChange({
+    table: 'pricing_settings',
+    id: true,
+    patch: { ...patch, updated_by: admin.email, updated_at: new Date().toISOString() },
+    log: { actor_email: admin.email, actor_name: admin.name, subject: 'settings', subject_id: null, summary: `Changed ${Object.keys(changes).map((k) => SETTING_LABEL[k] ?? k).join(', ')}`, changes },
+  })
+  if (saved !== 'saved') return { ok: false, error: 'Could not save the settings. Try again.' }
   revalidatePath(PATH)
   revalidatePath('/quote')
   revalidatePath('/portal/catalog')

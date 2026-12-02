@@ -8,6 +8,7 @@ import { inviteMember, requestSiteOrigin, resendInvite } from '@/lib/contractor/
 import { changeMemberRole, findMember, memberLabel, removeMember, setMemberAccess } from '@/lib/contractor/members'
 import { isContractorRole, ROLE_INFO } from '@/lib/contractor/roles'
 import type { TeamMember } from '@/lib/contractor/types'
+import { savePricingChange } from '@/lib/pricing/audited'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { requirePortalAdmin, type PortalAdmin } from './auth'
 
@@ -161,17 +162,6 @@ export interface AccountInput {
   paymentTerms: string
 }
 
-/** A line in pricing_log (Admin → Pricing → Change log) for a change to a contractor's account terms. */
-async function logAccountChange(admin: PortalAdmin, contractorId: string, summary: string, changes: Record<string, [unknown, unknown]>) {
-  const row = { actor_email: admin.email, actor_name: admin.name, subject_id: contractorId, summary: summary.slice(0, 500), changes }
-  const db = createAdminClient()
-  let { error } = await db.from('pricing_log').insert({ ...row, subject: 'contractor' })
-  // Before 043_quote_rules.sql the log only takes its three original subjects: file it under
-  // 'tier' rather than lose the line.
-  if (error?.code === '23514') ({ error } = await db.from('pricing_log').insert({ ...row, subject: 'tier' }))
-  if (error) console.error('[pricing_log] contractor account change not logged', error.message)
-}
-
 /**
  * The contractor's account terms: their pricing tier (an active contractor
  * tier), the Crazy Seal sales rep who owns the account, and whether they pay
@@ -222,16 +212,6 @@ export async function saveContractorAccount(contractorId: string, input: Account
     if (!rep) return { ok: false, error: 'That sales rep isn’t active. Refresh the page.' }
   }
 
-  const { error } = await db
-    .from('contractors')
-    // Not updated_at: the details editor on the same page resets when that changes.
-    .update({ pricing_tier_id: tierId, rep_id: repId, payment_terms: terms })
-    .eq('id', contractorId)
-  if (error) {
-    console.error('[contractor-portal] account', error.message)
-    return { ok: false, error: 'Could not save. Try again.' }
-  }
-
   // Names for the log line, so it reads without looking ids up.
   const ids = (key: string) => changes[key]?.filter((v): v is string => typeof v === 'string') ?? []
   const [tiers, reps] = await Promise.all([
@@ -245,7 +225,22 @@ export async function saveContractorAccount(contractorId: string, input: Account
     'rep_id' in changes && `sales rep ${nameOf(reps, before.rep_id)} → ${nameOf(reps, repId)}`,
   ].filter(Boolean)
   const who = before.company?.trim() || [before.first_name, before.last_name].filter(Boolean).join(' ') || 'a contractor'
-  await logAccountChange(admin, contractorId, `${who}: ${parts.join('; ')}`, changes)
+
+  // Only what this save changes, only if nobody changed it since it was read, and logged in the
+  // same step (lib/pricing/audited). Not updated_at: the details editor on the same page resets
+  // when that changes.
+  const now: Record<string, unknown> = { pricing_tier_id: tierId, rep_id: repId, payment_terms: terms }
+  const was: Record<string, unknown> = { pricing_tier_id: before.pricing_tier_id, rep_id: before.rep_id, payment_terms: before.payment_terms }
+  const keys = Object.keys(changes)
+  const saved = await savePricingChange({
+    table: 'contractors',
+    id: contractorId,
+    patch: Object.fromEntries(keys.map((k) => [k, now[k]])),
+    expected: Object.fromEntries(keys.map((k) => [k, was[k]])),
+    log: { actor_email: admin.email, actor_name: admin.name, subject: 'contractor', subject_id: contractorId, summary: `${who}: ${parts.join('; ')}`, changes },
+  })
+  if (saved === 'conflict') return { ok: false, error: 'Someone else changed this contractor’s account just now. Refresh the page to see it, then make your change again.' }
+  if (saved === 'error') return { ok: false, error: 'Could not save. Try again.' }
   revalidatePath('/portal/admin/pricing')
   refresh(contractorId)
   return { ok: true, message: 'Saved' }

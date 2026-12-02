@@ -84,7 +84,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -280,6 +280,37 @@ ok(pro.v === 0 && v1 === 1 && fenced.v === 1 && fenced.h === 'new-hash-xxxxxxxxx
 let noAccount = 'ok'
 try { await one(`select pro_set_password(gen_random_uuid(), 'new-hash-xxxxxxxxxxxxxxxxxxxx') v`) } catch (e) { noAccount = e.message }
 ok(/no such account/.test(noAccount), 'and refuses an account that does not exist')
+// Pricing changes with their log line (048), from two sessions at once.
+await db.query(`delete from pricing_log`)
+const ct = (await one(`insert into contractors (slug, segment, company, payment_terms) values ('audit-test', 'rv', 'Audit Test', 'card') returning id`)).id
+const log = (summary, subject = 'contractor') => JSON.stringify({ actor_email: 'a@crazyseal.com', actor_name: 'A', subject, subject_id: ct, summary, changes: { x: [1, 2] } })
+const s1 = conn('cs_migrations_upgrade'), s2 = conn('cs_migrations_upgrade')
+await s1.connect(); await s2.connect()
+// Session 1 (an Admin) changes the terms inside an open transaction; session 2 (a rep-only save that
+// read the old row) changes the company name meanwhile and has to wait for it, then must not
+// put the terms back.
+await s1.query('begin')
+await s1.query(`select pricing_change('contractors', $1, '{"payment_terms":"terms"}', '{"payment_terms":"card"}', $2)`, [ct, log('terms')])
+const waiting = s2.query(`select pricing_change('contractors', $1, '{"company":"Audit Test LLC"}', '{"company":"Audit Test"}', $2) r`, [ct, log('name')])
+await new Promise((r) => setTimeout(r, 200))
+await s1.query('commit')
+const second = (await waiting).rows[0].r
+const both = await one(`select payment_terms, company from contractors where id = $1`, [ct])
+ok(second === true && both.payment_terms === 'terms' && both.company === 'Audit Test LLC', 'two changes to different fields at once: both stand, neither puts the other back', JSON.stringify(both))
+const stale = (await s2.query(`select pricing_change('contractors', $1, '{"payment_terms":"card"}', '{"payment_terms":"card"}', $2) r`, [ct, log('stale')])).rows[0].r
+ok(stale === false && (await one(`select payment_terms from contractors where id = $1`, [ct])).payment_terms === 'terms', 'a change from a stale page writes nothing')
+await s1.end(); await s2.end()
+const logged = (await one(`select count(*)::int n from pricing_log where subject_id = $1`, [ct])).n
+ok(logged === 2, 'one log line per change that was saved', `(${logged})`)
+let refused = 'ok'
+try { await one(`select pricing_change('contractors', $1, '{"payment_terms":"card"}', '{}', $2) r`, [ct, log('bad', 'not-a-subject')]) } catch (e) { refused = e.message }
+ok(/check/i.test(refused) && (await one(`select payment_terms from contractors where id = $1`, [ct])).payment_terms === 'terms', 'when the log refuses the line, the change is not saved either')
+let notLogged = 'ok'
+try { await one(`select pricing_change('quotes', $1, '{"status":"open"}', '{}', $2) r`, [ct, log('x')]) } catch (e) { notLogged = e.message }
+ok(/not a logged table/.test(notLogged), 'only the two logged tables can be changed this way')
+const settingsSaved = (await one(`select pricing_change('pricing_settings', 'true', '{"offer_hours":48}', '{}', $1) r`, [log('settings', 'settings')])).r
+ok(settingsSaved === true && (await one(`select offer_hours from pricing_settings`)).offer_hours === 48, 'a settings change is saved with its line')
+
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
 ok(staffCol.n === 1, 'staff has sessions_valid_from')
 await db.end()

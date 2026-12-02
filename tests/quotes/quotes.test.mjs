@@ -287,3 +287,58 @@ test('a quote whose offer has ended, or that is waiting on a specialist, does no
     assert.equal(db.tables.quotes[0].shopify_draft_order_id, null)
   }
 })
+
+test('a rep-only save at the same time as an Admin\'s terms change keeps the Admin\'s terms (R12)', async () => {
+  const db = world({ settings: { account_terms_admin_only: true } })
+  signIn('staff')
+  // The Admin's change lands after the Staff save has read the contractor, before it writes.
+  let first = true
+  db.hooks.after.push(({ table, op }) => {
+    if (table === 'contractors' && op === 'select' && first) {
+      first = false
+      Object.assign(db.tables.contractors[0], { payment_terms: 'terms', pricing_tier_id: TIER })
+    }
+  })
+  const res = await saveContractorAccount(CONTRACTOR, { pricingTierId: '', repId: REP, paymentTerms: 'card' })
+  assert.equal(res.ok, true, 'the rep change is saved')
+  assert.equal(db.tables.contractors[0].rep_id, REP)
+  assert.equal(db.tables.contractors[0].payment_terms, 'terms', 'the Admin\'s terms are not put back to card')
+  assert.equal(db.tables.contractors[0].pricing_tier_id, TIER)
+  assert.deepEqual(Object.keys(db.tables.pricing_log.at(-1).changes), ['rep_id'], 'the log line is about the rep only, and so was the write')
+})
+
+test('two saves of the same field from stale pages: the second is told to refresh, not applied over the first (R12)', async () => {
+  const db = world()
+  signIn('admin')
+  let first = true
+  db.hooks.after.push(({ table, op }) => {
+    if (table === 'contractors' && op === 'select' && first) {
+      first = false
+      Object.assign(db.tables.contractors[0], { payment_terms: 'terms' })
+    }
+  })
+  const res = await saveContractorAccount(CONTRACTOR, { pricingTierId: '', repId: '', paymentTerms: 'terms' })
+  // It read card, wanted terms; meanwhile terms was set: nothing to overwrite, but it can't tell, so it says so.
+  assert.equal(res.ok, false)
+  assert.match(res.error, /Refresh the page/)
+  assert.equal(db.tables.pricing_log.length, 0)
+})
+
+test('a change is saved only together with its change-log line (R12)', async () => {
+  const db = world()
+  signIn('admin')
+  // The log refuses the line (as the table's check would before migration 043 for 'contractor',
+  // here for every subject): nothing is saved.
+  db.functions.pricing_change = ((real) => (args, d) => real({ ...args, p_log: { ...args.p_log, subject: 'nope' } }, d))(db.functions.pricing_change)
+  const quiet = console.error
+  console.error = () => {}
+  let res
+  try {
+    res = await saveContractorAccount(CONTRACTOR, { pricingTierId: TIER, repId: '', paymentTerms: 'card' })
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(res.ok, false)
+  assert.equal(db.tables.contractors[0].pricing_tier_id, null, 'no change without its log line')
+  assert.equal(db.tables.pricing_log.length, 0)
+})
