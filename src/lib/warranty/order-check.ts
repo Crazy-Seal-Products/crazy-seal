@@ -5,8 +5,9 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * Looks a warranty registration's order number up in the local copy of
  * Shopify orders (columns in supabase/migrations/040_warranty_order_check.sql).
  *
- * The result is recorded on the registration and shown to staff; it never
- * refuses a registration by itself. Many real customers buy through a dealer
+ * The result is recorded on the registration and shown to staff on its page
+ * in the admin; it never refuses a registration by itself, and nothing the
+ * customer sees or is emailed changes. Many real customers buy through a dealer
  * and have no Shopify order, and the copy doesn't reach back to every old
  * order, so "not found" means "check this one", not "fake".
  */
@@ -63,11 +64,16 @@ export async function checkWarrantyOrder(orderNumber: string, email: string): Pr
 }
 
 /**
- * True when certificates must not show as covered until staff approve the
- * registration. Off by default (today's behaviour: a certificate is issued as
- * soon as the form is sent). Set WARRANTY_CERTIFICATES_NEED_APPROVAL=1 to
- * turn it on.
+ * What the check recorded for a registration, for the admin. Null when it was
+ * registered before the check existed, or the columns aren't in the database
+ * yet (migration 040 not applied): the admin then simply doesn't show a line.
  */
-export function certificatesNeedApproval(): boolean {
-  return ['1', 'true', 'on', 'yes'].includes((process.env.WARRANTY_CERTIFICATES_NEED_APPROVAL ?? '').trim().toLowerCase())
+export async function recordedOrderCheck(registrationId: string): Promise<OrderCheck | null> {
+  const { data, error } = await createAdminClient()
+    .from('warranty_registrations')
+    .select('order_check')
+    .eq('id', registrationId)
+    .maybeSingle<{ order_check: string | null }>()
+  if (error || !data?.order_check) return null
+  return data.order_check in ORDER_CHECK_LABEL ? (data.order_check as OrderCheck) : null
 }

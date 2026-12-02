@@ -8,7 +8,7 @@ const { POST: register } = await import('@/app/api/warranty/register/route')
 const { POST: claim } = await import('@/app/api/warranty/claim/route')
 const { POST: transfer } = await import('@/app/api/warranty/transfer/route')
 const { deliverDue } = await import('@/lib/outbox')
-const { checkWarrantyOrder } = await import('@/lib/warranty/order-check')
+const { checkWarrantyOrder, recordedOrderCheck, ORDER_CHECK_LABEL } = await import('@/lib/warranty/order-check')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
 
 const TEAM = process.env.LEAD_NOTIFICATION_EMAIL || 'info@crazyseal.com'
@@ -50,8 +50,14 @@ test('a registration is saved with its order check, and the customer, installer 
   assert.equal(db.tables.outbox.length, 3)
   await runAfter()
   assert.deepEqual(mail().map((m) => m.to).sort(), [TEAM, 'chase@roofs.example.com', 'dana@example.com'].sort())
+  // The check is recorded for the admin; the staff email keeps exactly the rows it always had.
   const staff = mail().find((m) => m.to === TEAM)
-  assert.match(staff.html, /Found in Shopify, bought with this email/)
+  assert.ok(!/Order check|Shopify/.test(staff.html))
+  assert.deepEqual(
+    [...staff.html.matchAll(/white-space:nowrap;">([^<]+)<\/td>/g)].map((m) => m[1].replace(/&#39;/g, "'")),
+    ['Name', 'Email', 'Phone', 'Order Number', 'Project Type', 'RV Length', 'Install Type', "Installer's Name", "Installer's Email", 'Experience Rating', 'Experience Notes', 'Photo Display Consent', 'Certificate', 'Before Photos', 'After Photos'],
+  )
+  assert.equal(await recordedOrderCheck(row.id), 'matched')
 })
 
 test('order check: a different buyer, an unknown number, a test order and a cancelled order', async () => {
@@ -63,13 +69,21 @@ test('order check: a different buyer, an unknown number, a test order and a canc
   assert.equal((await checkWarrantyOrder('  #9001 ', 'DANA@example.com')).order_check, 'matched')
 })
 
-test('an unknown order number does not turn the customer away; staff are told to check it', async () => {
+test('an unknown order number does not turn the customer away; the admin shows it needs checking', async () => {
   const db = world()
   const res = await post(register, '/api/warranty/register/', registration({ order_number: 'HD-778812', install_type: 'diy', installer_email: '' }))
   assert.equal(res.status, 200)
   assert.equal(db.tables.warranty_registrations[0].order_check, 'not_found')
   await runAfter()
-  assert.match(mail().find((m) => m.to === TEAM).html, /Not found in Shopify orders/)
+  assert.equal(mail().filter((m) => m.to === 'dana@example.com').length, 1, 'the customer gets their certificate email as always')
+  // What the registration's page in the admin shows staff.
+  const recorded = await recordedOrderCheck(db.tables.warranty_registrations[0].id)
+  assert.equal(recorded, 'not_found')
+  assert.match(ORDER_CHECK_LABEL[recorded], /Check before approving/)
+  // A registration from before the check existed, or a database without the columns: no line.
+  db.tables.warranty_registrations.push({ id: 'older', order_check: null })
+  assert.equal(await recordedOrderCheck('older'), null)
+  assert.equal(await recordedOrderCheck('no-such-registration'), null)
 })
 
 test('before migration 040 is applied the registration is still saved', async () => {

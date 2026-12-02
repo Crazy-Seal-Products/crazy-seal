@@ -20,12 +20,10 @@
 --   order_shopify_id   the matching order, when there is one
 --
 -- Nothing is refused on this alone: plenty of real customers buy through a
--- dealer and have no Shopify order. Whether a certificate shows as covered
--- before staff approve it is a separate setting
--- (WARRANTY_CERTIFICATES_NEED_APPROVAL, off by default).
+-- dealer and have no Shopify order. It changes nothing a customer sees: the
+-- result is shown to staff on the registration's page in the admin.
 --
--- Add-only; existing rows keep NULL. No backfill: scripts/check-warranty-orders.mjs
--- can fill it in for old rows if staff want that. Safe to re-run.
+-- Add-only; existing rows keep NULL (no backfill). Safe to re-run.
 -- ============================================================================
 
 BEGIN;

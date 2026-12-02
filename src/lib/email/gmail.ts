@@ -139,7 +139,7 @@ function formatFieldRow(label: string, value: string | number | TrustedHtml | nu
   if (value == null || value === '') return ''
   const cell = typeof value === 'object' ? value.html : escapeHtml(value)
   if (!cell) return ''
-  return `<tr><td style="padding:6px 12px;font-weight:600;color:#555;vertical-align:top;white-space:nowrap;">${escapeHtml(label)}</td><td style="padding:6px 12px;white-space:pre-wrap;">${cell}</td></tr>`
+  return `<tr><td style="padding:6px 12px;font-weight:600;color:#555;vertical-align:top;white-space:nowrap;">${escapeHtml(label)}</td><td style="padding:6px 12px;">${cell}</td></tr>`
 }
 
 function wrapFieldsTable(rows: string): string {

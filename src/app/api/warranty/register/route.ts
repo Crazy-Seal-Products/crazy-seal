@@ -6,7 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { registrationJobs } from '@/lib/warranty/notify'
-import { checkWarrantyOrder, ORDER_CHECK_LABEL } from '@/lib/warranty/order-check'
+import { checkWarrantyOrder } from '@/lib/warranty/order-check'
 
 /**
  * The public 50-year warranty registration form.
@@ -137,7 +137,6 @@ export async function POST(request: NextRequest) {
     const emailFields = {
       Phone: phone,
       'Order Number': order_number,
-      'Order check': ORDER_CHECK_LABEL[orderCheck.order_check],
       'Project Type': project_type,
       'RV Length': rv_length ? `${rv_length} ft` : undefined,
       'Square Footage': square_footage,

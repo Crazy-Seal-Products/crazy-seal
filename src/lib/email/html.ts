@@ -56,7 +56,7 @@ export function ownUrl(url: unknown): string | null {
 /** An <a> for one of Crazy Seal's own URLs, or '' when the URL isn't one. */
 export function ownLink(url: unknown, label: string): string {
   const safe = ownUrl(url)
-  return safe ? `<a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>` : ''
+  return safe ? `<a href="${escapeHtml(safe)}" target="_blank">${escapeHtml(label)}</a>` : ''
 }
 
 const ADDRESS = /^[^\s@,;:<>()[\]\\"]+@[^\s@,;:<>()[\]\\"]+\.[^\s@,;:<>()[\]\\"]+$/
