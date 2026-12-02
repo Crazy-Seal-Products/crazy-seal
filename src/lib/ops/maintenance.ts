@@ -3,7 +3,9 @@ import { createAdminClient } from '@/lib/supabase/admin'
 /**
  * Daily housekeeping (called by /api/cron/maintenance/): removes rows that
  * have served their purpose and only take up space or hold stale secrets.
- * Each step is independent; one failing is logged and the rest still run.
+ * Each step is independent; one failing is logged and the rest still run. A
+ * step whose table or function isn't in the database yet (its migration
+ * hasn't been applied) is reported as that, not as a failure.
  *
  * - Rate-limit windows older than two days (rate_limits_prune).
  * - Delivered outbox rows older than 30 days (outbox_prune). They hold a copy
@@ -24,7 +26,8 @@ export async function runMaintenance(): Promise<Record<string, number | string>>
   const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString()
   const now = new Date().toISOString()
 
-  const step = async (name: string, work: () => Promise<number>) => {
+  // A step answers with how many rows it removed, or a "skipped: …" line when it had nothing to work on.
+  const step = async (name: string, work: () => Promise<number | string>) => {
     try {
       report[name] = await work()
     } catch (err) {
@@ -33,8 +36,11 @@ export async function runMaintenance(): Promise<Record<string, number | string>>
       report[name] = `failed: ${message.slice(0, 200)}`
     }
   }
-  const rpc = async (fn: string) => {
+  // PGRST202 / 42883: no such function. PGRST205 / 42P01: no such table.
+  const notThereYet = (error: { code?: string }) => ['PGRST202', '42883', 'PGRST205', '42P01'].includes(error.code ?? '')
+  const rpc = async (fn: string, migration: string) => {
     const { data, error } = await db.rpc(fn)
+    if (error && notThereYet(error)) return `skipped: migration ${migration} is not applied yet`
     if (error) throw new Error(error.message)
     return Number(data) || 0
   }
@@ -44,9 +50,9 @@ export async function runMaintenance(): Promise<Record<string, number | string>>
     return (data ?? []).length
   }
 
-  await step('rate_limits', () => rpc('rate_limits_prune'))
-  await step('outbox_sent', () => rpc('outbox_prune'))
-  await step('error_events', () => rpc('error_events_prune'))
+  await step('rate_limits', () => rpc('rate_limits_prune', '038'))
+  await step('outbox_sent', () => rpc('outbox_prune', '039'))
+  await step('error_events', () => rpc('error_events_prune', '041'))
   await step('pro_sessions', () => removeBefore('pro_sessions', now))
   await step('pro_magic_links', () => removeBefore('pro_magic_links', weekAgo))
   await step('staff_password_setups', () => removeBefore('staff_password_setups', weekAgo))

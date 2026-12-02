@@ -216,10 +216,13 @@ test('before the outbox migration is applied, the follow-up is still sent, direc
   db.hooks.before.push(({ table }) => {
     if (table === 'outbox') throw Object.assign(new Error('relation "public.outbox" does not exist'), { code: '42P01' })
   })
+  // ...and leads has no zoho_sync_error column yet (it comes with the same migration).
+  db.missingColumns.leads = ['zoho_sync_error']
   assert.equal((await send()).status, 200)
   assert.equal(db.tables.leads.length, 1)
   await runAfter()
   assert.equal(mail().length, 2)
   assert.equal(calls.zohoLeads.length, 1)
-  assert.equal(db.tables.leads[0].zoho_lead_id, 'zoho-1')
+  assert.equal(db.tables.leads[0].zoho_lead_id, 'zoho-1', 'the Zoho id is still written on the lead, as it was before this change')
+  assert.ok(db.tables.leads[0].zoho_synced_at)
 })

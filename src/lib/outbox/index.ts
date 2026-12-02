@@ -105,11 +105,27 @@ async function deliverEmail(message: EmailMessage): Promise<Delivered> {
   }
 }
 
-async function deliverZohoLead(payload: ZohoLeadJobPayload): Promise<Delivered> {
+/**
+ * Writes what happened in Zoho onto the lead. `zoho_sync_error` arrives with
+ * migration 039: until it is applied the rest is still written (the Zoho id,
+ * as before), instead of the whole update being refused over the one column.
+ */
+async function stampLead(leadId: string, values: { zoho_lead_id?: string; zoho_synced_at?: string; zoho_sync_error: string | null }): Promise<string | null> {
   const db = createAdminClient()
+  let { error } = await db.from('leads').update(values).eq('id', leadId)
+  if (error && (error.code === 'PGRST204' || error.code === '42703')) {
+    const rest: Record<string, unknown> = { ...values }
+    delete rest.zoho_sync_error
+    if (!Object.keys(rest).length) return null
+    ;({ error } = await db.from('leads').update(rest).eq('id', leadId))
+  }
+  return error ? error.message : null
+}
+
+async function deliverZohoLead(payload: ZohoLeadJobPayload): Promise<Delivered> {
   const result = await createZohoLead(payload.lead)
   if (!result.ok) {
-    await db.from('leads').update({ zoho_sync_error: result.error.slice(0, 500) }).eq('id', payload.leadId)
+    await stampLead(payload.leadId, { zoho_sync_error: result.error.slice(0, 500) })
     if (!result.retryable) throw new PermanentDeliveryError(result.error)
     throw new Error(result.error)
   }
@@ -134,16 +150,13 @@ async function deliverZohoLead(payload: ZohoLeadJobPayload): Promise<Delivered> 
     if (!note.ok) noteError = note.error ?? 'unknown error'
   }
 
-  const { error } = await db
-    .from('leads')
-    .update({
-      zoho_lead_id: result.id,
-      zoho_synced_at: new Date().toISOString(),
-      zoho_sync_error: noteError ? `Linked to the lead Zoho already had, but the note about this enquiry was not added: ${noteError}`.slice(0, 500) : null,
-    })
-    .eq('id', payload.leadId)
+  const stampError = await stampLead(payload.leadId, {
+    zoho_lead_id: result.id,
+    zoho_synced_at: new Date().toISOString(),
+    zoho_sync_error: noteError ? `Linked to the lead Zoho already had, but the note about this enquiry was not added: ${noteError}`.slice(0, 500) : null,
+  })
   // The lead is in Zoho; failing to stamp our row must not send it again.
-  if (error) console.error('[outbox] could not stamp the Zoho id on lead', payload.leadId, error.message)
+  if (stampError) console.error('[outbox] could not stamp the Zoho id on lead', payload.leadId, stampError)
   return { zohoLeadId: result.id, duplicate: result.duplicate, ...(noteError ? { noteError } : {}) }
 }
 

@@ -13,6 +13,7 @@ export async function GET(request: NextRequest) {
   const denied = cronGuard(request, 'maintenance')
   if (denied) return denied
   const report = await runMaintenance()
-  const failed = Object.values(report).some((v) => typeof v === 'string')
+  // "skipped: …" (a migration not applied yet) is not a failure; "failed: …" is.
+  const failed = Object.values(report).some((v) => typeof v === 'string' && v.startsWith('failed'))
   return NextResponse.json({ ok: !failed, removed: report }, { status: failed ? 500 : 200 })
 }

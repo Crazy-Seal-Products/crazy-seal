@@ -107,6 +107,20 @@ test('the daily cleanup removes expired sessions and links, and reports a step t
   assert.equal(db.tables.staff_password_setups.length, 0)
 })
 
+test('before the new migrations are applied, the cleanup skips their steps and is not a failure', async () => {
+  // No rate_limits_prune, outbox_prune or error_events_prune in the database yet.
+  const db = world({ pro_sessions: [{ id: 's1', expires_at: iso(-1000) }], pro_magic_links: [], staff_password_setups: [] })
+  const res = await maintenanceCron(asCron('/api/cron/maintenance/'))
+  const body = await res.json()
+  assert.equal(res.status, 200)
+  assert.equal(body.ok, true)
+  for (const [step, migration] of [['rate_limits', '038'], ['outbox_sent', '039'], ['error_events', '041']]) {
+    assert.equal(body.removed[step], `skipped: migration ${migration} is not applied yet`)
+  }
+  assert.equal(body.removed.pro_sessions, 1, 'what can be cleaned still is')
+  assert.equal(db.tables.pro_sessions.length, 0)
+})
+
 test('health: all good', async () => {
   for (const name of ['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'TURNSTILE_SECRET_KEY', 'GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY']) process.env[name] ||= 'set'
   world({ shopify_sync_state: [{ resource: 'orders_refresh', updated_at: iso(-600_000) }, { resource: 'webhooks', updated_at: iso(-3_600_000) }] })
