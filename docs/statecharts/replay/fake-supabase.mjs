@@ -36,7 +36,13 @@ class Query {
   }
   insert(rows) { this.op = 'insert'; this.payload = [rows].flat(); return this }
   update(values) { this.op = 'update'; this.payload = values; return this }
-  upsert(rows, opts = {}) { this.op = 'upsert'; this.payload = [rows].flat(); this.conflict = (opts.onConflict || 'id').split(','); return this }
+  upsert(rows, opts = {}) {
+    this.op = 'upsert'
+    this.payload = [rows].flat()
+    this.conflict = (opts.onConflict || 'id').split(',')
+    this.ignoreDuplicates = Boolean(opts.ignoreDuplicates)
+    return this
+  }
   delete() { this.op = 'delete'; return this }
   eq(k, v) { this.filters.push((r) => r[k] === v); return this }
   neq(k, v) { this.filters.push((r) => r[k] !== v); return this }
@@ -120,7 +126,9 @@ class Query {
     if (this.op === 'upsert') {
       const out = []
       for (const row of this.payload) {
-        const hit = rows.find((r) => this.conflict.every((c) => r[c] === row[c]))
+        // As in Postgres, a NULL in the conflict columns never conflicts.
+        const hit = this.conflict.every((c) => row[c] != null) ? rows.find((r) => this.conflict.every((c) => r[c] === row[c])) : null
+        if (hit && this.ignoreDuplicates) continue
         if (hit) Object.assign(hit, copy(row)), out.push(hit)
         else { const added = { id: randomUUID(), ...copy(row) }; rows.push(added); out.push(added) }
       }

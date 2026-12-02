@@ -45,6 +45,8 @@ export interface MetaCapiEvent {
   eventSourceUrl?: string | null
   userData: MetaUserData
   customData?: Record<string, unknown>
+  /** When the conversion happened (Unix seconds). Defaults to now; a retried event keeps its own time. */
+  eventTime?: number
 }
 
 function sha256(value: string): string {
@@ -127,7 +129,7 @@ export async function sendMetaCapiEvent(
     data: [
       {
         event_name: event.eventName,
-        event_time: Math.floor(Date.now() / 1000),
+        event_time: event.eventTime ?? Math.floor(Date.now() / 1000),
         event_id: event.eventId,
         action_source: 'website',
         ...(event.eventSourceUrl ? { event_source_url: event.eventSourceUrl } : {}),

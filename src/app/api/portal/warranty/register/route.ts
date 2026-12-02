@@ -1,10 +1,14 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sendWarrantyAutoReply, sendWarrantyNotification } from '@/lib/email/gmail'
 import { logActivity } from '@/lib/contractor/activity'
 import { accountAction } from '@/lib/contractor/guard'
 import { linkWarrantyMedia } from '@/lib/contractor/media'
+import { emailAddress } from '@/lib/forms/input'
+import { flush, queue } from '@/lib/outbox'
+import { overLimit } from '@/lib/security/rate-limit'
+import { sameOrigin } from '@/lib/security/origin'
+import { receivedJobs } from '@/lib/warranty/notify'
 import { loadPortalOrders } from '@/lib/contractor/orders'
 import { contractorProject, orderNumberSet, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
 import { normalizeOrderNumber } from '@/lib/pro/status'
@@ -20,15 +24,15 @@ import { certificateUrl } from '@/lib/warranty/certificate'
  * orders when they have any on record. Refused in View as.
  */
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/** Warranty registrations and claims one account can file in a day (each emails an address the account typed). */
+const PORTAL_WARRANTY_DAILY_CAP = 40
 
 const ALREADY = 'This project already has a warranty registration. Open it from Warranties.'
 
 export async function POST(request: NextRequest) {
-  const url = new URL(request.url)
-  const origin = request.headers.get('origin')
-  if (origin && origin !== url.origin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!sameOrigin(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const g = await accountAction('warranties.edit')
   if (!g.ok) return NextResponse.json({ error: g.error }, { status: 403 })
   // viewer: the contractor team member, or null for an account on no team (filing for its own orders).
@@ -37,7 +41,8 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => null)
     const name = str(body?.name, 120)
-    const email = str(body?.email, 160).toLowerCase()
+    // Exactly one address: the certificate is emailed to it.
+    const email = emailAddress(body?.email) ?? ''
     const phone = str(body?.phone, 40)
     const orderNumber = str(body?.order_number, 40)
     const projectType = str(body?.project_type, 40)
@@ -53,10 +58,16 @@ export async function POST(request: NextRequest) {
     const beforeUrls = photoUrls(body?.before_photo_urls)
     const afterUrls = photoUrls(body?.after_photo_urls)
 
-    if (!name || !EMAIL_RE.test(email)) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
+    if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
     if (!orderNumber) return NextResponse.json({ error: 'Add the order number for this job’s Crazy Seal.' }, { status: 400 })
     if (!beforeUrls.length || !afterUrls.length) return NextResponse.json({ error: 'Before and after photos are required.' }, { status: 400 })
     if (body?.warranty_consent !== true) return NextResponse.json({ error: 'Warranty consent is required.' }, { status: 400 })
+
+    // Each registration emails the owner's address, which the contractor types: a daily cap per
+    // account keeps a signed-in account from being used to mail strangers.
+    if (await overLimit('portal-warranty-mail', `account:${account.hasAccount ? account.proUserId : account.email}`, { max: PORTAL_WARRANTY_DAILY_CAP, windowSeconds: 86_400 })) {
+      return NextResponse.json({ error: 'That’s the most warranty forms one account can send in a day. Try again tomorrow, or call Crazy Seal.' }, { status: 429 })
+    }
 
     const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null
     if (body?.project_id && !project) return NextResponse.json({ error: 'That project isn’t one of yours. Refresh the page.' }, { status: 400 })
@@ -120,41 +131,41 @@ export async function POST(request: NextRequest) {
     revalidatePath('/portal/warranties/')
     if (project) revalidatePath(`/portal/projects/${project.id}/`)
 
-    after(async () => {
-      try {
-        await Promise.all([
-          sendWarrantyNotification({
-            kind: 'registration',
-            name,
-            email,
-            fields: {
-              'Filed via': viewer ? 'Contractor portal' : 'Pro portal',
-              Contractor: viewer?.contractorName,
-              'Filed by': account.email || account.name,
-              Project: project?.name,
-              Phone: phone,
-              'Order Number': orderNumber,
-              'Project Type': projectType,
-              'RV Length': rvLength ? `${rvLength} ft` : undefined,
-              'Square Footage': squareFootage,
-              'Customer Details': customerDetails,
-              "Installer's Name": installerName,
-              "Installer's Phone": installerPhone,
-              "Installer's Email": installerEmail,
-              'Experience Rating': Number.isInteger(rating) && rating >= 1 ? `${rating} / 5` : undefined,
-              'Experience Notes': experienceNotes,
-              Certificate: certificate_url,
-            },
-            photo_urls: [...beforeUrls, ...afterUrls],
-            before_photo_urls: beforeUrls,
-            after_photo_urls: afterUrls,
-          }),
-          sendWarrantyAutoReply({ kind: 'registration', name, email, fields: {}, certificate_url }),
-        ])
-      } catch (err) {
-        console.error('[portal/warranty/register] email', err)
-      }
-    })
+    // The staff copy and the owner's confirmation go through the outbox, so a failed one is retried.
+    const queued = await queue(
+      receivedJobs(
+        'warranty_registrations',
+        registration.id,
+        {
+          kind: 'registration',
+          name,
+          email,
+          fields: {
+            'Filed via': viewer ? 'Contractor portal' : 'Pro portal',
+            Contractor: viewer?.contractorName,
+            'Filed by': account.email || account.name,
+            Project: project?.name,
+            Phone: phone,
+            'Order Number': orderNumber,
+            'Project Type': projectType,
+            'RV Length': rvLength ? `${rvLength} ft` : undefined,
+            'Square Footage': squareFootage,
+            'Customer Details': customerDetails,
+            "Installer's Name": installerName,
+            "Installer's Phone": installerPhone,
+            "Installer's Email": installerEmail,
+            'Experience Rating': Number.isInteger(rating) && rating >= 1 ? `${rating} / 5` : undefined,
+            'Experience Notes': experienceNotes,
+            Certificate: certificate_url,
+          },
+          photo_urls: [...beforeUrls, ...afterUrls],
+          before_photo_urls: beforeUrls,
+          after_photo_urls: afterUrls,
+        },
+        certificate_url,
+      ),
+    )
+    after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: registration.id, certificate_url })
   } catch (err) {

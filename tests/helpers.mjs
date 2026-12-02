@@ -16,6 +16,18 @@ export function fakeFunctions() {
     },
     rate_limit_peek: ({ p_bucket, p_window_seconds }, db) =>
       db.rows('rate_limits').find((r) => r.bucket === p_bucket && r.window_start === windowStart(p_window_seconds))?.hits ?? 0,
+    // 039_outbox.sql: rows that are due (or whose lock ran out) become 'sending', one more attempt counted.
+    outbox_claim: ({ p_ids = null, p_limit = 25, p_lock_seconds = 300 }, db) => {
+      const now = new Date().toISOString()
+      const due = db
+        .rows('outbox')
+        .filter((r) => (r.status === 'pending' && r.next_attempt_at <= now) || (r.status === 'sending' && r.locked_until < now))
+        .filter((r) => !p_ids || p_ids.includes(r.id))
+        .sort((a, b) => (a.next_attempt_at < b.next_attempt_at ? -1 : 1))
+        .slice(0, p_limit)
+      for (const r of due) Object.assign(r, { status: 'sending', attempts: r.attempts + 1, locked_until: new Date(Date.now() + p_lock_seconds * 1000).toISOString(), updated_at: now })
+      return structuredClone(due)
+    },
     rate_limit_clear: ({ p_bucket }, db) => {
       const rows = db.rows('rate_limits')
       const keep = rows.filter((r) => r.bucket !== p_bucket)
@@ -33,6 +45,13 @@ export function fakeFunctions() {
  */
 export function setup({ tables = {}, unique = {}, functions = {}, fetch } = {}) {
   const db = createFakeDb({ tables, unique, functions: { ...fakeFunctions(), ...functions } })
+  // Column defaults the app relies on (the database fills these in).
+  db.hooks.before.push(({ table, op, query }) => {
+    if (op !== 'insert' && op !== 'upsert') return
+    const now = new Date().toISOString()
+    if (table === 'outbox') query.payload = query.payload.map((r) => ({ status: 'pending', attempts: 0, max_attempts: 10, next_attempt_at: now, locked_until: null, last_error: null, result: null, sent_at: null, created_at: now, updated_at: now, ...r }))
+    else query.payload = query.payload.map((r) => ({ created_at: now, ...r }))
+  })
   globalThis.__cs = { db, mail: [], mailFails: false, after: [], cookies: new Map(), headers: new Headers(), fetched: [] }
   globalThis.fetch = async (url, init) => {
     globalThis.__cs.fetched.push({ url: String(url), init })

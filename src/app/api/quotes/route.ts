@@ -3,8 +3,9 @@ import { clientIp, ipOverLimit } from '@/lib/security/rate-limit'
 import { getPortalAdmin } from '@/lib/portal/admin/auth'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { QuoteError } from '@/lib/quotes/create'
-import { emailQuoteToBuyer, emailStaff } from '@/lib/quotes/emails'
-import { cleanPublicQuote, createPublicQuote, pushQuoteLeadToZoho } from '@/lib/quotes/public'
+import { flush, queue, type OutboxJob } from '@/lib/outbox'
+import { quoteBuyerEmail, quoteStaffEmail } from '@/lib/quotes/emails'
+import { cleanPublicQuote, createPublicQuote, quoteZohoJob } from '@/lib/quotes/public'
 import { passesTurnstile } from '@/lib/turnstile'
 
 /**
@@ -41,11 +42,23 @@ export async function POST(request: NextRequest) {
       userAgent: request.headers.get('user-agent'),
       ip: clientIp(request),
     })
-    after(async () => {
-      await emailQuoteToBuyer(quote)
-      await emailStaff(quote, staff ? `Preview quote from the builder (by ${staff.email})` : 'New quote from the builder')
-      if (!staff) await pushQuoteLeadToZoho(quote)
-    })
+    // The buyer's link, the staff copy and the Zoho push go through the outbox, so a failed one
+    // is retried (src/lib/outbox).
+    const subject = { table: 'quotes' as const, id: quote.id }
+    const jobs: OutboxJob[] = [
+      { kind: 'email', topic: 'quote.buyer', dedupeKey: `quote:${quote.id}:buyer`, subject, payload: quoteBuyerEmail(quote) },
+      {
+        kind: 'email',
+        topic: 'quote.staff',
+        dedupeKey: `quote:${quote.id}:staff`,
+        subject,
+        payload: await quoteStaffEmail(quote, staff ? `Preview quote from the builder (by ${staff.email})` : 'New quote from the builder'),
+      },
+    ]
+    const zoho = staff ? null : quoteZohoJob(quote)
+    if (zoho) jobs.push(zoho)
+    const queued = await queue(jobs)
+    after(() => flush(queued))
     return NextResponse.json({ ok: true, token: quote.token, url: `/quote/${quote.token}/` })
   } catch (err) {
     if (err instanceof QuoteError) return NextResponse.json({ error: err.message }, { status: 422 })

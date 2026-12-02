@@ -1,4 +1,4 @@
-import { sendEmail } from '@/lib/email/gmail'
+import { sendEmail, type EmailMessage } from '@/lib/email/gmail'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import { discountLabel, HANDOFF_LABEL, usd } from '@/lib/pricing/types'
@@ -74,19 +74,25 @@ async function repEmail(repId: string | null): Promise<string | null> {
   return data?.is_active && data.staff_email ? String(data.staff_email) : null
 }
 
-/** The buyer's quote and link. */
-export async function emailQuoteToBuyer(q: QuoteRow, intro?: string): Promise<boolean> {
+/** The buyer's quote and link, as a message (for the outbox). */
+export function quoteBuyerEmail(q: QuoteRow, intro?: string): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const body =
     `<p>Hi ${esc(first)},</p>` +
     `<p>${esc(intro ?? `Here’s your Crazy Seal quote ${q.number} for ${roofSummary(q.inputs)}. ${offerLine(q)}`)}</p>` +
     linesTable(q) +
     button(quoteUrl(q.token), q.status === 'checkout' && q.invoice_url ? 'View quote and pay' : 'View your quote')
-  return send(q.email, `Your Crazy Seal quote ${q.number}`, wrap(body))
+  return { to: q.email, subject: `Your Crazy Seal quote ${q.number}`, html: wrap(body) }
 }
 
-/** Lead inbox (and the rep): a new quote, a handoff or anything staff should act on. */
-export async function emailStaff(q: QuoteRow, headline: string, detail?: string): Promise<boolean> {
+/** The buyer's quote and link. */
+export async function emailQuoteToBuyer(q: QuoteRow, intro?: string): Promise<boolean> {
+  const message = quoteBuyerEmail(q, intro)
+  return send(message.to, message.subject, message.html)
+}
+
+/** The staff copy of a quote, as a message (for the outbox). */
+export async function quoteStaffEmail(q: QuoteRow, headline: string, detail?: string): Promise<EmailMessage> {
   const to = [LEAD_INBOX()]
   const rep = await repEmail(q.rep_id)
   if (rep && !to.includes(rep)) to.push(rep)
@@ -98,7 +104,13 @@ export async function emailStaff(q: QuoteRow, headline: string, detail?: string)
     `<p>${who}<br>${esc(roofSummary(q.inputs))}${ship ? `<br>Ship to: ${esc(ship)}` : ''}${q.handoff ? `<br>Handoff: ${esc(HANDOFF_LABEL[q.handoff])}` : ''}</p>` +
     linesTable(q) +
     button(`${SITE()}/portal/admin/quotes/${q.id}/`, `Open ${q.number} in the admin`)
-  return send(to, `${headline} · ${q.number} · ${q.name}`, wrap(body), q.email)
+  return { to, subject: `${headline} · ${q.number} · ${q.name}`, html: wrap(body), replyTo: q.email }
+}
+
+/** Lead inbox (and the rep): a new quote, a handoff or anything staff should act on. */
+export async function emailStaff(q: QuoteRow, headline: string, detail?: string): Promise<boolean> {
+  const message = await quoteStaffEmail(q, headline, detail)
+  return send(message.to, message.subject, message.html, message.replyTo)
 }
 
 /** "Your price is a live offer (Live offer 10% off) until November 26 at 3:15 PM EST." */

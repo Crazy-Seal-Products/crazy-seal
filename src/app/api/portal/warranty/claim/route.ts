@@ -1,10 +1,14 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sendWarrantyAutoReply, sendWarrantyNotification } from '@/lib/email/gmail'
 import { logActivity } from '@/lib/contractor/activity'
 import { accountAction } from '@/lib/contractor/guard'
 import { linkWarrantyMedia } from '@/lib/contractor/media'
+import { emailAddress } from '@/lib/forms/input'
+import { flush, queue } from '@/lib/outbox'
+import { overLimit } from '@/lib/security/rate-limit'
+import { sameOrigin } from '@/lib/security/origin'
+import { receivedJobs } from '@/lib/warranty/notify'
 import { contractorProject, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
 import { orderNumberVariants } from '@/lib/pro/status'
 
@@ -15,13 +19,13 @@ import { orderNumberVariants } from '@/lib/pro/status'
  * order number (as the public claim form does). Refused in View as.
  */
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** Warranty registrations and claims one account can file in a day (each emails an address the account typed). */
+const PORTAL_WARRANTY_DAILY_CAP = 40
+
 const str = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 export async function POST(request: NextRequest) {
-  const url = new URL(request.url)
-  const origin = request.headers.get('origin')
-  if (origin && origin !== url.origin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!sameOrigin(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const g = await accountAction('warranties.edit')
   if (!g.ok) return NextResponse.json({ error: g.error }, { status: 403 })
   // viewer: the contractor team member, or null for an account on no team (filing for its own orders).
@@ -30,14 +34,21 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => null)
     const name = str(body?.name, 120)
-    const email = str(body?.email, 160).toLowerCase()
+    // Exactly one address: the confirmation is emailed to it.
+    const email = emailAddress(body?.email) ?? ''
     const phone = str(body?.phone, 40)
     const orderNumber = str(body?.order_number, 40)
     const description = str(body?.failure_description, 4000)
     const photos = photoUrls(body?.photo_urls)
 
-    if (!name || !EMAIL_RE.test(email)) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
+    if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
     if (!description) return NextResponse.json({ error: 'Describe the problem.' }, { status: 400 })
+
+    // Each claim emails the owner's address, which the contractor types: a daily cap per account
+    // keeps a signed-in account from being used to mail strangers (shared with registrations).
+    if (await overLimit('portal-warranty-mail', `account:${account.hasAccount ? account.proUserId : account.email}`, { max: PORTAL_WARRANTY_DAILY_CAP, windowSeconds: 86_400 })) {
+      return NextResponse.json({ error: 'That’s the most warranty forms one account can send in a day. Try again tomorrow, or call Crazy Seal.' }, { status: 429 })
+    }
 
     const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null
     if (body?.project_id && !project) return NextResponse.json({ error: 'That project isn’t one of yours. Refresh the page.' }, { status: 400 })
@@ -88,31 +99,26 @@ export async function POST(request: NextRequest) {
     revalidatePath('/portal/warranties/')
     if (project) revalidatePath(`/portal/projects/${project.id}/`)
 
-    after(async () => {
-      try {
-        await Promise.all([
-          sendWarrantyNotification({
-            kind: 'claim',
-            name,
-            email,
-            fields: {
-              'Filed via': 'Contractor portal',
-              Contractor: viewer?.contractorName,
-              'Filed by': account.email || account.name,
-              Project: project?.name,
-              Phone: phone,
-              'Order Number': orderNumber,
-              'Issue Description': description,
-              'Matched Registration': registrationId ? 'Yes' : 'No match found',
-            },
-            photo_urls: photos,
-          }),
-          sendWarrantyAutoReply({ kind: 'claim', name, email, fields: {} }),
-        ])
-      } catch (err) {
-        console.error('[portal/warranty/claim] email', err)
-      }
-    })
+    // The staff copy and the owner's confirmation go through the outbox, so a failed one is retried.
+    const queued = await queue(
+      receivedJobs('warranty_claims', claim.id, {
+        kind: 'claim',
+        name,
+        email,
+        fields: {
+          'Filed via': 'Contractor portal',
+          Contractor: viewer?.contractorName,
+          'Filed by': account.email || account.name,
+          Project: project?.name,
+          Phone: phone,
+          'Order Number': orderNumber,
+          'Issue Description': description,
+          'Matched Registration': registrationId ? 'Yes' : 'No match found',
+        },
+        photo_urls: photos,
+      }),
+    )
+    after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: claim.id })
   } catch (err) {
