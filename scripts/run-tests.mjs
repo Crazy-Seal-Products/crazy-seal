@@ -41,21 +41,30 @@ const suites = [
 ].filter((s) => wanted(path.relative(root, s.file)))
 
 let failed = 0
+let totalPassed = 0
 for (const suite of suites) {
   const name = path.relative(root, suite.file)
-  const run = spawnSync(process.execPath, ['--no-warnings', '--import', suite.register, '--test', suite.file], {
+  // The spec reporter, named explicitly: without it some Node versions print TAP when the output
+  // isn't a terminal (CI), and the counts below would read 0.
+  const run = spawnSync(process.execPath, ['--no-warnings', '--import', suite.register, '--test', '--test-reporter=spec', suite.file], {
     cwd: suite.cwd,
     encoding: 'utf8',
     env: { ...process.env, NODE_ENV: 'test' },
   })
   const out = `${run.stdout}${run.stderr}`
   const count = (label) => Number(out.match(new RegExp(`^ℹ ${label} (\\d+)`, 'm'))?.[1] ?? 0)
-  const ok = run.status === 0
-  console.log(`${ok ? '✔' : '✖'} ${name}  (${count('pass')} passed, ${count('fail')} failed)`)
+  // A file that registers no tests is reported by Node as one passing "test" named after the file.
+  const fileOnly = count('tests') === 1 && new RegExp(`^✔ (?:.*/)?${path.basename(suite.file).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(`, 'm').test(out)
+  const passed = fileOnly ? 0 : count('pass')
+  totalPassed += passed
+  // A suite that ran no tests (a reporter that wasn't understood, a file that registered none) is a
+  // failure, not a pass.
+  const ok = run.status === 0 && passed > 0
+  console.log(`${ok ? '✔' : '✖'} ${name}  (${passed} passed, ${count('fail')} failed${passed ? '' : ', no tests ran'})`)
   if (!ok) {
     failed++
     console.log(out.split('\n').map((l) => `    ${l}`).join('\n'))
   }
 }
-console.log(`\n${suites.length - failed}/${suites.length} suites passed.`)
-process.exitCode = failed ? 1 : 0
+console.log(`\n${suites.length - failed}/${suites.length} suites passed, ${totalPassed} tests.`)
+process.exitCode = failed || !suites.length || !totalPassed ? 1 : 0
