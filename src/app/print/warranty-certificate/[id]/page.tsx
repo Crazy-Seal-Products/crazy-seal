@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAdminSections } from '@/lib/portal/admin/auth'
 import { verifyCertificateToken } from '@/lib/warranty/certificate'
+import { certificatesNeedApproval } from '@/lib/warranty/order-check'
 import { NEW_TPO_CLAUSE } from '@/lib/warranty/new-tpo'
 import { PrintButton } from './PrintButton'
 
@@ -33,6 +34,7 @@ interface Registration {
   photo_urls: string[] | null
   before_photo_urls: string[] | null
   after_photo_urls: string[] | null
+  status: string | null
   created_at: string
 }
 
@@ -98,12 +100,17 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
   const supabase = createAdminClient()
   const { data } = await supabase
     .from('warranty_registrations')
-    .select('id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, created_at')
+    .select('id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, status, created_at')
     .eq('id', id)
     .single()
 
   if (!data) notFound()
   const reg = data as Registration
+
+  // With WARRANTY_CERTIFICATES_NEED_APPROVAL on, a registration staff haven't approved yet shows
+  // as received and under review instead of as covered. Off by default: a certificate is issued
+  // as soon as the form is sent, as it always has been.
+  const pending = certificatesNeedApproval() && reg.status !== 'approved'
 
   const certificateNumber = `CS-${reg.id.slice(0, 8).toUpperCase()}`
   const installLabel = reg.install_type === 'diy'
@@ -133,7 +140,7 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
             Crazy Seal Products, Inc.
           </p>
           <h1 className="text-3xl font-extrabold tracking-tight">
-            50-Year Warranty Certificate
+            {pending ? '50-Year Warranty Registration' : '50-Year Warranty Certificate'}
           </h1>
         </div>
 
@@ -149,7 +156,7 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
           </div>
           <div className="px-4 py-4">
             <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-0.5">Coverage</p>
-            <p className="text-sm font-semibold text-[#5BA411]">50 Years From Purchase</p>
+            <p className={`text-sm font-semibold ${pending ? 'text-amber-600' : 'text-[#5BA411]'}`}>{pending ? 'Pending Review' : '50 Years From Purchase'}</p>
           </div>
         </div>
 
@@ -159,10 +166,14 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
             <div className="inline-flex items-center gap-2 text-[#5BA411] mb-2">
               <ShieldCheck className="w-6 h-6" />
             </div>
-            <p className="text-xs uppercase tracking-widest text-gray-400 mb-1">This certifies that the application registered by</p>
+            <p className="text-xs uppercase tracking-widest text-gray-400 mb-1">
+              {pending ? 'We have received the warranty registration from' : 'This certifies that the application registered by'}
+            </p>
             <p className="text-2xl font-bold text-[#003365]">{reg.name}</p>
             <p className="text-sm text-gray-500 mt-1">
-              is covered by the Crazy Seal Products, Inc. 50-year warranty against defects in materials.
+              {pending
+                ? 'It is being reviewed by the Crazy Seal team. This page will show the warranty certificate once the registration is approved.'
+                : 'is covered by the Crazy Seal Products, Inc. 50-year warranty against defects in materials.'}
             </p>
           </div>
 
