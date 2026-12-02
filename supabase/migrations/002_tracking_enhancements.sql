@@ -1,3 +1,10 @@
+-- NOTE (2026-12): the CREATE POLICY statements that gave signed-in users or the public key direct
+-- access to this file's tables have been removed from it. 029_remove_direct_table_access.sql
+-- dropped those policies from the live database; left in this file, re-running it would have put
+-- them back (with public sign-up open, that meant any confirmed sign-up could read customer
+-- records). The app reads and writes with the service role and never needed them. Policies that
+-- only let the public read published content are kept. Nothing else in this file changed.
+
 -- RV Armor: Tracking Schema Enhancements
 -- Adds columns needed by the full waterfall attribution system
 
@@ -42,9 +49,7 @@ ALTER TABLE journey_events ADD COLUMN IF NOT EXISTS page_path TEXT;
 -- =============================================
 
 -- Allow anon to read visitors by fingerprint (for tracking lookup)
-CREATE POLICY "Anon can select visitors by fingerprint" ON visitors
-  FOR SELECT USING (TRUE);
+-- (removed, see the note at the top: policy "Anon can select visitors by fingerprint")
 
 -- Allow anon to read sessions by id (for tracking lookup)
-CREATE POLICY "Anon can select sessions by id" ON sessions
-  FOR SELECT USING (TRUE);
+-- (removed, see the note at the top: policy "Anon can select sessions by id")

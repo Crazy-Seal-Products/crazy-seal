@@ -1,3 +1,10 @@
+-- NOTE (2026-12): the CREATE POLICY statements that gave signed-in users or the public key direct
+-- access to this file's tables have been removed from it. 029_remove_direct_table_access.sql
+-- dropped those policies from the live database; left in this file, re-running it would have put
+-- them back (with public sign-up open, that meant any confirmed sign-up could read customer
+-- records). The app reads and writes with the service role and never needed them. Policies that
+-- only let the public read published content are kept. Nothing else in this file changed.
+
 -- Crazy Seal: lead fields from Gravity Forms + business/dealer inquiries
 
 -- =============================================
@@ -153,14 +160,10 @@ ALTER TABLE content_requests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE legacy_gf_entries ENABLE ROW LEVEL SECURITY;
 
 -- Public may only insert (all reads happen server-side with the secret key)
-CREATE POLICY "Anon can insert warranty registrations" ON warranty_registrations
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert warranty registrations")
 
-CREATE POLICY "Anon can insert warranty transfers" ON warranty_transfers
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert warranty transfers")
 
-CREATE POLICY "Anon can insert warranty claims" ON warranty_claims
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert warranty claims")
 
-CREATE POLICY "Anon can insert content requests" ON content_requests
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert content requests")

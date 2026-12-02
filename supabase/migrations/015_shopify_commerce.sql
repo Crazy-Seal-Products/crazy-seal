@@ -1,3 +1,10 @@
+-- NOTE (2026-12): the CREATE POLICY statements that gave signed-in users or the public key direct
+-- access to this file's tables have been removed from it. 029_remove_direct_table_access.sql
+-- dropped those policies from the live database; left in this file, re-running it would have put
+-- them back (with public sign-up open, that meant any confirmed sign-up could read customer
+-- records). The app reads and writes with the service role and never needed them. Policies that
+-- only let the public read published content are kept. Nothing else in this file changed.
+
 -- Local copy of Shopify customers and orders for Pro Hub + staff admin.
 -- Queryable columns cover filters/lists; payload jsonb keeps the full GraphQL node.
 -- Service role writes via sync/webhooks. Staff (authenticated) may read.
@@ -168,11 +175,7 @@ ALTER TABLE shopify_orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shopify_order_line_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE shopify_sync_state ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "Authenticated can read shopify customers" ON shopify_customers
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can read shopify orders" ON shopify_orders
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can read shopify order line items" ON shopify_order_line_items
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can read shopify sync state" ON shopify_sync_state
-  FOR SELECT TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read shopify customers")
+-- (removed, see the note at the top: policy "Authenticated can read shopify orders")
+-- (removed, see the note at the top: policy "Authenticated can read shopify order line items")
+-- (removed, see the note at the top: policy "Authenticated can read shopify sync state")

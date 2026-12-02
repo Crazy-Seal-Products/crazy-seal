@@ -1,0 +1,73 @@
+# Checks every pull request and every push to main: types, lint, the pricing engine check, the
+# test suites (unit and route tests in tests/, the statechart replays), and the migrations against
+# a throwaway Postgres.
+#
+# Nothing here uses a secret or reaches a live system: the tests swap the database, Gmail, Zoho,
+# Shopify and S3 for fakes, and the migrations run on the Postgres service below.
+#
+# `next build` is not run here. Vercel builds every pull request as a preview deployment with the
+# project's real settings, and a build here would need those settings (several pages read from
+# Supabase while they are built).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, lint, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # 22.18 or newer: the tests run the app's TypeScript directly with Node.
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Pricing engine check
+        run: npm run pricing:check
+      - name: Tests
+        run: npm test
+
+  migrations:
+    name: Migrations on a fresh Postgres
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # pg is only needed here, so it isn't one of the app's dependencies.
+      - run: npm install --no-save --no-package-lock pg@8
+      - name: Apply and check every migration
+        run: node scripts/test-migrations.mjs
+        env:
+          MIGRATIONS_TEST_URL: postgres://postgres:postgres@localhost:5432/postgres

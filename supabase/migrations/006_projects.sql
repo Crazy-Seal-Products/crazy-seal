@@ -1,3 +1,10 @@
+-- NOTE (2026-12): the CREATE POLICY statements that gave signed-in users or the public key direct
+-- access to this file's tables have been removed from it. 029_remove_direct_table_access.sql
+-- dropped those policies from the live database; left in this file, re-running it would have put
+-- them back (with public sign-up open, that meant any confirmed sign-up could read customer
+-- records). The app reads and writes with the service role and never needed them. Policies that
+-- only let the public read published content are kept. Nothing else in this file changed.
+
 -- Customer project showcase (replaces WordPress "project" post type)
 CREATE TABLE projects (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -29,5 +36,4 @@ ALTER TABLE projects ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Public can read published projects" ON projects
   FOR SELECT USING (published = TRUE);
 
-CREATE POLICY "Authenticated can manage projects" ON projects
-  FOR ALL TO authenticated USING (TRUE) WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can manage projects")

@@ -1,42 +1,36 @@
+-- NOTE (2026-12): the CREATE POLICY statements that gave signed-in users or the public key direct
+-- access to this file's tables have been removed from it. 029_remove_direct_table_access.sql
+-- dropped those policies from the live database; left in this file, re-running it would have put
+-- them back (with public sign-up open, that meant any confirmed sign-up could read customer
+-- records). The app reads and writes with the service role and never needed them. Policies that
+-- only let the public read published content are kept. Nothing else in this file changed.
+
 -- Admin (authenticated staff) read/write access.
 -- Only staff members are issued Supabase auth accounts, so the
 -- authenticated role is treated as staff.
 
 -- Leads
-CREATE POLICY "Authenticated can read leads" ON leads
-  FOR SELECT TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read leads")
 
 -- Warranty tables
-CREATE POLICY "Authenticated can read warranty registrations" ON warranty_registrations
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can update warranty registrations" ON warranty_registrations
-  FOR UPDATE TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read warranty registrations")
+-- (removed, see the note at the top: policy "Authenticated can update warranty registrations")
 
-CREATE POLICY "Authenticated can read warranty transfers" ON warranty_transfers
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can update warranty transfers" ON warranty_transfers
-  FOR UPDATE TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read warranty transfers")
+-- (removed, see the note at the top: policy "Authenticated can update warranty transfers")
 
-CREATE POLICY "Authenticated can read warranty claims" ON warranty_claims
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can update warranty claims" ON warranty_claims
-  FOR UPDATE TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read warranty claims")
+-- (removed, see the note at the top: policy "Authenticated can update warranty claims")
 
 -- Content requests
-CREATE POLICY "Authenticated can read content requests" ON content_requests
-  FOR SELECT TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read content requests")
 
 -- Content management (FAQ + gallery): staff can see and manage everything
-CREATE POLICY "Authenticated can read all FAQ items" ON faq_items
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can manage FAQ items" ON faq_items
-  FOR ALL TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read all FAQ items")
+-- (removed, see the note at the top: policy "Authenticated can manage FAQ items")
 
-CREATE POLICY "Authenticated can read all gallery images" ON gallery_images
-  FOR SELECT TO authenticated USING (TRUE);
-CREATE POLICY "Authenticated can manage gallery images" ON gallery_images
-  FOR ALL TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read all gallery images")
+-- (removed, see the note at the top: policy "Authenticated can manage gallery images")
 
 -- Legacy GF archive (admin browsing)
-CREATE POLICY "Authenticated can read legacy GF entries" ON legacy_gf_entries
-  FOR SELECT TO authenticated USING (TRUE);
+-- (removed, see the note at the top: policy "Authenticated can read legacy GF entries")

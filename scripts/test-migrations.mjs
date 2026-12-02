@@ -1,0 +1,251 @@
+// Applies every file in supabase/migrations to throwaway databases and checks the result:
+//   1. a fresh database, all files in order: the end state is what production has (the same five
+//      RLS policies, RLS on every table, no new function callable with the public key);
+//   2. every migration from 038 on runs again, twice, without error, and re-running the old files
+//      that once re-opened direct table access leaves it closed;
+//   3. a database at 037 (where production was) with data in it takes 038 onward: stored secret
+//      links are redacted, nothing is deleted, the new settings default to today's behaviour;
+//   4. the functions the app relies on behave under concurrent use (rate limits, the outbox claim,
+//      error counts, the order-linking trigger, the two roof transactions).
+//
+// It needs a Postgres 15+ server it may create and drop databases on, and never touches any
+// other database:
+//
+//   MIGRATIONS_TEST_URL=postgres://postgres:postgres@localhost:5432/postgres \
+//     node scripts/test-migrations.mjs
+//
+// It creates (and replaces) the databases cs_migrations_fresh and cs_migrations_upgrade on that
+// server. Do not point it at production: it refuses any host that isn't local.
+// `pg` is not one of the app's dependencies: run `npm install --no-save pg@8` first (CI does).
+import { readdirSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import pg from 'pg'
+
+const base = process.env.MIGRATIONS_TEST_URL
+if (!base) {
+  console.error('Set MIGRATIONS_TEST_URL to a throwaway local Postgres, e.g. postgres://postgres:postgres@localhost:5432/postgres')
+  process.exit(2)
+}
+const target = new URL(base)
+if (!['localhost', '127.0.0.1', '::1', 'postgres'].includes(target.hostname)) {
+  console.error(`Refusing to run against ${target.hostname}: this drops and creates databases. Use a local, throwaway Postgres.`)
+  process.exit(2)
+}
+const dir = path.resolve(import.meta.dirname, '../supabase/migrations')
+const files = readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()
+const conn = (database) => {
+  const url = new URL(base)
+  url.pathname = `/${database}`
+  return new pg.Client({ connectionString: url.href })
+}
+const ADMIN_DB = target.pathname.replace(/^\//, '') || 'postgres'
+let failed = 0
+const ok = (cond, label, extra = '') => { if (!cond) failed++; console.log(`${cond ? '  ok  ' : '  FAIL'} ${label}${extra ? ` ${extra}` : ''}`) }
+
+// What a Supabase project has before any migration: its roles, the auth schema, and default
+// grants that give anon and authenticated every privilege on new tables (RLS is what protects them).
+const SUPABASE = `
+DO $$ BEGIN CREATE ROLE anon NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE ROLE authenticated NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE ROLE service_role NOLOGIN BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+CREATE SCHEMA IF NOT EXISTS auth;
+CREATE TABLE IF NOT EXISTS auth.users (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), email TEXT);
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS $f$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $f$;
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role;
+`
+
+async function fresh(name) {
+  const admin = conn(ADMIN_DB)
+  await admin.connect()
+  await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`)
+  await admin.query(`CREATE DATABASE ${name}`)
+  await admin.end()
+  const db = conn(name)
+  db.on('notice', () => {})
+  await db.connect()
+  await db.query(SUPABASE)
+  return db
+}
+const apply = async (db, file) => db.query(readFileSync(path.join(dir, file), 'utf8'))
+const policies = async (db) => (await db.query(`select tablename || ': ' || policyname as p from pg_policies where schemaname = 'public' order by 1`)).rows.map((r) => r.p)
+const EXPECTED_POLICIES = ['faq_items: Public can read active FAQ items', 'gallery_images: Public can read active gallery images', 'managed_redirects: Public can read enabled redirects', 'projects: Public can read published projects', 'staff: Staff can read staff']
+
+// ───────── 1. From scratch, in file order ─────────
+console.log(`\n1. Fresh database, all ${files.length} migrations in order`)
+let db = await fresh('cs_migrations_fresh')
+for (const f of files) {
+  try { await apply(db, f) } catch (e) { ok(false, f, `: ${e.message}`); try { await db.query('ROLLBACK') } catch {} }
+}
+ok(true, 'applied in order')
+ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'policies are exactly the five that production has', JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES) ? '' : JSON.stringify(await policies(db)))
+const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
+ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
+const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order']
+ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
+const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
+ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
+const ledger = (await db.query('select version from schema_migrations order by 1')).rows.map((r) => r.version)
+ok(ledger.length === files.length, `the ledger lists all ${files.length} files`, `(${ledger.length})`)
+
+// ───────── 2. Safe to re-run ─────────
+console.log('\n2. Re-running migrations')
+for (const f of files.filter((f) => f >= '038')) {
+  try { await apply(db, f); await apply(db, f); ok(true, `${f} twice more`) } catch (e) { ok(false, `${f} re-run`, e.message); try { await db.query('ROLLBACK') } catch {} }
+}
+// The old files that used to re-open access. Re-running them now must leave the policies as they are.
+for (const f of ['001_initial_schema.sql', '002_tracking_enhancements.sql', '003_crazy_seal_fields.sql', '004_admin_policies.sql', '006_projects.sql', '007_managed_redirects.sql', '009_leads_admin.sql', '015_shopify_commerce.sql']) {
+  let note = 'ran'
+  try { await apply(db, f) } catch (e) { note = `stopped: ${e.message.slice(0, 60)}`; try { await db.query('ROLLBACK') } catch {} }
+  const now = await policies(db)
+  ok(JSON.stringify(now) === JSON.stringify(EXPECTED_POLICIES), `${f} re-run leaves access closed`, `(${note})`)
+}
+// Could a signed-in non-staff user read customer data? (the check that mattered)
+await db.query(`insert into leads (name, email) values ('Dana', 'dana@example.com')`)
+await db.query(`set role authenticated`)
+const seen = (await db.query('select count(*)::int n from leads')).rows[0].n
+await db.query('reset role')
+ok(seen === 0, 'a signed-in user without a staff row reads no leads through RLS')
+await db.end()
+
+// ───────── 3. The production path: 001-037 already applied, with data, then 038-045 ─────────
+console.log('\n3. Upgrade a database that is at 037 (as production is), with data in it')
+db = await fresh('cs_migrations_upgrade')
+for (const f of files.filter((f) => f < '038')) await apply(db, f)
+await db.query(`
+  insert into visitors (id, fingerprint, first_landing_page, first_referrer, first_url_params, last_landing_page) values
+    ('11111111-1111-4111-8111-111111111111', '11111111-1111-4111-8111-111111111111', '/print/warranty-certificate/abc?t=0123456789abcdef', 'https://mail.example/?token=zzz', '{"t":"0123456789abcdef","utm_source":"email"}', '/quote/3f9a1c2e5b7d4e8f9a0b1c2d3e4f5a6b/'),
+    ('22222222-2222-4222-8222-222222222222', '22222222-2222-4222-8222-222222222222', '/contact/', 'https://google.com/', '{"utm_source":"google"}', '/contact/');
+  insert into sessions (id, visitor_id, landing_page, referrer, url_params) values
+    ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '/pro/reset/?token=deadbeef', 'https://crazyseal.com/pro/reset/?token=deadbeef&welcome=1', '{"token":"deadbeef","welcome":"1"}'),
+    ('44444444-4444-4444-8444-444444444444', '22222222-2222-4222-8222-222222222222', '/contact/', null, '{}');
+  insert into page_views (session_id, visitor_id, page_path, page_url) values
+    ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '/print/warranty-certificate/abc', 'https://crazyseal.com/print/warranty-certificate/abc?t=0123456789abcdef0123456789abcdef'),
+    ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '/portal/set-password/', 'https://crazyseal.com/portal/set-password/?t=stafftoken123#access_token=xyz'),
+    ('33333333-3333-4333-8333-333333333333', '11111111-1111-4111-8111-111111111111', '/quote/3f9a1c2e5b7d4e8f9a0b1c2d3e4f5a6b/', 'https://crazyseal.com/quote/3f9a1c2e5b7d4e8f9a0b1c2d3e4f5a6b/'),
+    ('44444444-4444-4444-8444-444444444444', '22222222-2222-4222-8222-222222222222', '/contact/', 'https://crazyseal.com/contact/?utm_source=google&gclid=abc');
+  insert into managed_redirects (source, destination, notes, enabled) values ('/old', '/new', 'private staff note', true);
+  insert into pricing_log (subject, summary) values ('settings', 'before 043');
+`)
+const before = (await db.query('select (select count(*) from page_views)::int pv, (select count(*) from sessions)::int s, (select count(*) from visitors)::int v')).rows[0]
+for (const f of files.filter((f) => f >= '038')) {
+  try { await apply(db, f) } catch (e) { ok(false, f, e.message); try { await db.query('ROLLBACK') } catch {} }
+}
+ok(true, '038 to 045 applied on top of 037 with data')
+const after = (await db.query('select (select count(*) from page_views)::int pv, (select count(*) from sessions)::int s, (select count(*) from visitors)::int v')).rows[0]
+ok(JSON.stringify(before) === JSON.stringify(after), 'no tracking rows were deleted', JSON.stringify(after))
+const stored = JSON.stringify((await db.query('select page_path, page_url from page_views')).rows) + JSON.stringify((await db.query('select landing_page, referrer, url_params from sessions')).rows) + JSON.stringify((await db.query('select first_landing_page, first_referrer, first_url_params, last_landing_page from visitors')).rows)
+const secrets = ['0123456789abcdef', 'deadbeef', 'stafftoken123', 'access_token=xyz', '3f9a1c2e5b7d4e8f9a0b1c2d3e4f5a6b', 'token=zzz']
+ok(!secrets.some((s) => stored.includes(s)), 'no stored URL holds a secret any more', secrets.filter((s) => stored.includes(s)).join(', '))
+ok(stored.includes('utm_source=google&gclid=abc') && stored.includes('"utm_source": "email"'.replace(': ', ':')) , 'ordinary parameters were kept')
+const pv = (await db.query(`select page_url from page_views order by page_url`)).rows.map((r) => r.page_url)
+console.log('      page_views.page_url now:', JSON.stringify(pv))
+await db.query('set role anon')
+let notes = 'readable'
+try { await db.query('select notes from managed_redirects') } catch { notes = 'denied' }
+const lookup = (await db.query('select source, destination, permanent from managed_redirects where enabled = true')).rows.length
+await db.query('reset role')
+ok(notes === 'denied' && lookup === 1, 'the public key can still look redirects up but can no longer read notes', `(notes ${notes}, lookup rows ${lookup})`)
+const led = (await db.query(`select count(*) filter (where applied_by = 'baseline')::int baseline, count(*) filter (where applied_by = 'recorded by 045')::int found, count(*)::int total from schema_migrations`)).rows[0]
+ok(led.baseline === 42 && led.found === 7 && led.total === 50, 'the ledger has 42 baseline rows, 038 to 044 as found, and itself', JSON.stringify(led))
+const settings = (await db.query('select rep_max_discount_pct::text r, account_terms_admin_only a, close_expired_checkouts c from pricing_settings')).rows[0]
+ok(settings.r === '99.99' && settings.a === false && settings.c === false, 'the three new settings default to today\'s behaviour', JSON.stringify(settings))
+let subj = 'ok'
+try { await db.query(`insert into pricing_log (subject, summary) values ('contractor', 'x')`) } catch (e) { subj = e.message }
+ok(subj === 'ok', "pricing_log takes the 'contractor' subject")
+
+// ───────── 4. The functions do what the app relies on ─────────
+console.log('\n4. Functions')
+const one = async (sql, params) => (await db.query(sql, params)).rows[0]
+const h1 = (await one(`select rate_limit_hit('t:a', 600) n`)).n, h2 = (await one(`select rate_limit_hit('t:a', 600) n`)).n, h3 = (await one(`select rate_limit_hit('t:b', 600) n`)).n
+ok(h1 === 1 && h2 === 2 && h3 === 1, 'rate_limit_hit counts per bucket', `(${h1}, ${h2}, ${h3})`)
+ok((await one(`select rate_limit_peek('t:a', 600) n`)).n === 2, 'rate_limit_peek reads without adding')
+await db.query(`select rate_limit_clear('t:a')`)
+ok((await one(`select rate_limit_peek('t:a', 600) n`)).n === 0, 'rate_limit_clear forgets a bucket')
+// 20 hits at once from separate connections: the count must be exactly 20.
+const many = await Promise.all(Array.from({ length: 20 }, async () => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select rate_limit_hit('t:race', 600) n`); await c.end(); return r.rows[0].n }))
+ok(Math.max(...many) === 20 && new Set(many).size === 20, 'twenty hits at once from twenty connections count to exactly 20')
+
+await db.query(`insert into outbox (kind, topic, payload, dedupe_key) select 'email', 'lead.notification', '{}', 'k' || g from generate_series(1, 30) g`)
+const claims = await Promise.all(Array.from({ length: 6 }, async () => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select id from outbox_claim(null, 10, 300)`); await c.end(); return r.rows.map((x) => x.id) }))
+const all = claims.flat()
+ok(all.length === 30 && new Set(all).size === 30, 'six workers claiming at once take each of 30 rows exactly once', `(${claims.map((c) => c.length).join('+')})`)
+ok((await one(`select count(*)::int n from outbox_claim(null, 10, 300)`)).n === 0, 'a claimed row is not claimed again while its lock holds')
+await db.query(`update outbox set locked_until = now() - interval '1 second' where dedupe_key = 'k1'`)
+const again = await one(`select attempts from outbox_claim(null, 10, 300)`)
+ok(again?.attempts === 2, 'a row cut off mid-send is claimed again once its lock runs out, as attempt 2')
+let dup = 'inserted'
+try { await db.query(`insert into outbox (kind, topic, payload, dedupe_key) values ('email', 'x', '{}', 'k1')`) } catch { dup = 'refused' }
+ok(dup === 'refused', 'the same dedupe key cannot be queued twice')
+
+const e1 = (await one(`select error_event_record('fp1', 'server', 'boom', 'd1', '/a', '/a (render)', 'GET', 'stack') n`)).n
+const e2 = (await one(`select error_event_record('fp1', 'server', 'boom', 'd2', '/b', '/a (render)', 'GET', 'stack') n`)).n
+ok(e1 === 1 && e2 === 2 && (await one(`select count(*)::int n, max(path) p from error_events`)).n === 1, 'the same error twice is one row counted twice')
+
+// Quotes: the order-linking trigger
+await db.query(`
+  insert into contractors (id, slug, segment, company) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'c', 'rv', 'C');
+  insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status) values
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'Q-1', repeat('a', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 2, 'checkout'),
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', 'Q-2', repeat('b', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 1, 'checkout'),
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', 'Q-3', repeat('c', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 1, 'checkout'),
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4', 'Q-4', repeat('d', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 3, 'checkout');
+`)
+const order = (id, name, quote, extra = {}) => db.query(
+  `insert into shopify_orders (shopify_id, name, total_price, test, cancelled_at, custom_attributes, payload) values ($1, $2, $3, $4, $5, $6, '{}')`,
+  [id, name, extra.total ?? 180, extra.test ?? false, extra.cancelled ?? null, JSON.stringify([{ key: 'cs_quote', value: quote }, ...(extra.rev ? [{ key: 'cs_quote_rev', value: String(extra.rev) }] : [])])],
+)
+await order('gid://shopify/Order/1', '#T1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { test: true })
+ok((await one(`select status from quotes where number = 'Q-1'`)).status === 'checkout', 'a test order does not mark a quote ordered')
+await order('gid://shopify/Order/2', '#C2', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { cancelled: new Date().toISOString() })
+ok((await one(`select status from quotes where number = 'Q-1'`)).status === 'checkout', 'nor does an order that arrives cancelled')
+await order('gid://shopify/Order/3', '#1003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { rev: 2 })
+const q1 = await one(`select q.status, q.shopify_order_id, (select summary from quote_events e where e.quote_id = q.id and kind = 'ordered') s from quotes q where number = 'Q-1'`)
+ok(q1.status === 'ordered' && q1.shopify_order_id === 'gid://shopify/Order/3' && q1.s === 'Ordered as #1003', 'a real order for the current revision marks it ordered, with no warning', `(${q1.s})`)
+await order('gid://shopify/Order/4', '#1004', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4', { rev: 2, total: 150 })
+const q4 = await one(`select q.status, (select summary from quote_events e where e.quote_id = q.id and kind = 'ordered') s from quotes q where number = 'Q-4'`)
+ok(q4.status === 'ordered' && /revision 2; the quote is now revision 3/.test(q4.s) && /\$150\.00\) differs from the quote \(\$180\.00/.test(q4.s), 'an order that paid an older revision at a different total is ordered and flagged for staff')
+console.log('      ', q4.s)
+await order('gid://shopify/Order/5', '#1005', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { rev: 2 })
+ok((await one(`select count(*)::int n from quote_events where kind = 'duplicate_order'`)).n === 1, 'a second order for the same quote is reported, not linked')
+await db.query(`update shopify_orders set cancelled_at = now() where shopify_id = 'gid://shopify/Order/3'`)
+await db.query(`update shopify_orders set cancelled_at = now() + interval '1 second' where shopify_id = 'gid://shopify/Order/3'`)
+const cancelled = await one(`select count(*)::int n from quote_events where kind = 'order_cancelled'`)
+ok(cancelled.n === 1 && (await one(`select status from quotes where number = 'Q-1'`)).status === 'ordered', 'a linked order cancelled later adds one line to the quote; the quote is not reopened by itself')
+
+// Roofs: one transaction each
+await db.query(`
+  insert into roof_facilities (id, contractor_id, name) values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Plant 1');
+  insert into roof_assets (id, contractor_id, facility_id, tag, name, next_inspection_on) values ('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'R1', 'Main roof', '2026-06-01');
+`)
+const inspect = (date, score, req, problems = '[]') => one(`select roof_record_inspection('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Routine', $1, null, $2, 'notes', null, null, $3::jsonb, $4) r`, [date, score, problems, req])
+const i1 = (await inspect('2026-11-20', 80, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1', JSON.stringify([{ title: 'Open seam', severity: 'high', location: 'NE corner', est_cost: 450 }, { title: 'Ponding', severity: 'low' }]))).r
+ok(i1.repeat === false && i1.problems === 2, 'an inspection and its two problems are saved together')
+const i1b = (await inspect('2026-11-20', 80, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1')).r
+ok(i1b.repeat === true && i1b.inspection_id === i1.inspection_id && (await one('select count(*)::int n from roof_inspections')).n === 1, 'the same form sent twice returns the inspection already saved')
+await inspect('2026-10-01', 40, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee2')
+const roof = await one(`select condition_score, last_inspected_on::text d, next_inspection_on from roof_assets`)
+ok(roof.condition_score === 80 && roof.d === '2026-11-20' && roof.next_inspection_on === null, 'an older inspection saved later does not overwrite the roof\'s newer summary', JSON.stringify(roof))
+let bad = 'saved'
+try { await inspect('2026-11-25', 70, null, JSON.stringify([{ title: 'x', severity: 'not-a-severity' }])) } catch { bad = 'refused' }
+ok(bad === 'refused' && (await one('select count(*)::int n from roof_inspections')).n === 2, 'a problem that fails leaves no half-saved inspection behind')
+let wrong = 'ran'
+try { await db.query(`select roof_record_inspection('ffffffff-ffff-4fff-8fff-ffffffffffff', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'Routine', '2026-11-26', null, 50, null, null, null)`) } catch { wrong = 'refused' }
+ok(wrong === 'refused', 'another contractor cannot record an inspection on this roof')
+const defs = (await db.query(`select id from roof_deficiencies order by title`)).rows.map((r) => r.id)
+await db.query(`insert into roof_estimates (id, contractor_id, roof_asset_id, number, scenario, status, deficiency_ids) values ('99999999-9999-4999-8999-999999999999', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'E-1', 'repair', 'sent', $1)`, [defs])
+const move = (from, to) => one(`select roof_set_estimate_status('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', '99999999-9999-4999-8999-999999999999', $1, $2, 'ok') r`, [from, to])
+const m1 = (await move('sent', 'approved')).r
+ok(m1.ok && m1.moved === 2 && (await one(`select count(*)::int n from roof_deficiencies where status = 'scheduled'`)).n === 2, 'approving an estimate schedules the problems it covers in the same change')
+await db.query(`update roof_deficiencies set status = 'open'`) // as if the second write had been lost before this migration
+const m2 = (await move('sent', 'approved')).r
+ok(m2.ok && m2.moved === 2, 'pressing Approve again finishes a change that was cut off')
+const m3 = (await move('draft', 'sent')).r
+ok(m3.ok === false && m3.status === 'approved', 'a stale page (it thinks the estimate is still a draft) changes nothing')
+await db.end()
+
+console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nAll migration checks passed.')
+process.exitCode = failed ? 1 : 0

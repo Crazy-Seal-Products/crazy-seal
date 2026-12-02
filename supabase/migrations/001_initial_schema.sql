@@ -1,3 +1,10 @@
+-- NOTE (2026-12): the CREATE POLICY statements that gave signed-in users or the public key direct
+-- access to this file's tables have been removed from it. 029_remove_direct_table_access.sql
+-- dropped those policies from the live database; left in this file, re-running it would have put
+-- them back (with public sign-up open, that meant any confirmed sign-up could read customer
+-- records). The app reads and writes with the service role and never needed them. Policies that
+-- only let the public read published content are kept. Nothing else in this file changed.
+
 -- RV Armor Initial Schema
 -- Tables: staff, visitors, sessions, page_views, journey_events, leads, faq_items, gallery_images
 
@@ -181,27 +188,20 @@ CREATE POLICY "Public can read active gallery images" ON gallery_images
   FOR SELECT USING (is_active = TRUE);
 
 -- Anonymous visitors can insert tracking data
-CREATE POLICY "Anon can insert visitors" ON visitors
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert visitors")
 
-CREATE POLICY "Anon can update own visitor" ON visitors
-  FOR UPDATE USING (TRUE);
+-- (removed, see the note at the top: policy "Anon can update own visitor")
 
-CREATE POLICY "Anon can insert sessions" ON sessions
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert sessions")
 
-CREATE POLICY "Anon can update own session" ON sessions
-  FOR UPDATE USING (TRUE);
+-- (removed, see the note at the top: policy "Anon can update own session")
 
-CREATE POLICY "Anon can insert page views" ON page_views
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert page views")
 
-CREATE POLICY "Anon can insert journey events" ON journey_events
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert journey events")
 
 -- Leads: insert only (no public read/update/delete)
-CREATE POLICY "Anon can insert leads" ON leads
-  FOR INSERT WITH CHECK (TRUE);
+-- (removed, see the note at the top: policy "Anon can insert leads")
 
 -- Staff: only authenticated staff can read
 CREATE POLICY "Staff can read staff" ON staff
