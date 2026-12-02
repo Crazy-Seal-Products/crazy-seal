@@ -252,6 +252,8 @@ export async function deliverDue({ ids, limit = 25 }: { ids?: string[]; limit?: 
   let rows: OutboxRow[]
   try {
     const { data, error } = await db.rpc('outbox_claim', { p_ids: ids ?? null, p_limit: limit, p_lock_seconds: 300 })
+    // Before migration 039 there is no outbox, so nothing is waiting: an empty run, not a failure.
+    if (error && ['PGRST202', 'PGRST205', '42883', '42P01'].includes(error.code ?? '')) return run
     if (error) throw new Error(error.message)
     rows = (data ?? []) as OutboxRow[]
   } catch (err) {

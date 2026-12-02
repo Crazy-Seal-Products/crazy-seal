@@ -228,6 +228,18 @@ test('before the outbox migration is applied, the follow-up is still sent, direc
   assert.equal(calls.zohoLeads.length, 1)
   assert.equal(db.tables.leads[0].zoho_lead_id, 'zoho-1', 'the Zoho id is still written on the lead, as it was before this change')
   assert.ok(db.tables.leads[0].zoho_synced_at)
+  // The outbox job has nothing to deliver yet: it reports an empty run, not a failure.
+  const run = await deliverDue()
+  assert.equal(run.error, undefined)
+  const { runJob, resetLocalJobGuard } = await import('@/lib/ops/jobs')
+  resetLocalJobGuard()
+  const quiet = console.warn
+  console.warn = () => {}
+  try {
+    assert.equal((await runJob('outbox', { trusted: true, trigger: 'schedule' })).outcome?.ok, true)
+  } finally {
+    console.warn = quiet
+  }
 })
 
 // ─── Review round 1: R7 (durability) and R9 (Zoho repeat enquiries) ───
