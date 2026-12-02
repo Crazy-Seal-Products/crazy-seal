@@ -530,3 +530,19 @@ test('a hand-off and its staff email are saved together, or neither is (final ch
   assert.ok(db.tables.outbox[0].payload.to.includes('riley@crazyseal.com'), 'to the rep too')
   assert.match(db.tables.outbox[0].payload.subject, /Order on terms: invoice this contractor/)
 })
+
+test('when Shopify can\'t delete the draft, the quote\'s history says nothing was changed, not that checkout closed (final check)', async () => {
+  const shop = draftDeleter({ deleteFails: true })
+  const db = world({ quotes: [atCheckout()], shopify: shop.fetch })
+  signIn('admin')
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    assert.equal((await cancelQuote(QUOTE, 'Customer went elsewhere')).ok, false)
+  } finally {
+    console.error = quiet
+  }
+  const line = db.tables.quote_events.at(-1).summary
+  assert.match(line, /couldn’t be deleted .*so nothing was changed \(cancelled\) and the quote keeps its invoice/)
+  assert.doesNotMatch(line, /Checkout closed/)
+})

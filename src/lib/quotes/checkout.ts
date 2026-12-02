@@ -106,7 +106,8 @@ export type DraftOutcome = 'deleted' | 'gone' | 'paid' | 'failed' | 'none'
 
 export async function discardDraft(
   quote: Pick<QuoteRow, 'id' | 'number' | 'shopify_draft_order_id' | 'draft_revision'>,
-  opts: { actor: string; reason: string },
+  /** kept: the caller changes nothing unless the draft is gone (the history then says so). */
+  opts: { actor: string; reason: string; kept?: boolean },
 ): Promise<DraftOutcome> {
   const draftId = quote.shopify_draft_order_id
   if (!draftId) return 'none'
@@ -138,7 +139,9 @@ export async function discardDraft(
     await addQuoteEvent(
       quote.id,
       'checkout',
-      `Checkout closed (${opts.reason}), but its Shopify draft couldn’t be deleted (${message.slice(0, 300)}). Delete draft ${draftId} in Shopify so the old invoice can’t be paid.`,
+      opts.kept
+        ? `Shopify draft ${draftId} couldn’t be deleted (${message.slice(0, 300)}), so nothing was changed (${opts.reason}) and the quote keeps its invoice. Try again; if this keeps happening, delete the draft in Shopify first.`
+        : `Checkout closed (${opts.reason}), but its Shopify draft couldn’t be deleted (${message.slice(0, 300)}). Delete draft ${draftId} in Shopify so the old invoice can’t be paid.`,
       { actor: opts.actor, data: { ...data, error: message.slice(0, 500) } },
     )
     return 'failed'
@@ -157,7 +160,7 @@ export async function discardDraft(
 export async function retireDraft(quote: QuoteRow, opts: { actor: string; reason: string }): Promise<boolean> {
   const draftId = quote.shopify_draft_order_id
   if (!draftId) return true
-  const outcome = await discardDraft(quote, opts)
+  const outcome = await discardDraft(quote, { ...opts, kept: true })
   if (outcome === 'failed' || outcome === 'paid') return false
   const { error } = await createAdminClient()
     .from('quotes')

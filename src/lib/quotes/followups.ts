@@ -169,7 +169,7 @@ async function closeExpiredCheckouts(nowIso: string): Promise<number> {
   let closed = 0
   for (const row of data ?? []) {
     const quote = toQuote(row as Record<string, unknown>)
-    const outcome = await discardDraft(quote, { actor: 'Follow-up', reason: 'the offer ended before the invoice was paid' })
+    const outcome = await discardDraft(quote, { actor: 'Follow-up', reason: 'the offer ended before the invoice was paid', kept: true })
     if (outcome === 'failed' || outcome === 'paid') continue
     const { data: claimed } = await db
       .from('quotes')

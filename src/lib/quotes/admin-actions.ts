@@ -223,7 +223,7 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
   // The quote's open invoice is deleted first: once the quote is ordered, an invoice left open in
   // Shopify could be paid on top of the order being linked. If Shopify can't delete it, nothing
   // is linked yet.
-  const draft = await discardDraft(quote, { actor: actorOf(admin), reason: `linking ${order.name} by hand` })
+  const draft = await discardDraft(quote, { actor: actorOf(admin), reason: `linking ${order.name} by hand`, kept: true })
   if (draft === 'failed') return { ok: false, error: `The quote’s open invoice in Shopify couldn’t be deleted, so nothing was linked (it could still be paid on top of ${order.name}). Try again in a minute.` }
 
   // The quote, its project and the history line, together (quote_link_order, 043).
