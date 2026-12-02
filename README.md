@@ -32,7 +32,10 @@ if (!(Test-Path .env.local)) { Copy-Item .env.local.example .env.local }
 npm.cmd run env:check
 ```
 
-Set `NEXT_PUBLIC_SITE_URL=http://localhost:3004` locally. Replace every
+Set `NEXT_PUBLIC_SITE_URL=http://localhost:3004` locally, and set
+`EMAIL_CAPTURE_DIR` to a folder (for example `./.emails`): the Gmail login in
+`.env.local` is the real one, and with that set every email is written to the
+folder instead of being sent. Replace every
 placeholder with the existing Crazy Seal credentials; an example file is
 not a working environment. Obtain the owner's ignored `.env.local` through
 a secure file transfer, or pull Development variables from the correct

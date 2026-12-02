@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
 import nodemailer from 'nodemailer'
 import { escapeHtml, firstNameHtml, isSingleEmailAddress, ownLink } from './html'
 
@@ -19,6 +21,34 @@ function createTransport() {
     greetingTimeout: 12_000,
     socketTimeout: 25_000,
   })
+}
+
+/**
+ * Local development only. With EMAIL_CAPTURE_DIR set, every email is written
+ * to that folder as a JSON file and nothing is sent, so the forms can be
+ * tried locally (where .env.local holds the real Gmail login) without
+ * emailing customers or staff. It is ignored on Vercel, where it would mean
+ * emails quietly not going out.
+ */
+let warnedCapture = false
+function captureDir(): string | null {
+  const dir = process.env.EMAIL_CAPTURE_DIR?.trim()
+  if (!dir) return null
+  if (process.env.VERCEL) {
+    if (!warnedCapture) console.error('[Gmail] EMAIL_CAPTURE_DIR is set on Vercel and is being ignored: emails are sent normally.')
+    warnedCapture = true
+    return null
+  }
+  return dir
+}
+
+let captured = 0
+function captureEmail(dir: string, message: { to: string; subject: string; html: string; replyTo?: string }) {
+  mkdirSync(dir, { recursive: true })
+  const messageId = `<captured-${Date.now()}-${++captured}@local>`
+  writeFileSync(path.join(dir, `${Date.now()}-${String(captured).padStart(4, '0')}.json`), JSON.stringify({ messageId, at: new Date().toISOString(), ...message }, null, 2))
+  console.log(`[Gmail] EMAIL_CAPTURE_DIR is set: email to ${message.to} written to ${dir}, not sent`)
+  return { messageId }
 }
 
 /** Signs in to Gmail's SMTP server without sending anything (the health check). Throws when it can't. */
@@ -67,6 +97,8 @@ export async function sendEmail({ to, subject, html, replyTo }: EmailMessage) {
   const safeReplyTo = replyTo && isSingleEmailAddress(replyTo.trim()) ? replyTo.trim() : undefined
   // Line breaks never belong in a subject; nodemailer folds them, this removes them.
   const cleanSubject = subject.replace(/[\r\n]+/g, ' ').slice(0, 300)
+  const capture = captureDir()
+  if (capture) return captureEmail(capture, { to: toList, subject: cleanSubject, html, replyTo: safeReplyTo })
   let lastError: unknown
 
   for (let attempt = 1; attempt <= 2; attempt++) {
