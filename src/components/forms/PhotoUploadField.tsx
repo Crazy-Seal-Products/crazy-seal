@@ -37,7 +37,7 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
     const room = Math.max(MAX_FORM_PHOTOS - files.length, 0)
     const images = fine.slice(0, room)
     const tooMany = photoCountProblem(files.length, fine.length)
-    setRefused([...problems.filter((p): p is string => Boolean(p)), ...(tooMany ? [tooMany] : [])])
+    setRefused([...new Set([...problems.filter((p): p is string => Boolean(p)), ...(tooMany ? [tooMany] : [])])])
     if (!images.length) return
     humanCheck.current?.prefer()
     if (folder) images.forEach((file) => startUpload(file, folder).catch(() => {}))

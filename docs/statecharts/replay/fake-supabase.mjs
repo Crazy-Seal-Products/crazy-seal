@@ -95,6 +95,8 @@ class Query {
   }
   range(a, b) { this.rangeArgs = [a, b]; return this }
   limit(n) { this.limitN = n; return this }
+  // supabase-js's type-only cast.
+  returns() { return this }
   order(k, { ascending = true } = {}) { this.sortBy = { k, dir: ascending ? 1 : -1 }; return this }
   single() { this.mode = 'single'; return this }
   maybeSingle() { this.mode = 'maybe'; return this }

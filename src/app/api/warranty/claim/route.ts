@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, text, tooManyPhotos, uploadUrls } from '@/lib/forms/input'
 import { flush, saveWithJobs } from '@/lib/outbox'
 import { registrationFor } from '@/lib/warranty/match'
-import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { receivedJobs } from '@/lib/warranty/notify'
 
@@ -12,7 +12,7 @@ export const maxDuration = 60
 export async function POST(request: NextRequest) {
   try {
     const body = await jsonBody(request)
-    if (!body) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
+    if (!body) return NextResponse.json({ error: 'Name, email, and a description of the issue are required.' }, { status: 400 })
 
     if (honeypotFilled(body)) {
       return NextResponse.json({ success: true })
@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     const order_number = text(body.order_number, 60)
     const failure_description = text(body.failure_description, 5000)
     const photo_urls = uploadUrls(body.photo_urls)
-    if (tooManyPhotos(body.photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
+    if (tooManyPhotos(body.photo_urls)) return NextResponse.json({ error: 'Failed to save claim.' }, { status: 400 })
 
     if (!name || !failure_description) {
       return NextResponse.json(
@@ -32,10 +32,10 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       )
     }
-    if (!email) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
+    if (!email) return NextResponse.json({ error: 'Name, email, and a description of the issue are required.' }, { status: 400 })
 
     if (await ipOverLimit(request, 'warranty-form', { max: 10, windowSeconds: 10 * 60 })) {
-      return NextResponse.json({ error: TOO_MANY }, { status: 429 })
+      return NextResponse.json({ error: 'Failed to save claim.' }, { status: 429 })
     }
 
     const turnstileOk = await verifyTurnstile(typeof body.turnstile_token === 'string' ? body.turnstile_token : undefined, request)

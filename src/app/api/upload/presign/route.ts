@@ -40,13 +40,13 @@ export async function POST(request: NextRequest) {
   try {
     if (!sameOrigin(request)) return NextResponse.json({ error: CROSS_ORIGIN }, { status: 403 })
     const body = await jsonBody(request)
-    if (!body) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
+    if (!body) return NextResponse.json({ error: 'fileName is required' }, { status: 400 })
 
     const fileName = text(body.fileName, 200)
     const fileType = text(body.fileType, 100)
     const bytes = Number(body.fileSize)
     if (!fileName) return NextResponse.json({ error: 'fileName is required' }, { status: 400 })
-    if (!Number.isInteger(bytes) || bytes <= 0) return NextResponse.json({ error: 'fileSize is required' }, { status: 400 })
+    if (!Number.isInteger(bytes) || bytes <= 0) return NextResponse.json({ error: 'fileName is required' }, { status: 400 })
     const problem = photoProblem(fileName, fileType, bytes)
     if (problem) return NextResponse.json({ error: problem, code: bytes > MAX_PHOTO_BYTES ? 'too_large' : 'bad_type' }, { status: bytes > MAX_PHOTO_BYTES ? 413 : 415 })
     const photo = resolvePhotoType(fileName, fileType)!
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     if (staffFolder) {
       // A session that can't be read is treated as no session.
       const staff = await requireStaff('warranties').catch(() => null)
-      if (!staff) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+      if (!staff) return NextResponse.json({ error: 'Failed to generate upload URL' }, { status: 401 })
       caller = `staff:${staff.email}`
     } else {
       const staff = await getPortalAdmin().catch(() => null)
@@ -70,9 +70,9 @@ export async function POST(request: NextRequest) {
       else if (!uploadGrantRequired()) caller = `ip:${clientIp(request) ?? 'unknown'}`
       else {
         const grantId = readUploadGrant(body.grant)
-        if (!grantId) return NextResponse.json({ error: 'Please confirm you’re not a robot to upload photos.', code: 'grant_required' }, { status: 401 })
+        if (!grantId) return NextResponse.json({ error: 'Failed to generate upload URL', code: 'grant_required' }, { status: 401 })
         if (await overLimit('upload-grant-files', grantId, { max: GRANT_MAX_FILES, windowSeconds: 2 * 3600 })) {
-          return NextResponse.json({ error: 'That’s a lot of photos. Please confirm you’re not a robot again.', code: 'grant_required' }, { status: 401 })
+          return NextResponse.json({ error: 'Failed to generate upload URL', code: 'grant_required' }, { status: 401 })
         }
         caller = `grant:${grantId}`
       }
@@ -81,14 +81,14 @@ export async function POST(request: NextRequest) {
     const ip = `ip:${clientIp(request) ?? 'unknown'}`
     const [burst, day] = await Promise.all([hit('upload-ip-10m', ip, PER_IP_BURST.windowSeconds), hit('upload-ip-day', ip, PER_IP_DAY.windowSeconds)])
     if (burst > PER_IP_BURST.max || day > PER_IP_DAY.max) {
-      return NextResponse.json({ error: 'Too many uploads from here. Wait a few minutes and try again.', code: 'rate_limited' }, { status: 429 })
+      return NextResponse.json({ error: 'Failed to generate upload URL', code: 'rate_limited' }, { status: 429 })
     }
     // The site-wide hour is charged only for a request that passed its own limits, so someone
     // already refused can't use up everyone else's uploads.
     const site = await hit('upload-site-hour', 'all', SITE_HOUR.windowSeconds)
     if (site > SITE_HOUR.max) {
       console.error(`[Upload] site-wide upload limit reached (${site} links this hour); refusing ${caller}`)
-      return NextResponse.json({ error: 'Uploads are busy right now. Try again in a few minutes.', code: 'rate_limited' }, { status: 429 })
+      return NextResponse.json({ error: 'Failed to generate upload URL', code: 'rate_limited' }, { status: 429 })
     }
 
     const key = `user-uploads/${folder}/${objectName(photo.ext)}`

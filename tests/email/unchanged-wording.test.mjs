@@ -1,13 +1,14 @@
 // The wording and layout of the site's emails belong to Crazy Seal, not to whoever is fixing a bug.
-// This renders every email the site already sent (30 of them: lead, warranty, quote, contractor
-// quote request, sign-in and set-password emails) and compares each with how it was written before
-// the production-readiness work (golden-emails.json, rendered from that commit by the same
-// scenarios in render-scenarios.mjs).
+// This renders every email the site already sent (40 of them: lead, public and portal warranty,
+// quote, contractor quote request, team invite, sign-in and set-password, and the site chat's and
+// support desk's emails) and compares each, character for character, with how it was written
+// before the production-readiness work (golden-emails.json, rendered from that commit by the same
+// scenarios in render-scenarios.mjs). Whitespace counts.
 //
 // What may differ, and nothing else:
 //   - a special character is written as its HTML entity (escaping; it displays the same),
 //   - a certificate link ends its path with a slash before ?t= (it opens without a redirect),
-//   - ids, signatures and clock times, which are different on every run.
+//   - ids, signatures, sign-in tokens and clock times, which are different on every run.
 //
 // If this fails, an email's sender, recipients, subject or body changed. That is only right when
 // Crazy Seal asked for the change: then regenerate golden-emails.json and say so in the commit.
@@ -27,9 +28,8 @@ const comparable = (value) =>
     .replace(/\/\?t=/g, '?t=')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<id>')
     .replace(/\bt=[0-9a-f]{32}/g, 't=<signature>')
+    .replace(/\btoken=[0-9a-f]{64}/g, 'token=<token>')
     .replace(/\d{1,2}:\d{2}(:\d{2})? ?(AM|PM)/g, '<time>')
-    .replace(/\s+/g, ' ')
-    .trim()
 
 /** The same email in both runs: by recipient and subject, or by position when two share those. */
 function pair(before, after, n) {
@@ -60,5 +60,5 @@ test('every existing email has the sender, recipients, subject and body it had b
       compared++
     })
   }
-  assert.equal(compared, 30)
+  assert.equal(compared, 40)
 })

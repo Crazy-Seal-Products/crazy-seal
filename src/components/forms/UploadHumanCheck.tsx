@@ -89,7 +89,7 @@ export function UploadHumanCheck({ ref, placement = 'field', theme = 'light' }: 
     <div ref={anchor}>
       {verifying && siteKey && (
         <div className="mt-2">
-          <p className="mb-1 text-xs text-gray-500">Checking you’re not a robot before your photos upload…</p>
+          <p className="mb-1 text-xs text-gray-500">Please complete the verification check below.</p>
           <Turnstile
             id={widgetId}
             siteKey={siteKey}

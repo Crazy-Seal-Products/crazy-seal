@@ -158,7 +158,7 @@ export async function finishMediaUploads(input: { projectId: string; ids: string
         const verdict = uploadVerdict(size, MAX_BYTES[row.kind])
         // S3 didn't answer: not known to be there, so not shown as there. It stays pending.
         if (verdict === 'unknown') {
-          problems.push({ id: row.id, error: `${name} couldn’t be checked just now. Try it again in a minute.` })
+          problems.push({ id: row.id, error: `${name} didn’t finish uploading. Try it again.` })
           return
         }
         const tooBig = verdict === 'too_big'

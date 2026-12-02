@@ -1,4 +1,5 @@
-// Renders the emails the site already sent before the production-readiness work, each with the
+// Renders the emails the site already sent before the production-readiness work (the final check
+// added the portal's warranty forms, the team invite and the chat and support emails), each with the
 // same ordinary inputs, so their wording and layout can be compared with how they were written
 // (tests/email/unchanged-wording.test.mjs and tests/email/golden-emails.json).
 //
@@ -129,6 +130,58 @@ export async function renderEmails() {
     await e.emailStaff({ ...q, handoff: 'no_access' }, 'Checkout failed: send this buyer an invoice', 'Shopify said: no response. Create the checkout from the admin, or invoice them in Shopify.')
     await e.emailReminder(q)
     await e.emailReoffer(q, 72)
+    return { emails: await settle() }
+  })
+
+  // ── Added in the final check: the portal's warranty forms, the team invite, and the site chat's
+  // and support desk's emails. Everything else above is as before. ──
+  const US = '11111111-1111-4111-8111-111111111111'
+  const portalTables = () => ({
+    pro_users: [{ id: 'pro-owner', email: 'chase@roadsiderv.com', display_name: 'Chase Stiver', shopify_customer_id: null }],
+    pro_sessions: [],
+    pro_magic_links: [],
+    contractors: [{ id: US, slug: 'roadside-rv-repair', name: 'Roadside RV Repair', company: 'Roadside RV Repair', company_name: 'Roadside RV Repair', email: 'office@roadsiderv.com', phone: '205-555-0101', status: 'active', is_listed: true }],
+    contractor_members: [{ pro_user_id: 'pro-owner', contractor_id: US, role: 'owner', status: 'active' }],
+    contractor_projects: [],
+    contractor_project_orders: [],
+    contractor_activity: [],
+    media_assets: [],
+    quotes: [],
+  })
+  await scenario('portal: warranty registration and claim', async () => {
+    world(portalTables())
+    const { createSession } = await import('@/lib/pro/auth')
+    globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-owner'))
+    const { POST: register } = await import('@/app/api/portal/warranty/register/route')
+    const { POST: claim } = await import('@/app/api/portal/warranty/claim/route')
+    const r = await post(register, '/api/portal/warranty/register/', { name: 'Lee Owner', email: 'lee.owner@example.com', phone: '555-0100', order_number: '4412', project_type: 'RV Roof', rv_length: '30', before_photo_urls: [PHOTO(1)], after_photo_urls: [PHOTO(2)], rating: 5, experience_notes: 'Went on easily', contractor_notes: 'Two coats', warranty_consent: true })
+    const c = await post(claim, '/api/portal/warranty/claim/', { name: 'Lee Owner', email: 'lee.owner@example.com', phone: '555-0100', order_number: '4412', failure_description: 'A seam lifted at the front cap', photo_urls: [PHOTO(3)] })
+    return { status: `${r.status}/${c.status}`, emails: await settle() }
+  })
+  await scenario('contractor team invite', async () => {
+    world(portalTables())
+    const { inviteMember } = await import('@/lib/contractor/invite')
+    const r = await inviteMember({ contractorId: US, email: 'nia.member@example.com', name: 'Nia Member', role: 'sales_rep', invitedBy: 'pro-owner', inviterName: 'Chase Stiver', origin: 'https://crazyseal.com' })
+    return { status: r.ok ? 200 : `400 ${r.error}`, emails: await settle() }
+  })
+  await scenario('assistant: talk to a person', async () => {
+    const db = world({ ai_conversations: [], ai_messages: [], support_tickets: [], support_messages: [], staff: [{ id: 's1', name: 'Sam Staff', email: 'sam@crazyseal.com', role: 'admin', is_active: true }], admin_role_permissions: [] })
+    // The ticket number the database would give it.
+    db.hooks.before.push(({ table, op, query }) => {
+      if (table === 'support_tickets' && op === 'insert') query.payload = query.payload.map((r) => ({ number: 1043, status: 'open', ...r }))
+    })
+    const { POST } = await import('@/app/api/assistant/handoff/route')
+    const res = await post(POST, '/api/assistant/handoff/', { name: 'Dana Lopez', email: 'dana.lopez@example.com', phone: '813-555-0199', message: 'Which sealant for a rubber roof', turnstileToken: 'ok', pageUrl: 'https://crazyseal.com/products/' })
+    return { status: res.status, emails: await settle() }
+  })
+  await scenario('support: replies and resolution', async () => {
+    const ticket = { id: '55555555-5555-4555-8555-555555555555', number: 1042, kind: 'dealer_support', status: 'open', subject: 'Order question', body: 'Where is my order', pro_user_id: 'pro-owner', contact_name: null, contact_email: null, assignee_email: 'sam@crazyseal.com', conversation_id: null }
+    world({ ...portalTables(), support_tickets: [{ ...ticket }], support_messages: [], staff: [{ id: 's1', name: 'Sam Staff', email: 'sam@crazyseal.com', role: 'admin', is_active: true }], admin_role_permissions: [] })
+    const t = await import('@/lib/support/tickets')
+    await t.addTicketReply(ticket, { authorType: 'staff', name: 'Sam Staff', email: 'sam@crazyseal.com', body: 'It shipped today.' })
+    await t.addTicketReply({ ...ticket, contact_email: 'dana.lopez@example.com', pro_user_id: null }, { authorType: 'staff', name: 'Sam Staff', email: 'sam@crazyseal.com', body: 'We can help with that.' })
+    await t.addTicketReply(ticket, { authorType: 'pro', name: 'Chase Stiver', email: 'chase@roadsiderv.com', body: 'Thank you.' })
+    await t.notifyResolved(ticket, 'Shipped with tracking.')
     return { emails: await settle() }
   })
 

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { createCheckoutUrl, type CartAttribute, type CheckoutLineItem } from '@/lib/shopify/storefront'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   const items: CheckoutLineItem[] = (raw as CheckoutLineItem[]).map((i) => ({ variantId: i.variantId, quantity: i.quantity }))
 
   if (await ipOverLimit(request, 'store-checkout', { max: 30, windowSeconds: 10 * 60 })) {
-    return NextResponse.json({ error: TOO_MANY }, { status: 429 })
+    return NextResponse.json({ error: 'Checkout failed' }, { status: 429 })
   }
 
   try {

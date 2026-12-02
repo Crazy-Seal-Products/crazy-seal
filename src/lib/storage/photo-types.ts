@@ -28,14 +28,20 @@ const EXT_TO_TYPE: Record<string, string> = {
 /** 25 MB: well above any phone photo, and the same limit the portal's project photos use. */
 export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
 
-export const PHOTO_TYPES_LABEL = 'JPG, PNG, HEIC or WebP'
+/**
+ * What the photo box, the forms and the upload route say about a photo they
+ * can't take: main's own messages from its upload route (the wording is the
+ * client's; these refusals are new, so they reuse it).
+ */
+export const NOT_A_PHOTO = 'Only image uploads are allowed'
+export const PHOTO_REFUSED = 'Failed to generate upload URL'
 
 /** The most photos one photo box (and the field it fills in a form) takes. The routes refuse more. */
 export const MAX_FORM_PHOTOS = 30
 
-/** "You can add up to 30 photos here." when adding these would go over the limit, else null. */
+/** PHOTO_REFUSED when adding these would go over the limit, else null. */
 export function photoCountProblem(already: number, adding: number, max = MAX_FORM_PHOTOS): string | null {
-  return already + adding > max ? `You can add up to ${max} photos here.` : null
+  return already + adding > max ? PHOTO_REFUSED : null
 }
 
 /**
@@ -54,10 +60,9 @@ export function resolvePhotoType(fileName: string, fileType: string): { contentT
   return byName ? { contentType: byName, ext: PHOTO_TYPES[byName] } : null
 }
 
-/** "IMG_0042.tiff isn't a photo type we can take…", "…is 31 MB…", or null when the file is fine. */
+/** NOT_A_PHOTO for a file that isn't a photo we take, PHOTO_REFUSED for an empty or too-big one, or null when the file is fine. */
 export function photoProblem(fileName: string, fileType: string, bytes: number): string | null {
-  if (!resolvePhotoType(fileName, fileType)) return `${fileName} isn’t a photo type we can take. Use ${PHOTO_TYPES_LABEL}.`
-  if (!(bytes > 0)) return `${fileName} is empty.`
-  if (bytes > MAX_PHOTO_BYTES) return `${fileName} is ${Math.round(bytes / (1024 * 1024))} MB. Photos can be up to ${MAX_PHOTO_BYTES / (1024 * 1024)} MB.`
+  if (!resolvePhotoType(fileName, fileType)) return NOT_A_PHOTO
+  if (!(bytes > 0) || bytes > MAX_PHOTO_BYTES) return PHOTO_REFUSED
   return null
 }

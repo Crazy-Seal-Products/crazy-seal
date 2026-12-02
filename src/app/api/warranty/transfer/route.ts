@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, text } from '@/lib/forms/input'
 import { flush, saveWithJobs } from '@/lib/outbox'
 import { registrationFor } from '@/lib/warranty/match'
-import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { receivedJobs } from '@/lib/warranty/notify'
 
@@ -12,7 +12,7 @@ export const maxDuration = 60
 export async function POST(request: NextRequest) {
   try {
     const body = await jsonBody(request)
-    if (!body) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
+    if (!body) return NextResponse.json({ error: 'Name, email, order number, and original owner email are required.' }, { status: 400 })
 
     if (honeypotFilled(body)) {
       return NextResponse.json({ success: true })
@@ -32,11 +32,11 @@ export async function POST(request: NextRequest) {
       )
     }
     if (!new_owner_email || !original_owner_email) {
-      return NextResponse.json({ error: 'Enter valid email addresses for the new and the original owner.' }, { status: 400 })
+      return NextResponse.json({ error: 'Name, email, order number, and original owner email are required.' }, { status: 400 })
     }
 
     if (await ipOverLimit(request, 'warranty-form', { max: 10, windowSeconds: 10 * 60 })) {
-      return NextResponse.json({ error: TOO_MANY }, { status: 429 })
+      return NextResponse.json({ error: 'Failed to save transfer request.' }, { status: 429 })
     }
 
     const turnstileOk = await verifyTurnstile(typeof body.turnstile_token === 'string' ? body.turnstile_token : undefined, request)

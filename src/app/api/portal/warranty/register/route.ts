@@ -60,13 +60,13 @@ export async function POST(request: NextRequest) {
     if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
     if (!orderNumber) return NextResponse.json({ error: 'Add the order number for this job’s Crazy Seal.' }, { status: 400 })
     if (!beforeUrls.length || !afterUrls.length) return NextResponse.json({ error: 'Before and after photos are required.' }, { status: 400 })
-    if (tooManyPhotos(body?.before_photo_urls, body?.after_photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
+    if (tooManyPhotos(body?.before_photo_urls, body?.after_photo_urls)) return NextResponse.json({ error: 'Could not save the registration. Try again.' }, { status: 400 })
     if (body?.warranty_consent !== true) return NextResponse.json({ error: 'Warranty consent is required.' }, { status: 400 })
 
     // Each registration emails the owner's address, which the contractor types: a daily cap per
     // account keeps a signed-in account from being used to mail strangers.
     if (await overLimit('portal-warranty-mail', `account:${account.hasAccount ? account.proUserId : account.email}`, { max: PORTAL_WARRANTY_DAILY_CAP, windowSeconds: 86_400 })) {
-      return NextResponse.json({ error: 'That’s the most warranty forms one account can send in a day. Try again tomorrow, or call Crazy Seal.' }, { status: 429 })
+      return NextResponse.json({ error: 'Could not save the registration. Try again.' }, { status: 429 })
     }
 
     const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null

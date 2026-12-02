@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     const orderNumber = str(body?.order_number, 40)
     const description = str(body?.failure_description, 4000)
     const photos = photoUrls(body?.photo_urls, 30, viewer?.contractor.id ?? null)
-    if (tooManyPhotos(body?.photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
+    if (tooManyPhotos(body?.photo_urls)) return NextResponse.json({ error: 'Could not save the claim. Try again.' }, { status: 400 })
 
     if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
     if (!description) return NextResponse.json({ error: 'Describe the problem.' }, { status: 400 })
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     // Each claim emails the owner's address, which the contractor types: a daily cap per account
     // keeps a signed-in account from being used to mail strangers (shared with registrations).
     if (await overLimit('portal-warranty-mail', `account:${account.hasAccount ? account.proUserId : account.email}`, { max: PORTAL_WARRANTY_DAILY_CAP, windowSeconds: 86_400 })) {
-      return NextResponse.json({ error: 'That’s the most warranty forms one account can send in a day. Try again tomorrow, or call Crazy Seal.' }, { status: 429 })
+      return NextResponse.json({ error: 'Could not save the claim. Try again.' }, { status: 429 })
     }
 
     const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null

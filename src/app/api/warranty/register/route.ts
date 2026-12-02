@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, optionalText, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
 import { flush, saveWithJobs } from '@/lib/outbox'
-import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { certificateUrl } from '@/lib/warranty/certificate'
@@ -21,7 +21,7 @@ export const maxDuration = 60
 export async function POST(request: NextRequest) {
   try {
     const body = await jsonBody(request)
-    if (!body) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })
+    if (!body) return NextResponse.json({ error: 'Name, email, and order number are required.' }, { status: 400 })
 
     if (honeypotFilled(body)) {
       return NextResponse.json({ success: true })
@@ -51,15 +51,15 @@ export async function POST(request: NextRequest) {
     if (!name || !order_number) {
       return NextResponse.json({ error: 'Name, email, and order number are required.' }, { status: 400 })
     }
-    if (!email) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
+    if (!email) return NextResponse.json({ error: 'Name, email, and order number are required.' }, { status: 400 })
     if (text(body.installer_email, 254) && !installer_email) {
-      return NextResponse.json({ error: 'The installer’s email isn’t a valid address. Fix it or leave it empty.' }, { status: 400 })
+      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 400 })
     }
 
     if (!beforeUrls.length || !afterUrls.length) {
       return NextResponse.json({ error: 'Before and after photos are required.' }, { status: 400 })
     }
-    if (tooManyPhotos(body.before_photo_urls, body.after_photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
+    if (tooManyPhotos(body.before_photo_urls, body.after_photo_urls)) return NextResponse.json({ error: 'Failed to save registration.' }, { status: 400 })
 
     // The box has to have been ticked: true, not just any value that reads as true.
     if (body.warranty_consent !== true) {
@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (await ipOverLimit(request, 'warranty-form', { max: 10, windowSeconds: 10 * 60 })) {
-      return NextResponse.json({ error: TOO_MANY }, { status: 429 })
+      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 429 })
     }
 
     const turnstileOk = await verifyTurnstile(typeof body.turnstile_token === 'string' ? body.turnstile_token : undefined, request)

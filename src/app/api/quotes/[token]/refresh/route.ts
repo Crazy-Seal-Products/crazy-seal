@@ -15,7 +15,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (!quote) return NextResponse.json({ error: 'Quote not found.' }, { status: 404 })
   // A contractor's quote is changed from their portal, which checks the team member's role and
   // that the quote is theirs. Its link (resent or forwarded) must not be a way around that.
-  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Contractor quotes are managed from the contractor portal.' }, { status: 403 })
+  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Quote not found.' }, { status: 403 })
   if (!isExpired(quote)) return NextResponse.json({ ok: true })
   try {
     await repriceQuote(quote, { actor: quote.name, reason: 'The buyer refreshed expired prices.' })

@@ -102,9 +102,3 @@ export async function clearSignInFailures(realm: SignInRealm, email: string, ip:
     clear(s.name('acct'), s.account),
   ])
 }
-
-/** "Too many wrong passwords. Try again in 4 minutes, or reset your password." */
-export function signInWaitMessage(seconds: number): string {
-  const minutes = Math.ceil(seconds / 60)
-  return `Too many wrong passwords. Try again in ${minutes <= 1 ? 'a minute' : `${minutes} minutes`}, or reset your password.`
-}

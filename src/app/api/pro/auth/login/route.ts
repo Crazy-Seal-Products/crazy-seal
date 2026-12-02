@@ -3,7 +3,7 @@ import { passesTurnstile } from '@/lib/turnstile'
 import { applySessionCookie, createSession, getProUserByEmail, isMissingRelation, touchLogin } from '@/lib/pro/auth'
 import { verifyPassword } from '@/lib/pro/password'
 import { clientIp } from '@/lib/security/rate-limit'
-import { beginSignInAttempt, clearSignInFailures, signInWaitMessage } from '@/lib/security/sign-in-guard'
+import { beginSignInAttempt, clearSignInFailures } from '@/lib/security/sign-in-guard'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const WRONG = 'Email or password is wrong.'
@@ -26,7 +26,8 @@ export async function POST(request: NextRequest) {
     const ip = clientIp(request)
     const wait = await beginSignInAttempt('pro', email, ip)
     if (wait > 0) {
-      return NextResponse.json({ error: signInWaitMessage(wait) }, { status: 429, headers: { 'Retry-After': String(wait) } })
+      // Main's message for this route.
+      return NextResponse.json({ error: 'Could not sign in. Try again.' }, { status: 429, headers: { 'Retry-After': String(wait) } })
     }
 
     const user = await getProUserByEmail(email)

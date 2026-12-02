@@ -89,8 +89,7 @@ export function FormTurnstile({
   )
 }
 
-export const TURNSTILE_RETRY_MESSAGE =
-  'Tick "Verify you are human" above, then tap submit again. If you don\'t see it, check your signal and try again.'
+export { TURNSTILE_RETRY_MESSAGE } from '@/lib/forms/messages'
 
 /**
  * Returns a usable Turnstile token. The widget is often invisible, so when its

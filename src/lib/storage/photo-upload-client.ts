@@ -1,4 +1,5 @@
-import { photoProblem, resolvePhotoType } from './photo-types'
+import { TURNSTILE_RETRY_MESSAGE } from '@/lib/forms/messages'
+import { PHOTO_REFUSED, photoProblem, resolvePhotoType } from './photo-types'
 
 /**
  * The browser side of form photo uploads: asks /api/upload/presign for a link
@@ -27,7 +28,8 @@ export class PhotoRejectedError extends Error {
 
 /** The human check couldn't be completed (blocked, timed out, or no upload field on the page to show it). */
 export class UploadVerificationError extends Error {
-  constructor(message = 'We couldn’t confirm you’re not a robot, so your photos didn’t upload. Tick “Verify you are human” under the photo box if it’s showing, then submit again, or refresh the page.') {
+  // Main's message for a verification that didn't go through.
+  constructor(message = TURNSTILE_RETRY_MESSAGE) {
     super(message)
     this.name = 'UploadVerificationError'
   }
@@ -175,7 +177,7 @@ async function uploadViaPresign(file: File, folder: string): Promise<string> {
     ;({ res, data } = await presign(file, folder, contentType, await obtainGrant()))
     if (res.status === 401) throw new UploadVerificationError()
   }
-  if (res.status === 413 || res.status === 415) throw new PhotoRejectedError(data.error || problemFallback(file))
+  if (res.status === 413 || res.status === 415) throw new PhotoRejectedError(data.error || problemFallback())
   if (!res.ok || !data.presignedUrl || !data.publicUrl) throw new Error(data.error || `Presign failed (${res.status})`)
 
   const put = await fetch(data.presignedUrl, {
@@ -188,7 +190,7 @@ async function uploadViaPresign(file: File, folder: string): Promise<string> {
   return data.publicUrl
 }
 
-const problemFallback = (file: File) => `${file.name} couldn’t be uploaded.`
+const problemFallback = () => PHOTO_REFUSED
 
 // ─── Retries and the shared queue ───
 
@@ -252,7 +254,8 @@ export interface PhotoUploadResult {
   error: string | null
 }
 
-export const PHOTOS_FAILED = 'Some photos didn’t upload. Check your connection and submit again. Photos that already uploaded won’t upload twice.'
+/** The forms' own message on main when sending fails. */
+export const PHOTOS_FAILED = 'Something went wrong.'
 
 /**
  * Uploads every photo and says what went wrong when one didn't: the forms

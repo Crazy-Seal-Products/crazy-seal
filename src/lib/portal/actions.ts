@@ -2,7 +2,7 @@
 
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { beginSignInAttempt, clearSignInFailures, signInWaitMessage } from '@/lib/security/sign-in-guard'
+import { beginSignInAttempt, clearSignInFailures } from '@/lib/security/sign-in-guard'
 import { logAccess } from './admin/access-log'
 import {
   endAdminSession,
@@ -34,7 +34,8 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
   const ip = requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() || requestHeaders.get('x-real-ip') || null
   // Counted before the password is checked (so tries at once can't all pass), cleared by a correct one.
   const wait = await beginSignInAttempt('staff', email, ip)
-  if (wait > 0) return { error: signInWaitMessage(wait), field: 'password', email }
+  // Main's lockout message.
+  if (wait > 0) return { error: 'Too many attempts. Try again in 15 minutes.', field: 'password', email }
 
   // Admins: a backup env login and/or a staff account (the Supabase login the
   // old site admin used). Either password works.
