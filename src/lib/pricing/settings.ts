@@ -4,10 +4,11 @@ import { FREE_SHIPPING_OVER_2027, JOB_DISCOUNTS_2027, normalizeJobDiscounts } fr
 import { DEFAULT_COVERAGE, type Coverage, type PricingSettings } from './types'
 
 /**
- * Reads the one pricing_settings row (031_pricing.sql, 036_price_list.sql).
- * Server only. It selects '*', so it works before 036 is applied: the price
- * list, job discounts and free-shipping line then come from the built-in 2027
- * defaults (price-list-2027.ts).
+ * Reads the one pricing_settings row (031_pricing.sql, 036_price_list.sql,
+ * 043_quote_rules.sql). Server only. It selects '*', so it works before 036
+ * or 043 is applied: the price list, job discounts and free-shipping line
+ * then come from the built-in 2027 defaults (price-list-2027.ts), and the
+ * three business rules from DEFAULT_SETTINGS (today's behaviour).
  */
 
 /** The table's defaults, used only if the row can't be read. */
@@ -25,6 +26,11 @@ export const DEFAULT_SETTINGS: PricingSettings = {
   reminder_hours: 24,
   auto_reoffer: false,
   public_builder_live: false,
+  // The three rules below default to what the site did before they existed.
+  rep_max_discount_pct: 99.99,
+  account_terms_admin_only: false,
+  close_expired_checkouts: false,
+  has_rules: false,
   coverage: DEFAULT_COVERAGE,
   updated_by: null,
   updated_at: null,
@@ -67,6 +73,10 @@ export function normalizeSettings(row: Record<string, unknown> | null): PricingS
     reminder_hours: n(row.reminder_hours, d.reminder_hours),
     auto_reoffer: row.auto_reoffer === true,
     public_builder_live: row.public_builder_live === true,
+    rep_max_discount_pct: n(row.rep_max_discount_pct, d.rep_max_discount_pct),
+    account_terms_admin_only: row.account_terms_admin_only === true,
+    close_expired_checkouts: row.close_expired_checkouts === true,
+    has_rules: 'rep_max_discount_pct' in row,
     coverage: normalizeCoverage(row.coverage),
     updated_by: (row.updated_by as string | null) ?? null,
     updated_at: (row.updated_at as string | null) ?? null,

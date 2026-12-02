@@ -184,17 +184,23 @@ async function contractorFor(q: Pick<QuoteRow, 'contractor_id'>): Promise<QuoteC
 /**
  * Prices the quote again from today's price list, costs, discounts (the
  * contractor's order count as of now) and settings: revision + 1, priced_at
- * now, and a new live offer of offer_hours. Keeps any staff override. A quote
- * at checkout goes back to open, and its draft order (for the old revision)
- * is closed: its columns cleared in the same update and the draft deleted in
- * Shopify.
+ * now, and a new live offer of offer_hours. Keeps any staff override, or with
+ * `opts.override` sets it (null removes it). A quote at checkout goes back to
+ * open, and its draft order (for the old revision) is closed: its columns
+ * cleared in the same update and the draft deleted in Shopify.
+ *
+ * The override and the prices worked out from it are written in one update
+ * that only lands if the quote is still at the revision that was read, so two
+ * people saving at once can never leave an override that doesn't match the
+ * priced lines: the second one is told the quote changed.
  */
-export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reason?: string }): Promise<QuoteRow> {
+export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reason?: string; override?: QuoteRow['price_override'] }): Promise<QuoteRow> {
   if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}; it can’t be repriced.`)
   const contractor = await contractorFor(quote)
   const { ctx, orderCount } = await pricingFor(contractor)
   const now = Date.now()
-  const r = price(ctx, { audience: quote.audience, inputs: quote.inputs, phone: quote.phone, shipTo: quote.ship_to, contractor, orderCount, override: quote.price_override })
+  const override = opts.override !== undefined ? opts.override : quote.price_override
+  const r = price(ctx, { audience: quote.audience, inputs: quote.inputs, phone: quote.phone, shipTo: quote.ship_to, contractor, orderCount, override })
   if (!r.lines.length) throw new QuoteError('Nothing on this quote can be priced right now.')
 
   const expires = offerExpiresAt(now, ctx.settings.offer_hours)
@@ -204,6 +210,7 @@ export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reaso
     .update({
       ...priced(r),
       ...NO_DRAFT,
+      ...(opts.override !== undefined ? { price_override: opts.override } : {}),
       revision,
       priced_at: new Date(now).toISOString(),
       expires_at: new Date(expires).toISOString(),

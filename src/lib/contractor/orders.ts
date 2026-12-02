@@ -1,3 +1,4 @@
+import { getPricingSettings } from '@/lib/pricing/settings'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
@@ -254,18 +255,25 @@ export async function contractorOwnsOrder(contractor: OrderContractor, shopifyOr
   return ids.includes(data.customer_shopify_id) ? { name: data.name } : null
 }
 
-/** Quotes the contractor started checkout on and hasn't paid yet, with their Shopify checkout link. */
+/**
+ * Quotes the contractor started checkout on and hasn't paid yet, with their
+ * Shopify checkout link. With "Close invoices when the offer ends" on (Admin →
+ * Pricing → Rules), a quote whose offer has ended is listed without its link:
+ * the daily run deletes that invoice, and until it does the page must not
+ * offer the old price. Off (the default), the link stays, as it always has.
+ */
 export async function listCheckoutQuotes(contractorId: string): Promise<CheckoutQuote[]> {
   const db = createAdminClient()
+  const closeExpired = await getPricingSettings().then((s) => s.close_expired_checkouts, () => false)
   const { data, error } = await db
     .from('quotes')
-    .select('id, number, name, total, invoice_url, checkout_at, project_id')
+    .select('id, number, name, total, invoice_url, checkout_at, project_id, expires_at')
     .eq('contractor_id', contractorId)
     .eq('status', 'checkout')
     .order('checkout_at', { ascending: false, nullsFirst: false })
     .limit(50)
   if (error) throw new Error(`quotes: ${error.message}`)
-  const rows = (data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null }[]
+  const rows = (data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null; expires_at: string | null }[]
   const projectIds = [...new Set(rows.map((r) => r.project_id).filter((id): id is string => Boolean(id)))]
   const names = new Map<string, string>()
   if (projectIds.length) {
@@ -277,7 +285,7 @@ export async function listCheckoutQuotes(contractorId: string): Promise<Checkout
     number: r.number,
     name: r.name,
     total: Number(r.total) || 0,
-    invoiceUrl: r.invoice_url,
+    invoiceUrl: closeExpired && r.expires_at && Date.parse(r.expires_at) <= Date.now() ? null : r.invoice_url,
     checkoutAt: r.checkout_at,
     project: r.project_id && names.has(r.project_id) ? { id: r.project_id, name: names.get(r.project_id)! } : null,
   }))

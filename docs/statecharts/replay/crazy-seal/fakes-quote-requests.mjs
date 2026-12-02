@@ -7,3 +7,6 @@ export async function sendEmail(message) {
   cs.mail.push(message)
   return { messageId: `fake-${cs.mail.length}` }
 }
+
+// The outbox (src/lib/outbox) imports this from the real module to tell a bad address from a failed send.
+export class UndeliverableEmailError extends Error {}

@@ -11,7 +11,7 @@ const src = path.resolve(import.meta.dirname, '../src')
 const fake = (name) => path.join(import.meta.dirname, 'fakes', name)
 
 register('../docs/statecharts/replay/loader.mjs', import.meta.url, {
-  data: { src, swaps: { [path.join(src, 'lib/supabase/admin.ts')]: fake('supabase.mjs') } },
+  data: { src, swaps: { [path.join(src, 'lib/supabase/admin.ts')]: fake('supabase.mjs'), [path.join(src, 'lib/supabase/server.ts')]: fake('supabase-server.mjs') } },
 })
 // Registered second, so it runs first: bare package names that get a fake.
 register('./hooks.mjs', import.meta.url, {

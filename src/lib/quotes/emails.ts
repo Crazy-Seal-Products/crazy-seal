@@ -120,7 +120,7 @@ function offerLine(q: QuoteRow): string {
 }
 
 /** Sent reminder_hours before the live offer ends. */
-export async function emailReminder(q: QuoteRow): Promise<boolean> {
+export function quoteReminderEmail(q: QuoteRow): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const off = q.discount_pct > 0 ? ` (${discountLabel(q.tier_name, q.discount_pct)} off)` : ''
   const body =
@@ -128,11 +128,16 @@ export async function emailReminder(q: QuoteRow): Promise<boolean> {
     `<p>Your live offer on Crazy Seal quote ${esc(q.number)}${esc(off)} ends ${esc(expiry(q.expires_at))}. Questions about coverage, colors or how to install? Reply here and a roofing specialist will help.</p>` +
     linesTable(q) +
     button(quoteUrl(q.token), 'Finish your order')
-  return send(q.email, `Your Crazy Seal offer ends soon (${q.number})`, wrap(body))
+  return { to: q.email, subject: `Your Crazy Seal offer ends soon (${q.number})`, html: wrap(body) }
+}
+
+export async function emailReminder(q: QuoteRow): Promise<boolean> {
+  const message = quoteReminderEmail(q)
+  return send(message.to, message.subject, message.html)
 }
 
 /** The offer ended and the cron refreshed the quote at today's prices: a new live offer of `hours`. */
-export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean> {
+export function quoteReofferEmail(q: QuoteRow, hours: number): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const off = q.discount_pct > 0 ? `, with ${discountLabel(q.tier_name, q.discount_pct)} off` : ''
   const body =
@@ -140,5 +145,10 @@ export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean>
     `<p>Your last offer on Crazy Seal quote ${esc(q.number)} ended, so we’ve priced it again at today’s prices${esc(off)}. This new offer is good for ${hours} hours, until ${esc(expiry(q.expires_at))}.</p>` +
     linesTable(q) +
     button(quoteUrl(q.token), 'See your new price')
-  return send(q.email, `A new price on your Crazy Seal quote ${q.number}`, wrap(body))
+  return { to: q.email, subject: `A new price on your Crazy Seal quote ${q.number}`, html: wrap(body) }
+}
+
+export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean> {
+  const message = quoteReofferEmail(q, hours)
+  return send(message.to, message.subject, message.html)
 }

@@ -1,10 +1,14 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { deliverDue, queue } from '@/lib/outbox'
+import type { EmailMessage } from '@/lib/email/gmail'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, usd } from '@/lib/pricing/types'
+import { discardDraft, NO_DRAFT } from './checkout'
 import { QuoteError, repriceQuote } from './create'
 import { toQuote } from './data'
-import { emailReminder, emailReoffer } from './emails'
+import { quoteReminderEmail, quoteReofferEmail } from './emails'
 import { addQuoteEvent } from './events'
+import type { QuoteRow } from './types'
 
 /**
  * Follow-ups for public builder quotes nobody has checked out (daily cron,
@@ -24,7 +28,16 @@ import { addQuoteEvent } from './events'
  * Contractor quotes get neither: contractors work their own pipeline and
  * refresh their quotes in the portal. Each quote is claimed (its timestamp
  * set where still empty) before anything is sent, so two runs at once can't
- * both email it.
+ * both email it. The email itself goes through the outbox (src/lib/outbox)
+ * under a key made of the quote and its revision: if Gmail is down it is
+ * tried again later instead of being lost with the claim already spent, and
+ * a retry sends the same offer, never a newer one.
+ *
+ *   expired invoices: with close_expired_checkouts on (Admin → Pricing →
+ *     Rules; off by default), a quote of any kind that is at checkout, unpaid,
+ *     and whose offer has ended goes back to open and its Shopify draft is
+ *     deleted, so the invoice already sent can't be paid at the old price.
+ *     A draft that turns out to be paid is kept (discardDraft checks first).
  */
 
 const HOUR = 3_600_000
@@ -34,13 +47,29 @@ export interface FollowupRun {
   reminders: number
   offers: number
   skipped: number
+  /** Expired, unpaid invoices closed (only with close_expired_checkouts on). */
+  closed: number
+}
+
+/** Queues one follow-up email and tries it now. True when it went; false when it is waiting to be retried. */
+async function sendFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.reoffer', message: EmailMessage): Promise<boolean> {
+  const queued = await queue([{ kind: 'email', topic, dedupeKey: `quote:${quote.id}:${topic}:${quote.revision}`, subject: { table: 'quotes', id: quote.id }, payload: message }])
+  if (!queued.queued) {
+    // No outbox (the migration isn't applied): send it directly, once, as before.
+    const { sendEmail } = await import('@/lib/email/gmail')
+    return sendEmail(message).then(() => true, () => false)
+  }
+  if (!queued.ids.length) return true // already queued for this revision by an earlier run
+  return (await deliverDue({ ids: queued.ids })).sent > 0
 }
 
 export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> {
   const db = createAdminClient()
   const settings = await getPricingSettings()
   const nowIso = new Date(now).toISOString()
-  const run: FollowupRun = { reminders: 0, offers: 0, skipped: 0 }
+  const run: FollowupRun = { reminders: 0, offers: 0, skipped: 0, closed: 0 }
+
+  if (settings.close_expired_checkouts) run.closed = await closeExpiredCheckouts(nowIso)
 
   if (settings.reminder_hours > 0) {
     const { data: due, error } = await db
@@ -60,8 +89,8 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
       const { data: claimed } = await db.from('quotes').update({ reminder_sent_at: nowIso }).eq('id', row.id).is('reminder_sent_at', null).select('*').maybeSingle()
       if (!claimed) continue
       const quote = toQuote(claimed as Record<string, unknown>)
-      const sent = await emailReminder(quote)
-      await addQuoteEvent(quote.id, 'reminder', sent ? `Reminder emailed to ${quote.email}: the offer ends soon` : `Reminder to ${quote.email} failed to send`, { actor: 'Follow-up', data: { sent } })
+      const sent = await sendFollowup(quote, 'quote.reminder', quoteReminderEmail(quote))
+      await addQuoteEvent(quote.id, 'reminder', sent ? `Reminder emailed to ${quote.email}: the offer ends soon` : `Reminder to ${quote.email} didn’t send; it will be tried again`, { actor: 'Follow-up', data: { sent } })
       if (sent) run.reminders++
     }
   }
@@ -87,9 +116,9 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
     const quote = toQuote(claimed as Record<string, unknown>)
     try {
       const offered = await repriceQuote(quote, { actor: 'Follow-up', reason: 'The offer ended; refreshed at today’s prices and offered again.' })
-      const sent = await emailReoffer(offered, settings.offer_hours)
+      const sent = await sendFollowup(offered, 'quote.reoffer', quoteReofferEmail(offered, settings.offer_hours))
       const discount = offered.discount_pct > 0 ? discountLabel(offered.tier_name, offered.discount_pct) : 'full price'
-      await addQuoteEvent(offered.id, 'offer', `Offered again for ${settings.offer_hours} hours at ${usd(offered.total)} (${discount})${sent ? `, emailed to ${offered.email}` : ' (email failed to send)'}`, {
+      await addQuoteEvent(offered.id, 'offer', `Offered again for ${settings.offer_hours} hours at ${usd(offered.total)} (${discount})${sent ? `, emailed to ${offered.email}` : ' (the email didn’t send; it will be tried again)'}`, {
         actor: 'Follow-up',
         data: { pct: offered.discount_pct, hours: settings.offer_hours, total: offered.total, previous_total: quote.total, sent },
       })
@@ -102,4 +131,42 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
     }
   }
   return run
+}
+
+/**
+ * Closes the checkout of every quote whose offer has ended and whose invoice
+ * hasn't been paid: the quote goes back to open (the buyer refreshes the price
+ * to order) and its Shopify draft is deleted. Each is claimed by the update
+ * that clears its draft columns, so two runs can't both close it, and a quote
+ * whose order arrived in the meantime (the trigger sets it ordered) no longer
+ * matches. Returns how many were closed.
+ */
+async function closeExpiredCheckouts(nowIso: string): Promise<number> {
+  const db = createAdminClient()
+  const { data, error } = await db
+    .from('quotes')
+    .select('*')
+    .eq('status', 'checkout')
+    .is('shopify_order_id', null)
+    .not('shopify_draft_order_id', 'is', null)
+    .lte('expires_at', nowIso)
+    .order('expires_at')
+    .limit(50)
+  if (error) throw new Error(`quotes: ${error.message}`)
+  let closed = 0
+  for (const row of data ?? []) {
+    const quote = toQuote(row as Record<string, unknown>)
+    const { data: claimed } = await db
+      .from('quotes')
+      .update({ ...NO_DRAFT, status: 'open', updated_at: new Date().toISOString() })
+      .eq('id', quote.id)
+      .eq('status', 'checkout')
+      .is('shopify_order_id', null)
+      .eq('shopify_draft_order_id', quote.shopify_draft_order_id!)
+      .select('id')
+    if (!claimed?.length) continue
+    await discardDraft(quote, { actor: 'Follow-up', reason: 'the offer ended before the invoice was paid' })
+    closed++
+  }
+  return closed
 }

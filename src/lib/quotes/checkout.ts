@@ -145,7 +145,12 @@ function draftInput(q: QuoteRow): Record<string, unknown> {
     email: q.email,
     note: `Crazy Seal quote ${q.number} (revision ${q.revision})`,
     tags: ['quote', q.number],
-    customAttributes: [{ key: 'cs_quote', value: q.id }],
+    // cs_quote_rev: which revision's prices this invoice carries, so the order that pays it can be
+    // checked against the quote as it stands then (link_quote_order, 043_quote_rules.sql).
+    customAttributes: [
+      { key: 'cs_quote', value: q.id },
+      { key: 'cs_quote_rev', value: String(q.revision) },
+    ],
     lineItems: q.lines.map((l) => ({ variantId: l.variant_id, quantity: l.quantity, priceOverride: money(l.unit_price) })),
   }
   if (shipToComplete(q.ship_to)) {

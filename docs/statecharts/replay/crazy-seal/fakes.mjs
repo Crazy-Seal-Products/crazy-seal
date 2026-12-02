@@ -38,3 +38,6 @@ export const VIEW_AS_READ_ONLY = 'read only'
 export const NO_ACCOUNT_ID = '00000000-0000-0000-0000-000000000000'
 export async function getViewAs() { return null }
 export async function isViewingAs() { return false }
+
+// The outbox (src/lib/outbox) imports this from the real module to tell a bad address from a failed send.
+export class UndeliverableEmailError extends Error {}

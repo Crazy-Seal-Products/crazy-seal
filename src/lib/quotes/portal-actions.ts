@@ -14,7 +14,7 @@ import { getQuote } from './data'
 import { emailStaff } from './emails'
 import { requestHandoff } from './handoff'
 import { cleanShipTo } from './public'
-import { isExpired, type QuoteProposal, type QuoteRow } from './types'
+import { isActive, isExpired, type QuoteProposal, type QuoteRow } from './types'
 
 /**
  * The contractor portal's quote writes (/portal/quotes). Creating and
@@ -171,7 +171,14 @@ export async function placePortalOrder(id: string): Promise<QuoteActionResult> {
   if (!quote || quote.contractor_id !== viewer.contractor.id) return { ok: false, error: 'Quote not found.' }
 
   if (viewer.contractor.payment_terms === 'terms') {
-    await requestHandoff(quote, 'terms_order', { actor: actorOf(viewer) })
+    // An order on terms skips Shopify's checkout, so it gets the checks that checkout makes:
+    // the quote is still open, its offer hasn't ended, and nothing it needs is missing.
+    if (!isActive(quote)) return { ok: false, error: `This quote is ${quote.status}.` }
+    if (!quote.lines.length) return { ok: false, error: 'This quote has no materials.' }
+    if (isExpired(quote)) return { ok: false, error: 'These prices have expired. Refresh them first.' }
+    if (quote.missing.length) return { ok: false, error: 'Add the shipping details this order needs first.' }
+    const asked = await requestHandoff(quote, 'terms_order', { actor: actorOf(viewer) })
+    if (!asked.queued) return { ok: false, error: 'This quote changed while you were working. Reload and try again.' }
     await logActivity(viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${viewer.name} ordered ${quote.number} on terms (${usd(quote.total)})` })
     revalidatePath(`/portal/quotes/${id}`)
     return { ok: true, message: 'Sent to Crazy Seal. They’ll confirm the order and invoice you.' }

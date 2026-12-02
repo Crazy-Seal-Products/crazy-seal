@@ -8,6 +8,7 @@ import { inviteMember, requestSiteOrigin, resendInvite } from '@/lib/contractor/
 import { changeMemberRole, findMember, memberLabel, removeMember, setMemberAccess } from '@/lib/contractor/members'
 import { isContractorRole, ROLE_INFO } from '@/lib/contractor/roles'
 import type { TeamMember } from '@/lib/contractor/types'
+import { getPricingSettings } from '@/lib/pricing/settings'
 import { requirePortalAdmin, type PortalAdmin } from './auth'
 
 /**
@@ -160,14 +161,30 @@ export interface AccountInput {
   paymentTerms: string
 }
 
+/** A line in pricing_log (Admin → Pricing → Change log) for a change to a contractor's account terms. */
+async function logAccountChange(admin: PortalAdmin, contractorId: string, summary: string, changes: Record<string, [unknown, unknown]>) {
+  const row = { actor_email: admin.email, actor_name: admin.name, subject_id: contractorId, summary: summary.slice(0, 500), changes }
+  const db = createAdminClient()
+  let { error } = await db.from('pricing_log').insert({ ...row, subject: 'contractor' })
+  // Before 043_quote_rules.sql the log only takes its three original subjects: file it under
+  // 'tier' rather than lose the line.
+  if (error?.code === '23514') ({ error } = await db.from('pricing_log').insert({ ...row, subject: 'tier' }))
+  if (error) console.error('[pricing_log] contractor account change not logged', error.message)
+}
+
 /**
  * The contractor's account terms: their pricing tier (an active contractor
  * tier), the Crazy Seal sales rep who owns the account, and whether they pay
  * by card at checkout or on terms. A tier or rep that has since been turned
  * off can stay on the contractor it's already on.
+ *
+ * A tier is a standing discount and terms let a contractor order without
+ * paying at checkout, so every change is written to the pricing change log
+ * with who made it. Who may make it is a setting (Admin → Pricing → Rules):
+ * any staff role that can open Contractors, or Admins and Developers only.
  */
 export async function saveContractorAccount(contractorId: string, input: AccountInput): Promise<ActionResult> {
-  await requirePortalAdmin('contractors')
+  const admin = await requirePortalAdmin('contractors')
   if (!UUID.test(contractorId)) return { ok: false, error: 'This contractor no longer exists.' }
   const tierId = String(input?.pricingTierId ?? '').trim() || null
   const repId = String(input?.repId ?? '').trim() || null
@@ -178,10 +195,23 @@ export async function saveContractorAccount(contractorId: string, input: Account
   const db = createAdminClient()
   const { data: before } = await db
     .from('contractors')
-    .select('id, pricing_tier_id, rep_id, payment_terms')
+    .select('id, company, first_name, last_name, pricing_tier_id, rep_id, payment_terms')
     .eq('id', contractorId)
-    .maybeSingle<{ id: string; pricing_tier_id: string | null; rep_id: string | null; payment_terms: string }>()
+    .maybeSingle<{ id: string; company: string | null; first_name: string | null; last_name: string | null; pricing_tier_id: string | null; rep_id: string | null; payment_terms: string }>()
   if (!before) return { ok: false, error: 'This contractor no longer exists.' }
+
+  const changes: Record<string, [unknown, unknown]> = {}
+  if (tierId !== before.pricing_tier_id) changes.pricing_tier_id = [before.pricing_tier_id, tierId]
+  if (terms !== before.payment_terms) changes.payment_terms = [before.payment_terms, terms]
+  if (repId !== before.rep_id) changes.rep_id = [before.rep_id, repId]
+  if (!Object.keys(changes).length) return { ok: true, message: 'No changes' }
+
+  if (('pricing_tier_id' in changes || 'payment_terms' in changes) && admin.role !== 'admin' && admin.role !== 'developer') {
+    const settings = await getPricingSettings().catch(() => null)
+    // Can't read the rule: refuse rather than guess.
+    if (!settings) return { ok: false, error: 'Could not check who may change tiers and terms. Try again.' }
+    if (settings.account_terms_admin_only) return { ok: false, error: 'Only an Admin can change a contractor’s pricing tier or payment terms. Ask an Admin, or change just the sales rep.' }
+  }
 
   if (tierId && tierId !== before.pricing_tier_id) {
     const { data: tier } = await db.from('pricing_tiers').select('id').eq('id', tierId).eq('audience', 'contractor').eq('active', true).maybeSingle()
@@ -201,6 +231,22 @@ export async function saveContractorAccount(contractorId: string, input: Account
     console.error('[contractor-portal] account', error.message)
     return { ok: false, error: 'Could not save. Try again.' }
   }
+
+  // Names for the log line, so it reads without looking ids up.
+  const ids = (key: string) => changes[key]?.filter((v): v is string => typeof v === 'string') ?? []
+  const [tiers, reps] = await Promise.all([
+    ids('pricing_tier_id').length ? db.from('pricing_tiers').select('id, name').in('id', ids('pricing_tier_id')) : null,
+    ids('rep_id').length ? db.from('sales_reps').select('id, name').in('id', ids('rep_id')) : null,
+  ])
+  const nameOf = (rows: { data: unknown } | null, id: unknown) => ((rows?.data ?? []) as { id: string; name: string }[]).find((r) => r.id === id)?.name ?? (id ? 'a removed one' : 'none')
+  const parts = [
+    'pricing_tier_id' in changes && `pricing tier ${nameOf(tiers, before.pricing_tier_id)} → ${nameOf(tiers, tierId)}`,
+    'payment_terms' in changes && `payment ${before.payment_terms} → ${terms}`,
+    'rep_id' in changes && `sales rep ${nameOf(reps, before.rep_id)} → ${nameOf(reps, repId)}`,
+  ].filter(Boolean)
+  const who = before.company?.trim() || [before.first_name, before.last_name].filter(Boolean).join(' ') || 'a contractor'
+  await logAccountChange(admin, contractorId, `${who}: ${parts.join('; ')}`, changes)
+  revalidatePath('/portal/admin/pricing')
   refresh(contractorId)
   return { ok: true, message: 'Saved' }
 }

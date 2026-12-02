@@ -8,7 +8,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (await ipOverLimit(request, 'quote-specialist', { max: 5, windowSeconds: 10 * 60 })) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
   const quote = await getQuoteByToken((await params).token)
   if (!quote) return NextResponse.json({ error: 'Quote not found.' }, { status: 404 })
+  // A contractor's quote is changed from their portal, which checks the team member's role and
+  // that the quote is theirs. Its link (resent or forwarded) must not be a way around that.
+  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Contractor quotes are managed from the contractor portal.' }, { status: 403 })
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>
-  await requestHandoff(quote, 'specialist', { actor: quote.name, message: typeof body.message === 'string' ? body.message : null })
+  const asked = await requestHandoff(quote, 'specialist', { actor: quote.name, message: typeof body.message === 'string' ? body.message : null })
+  // A quote that is already ordered, lost or cancelled can't be handed to anyone: say so.
+  if (!asked.queued) return NextResponse.json({ error: `This quote is ${quote.status}. Call us and we’ll help.` }, { status: 409 })
   return NextResponse.json({ ok: true })
 }

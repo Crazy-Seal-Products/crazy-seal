@@ -1,0 +1,177 @@
+// Quotes and contractor account terms: a contractor quote's link can't change it (N6 / G5), the
+// business-rule settings default to how the site already worked and are enforced when changed
+// (Should-fix 13), staff are emailed once per handoff, and expired invoices are closed only when
+// the setting says so.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup, post, json, mail } from '../helpers.mjs'
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
+process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
+process.env.SHOPIFY_STORE_DOMAIN = 'test-store.myshopify.com'
+process.env.SHOPIFY_CLIENT_ID = 'id'
+process.env.SHOPIFY_CLIENT_SECRET = 'secret'
+
+const { POST: info } = await import('@/app/api/quotes/[token]/info/route')
+const { POST: refresh } = await import('@/app/api/quotes/[token]/refresh/route')
+const { POST: specialist } = await import('@/app/api/quotes/[token]/specialist/route')
+const { POST: checkout } = await import('@/app/api/quotes/[token]/checkout/route')
+const { requestHandoff } = await import('@/lib/quotes/handoff')
+const { runQuoteFollowups } = await import('@/lib/quotes/followups')
+const { overrideQuotePrice } = await import('@/lib/quotes/admin-actions')
+const { saveContractorAccount } = await import('@/lib/portal/admin/contractor-portal-actions')
+const { normalizeSettings, DEFAULT_SETTINGS } = await import('@/lib/pricing/settings')
+const { clearAdminCache } = await import('@/lib/portal/admin/cache')
+const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
+
+const TOKEN = 'a'.repeat(32)
+const CONTRACTOR = '11111111-1111-4111-8111-111111111111'
+const QUOTE = '22222222-2222-4222-8222-222222222222'
+const TIER = '33333333-3333-4333-8333-333333333333'
+const REP = '44444444-4444-4444-8444-444444444444'
+const hours = (n) => new Date(Date.now() + n * 3_600_000).toISOString()
+
+const quote = (extra = {}) => ({
+  id: QUOTE, number: 'Q-1001', token: TOKEN, audience: 'public', source: 'builder', status: 'open', revision: 2, contractor_id: null, rep_id: null,
+  name: 'Dana Lopez', email: 'dana@example.com', phone: '555-0199', inputs: {}, lines: [{ variant_id: 'v1', product_title: 'Crazy Seal', variant_title: '5 gal', quantity: 2, unit_price: 100, line_total: 200 }],
+  subtotal_full: 200, discount_pct: 10, discount_total: 20, total: 180, shipping: 'free', shipping_total: 0, missing: [], handoff: null, price_override: null,
+  shopify_draft_order_id: null, invoice_url: null, draft_revision: null, shopify_order_id: null, expires_at: hours(48), priced_at: hours(-24), created_at: hours(-24), ...extra,
+})
+
+function world({ quotes = [quote()], settings = {}, staff = [], shopify } = {}) {
+  resetLocalRateLimits()
+  clearAdminCache()
+  const db = setup({
+    tables: {
+      quotes, quote_events: [], pricing_log: [], staff, admin_role_permissions: [], sales_reps: [{ id: REP, name: 'Riley', staff_email: 'riley@crazyseal.com', is_active: true }],
+      pricing_settings: [{ id: true, offer_hours: 72, reminder_hours: 0, auto_reoffer: false, rep_max_discount_pct: 99.99, account_terms_admin_only: false, close_expired_checkouts: false, ...settings }],
+      pricing_tiers: [{ id: TIER, name: 'Military 20%', audience: 'contractor', active: true }],
+      contractors: [{ id: CONTRACTOR, company: 'Roadside RV Repair', first_name: 'Chase', last_name: 'Stiver', pricing_tier_id: null, rep_id: null, payment_terms: 'card' }],
+      outbox: [],
+    },
+    unique: { outbox: [['dedupe_key']] },
+    fetch: shopify,
+  })
+  return db
+}
+const signIn = (role, id = `auth-${role}`) => {
+  globalThis.__cs.db.tables.staff.push({ id: `staff-${role}`, auth_user_id: id, name: role === 'sales_rep' ? 'Riley' : 'Sam', email: role === 'sales_rep' ? 'riley@crazyseal.com' : `${role}@crazyseal.com`, role, is_active: true })
+  globalThis.__cs.staffUserId = id
+}
+const withToken = (route, body = {}) => route(Object.assign(new Request(`https://crazyseal.com/api/quotes/${TOKEN}/x/`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.9' }, body: JSON.stringify(body) }), {}), { params: Promise.resolve({ token: TOKEN }) })
+
+test('whoever holds a contractor quote\'s link cannot change it, refresh it, hand it off or check it out', async () => {
+  const db = world({ quotes: [quote({ audience: 'contractor', contractor_id: CONTRACTOR, expires_at: hours(-1) })] })
+  const before = JSON.stringify(db.tables.quotes)
+  for (const [name, route, body] of [['info', info, { phone: '8135550199', shipTo: { street: '1 Evil St', city: 'X', state: 'FL', zip: '33601' } }], ['refresh', refresh], ['specialist', specialist, { message: 'hi' }], ['checkout', checkout]]) {
+    const res = await withToken(route, body)
+    assert.equal(res.status, 403, name)
+  }
+  assert.equal(JSON.stringify(db.tables.quotes), before, 'the quote is untouched')
+  assert.equal(db.tables.quote_events.length, 0)
+  assert.equal(mail().length, 0)
+})
+
+test('a public quote\'s buyer can still ask for a specialist, and staff get one email for it', async () => {
+  const db = world()
+  const [a, b] = await Promise.all([withToken(specialist, { message: 'Can you call me?' }), withToken(specialist, { message: 'Can you call me?' })])
+  assert.equal(a.status, 200)
+  assert.equal(b.status, 200)
+  assert.equal(db.tables.quote_events.filter((e) => e.kind === 'handoff').length, 2, 'both clicks are in the quote\'s history')
+  assert.equal(mail().length, 1, 'two clicks at once send staff one email, not two')
+  assert.equal(db.tables.quotes[0].handoff, 'incomplete')
+})
+
+test('a quote that is no longer open is not "sent to a specialist"', async () => {
+  world({ quotes: [quote({ status: 'ordered' })] })
+  const res = await withToken(specialist)
+  assert.equal(res.status, 409)
+  assert.equal(mail().length, 0)
+  const asked = await requestHandoff(quote({ status: 'cancelled' }), 'terms_order', { actor: 'x' })
+  assert.equal(asked.queued, false)
+})
+
+test('the three rules default to how the site already worked', () => {
+  const before043 = normalizeSettings({ id: true, offer_hours: 72 })
+  assert.equal(before043.has_rules, false)
+  assert.equal(before043.rep_max_discount_pct, 99.99)
+  assert.equal(before043.account_terms_admin_only, false)
+  assert.equal(before043.close_expired_checkouts, false)
+  assert.deepEqual([DEFAULT_SETTINGS.rep_max_discount_pct, DEFAULT_SETTINGS.account_terms_admin_only, DEFAULT_SETTINGS.close_expired_checkouts], [99.99, false, false])
+})
+
+test('changing a contractor\'s tier or terms is written to the change log with who did it', async () => {
+  const db = world()
+  signIn('staff')
+  assert.deepEqual(await saveContractorAccount(CONTRACTOR, { pricingTierId: TIER, repId: REP, paymentTerms: 'terms' }), { ok: true, message: 'Saved' })
+  assert.equal(db.tables.contractors[0].pricing_tier_id, TIER)
+  assert.equal(db.tables.pricing_log.length, 1)
+  const line = db.tables.pricing_log[0]
+  assert.equal(line.subject, 'contractor')
+  assert.equal(line.actor_email, 'staff@crazyseal.com')
+  assert.equal(line.subject_id, CONTRACTOR)
+  assert.match(line.summary, /Roadside RV Repair: pricing tier none → Military 20%; payment card → terms; sales rep none → Riley/)
+  assert.deepEqual(line.changes.payment_terms, ['card', 'terms'])
+  // Saving the same thing again logs nothing.
+  assert.deepEqual(await saveContractorAccount(CONTRACTOR, { pricingTierId: TIER, repId: REP, paymentTerms: 'terms' }), { ok: true, message: 'No changes' })
+  assert.equal(db.tables.pricing_log.length, 1)
+})
+
+test('with "Admins only" on, Staff can change the sales rep but not the tier or terms', async () => {
+  const db = world({ settings: { account_terms_admin_only: true } })
+  signIn('staff')
+  const refused = await saveContractorAccount(CONTRACTOR, { pricingTierId: TIER, repId: '', paymentTerms: 'card' })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /Only an Admin/)
+  assert.equal(db.tables.contractors[0].pricing_tier_id, null)
+  assert.equal((await saveContractorAccount(CONTRACTOR, { pricingTierId: '', repId: '', paymentTerms: 'terms' })).ok, false)
+  assert.equal((await saveContractorAccount(CONTRACTOR, { pricingTierId: '', repId: REP, paymentTerms: 'card' })).ok, true, 'the sales rep alone is fine')
+  assert.equal(db.tables.pricing_log.length, 1)
+
+  // An Admin can.
+  clearAdminCache()
+  signIn('admin')
+  assert.equal((await saveContractorAccount(CONTRACTOR, { pricingTierId: TIER, repId: REP, paymentTerms: 'terms' })).ok, true)
+  assert.equal(db.tables.contractors[0].payment_terms, 'terms')
+})
+
+test('a sales rep cannot discount their own quote past the limit', async () => {
+  const db = world({ quotes: [quote({ rep_id: REP })], settings: { rep_max_discount_pct: 25 } })
+  signIn('sales_rep')
+  const refused = await overrideQuotePrice(QUOTE, { discountPct: '60', freight: '', reason: 'Friend of the family' })
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /Sales reps can discount up to 25%/)
+  assert.equal(db.tables.quotes[0].price_override, null, 'nothing was saved')
+  assert.equal(db.tables.quotes[0].revision, 2)
+  // Another rep's quote stays out of reach whatever the discount.
+  db.tables.quotes[0].rep_id = 'someone-else'
+  assert.match((await overrideQuotePrice(QUOTE, { discountPct: '5', freight: '', reason: 'x' })).error, /belongs to another rep/)
+})
+
+test('expired invoices stay payable unless the setting says to close them', async () => {
+  const atCheckout = () => quote({ status: 'checkout', shopify_draft_order_id: 'gid://shopify/DraftOrder/7', invoice_url: 'https://buy.crazyseal.com/invoice/7', draft_revision: 2, expires_at: hours(-3) })
+  const calls = []
+  const shopify = async (url, init) => {
+    if (url.includes('/admin/oauth/access_token')) return json({ access_token: 'tok', expires_in: 86400 })
+    if (url.includes('/graphql.json')) {
+      const { query } = JSON.parse(init.body)
+      calls.push(/draftOrderDelete/.test(query) ? 'delete' : 'status')
+      return json({ data: /draftOrderDelete/.test(query) ? { draftOrderDelete: { deletedId: 'gid://shopify/DraftOrder/7', userErrors: [] } } : { draftOrder: { id: 'gid://shopify/DraftOrder/7', name: '#D7', status: 'OPEN', order: null } } })
+    }
+  }
+  let db = world({ quotes: [atCheckout()], shopify })
+  let run = await runQuoteFollowups()
+  assert.equal(run.closed, 0)
+  assert.equal(db.tables.quotes[0].status, 'checkout', 'off (the default): nothing changes')
+  assert.equal(db.tables.quotes[0].invoice_url, 'https://buy.crazyseal.com/invoice/7')
+  assert.deepEqual(calls, [], 'and Shopify is not touched')
+
+  db = world({ quotes: [atCheckout(), quote({ id: '55555555-5555-4555-8555-555555555555', token: 'b'.repeat(32), status: 'checkout', shopify_draft_order_id: 'gid://shopify/DraftOrder/8', invoice_url: 'x', expires_at: hours(5) })], settings: { close_expired_checkouts: true }, shopify })
+  run = await runQuoteFollowups()
+  assert.equal(run.closed, 1)
+  assert.equal(db.tables.quotes[0].status, 'open')
+  assert.equal(db.tables.quotes[0].invoice_url, null)
+  assert.deepEqual(calls, ['status', 'delete'], 'the draft is checked, then deleted')
+  assert.equal(db.tables.quotes[1].status, 'checkout', 'a quote whose offer is still live keeps its invoice')
+  assert.match(db.tables.quote_events.at(-1).summary, /the offer ended before the invoice was paid/)
+})

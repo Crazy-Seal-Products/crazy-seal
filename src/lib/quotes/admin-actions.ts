@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActionResult } from '@/components/portal/admin/controls'
 import { requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
+import { getPricingSettings } from '@/lib/pricing/settings'
 import { usd } from '@/lib/pricing/types'
 import { createCheckout, discardDraft, NO_DRAFT } from './checkout'
 import { QuoteError, repriceQuote } from './create'
@@ -76,18 +77,27 @@ export async function overrideQuotePrice(id: string, input: OverrideInput): Prom
   const reason = String(input?.reason ?? '').trim().slice(0, 500)
   if (!reason) return { ok: false, error: 'Say why (the buyer won’t see it).' }
 
+  // How much a Sales rep can take off their own quotes is a setting (Admin → Pricing → Rules).
+  // Its default, 99.99, is what the form already allowed.
+  if (admin.role === 'sales_rep' && discountPct != null) {
+    const settings = await getPricingSettings().catch(() => null)
+    if (!settings) return { ok: false, error: 'Could not check the discount limit. Try again.' }
+    if (discountPct > settings.rep_max_discount_pct) {
+      return { ok: false, error: `Sales reps can discount up to ${settings.rep_max_discount_pct}%. Ask an Admin for a bigger discount.` }
+    }
+  }
+
+  // The override and the prices it produces are saved together, and only if the quote is still
+  // at the revision this form was opened on (repriceQuote).
   const override: PriceOverride = { discountPct, freight, reason, by: admin.email, at: new Date().toISOString() }
-  const db = createAdminClient()
-  const { error } = await db.from('quotes').update({ price_override: override }).eq('id', id)
-  if (error) return { ok: false, error: error.message }
   try {
-    const next = await repriceQuote({ ...quote, price_override: override }, {
+    const next = await repriceQuote(quote, {
       actor: actorOf(admin),
+      override,
       reason: `Staff price${discountPct != null ? `: ${discountPct}% off` : ''}${freight != null ? `${discountPct != null ? ',' : ':'} freight ${usd(freight)}` : ''}. ${reason}`,
     })
     return done(id, `Repriced: ${usd(next.total)}`)
   } catch (err) {
-    await db.from('quotes').update({ price_override: quote.price_override }).eq('id', id)
     return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t reprice.' }
   }
 }
@@ -97,14 +107,10 @@ export async function clearQuoteOverride(id: string): Promise<ActionResult> {
   if (!f.ok) return f
   if (!f.quote.price_override) return { ok: true, message: 'No override' }
   if (!isActive(f.quote)) return { ok: false, error: `This quote is ${f.quote.status}.` }
-  const db = createAdminClient()
-  const { error } = await db.from('quotes').update({ price_override: null }).eq('id', id)
-  if (error) return { ok: false, error: error.message }
   try {
-    const next = await repriceQuote({ ...f.quote, price_override: null }, { actor: actorOf(f.admin), reason: 'Staff price removed.' })
+    const next = await repriceQuote(f.quote, { actor: actorOf(f.admin), override: null, reason: 'Staff price removed.' })
     return done(id, `Back to list pricing: ${usd(next.total)}`)
   } catch (err) {
-    await db.from('quotes').update({ price_override: f.quote.price_override }).eq('id', id)
     return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t reprice.' }
   }
 }
@@ -209,14 +215,17 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
   const { data: other } = await db.from('quotes').select('number').eq('shopify_order_id', order.shopify_id).maybeSingle()
   if (other) return { ok: false, error: `Order ${order.name} is already linked to ${other.number}.` }
 
+  // The quote's own draft is closed in the same update: it is ordered now, and an invoice left
+  // open in Shopify could be paid on top of the order just linked.
   const { data: updated, error } = await db
     .from('quotes')
-    .update({ status: 'ordered', shopify_order_id: order.shopify_id, ordered_at: order.shopify_created_at ?? new Date().toISOString(), updated_at: new Date().toISOString() })
+    .update({ ...NO_DRAFT, status: 'ordered', shopify_order_id: order.shopify_id, ordered_at: order.shopify_created_at ?? new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', id)
     .is('shopify_order_id', null)
     .select('id')
   if (error) return { ok: false, error: error.message }
   if (!updated?.length) return { ok: false, error: 'This quote changed. Reload and try again.' }
+  await discardDraft(quote, { actor: actorOf(admin), reason: `linked by hand to ${order.name}` })
   await addQuoteEvent(id, 'ordered', `Linked by hand to ${order.name}${order.total_price != null ? ` (${usd(Number(order.total_price))})` : ''}`, {
     actor: actorOf(admin),
     data: { shopify_order_id: order.shopify_id, name: order.name, total: order.total_price, manual: true },

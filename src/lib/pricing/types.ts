@@ -74,6 +74,14 @@ export interface PricingSettings {
   reminder_hours: number
   auto_reoffer: boolean
   public_builder_live: boolean
+  /** The most a Sales rep can take off their own quote, in percent (043). 99.99: no real limit. */
+  rep_max_discount_pct: number
+  /** Only Admins and Developers can change a contractor's pricing tier or payment terms (043). */
+  account_terms_admin_only: boolean
+  /** The daily job deletes the unpaid Shopify draft of a quote whose offer has ended (043). */
+  close_expired_checkouts: boolean
+  /** Whether the row has 043's columns (the three rules above). */
+  has_rules: boolean
   coverage: Coverage
   updated_by: string | null
   updated_at: string | null
@@ -112,7 +120,7 @@ export interface PricingTier {
 /** What the engine needs from a tier (also what the browser gets). */
 export type TierLite = Pick<PricingTier, 'id' | 'name' | 'audience' | 'discount_pct' | 'min_subtotal' | 'active' | 'sort'>
 
-export type PricingLogSubject = 'settings' | 'cost' | 'tier'
+export type PricingLogSubject = 'settings' | 'cost' | 'tier' | 'contractor'
 
 export interface PricingLogRow {
   id: number
