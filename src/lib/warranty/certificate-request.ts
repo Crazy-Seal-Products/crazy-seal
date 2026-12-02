@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import type { EmailMessage } from '@/lib/email/gmail'
 import { escapeHtml, firstNameHtml } from '@/lib/email/html'
 import { flush, queue, type OutboxJob } from '@/lib/outbox'
@@ -33,6 +34,9 @@ interface Row {
 
 /** One email per address per day at most, however many times the form is sent. */
 const PER_EMAIL_PER_DAY = { max: 2, windowSeconds: 86_400 }
+
+/** More than any inbox has (11 when checked); one email lists them all. */
+const MAX_CERTIFICATES = 100
 
 function linkEmail(to: string, rows: Row[]): EmailMessage {
   const first = firstNameHtml(rows[0].name) || 'there'
@@ -78,24 +82,42 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
     const address = email.trim().toLowerCase()
     if (!isSendableCustomerEmail(address)) return 0
 
+    const db = createAdminClient()
     const registrations = async (entry: number | null): Promise<Row[]> => {
-      let query = createAdminClient().from('warranty_registrations').select('id, name, email, order_number, created_at').eq('email', address)
+      // Exact address, any case (older registrations were saved as typed). PostgREST reads * as a
+      // wildcard in a pattern, so such an address can't be looked up this way; it has none on file.
+      if (address.includes('*')) return []
+      let query = db.from('warranty_registrations').select('id, name, email, order_number, created_at').ilike('email', address.replace(/[\\%_]/g, '\\$&'))
       if (entry) query = query.eq('gf_entry_id', entry)
-      const { data, error } = await query.order('created_at', { ascending: false }).limit(10)
+      // Every certificate for the address (the most any inbox has is 11), newest first.
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(MAX_CERTIFICATES)
       if (error) throw new Error(error.message)
-      return (data ?? []) as Row[]
+      return ((data ?? []) as Row[]).filter((r) => r.email?.trim().toLowerCase() === address)
     }
     let rows = entryId ? await registrations(entryId) : []
     if (!rows.length) rows = await registrations(null)
     if (!rows.length) return 0
 
-    // Counted only for addresses that do have a registration, so the limit can't be used to
-    // probe, and a stranger can't fill someone's inbox with certificate emails.
-    if (await overLimit('certificate-link', `email:${address}`, PER_EMAIL_PER_DAY)) return 0
+    // At most two emails a day to an address, counted only for addresses that do have a
+    // registration (so the limit can't be used to probe), and only for emails that are going or
+    // went: one that is still waiting to go answers a repeat request instead of a second email,
+    // and one that gave up doesn't count.
+    const tag = `cert-link:${createHash('sha256').update(address).digest('hex').slice(0, 32)}:`
+    const since = new Date(Date.now() - PER_EMAIL_PER_DAY.windowSeconds * 1000).toISOString()
+    const recent = await db.from('outbox').select('status').ilike('dedupe_key', `${tag}%`).gte('created_at', since)
+    if (recent.error) {
+      // No outbox yet (migration 039): the shared counter, as before.
+      if (await overLimit('certificate-link', `email:${address}`, PER_EMAIL_PER_DAY)) return 0
+    } else {
+      const live = ((recent.data ?? []) as { status: string }[]).filter((r) => ['pending', 'sending', 'sent'].includes(r.status))
+      if (live.some((r) => r.status !== 'sent')) return rows.length
+      if (live.length >= PER_EMAIL_PER_DAY.max) return 0
+    }
 
     const job: OutboxJob = {
       kind: 'email',
       topic: 'warranty.certificate_link',
+      dedupeKey: `${tag}${randomUUID()}`,
       subject: { table: 'warranty_registrations', id: rows[0].id },
       payload: linkEmail(address, rows),
     }

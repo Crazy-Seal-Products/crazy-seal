@@ -115,9 +115,47 @@ test('an address is emailed at most twice a day, so the form cannot be used to f
   for (let i = 0; i < 5; i++) {
     const res = await ask({ email: 'ruth@example.com' }, { ip: `198.51.100.${i + 1}` })
     assert.equal(res.status, 200, 'the answer does not change')
+    await runAfter()
   }
-  await runAfter()
   assert.equal(mail().length, 2)
+})
+
+test('a repeat request while the email is still waiting to go is answered by that email, not a second one (R14)', async () => {
+  const db = world()
+  globalThis.__cs.mailFails = true
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    for (let i = 0; i < 4; i++) {
+      await ask({ email: 'ruth@example.com' }, { ip: `198.51.100.${20 + i}` })
+      await runAfter()
+    }
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(db.tables.outbox.length, 1, 'one email waiting, however often she asks')
+  // It gives up for good: that doesn't use up her day.
+  Object.assign(db.tables.outbox[0], { status: 'dead' })
+  globalThis.__cs.mailFails = false
+  await ask({ email: 'ruth@example.com' }, { ip: '198.51.100.30' })
+  await runAfter()
+  await ask({ email: 'ruth@example.com' }, { ip: '198.51.100.31' })
+  await runAfter()
+  assert.equal(mail().length, 2, 'the two that went are her two for the day')
+})
+
+test('every certificate on the address is in the email, and an address saved in capitals still matches (R14)', async () => {
+  const db = world()
+  for (let i = 0; i < 12; i++) {
+    db.tables.warranty_registrations.push({ id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`, name: 'Mo Many', email: i % 2 ? 'Mo.Many@Example.com' : 'mo.many@example.com', order_number: `#80${i}`, gf_entry_id: null, created_at: `2025-0${(i % 9) + 1}-01T00:00:00Z` })
+  }
+  db.tables.warranty_registrations.push({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001', name: 'Not Mo', email: 'mo.many@example.com.evil', order_number: '#1', created_at: '2025-01-01T00:00:00Z' })
+  await ask({ email: 'MO.MANY@example.com' }, { ip: '198.51.100.40' })
+  await runAfter()
+  assert.equal(mail().length, 1)
+  assert.equal(mail()[0].to, 'mo.many@example.com')
+  assert.equal(linksIn(mail()[0]).length, 12, 'all twelve, not the newest ten')
+  assert.ok(!mail()[0].html.includes('bbbbbbbb-bbbb-4bbb-8bbb-000000000001'))
 })
 
 test('the form is limited per IP, needs Turnstile and a single valid email', async () => {
