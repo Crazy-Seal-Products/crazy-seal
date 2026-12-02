@@ -6,8 +6,10 @@ import { randomUUID } from 'node:crypto'
 
 // functions: { name: (args, db) => value } stands in for Postgres functions called with db.rpc(name, args).
 // One that isn't given answers the way PostgREST does for a function that doesn't exist.
+// db.missingColumns = { table: ['column'] } plays a migration that hasn't been applied: writing one of
+// those columns is refused whole (PGRST204), as PostgREST refuses a column it doesn't know.
 export function createFakeDb({ tables = {}, unique = {}, functions = {} } = {}) {
-  const db = { tables, unique, functions, hooks: { before: [], after: [] }, log: [] }
+  const db = { tables, unique, functions, hooks: { before: [], after: [] }, log: [], missingColumns: {} }
   for (const name of Object.keys(unique)) db.tables[name] ??= []
   db.from = (table) => new Query(db, table)
   db.rows = (table) => (db.tables[table] ??= [])
@@ -72,11 +74,18 @@ class Query {
   lt(k, v) { this.filters.push((r) => r[k] != null && r[k] < v); return this }
   lte(k, v) { this.filters.push((r) => r[k] <= v); return this }
   contains(k, vs) { this.filters.push((r) => [vs].flat().every((v) => (r[k] ?? []).includes(v))); return this }
-  // PostgREST or(): comma-separated column.eq."value" terms.
+  // PostgREST or(): comma-separated column.eq.value / column.lt.value / column.is.null terms, the
+  // value quoted or bare. PostgREST applies an or() twice on an update or delete that returns its
+  // rows: to choose the rows, and again to the rows as they are afterwards. So an update that
+  // changes a column its own or() looks at can change the row and return nothing; `logic` keeps
+  // these filters so execute() can do the same.
   or(expr) {
-    const terms = [...expr.matchAll(/([a-z_]+)\.eq\."((?:[^"\\]|\\.)*)"/g)].map(([, col, val]) => [col, val])
-    if (!terms.length) throw new Error(`fake db: unsupported or(${expr})`)
-    this.filters.push((r) => terms.some(([col, val]) => r[col] === val))
+    const terms = [...expr.matchAll(/([a-z_]+)\.(eq|lt|is)\.(?:"((?:[^"\\]|\\.)*)"|([^,()]+))/g)].map(([, col, op, quoted, bare]) => [col, op, quoted ?? bare])
+    if (!terms.length || terms.map(([c, o, v]) => `${c}.${o}.${v}`).join(',').length < expr.replace(/"/g, '').length) throw new Error(`fake db: unsupported or(${expr})`)
+    const test = (r) =>
+      terms.some(([col, op, val]) => (op === 'is' ? (val === 'null' ? (r[col] ?? null) === null : String(r[col]) === val) : op === 'lt' ? r[col] != null && String(r[col]) < val : String(r[col]) === val))
+    this.filters.push(test)
+    ;(this.logic ??= []).push(test)
     return this
   }
   not(k, op, v) {
@@ -94,7 +103,10 @@ class Query {
   async run() {
     await Promise.resolve()
     for (const hook of this.db.hooks.before) await hook({ table: this.table, op: this.op, query: this })
-    const result = this.execute()
+    const unknown = (this.db.missingColumns[this.table] ?? []).find((col) => this.payload && [this.payload].flat().some((row) => row && col in row))
+    const result = unknown
+      ? { data: null, error: { code: 'PGRST204', message: `Could not find the '${unknown}' column of '${this.table}' in the schema cache` } }
+      : this.execute()
     this.db.log.push({ table: this.table, op: this.op, ok: !result.error })
     for (const hook of this.db.hooks.after) await hook({ table: this.table, op: this.op, query: this, result })
     await Promise.resolve()
@@ -129,7 +141,8 @@ class Query {
     if (this.op === 'insert') {
       for (const row of this.payload)
         for (const cols of this.db.unique[this.table] || [])
-          if (rows.some((r) => cols.every((c) => r[c] === row[c])))
+          // As in Postgres, a NULL in a unique column never conflicts with another row.
+          if (cols.every((c) => row[c] != null) && rows.some((r) => cols.every((c) => r[c] === row[c])))
             return { data: null, error: { code: '23505', message: `duplicate key on ${cols.join(',')}` } }
       const added = this.payload.map((row) => ({ id: randomUUID(), ...copy(row) }))
       rows.push(...added)
@@ -141,7 +154,7 @@ class Query {
         // As in Postgres, a NULL in the conflict columns never conflicts.
         const hit = this.conflict.every((c) => row[c] != null) ? rows.find((r) => this.conflict.every((c) => r[c] === row[c])) : null
         if (hit && this.ignoreDuplicates) continue
-        if (hit) Object.assign(hit, copy(row)), out.push(hit)
+        if (hit) { Object.assign(hit, copy(row)); out.push(hit) }
         else { const added = { id: randomUUID(), ...copy(row) }; rows.push(added); out.push(added) }
       }
       return this.returning ? shape(out.map(copy)) : { data: null, error: null }
@@ -149,13 +162,16 @@ class Query {
     if (this.op === 'update') {
       const hit = rows.filter(match)
       for (const r of hit) Object.assign(r, copy(this.payload))
-      return this.returning ? shape(hit.map(copy)) : { data: null, error: null }
+      const returned = hit.filter((r) => (this.logic ?? []).every((f) => f(r)))
+      return this.returning ? shape(returned.map(copy)) : { data: null, error: null }
     }
     if (this.op === 'delete') {
+      const gone = rows.filter(match)
       const keep = rows.filter((r) => !match(r))
       rows.length = 0
       rows.push(...keep)
-      return { data: null, error: null }
+      // With .select(), a delete answers with the rows it removed.
+      return this.returning ? shape(gone.map(copy)) : { data: null, error: null }
     }
     throw new Error(`fake db: unsupported op ${this.op}`)
   }

@@ -4,7 +4,7 @@
 // checkout and legacy media routes only act on well-formed input.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setup, post, request, json, mail } from '../helpers.mjs'
+import { setup, post, request, mail } from '../helpers.mjs'
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
