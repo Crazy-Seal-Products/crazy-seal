@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { GoogleTagManager } from '@next/third-parties/google'
-import { isPrivatePath } from '@/lib/tracking/private-paths'
+import { isPrivatePath, needsFullLoad } from '@/lib/tracking/private-paths'
 import { ClickCease } from './ClickCease'
 import { GoogleAds } from './GoogleAds'
 import { MetaPixel } from './MetaPixel'
@@ -26,6 +26,25 @@ import { MetaPixel } from './MetaPixel'
 export function ThirdPartyTags({ gtmId }: { gtmId?: string }) {
   const pathname = usePathname()
   const [startedPrivate] = useState(() => isPrivatePath(pathname))
+
+  // With the tags loaded, a link into a private page opens as a whole new page (which starts
+  // without them) instead of a move inside the app, which would keep them and show them the
+  // page's address. Runs before Next.js's own link handling.
+  useEffect(() => {
+    if (startedPrivate) return
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const link = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null
+      if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return
+      if (!needsFullLoad(window.location.pathname, link.href, window.location.origin)) return
+      event.preventDefault()
+      event.stopPropagation()
+      window.location.assign(link.href)
+    }
+    document.addEventListener('click', onClick, true)
+    return () => document.removeEventListener('click', onClick, true)
+  }, [startedPrivate])
+
   if (startedPrivate) return null
   return (
     <>

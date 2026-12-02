@@ -31,6 +31,28 @@ export function isPrivatePath(path: string | null | undefined): boolean {
   return PRIVATE_PREFIXES.some((prefix) => p === prefix.replace(/\/$/, '') || p.startsWith(prefix.endsWith('/') ? prefix : `${prefix}/`) || p.startsWith(prefix))
 }
 
+/**
+ * True when going from `fromPath` to `href` must be a whole new page load:
+ * the target is one of this site's private pages and the current page isn't.
+ *
+ * The tag scripts (Google Tag Manager, Meta, Google Ads, ClickCease) are only
+ * left out of a page that is private when it is first loaded. A move inside
+ * the app (Next.js client navigation) keeps the page that is already loaded,
+ * scripts and all, and those scripts see the new address: the quote builder
+ * moving to /quote/<token>/ would hand the token to them. A full load starts a
+ * page with no tags instead.
+ */
+export function needsFullLoad(fromPath: string | null | undefined, href: string, origin = 'https://crazyseal.com'): boolean {
+  if (isPrivatePath(fromPath)) return false
+  let target: URL
+  try {
+    target = new URL(href, origin)
+  } catch {
+    return false
+  }
+  return target.origin === new URL(origin).origin && isPrivatePath(target.pathname)
+}
+
 /** Query parameters whose value is a credential or a personal detail, wherever they appear. */
 const SECRET_PARAMS = new Set(['t', 'token', 'access_token', 'refresh_token', 'code', 'key', 'secret', 'signature', 'password', 'grant', 'email'])
 

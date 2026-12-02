@@ -163,3 +163,22 @@ test('every event the site\'s own pages send is one the event route records', as
   }
   assert.deepEqual(db.tables.journey_events.map((e) => e.event_type).sort(), [...sent].sort())
 })
+
+test('a move from a public page into a private one has to be a full page load (R5)', async () => {
+  const { needsFullLoad } = await import('@/lib/tracking/private-paths')
+  // The quote builder's own step: /quote/ (public, tags loaded) to the buyer's quote.
+  assert.equal(needsFullLoad('/quote/', '/quote/3f9a1c2e5b7d4e8f9a0b1c2d3e4f5a6b/'), true)
+  assert.equal(needsFullLoad('/', 'https://crazyseal.com/print/warranty-certificate/abc/?t=1'), true)
+  assert.equal(needsFullLoad('/contact/', '/pro/reset/?token=x'), true)
+  // Anything else stays a normal move.
+  assert.equal(needsFullLoad('/', '/warranty/'), false)
+  assert.equal(needsFullLoad('/', '/quote/'), false, 'the public builder itself')
+  assert.equal(needsFullLoad('/quote/abc/', '/quote/def/'), false, 'already on a private page: no tags were loaded')
+  assert.equal(needsFullLoad('/', 'https://elsewhere.example/quote/abc/'), false, 'another site')
+  // The builder never moves into the quote inside the app.
+  const { readFileSync } = await import('node:fs')
+  const path = await import('node:path')
+  const builder = readFileSync(path.resolve(import.meta.dirname, '../../src/components/quotes/PublicQuoteBuilder.tsx'), 'utf8')
+  assert.doesNotMatch(builder, /router\.(push|replace)\(\s*json\.url/)
+  assert.match(builder, /window\.location\.assign\(json\.url\)/)
+})
