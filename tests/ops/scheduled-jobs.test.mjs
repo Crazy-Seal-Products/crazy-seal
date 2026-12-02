@@ -258,7 +258,7 @@ test('a run that died does not hold its job for ever: the lock runs out', async 
 
 // ─── Before migration 046 is applied ───
 
-test('before migration 046: with the secret the jobs run as before; open mode runs nothing and says so (503)', async () => {
+test('before migration 046: the jobs run as on main, with or without the secret (final check, R1)', async () => {
   let db = world()
   delete db.functions.scheduled_job_begin
   await quietly(async () => {
@@ -267,12 +267,23 @@ test('before migration 046: with the secret the jobs run as before; open mode ru
   })
   assert.equal(db.tables.scheduled_jobs.length, 0, 'nothing recorded')
 
+  // Open mode with no shared record: Vercel's scheduled call still runs the job (the two daily
+  // jobs main has keep running), one at a time per server instance, as on main.
   db = world({ secret: null })
   delete db.functions.scheduled_job_begin
+  clockAt('2026-12-02T15:20:00Z')
+  db.tables.quotes = []
+  const followups = await quietly(() => call('quote-followups'))
+  assert.equal(followups.status, 200)
+  assert.equal((await followups.json()).ran, true)
+  clockAt('2026-12-02T14:10:00Z')
+  const quotes = await quietly(() => call('contractor-quotes'))
+  assert.equal(quotes.status, 200)
+  assert.equal((await quotes.json()).ran, true)
   clockAt('2026-12-02T09:35:00Z')
   const res = await quietly(() => call('maintenance'))
-  assert.equal(res.status, 503, 'without the shared record an open route can\'t tell a second call from the first')
-  assert.equal(db.tables.pro_sessions.length, 1, 'nothing ran')
+  assert.equal(res.status, 200)
+  assert.equal(db.tables.pro_sessions.length, 0, 'it ran')
 })
 
 test('open mode, when the run record can’t be read: nothing runs on a guess', async () => {
@@ -318,6 +329,32 @@ test('Run now before a slot does not use the slot up: Vercel\'s run still happen
   assert.deepEqual(await (await call('maintenance')).json(), { ok: true, ran: true })
   assert.equal(db.tables.pro_sessions.length, 0)
   assert.equal(job(db, 'maintenance').last_trigger, 'schedule')
+})
+
+test('Run now: the audit line is written before the job starts; if it can\'t be, nothing runs (final check, R1)', async () => {
+  const db = world()
+  await startAdminSession({ email: 'eric@companyengineers.com', name: 'Eric', role: 'developer', via: 'env' })
+  let order = []
+  db.hooks.before.push(({ table, op }) => {
+    if (table === 'admin_access_log' && op === 'insert') order.push('audit')
+  })
+  db.functions.rate_limits_prune = () => {
+    order.push('job')
+    return 0
+  }
+  assert.equal((await quietly(() => runJobNow('maintenance'))).status, 200)
+  assert.deepEqual(order.slice(0, 2), ['audit', 'job'], 'the audit line comes first')
+
+  // The log can't be written: refused, and the job doesn't start.
+  order = []
+  db.hooks.before.push(({ table, op }) => {
+    if (table === 'admin_access_log' && op === 'insert') throw Object.assign(new Error('fake: the database is read-only'), { code: '25006' })
+  })
+  db.tables.pro_sessions.push({ id: 's3', expires_at: iso(-1000) })
+  const refused = await quietly(() => runJobNow('maintenance'))
+  assert.equal(refused.status, 503)
+  assert.equal(db.tables.pro_sessions.length, 1, 'nothing ran')
+  assert.ok(!order.includes('job'))
 })
 
 test('Run now: refused to anyone but a developer, from another site, or for a job that doesn’t exist', async () => {

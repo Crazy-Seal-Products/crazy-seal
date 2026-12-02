@@ -22,7 +22,8 @@ import { runJob, type JobName } from '@/lib/ops/jobs'
  *                 often than its schedule, which is all an open route could
  *                 be abused for. The answer says only whether the job ran,
  *                 never what it found. Until 046 is applied there is no
- *                 shared record, and the routes answer 503 instead.
+ *                 shared record: a call in a slot runs the job as on main
+ *                 (one at a time per server instance).
  *
  * The routes used to skip the check entirely when the secret was unset (run
  * on every call), and for a while refused to run at all. Refusing would have

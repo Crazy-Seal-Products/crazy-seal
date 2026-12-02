@@ -68,9 +68,8 @@ export default async function AdminJobsPage() {
         {!recorded && (
           <Panel title="Runs are not being recorded yet" meta="database migration 046_scheduled_jobs.sql hasn’t been applied" tone="dealers">
             <p className="px-3 py-3 text-[12.5px] leading-relaxed text-adm-text">
-              {open
-                ? 'With CRON_SECRET unset, no job runs on schedule until the migration is applied: the scheduled calls are refused, because without the record the site can’t tell a second call from the first. Run now still works.'
-                : 'The jobs still run, and Run now works, but this page can’t show their last run until the migration is applied.'}
+              The jobs still run, and Run now works, but this page can’t show their last run until the migration is applied
+              {open ? ', and each job is kept to one run at a time by each server on its own rather than in the database' : ''}.
             </p>
           </Panel>
         )}

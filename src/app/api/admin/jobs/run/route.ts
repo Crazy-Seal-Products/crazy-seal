@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { isJobName, JOBS, runJob } from '@/lib/ops/jobs'
-import { logAccess } from '@/lib/portal/admin/access-log'
+import { addAccessDetail, logAccessFirst } from '@/lib/portal/admin/access-log'
 import { getPortalAdmin } from '@/lib/portal/admin/auth'
 import { TOP_ROLE } from '@/lib/portal/admin/sections'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
@@ -12,7 +12,8 @@ import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
  * page showed, and only for a POST from the site's own pages. It isn't held
  * to the job's scheduled slots (a person asked for it), and doesn't use one
  * up, but the one-at-a-time rule holds: a job that is running answers
- * "running right now". Who ran what is written to the access log.
+ * "running right now". Who ran what is written to the access log before the
+ * job starts; if that can't be written, the job doesn't start (503).
  */
 export const maxDuration = 300
 
@@ -26,8 +27,10 @@ export async function POST(request: NextRequest) {
   if (!isJobName(body?.job)) return NextResponse.json({ error: 'Unknown job.' }, { status: 400 })
   const name = body.job
 
+  const logged = await logAccessFirst(admin, 'job_run', name, { started: new Date().toISOString() })
+  if (!logged) return NextResponse.json({ ok: false, error: 'The run couldn’t be written to the access log, so it wasn’t started. Try again in a minute.' }, { status: 503 })
   const report = await runJob(name, { trusted: true, trigger: 'manual', by: admin.email })
-  await logAccess(admin, 'job_run', name, { decision: report.decision, ok: report.outcome?.ok ?? null })
+  await addAccessDetail(logged, { decision: report.decision, ok: report.outcome?.ok ?? null })
 
   if (report.decision !== 'run') {
     return NextResponse.json({ ok: false, error: `${JOBS[name].title} is running right now. Try again when it has finished.` }, { status: 409 })

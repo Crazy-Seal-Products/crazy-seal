@@ -27,8 +27,9 @@ import { createAdminClient } from '@/lib/supabase/admin'
  *     answered "not due yet" and nothing happens. So an open route can't run
  *     a job early (and use up the scheduled run) or more often than its
  *     schedule.
- *   - until 046 is applied there is no shared record, so an untrusted call is
- *     refused (503); a trusted one runs with an in-memory lock, as before.
+ *   - until 046 is applied there is no shared record: a call in a slot runs the
+ *     job as on main, kept to one at a time per server instance, so the
+ *     scheduled jobs keep running before the migration.
  */
 
 export type JobName = 'outbox' | 'shopify-sync' | 'maintenance' | 'contractor-quotes' | 'quote-followups'
@@ -265,15 +266,8 @@ export async function runJob(name: JobName, opts: { trusted: boolean; trigger: '
     p_run_by: opts.by ?? null,
   })
 
-  if (begin.error && notThereYet(begin.error)) {
-    // No shared record yet (046): without it an open route can't tell a second call in the slot
-    // from the first, so an untrusted call is refused. A trusted one runs, as it always did.
-    if (!opts.trusted) {
-      warnUnrecorded()
-      return { decision: 'unavailable', nextAt: null, recorded: false }
-    }
-    return runUnrecorded(job)
-  }
+  // No shared record yet (046): the job runs as it does on main, one at a time per instance.
+  if (begin.error && notThereYet(begin.error)) return runUnrecorded(job)
   if (begin.error) {
     // The record can't be reached for another reason (the database is down). A trusted caller's
     // job still runs, as it always did; an untrusted call is not let through on a guess.
@@ -304,10 +298,10 @@ async function safely(job: JobDef): Promise<JobOutcome> {
 function warnUnrecorded() {
   if (warnedUnrecorded) return
   warnedUnrecorded = true
-  console.warn('[jobs] scheduled_jobs is not in the database yet (apply 046_scheduled_jobs.sql): runs are not recorded; with CRON_SECRET unset, no job runs on schedule until it is applied')
+  console.warn('[jobs] scheduled_jobs is not in the database yet (apply 046_scheduled_jobs.sql): runs are not recorded, and are kept to one at a time per server instance only')
 }
 
-/** A trusted run before migration 046: one at a time per server instance, not recorded. */
+/** A run before migration 046 (as on main): one at a time per server instance, not recorded. */
 async function runUnrecorded(job: JobDef): Promise<RunReport> {
   warnUnrecorded()
   const now = Date.now()
