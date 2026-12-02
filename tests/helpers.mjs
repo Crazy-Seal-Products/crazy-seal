@@ -1,4 +1,5 @@
 // Shared setup for the tests in this folder. See tests/README.md.
+import { randomUUID } from 'node:crypto'
 import { createFakeDb } from '../docs/statecharts/replay/fake-supabase.mjs'
 
 /** The Postgres functions the app calls with rpc(), played in memory (the SQL is in supabase/migrations). */
@@ -46,6 +47,40 @@ export function fakeFunctions() {
       rows.length = 0
       rows.push(...keep)
       return null
+    },
+    // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller) a minimum
+    // time since the last success, or since a failed attempt.
+    scheduled_job_begin: ({ p_job, p_min_interval_seconds = 0, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {
+      const rows = db.rows('scheduled_jobs')
+      let row = rows.find((r) => r.job === p_job)
+      if (!row) rows.push((row = { job: p_job, last_started_at: null, last_finished_at: null, last_succeeded_at: null, last_status: null, last_trigger: null, last_run_by: null, last_result: null, locked_until: null, run_token: null }))
+      const now = Date.now()
+      if (row.locked_until && Date.parse(row.locked_until) > now) return { decision: 'busy', next_at: row.locked_until }
+      const min = Math.max(p_min_interval_seconds ?? 0, 0)
+      if (min > 0) {
+        let due = row.last_succeeded_at ? Date.parse(row.last_succeeded_at) + min * 1000 : null
+        if (row.last_status !== 'ok' && row.last_started_at) due = Math.max(due ?? Date.parse(row.last_started_at), Date.parse(row.last_started_at) + p_retry_seconds * 1000)
+        if (due != null && due > now) return { decision: 'not_due', next_at: new Date(due).toISOString() }
+      }
+      const token = randomUUID()
+      Object.assign(row, {
+        last_started_at: new Date(now).toISOString(),
+        last_finished_at: null,
+        last_status: 'running',
+        last_trigger: p_trigger === 'manual' ? 'manual' : 'schedule',
+        last_run_by: p_run_by,
+        last_result: null,
+        locked_until: new Date(now + Math.max(p_lock_seconds ?? 300, 30) * 1000).toISOString(),
+        run_token: token,
+      })
+      return { decision: 'run', token }
+    },
+    scheduled_job_finish: ({ p_job, p_token, p_ok, p_result = null }, db) => {
+      const row = db.rows('scheduled_jobs').find((r) => r.job === p_job && r.run_token === p_token)
+      if (!row) return false
+      const now = new Date().toISOString()
+      Object.assign(row, { last_finished_at: now, last_status: p_ok ? 'ok' : 'failed', last_succeeded_at: p_ok ? now : row.last_succeeded_at, last_result: p_result, locked_until: null })
+      return true
     },
   }
 }

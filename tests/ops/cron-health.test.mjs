@@ -1,13 +1,11 @@
-// Cron routes only run for Vercel Cron and fail closed; the outbox cron drains the queue; the
-// daily cleanup removes what has expired; the health check reports what is wrong in plain words.
+// The outbox cron drains the queue; the daily cleanup removes what has expired; the health check
+// reports what is wrong in plain words. (Who may start a job: scheduled-jobs.test.mjs.)
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup, request } from '../helpers.mjs'
 
 const { GET: outboxCron } = await import('@/app/api/cron/outbox/route')
 const { GET: maintenanceCron } = await import('@/app/api/cron/maintenance/route')
-const { GET: followupsCron } = await import('@/app/api/cron/quote-followups/route')
-const { GET: shopifyCron } = await import('@/app/api/cron/shopify-sync/route')
 const { GET: opsHealth } = await import('@/app/api/ops/health/route')
 const { GET: publicHealth } = await import('@/app/api/health/route')
 const { queue } = await import('@/lib/outbox')
@@ -22,29 +20,8 @@ function world(tables = {}) {
   return setup({ tables: { outbox: [], leads: [], shopify_sync_state: [], rate_limits: [], pro_sessions: [], pro_magic_links: [], staff_password_setups: [], ...tables }, unique: { outbox: [['dedupe_key']] } })
 }
 
-test('every cron route refuses a call without the secret, and all calls when the secret is unset', async () => {
-  world()
-  const routes = { outbox: outboxCron, maintenance: maintenanceCron, 'quote-followups': followupsCron, 'shopify-sync': shopifyCron }
-  for (const [name, route] of Object.entries(routes)) {
-    assert.equal((await route(request(`/api/cron/${name}/`))).status, 401, `${name}: no secret`)
-    assert.equal((await route(request(`/api/cron/${name}/`, { headers: { authorization: 'Bearer nope' } }))).status, 401, `${name}: wrong secret`)
-  }
-  delete process.env.CRON_SECRET
-  const logged = []
-  const original = console.error
-  console.error = (...a) => logged.push(a.join(' '))
-  try {
-    for (const [name, route] of Object.entries(routes)) {
-      const res = await route(asCron(`/api/cron/${name}/`))
-      assert.equal(res.status, 503, `${name}: unset secret refuses even the right header`)
-    }
-  } finally {
-    console.error = original
-    process.env.CRON_SECRET = SECRET
-  }
-  assert.equal(logged.length, 4)
-  assert.match(logged[0], /CRON_SECRET is not set/)
-})
+// Who may start a job (CRON_SECRET set or open mode), how often, and one at a time: see
+// scheduled-jobs.test.mjs.
 
 test('the outbox cron delivers what is due and leaves what is not', async () => {
   const db = world()
@@ -56,7 +33,7 @@ test('the outbox cron delivers what is due and leaves what is not', async () => 
   db.tables.outbox[1].next_attempt_at = iso(3_600_000) // waiting out a retry delay
   const res = await outboxCron(asCron('/api/cron/outbox/'))
   assert.equal(res.status, 200)
-  assert.deepEqual(await res.json(), { ok: true, sent: 1, retrying: 0, dead: 1 })
+  assert.deepEqual(await res.json(), { ok: true, ran: true, sent: 1, retrying: 0, dead: 1 })
   assert.deepEqual(globalThis.__cs.mail.map((m) => m.subject), ['A'])
   const byKey = Object.fromEntries(db.tables.outbox.map((r) => [r.dedupe_key, r.status]))
   assert.deepEqual(byKey, { a: 'sent', b: 'pending', c: 'dead' }, 'a recipient that is a list can never be delivered, so it is not retried')
@@ -66,9 +43,9 @@ test('a delivery cut off mid-send is picked up again once its lock runs out', as
   const db = world()
   await queue([{ kind: 'email', topic: 'lead.notification', dedupeKey: 'a', payload: { to: 'info@crazyseal.com', subject: 'A', html: 'a' } }])
   Object.assign(db.tables.outbox[0], { status: 'sending', attempts: 1, locked_until: iso(120_000) })
-  assert.deepEqual(await (await outboxCron(asCron('/api/cron/outbox/'))).json(), { ok: true, sent: 0, retrying: 0, dead: 0 }, 'still locked by the request that claimed it')
+  assert.deepEqual(await (await outboxCron(asCron('/api/cron/outbox/'))).json(), { ok: true, ran: true, sent: 0, retrying: 0, dead: 0 }, 'still locked by the request that claimed it')
   db.tables.outbox[0].locked_until = iso(-1000)
-  assert.deepEqual(await (await outboxCron(asCron('/api/cron/outbox/'))).json(), { ok: true, sent: 1, retrying: 0, dead: 0 })
+  assert.deepEqual(await (await outboxCron(asCron('/api/cron/outbox/'))).json(), { ok: true, ran: true, sent: 1, retrying: 0, dead: 0 })
 })
 
 test('a job that keeps failing waits longer each time and is marked dead at the last attempt', async () => {

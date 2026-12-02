@@ -12,7 +12,7 @@ node scripts/apply-migration.mjs supabase/migrations/038_rate_limits.sql    # ap
 `apply-migration.mjs` runs each file in one go against `DATABASE_URL` from `.env.local` (that is production), records it in `schema_migrations`, and refuses a file that is already recorded. `psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f <file>` works too, but then record it yourself:
 
 ```sql
-insert into schema_migrations (version, name, applied_at, applied_by) values ('046', '046_whatever', now(), 'your name');
+insert into schema_migrations (version, name, applied_at, applied_by) values ('047', '047_whatever', now(), 'your name');
 ```
 
 ## Rules

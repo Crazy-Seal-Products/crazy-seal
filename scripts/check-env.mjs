@@ -17,6 +17,8 @@ const optional = new Set([
   'DATABASE_URL', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'AI_GATEWAY_API_KEY', 'AI_CUSTOMER_MODEL', 'AI_CUSTOMER_EFFORT', 'AI_DEALER_MODEL',
   'AI_DEALER_EFFORT', 'AI_STAFF_MODEL', 'AI_STAFF_EFFORT', 'AI_SCREEN_MODEL', 'NEXT_PUBLIC_SITE_CHAT',
   // Settings that are meant to be empty unless someone turns them on.
+  // Wanted, but the jobs run without it (open mode, see .env.local.example).
+  'CRON_SECRET',
   'PDF_SECRET_PREVIOUS', 'UPLOAD_HUMAN_CHECK', 'UPLOAD_GRANT_SECRET', 'SENTRY_DSN', 'EMAIL_CAPTURE_DIR',
 ])
 const core = new Set([

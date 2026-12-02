@@ -1,34 +1,69 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
+import { runJob, type JobName } from '@/lib/ops/jobs'
 
 /**
- * True only for Vercel Cron: `Authorization: Bearer <CRON_SECRET>`, compared in constant
- * time. A missing CRON_SECRET refuses every request.
+ * The gate every /api/cron/ route goes through.
+ *
+ * Vercel Cron starts a job with a plain GET. Two modes, decided by whether
+ * CRON_SECRET is set on the deployment:
+ *
+ *   Secret set    Only a call carrying `Authorization: Bearer <CRON_SECRET>`
+ *                 runs the job (Vercel sends it by itself). Anything else
+ *                 gets 401. This is the mode to be in.
+ *
+ *   Secret unset  "Open mode". The route can't tell Vercel's call from anyone
+ *                 else's, so it doesn't try: every call is accepted, but a
+ *                 job that already ran recently enough (its minimum interval,
+ *                 kept in the database from its last successful run) answers
+ *                 "not due yet" and does nothing. Nobody can make a job run
+ *                 more often than its schedule, which is all an open route
+ *                 could be abused for. The answer says only whether the job
+ *                 ran, never what it found.
+ *
+ * The routes used to skip the check entirely when the secret was unset (run
+ * on every call), and for a while refused to run at all. Refusing would have
+ * stopped every job on a deployment where the secret can't be set yet, so
+ * open mode replaces both. One run of a job at a time holds in both modes.
  */
+
+export type CronMode = 'secret' | 'open'
+
+export function cronMode(): CronMode {
+  return process.env.CRON_SECRET?.trim() ? 'secret' : 'open'
+}
+
+/** True for a call carrying CRON_SECRET, compared in constant time. Always false while it is unset. */
 export function isCronRequest(request: Request): boolean {
-  const secret = process.env.CRON_SECRET
+  const secret = process.env.CRON_SECRET?.trim()
   if (!secret) return false
   const given = createHash('sha256').update(request.headers.get('authorization') ?? '').digest()
   const expected = createHash('sha256').update(`Bearer ${secret}`).digest()
   return timingSafeEqual(given, expected)
 }
 
-/**
- * The gate every /api/cron/ route starts with: null to carry on, or the
- * response to send instead.
- *
- * Fails closed. The cron routes used to skip the check when CRON_SECRET was
- * unset, so on a deployment without it anyone could run the jobs. Now an
- * unset secret refuses everyone, Vercel Cron included, and says why in the
- * log and the response (503, so it shows up as a failing cron in Vercel
- * rather than as a quiet 401). Set CRON_SECRET in Vercel before deploying
- * this: Vercel then sends it with every cron call on its own.
- */
-export function cronGuard(request: Request, job: string): NextResponse | null {
-  if (!process.env.CRON_SECRET) {
-    console.error(`[cron/${job}] refused: CRON_SECRET is not set, so no cron job can run. Set it in Vercel (Settings → Environment Variables) and redeploy.`)
-    return NextResponse.json({ error: 'CRON_SECRET is not configured' }, { status: 503 })
+let saidOpen = false
+
+/** Handles one call to a job's cron route, in whichever mode the deployment is in. */
+export async function scheduledRun(request: Request, name: JobName): Promise<NextResponse> {
+  const mode = cronMode()
+  if (mode === 'secret' && !isCronRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (mode === 'open' && !saidOpen) {
+    saidOpen = true
+    console.warn('[cron] CRON_SECRET is not set: scheduled jobs are running in open mode (each no more often than its schedule). Set it in Vercel to require it.')
   }
-  if (!isCronRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  return null
+
+  const report = await runJob(name, { trusted: mode === 'secret', trigger: 'schedule' })
+
+  if (report.decision === 'unavailable') return NextResponse.json({ ok: false, error: 'Not available right now' }, { status: 503 })
+  if (report.decision !== 'run') {
+    // Harmless by design: nothing ran, and the answer is the same for anyone who asks.
+    return NextResponse.json({ ok: true, ran: false, skipped: report.decision === 'busy' ? 'already running' : 'not due yet' })
+  }
+
+  const outcome = report.outcome!
+  const status = outcome.ok ? 200 : 500
+  // An open route says whether the job ran and worked, and nothing about what it found.
+  if (mode === 'open') return NextResponse.json({ ok: outcome.ok, ran: true }, { status })
+  return NextResponse.json({ ok: outcome.ok, ran: true, ...outcome.result }, { status })
 }

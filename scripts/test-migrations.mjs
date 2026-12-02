@@ -6,7 +6,7 @@
 //   3. a database at 037 (where production was) with data in it takes 038 onward: stored secret
 //      links are redacted, nothing is deleted, the new settings default to today's behaviour;
 //   4. the functions the app relies on behave under concurrent use (rate limits, the outbox claim,
-//      error counts, the order-linking trigger, the two roof transactions).
+//      error counts, the order-linking trigger, the two roof transactions, the scheduled-job guard).
 //
 // It needs a Postgres 15+ server it may create and drop databases on, and never touches any
 // other database:
@@ -84,7 +84,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -134,7 +134,7 @@ const before = (await db.query('select (select count(*) from page_views)::int pv
 for (const f of files.filter((f) => f >= '038')) {
   try { await apply(db, f) } catch (e) { ok(false, f, e.message); try { await db.query('ROLLBACK') } catch {} }
 }
-ok(true, '038 to 045 applied on top of 037 with data')
+ok(true, `038 to ${files.at(-1).slice(0, 3)} applied on top of 037 with data`)
 const after = (await db.query('select (select count(*) from page_views)::int pv, (select count(*) from sessions)::int s, (select count(*) from visitors)::int v')).rows[0]
 ok(JSON.stringify(before) === JSON.stringify(after), 'no tracking rows were deleted', JSON.stringify(after))
 const stored = JSON.stringify((await db.query('select page_path, page_url from page_views')).rows) + JSON.stringify((await db.query('select landing_page, referrer, url_params from sessions')).rows) + JSON.stringify((await db.query('select first_landing_page, first_referrer, first_url_params, last_landing_page from visitors')).rows)
@@ -150,7 +150,7 @@ const lookup = (await db.query('select source, destination, permanent from manag
 await db.query('reset role')
 ok(notes === 'denied' && lookup === 1, 'the public key can still look redirects up but can no longer read notes', `(notes ${notes}, lookup rows ${lookup})`)
 const led = (await db.query(`select count(*) filter (where applied_by = 'baseline')::int baseline, count(*) filter (where applied_by = 'recorded by 045')::int found, count(*)::int total from schema_migrations`)).rows[0]
-ok(led.baseline === 42 && led.found === 7 && led.total === 50, 'the ledger has 42 baseline rows, 038 to 044 as found, and itself', JSON.stringify(led))
+ok(led.baseline === 42 && led.found === 7 && led.total === 51, 'the ledger has 42 baseline rows, 038 to 044 as found, 045 and 046', JSON.stringify(led))
 const settings = (await db.query('select rep_max_discount_pct::text r, account_terms_admin_only a, close_expired_checkouts c from pricing_settings')).rows[0]
 ok(settings.r === '99.99' && settings.a === false && settings.c === false, 'the three new settings default to today\'s behaviour', JSON.stringify(settings))
 let subj = 'ok'
@@ -245,6 +245,31 @@ const m2 = (await move('sent', 'approved')).r
 ok(m2.ok && m2.moved === 2, 'pressing Approve again finishes a change that was cut off')
 const m3 = (await move('draft', 'sent')).r
 ok(m3.ok === false && m3.status === 'approved', 'a stale page (it thinks the estimate is still a draft) changes nothing')
+// Scheduled jobs (046): one run at a time, the minimum interval for an untrusted caller, and only
+// the run that holds the lock can record its result.
+await db.query(`delete from scheduled_jobs`)
+const begin = (min, trigger = 'schedule') => one(`select scheduled_job_begin('cleanup', $1, 900, 120, $2, null) r`, [min, trigger])
+const starts = await Promise.all(Array.from({ length: 8 }, async () => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select scheduled_job_begin('cleanup', 0, 900, 120, 'schedule', null) r`); await c.end(); return r.rows[0].r }))
+const runs = starts.filter((r) => r.decision === 'run')
+ok(runs.length === 1 && starts.filter((r) => r.decision === 'busy').length === 7, 'eight callers at once: one runs, seven are told it is busy', starts.map((r) => r.decision).join(','))
+const notHolder = (await one(`select scheduled_job_finish('cleanup', gen_random_uuid(), true, '{}'::jsonb) f`)).f
+ok(notHolder === false, 'a run that does not hold the lock can\'t record a result')
+ok((await one(`select scheduled_job_finish('cleanup', $1::uuid, true, '{"removed":3}'::jsonb) f`, [runs[0].token])).f === true, 'the run that holds it can')
+const rec = await one(`select last_status, locked_until, last_succeeded_at is not null s, last_result from scheduled_jobs where job = 'cleanup'`)
+ok(rec.last_status === 'ok' && rec.locked_until === null && rec.s && rec.last_result.removed === 3, 'the result is recorded and the lock freed', JSON.stringify(rec))
+ok((await begin(72000)).r.decision === 'not_due', 'an untrusted call inside the interval does not run')
+const trusted = (await begin(0, 'manual')).r
+ok(trusted.decision === 'run', 'a trusted call (secret, or Run now) does')
+await one(`select scheduled_job_finish('cleanup', $1::uuid, false, '{"error":"Failed"}'::jsonb) f`, [trusted.token])
+await db.query(`update scheduled_jobs set last_succeeded_at = now() - interval '3 days' where job = 'cleanup'`)
+ok((await begin(72000)).r.decision === 'not_due', 'after a failed run, not again straight away')
+await db.query(`update scheduled_jobs set last_started_at = now() - interval '16 minutes' where job = 'cleanup'`)
+ok((await begin(72000)).r.decision === 'run', 'but after the retry wait, it may')
+await db.query(`update scheduled_jobs set locked_until = now() - interval '1 second' where job = 'cleanup'`)
+ok((await begin(0)).r.decision === 'run', 'a lock that ran out (the run died) does not block the job')
+let badName = 'ok'
+try { await one(`select scheduled_job_begin('', 0, 0, 60, 'schedule', null) r`) } catch (e) { badName = e.message }
+ok(/bad job name/.test(badName), 'an empty job name is refused')
 await db.end()
 
 console.log(failed ? `\n${failed} CHECK(S) FAILED` : '\nAll migration checks passed.')

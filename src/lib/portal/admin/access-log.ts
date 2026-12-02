@@ -25,6 +25,8 @@ export type AccessAction =
   | 'delivery_dismissed'
   | 'lead_sent_to_zoho'
   | 'leads_sent_to_zoho'
+  // Scheduled jobs page: a Developer ran a job by hand.
+  | 'job_run'
 
 export interface AccessLogRow {
   id: string

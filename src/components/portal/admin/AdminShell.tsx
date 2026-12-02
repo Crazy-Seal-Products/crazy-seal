@@ -8,6 +8,7 @@ import {
   Archive,
   ArrowRight,
   Bot,
+  CalendarClock,
   LifeBuoy,
   MailWarning,
   Sparkles,
@@ -133,6 +134,7 @@ const GROUPS: Group[] = [
       { href: '/portal/admin/support/', label: 'Support inbox', icon: LifeBuoy, section: 'support', badge: 'newTickets' },
       { href: '/portal/admin/ai/', label: 'AI review', icon: Sparkles, section: 'ai_review' },
       { href: '/portal/admin/assistant/', label: 'Assistant', icon: Bot, section: 'assistant' },
+      { href: '/portal/admin/jobs/', label: 'Scheduled jobs', icon: CalendarClock, section: 'jobs' },
     ],
   },
   {

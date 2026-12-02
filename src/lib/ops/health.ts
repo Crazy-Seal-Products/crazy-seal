@@ -1,8 +1,10 @@
 import { verifyGmail } from '@/lib/email/gmail'
 import { recentErrors } from '@/lib/ops/errors'
+import { JOBS, listJobs, shortestScheduledGap } from '@/lib/ops/jobs'
 import { outboxHealth } from '@/lib/outbox'
 import { getShopifyAdminToken } from '@/lib/shopify/admin'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { cronMode } from '@/lib/security/cron-auth'
 import { verifyZohoAccess } from '@/lib/zoho/client'
 
 /**
@@ -55,7 +57,6 @@ const REQUIRED_SETTINGS: [string[], string][] = [
   [['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SECRET_KEY'], 'the database'],
   [['TURNSTILE_SECRET_KEY'], 'every public form (they refuse without the human check)'],
   [['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'], 'all outgoing email'],
-  [['CRON_SECRET'], 'every scheduled job (they refuse to run without it)'],
   [['AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'], 'photo uploads'],
 ]
 const RECOMMENDED_SETTINGS: [string[], string][] = [
@@ -74,6 +75,34 @@ function settingsCheck(): HealthCheck {
   const weak = RECOMMENDED_SETTINGS.filter(([names]) => !names.every(isSet)).map(([names, what]) => `${names.filter((n) => !isSet(n)).join(', ')}: ${what}`)
   if (weak.length) return { name: 'settings', level: 'warn', detail: `Not set: ${weak.join('; ')}` }
   return { name: 'settings', level: 'ok', detail: 'Every required setting is present.' }
+}
+
+/**
+ * The scheduled jobs: whether they answer to Vercel only (CRON_SECRET), and
+ * whether each one has been working. A job that failed its last run, or hasn't
+ * succeeded in more than twice the gap between its scheduled starts (plus the
+ * hour Vercel may start it late), is named. A job with no run on record yet
+ * isn't: right after a deploy that is normal.
+ */
+async function jobsCheck(now = new Date()): Promise<HealthCheck> {
+  const notes: string[] = []
+  if (cronMode() === 'open') notes.push('CRON_SECRET not set: jobs running in open mode (each runs no more often than its schedule; set CRON_SECRET in Vercel to require it)')
+  try {
+    const { recorded, jobs } = await listJobs(now)
+    if (!recorded) notes.push('runs are not recorded (is 046_scheduled_jobs.sql applied?)')
+    for (const job of jobs) {
+      if (job.running) continue
+      const allowedMs = (2 * shortestScheduledGap(JOBS[job.name]) + 3600) * 1000
+      if (job.lastStatus === 'failed') notes.push(`${job.title}: last run failed`)
+      else if (job.lastSucceededAt && now.getTime() - new Date(job.lastSucceededAt).getTime() > allowedMs) {
+        notes.push(`${job.title}: last worked ${age(minutesSince(job.lastSucceededAt) ?? 0)} ago`)
+      }
+    }
+  } catch (err) {
+    notes.push(`runs can’t be read: ${message(err)}`)
+  }
+  if (notes.length) return { name: 'scheduled jobs', level: 'warn', detail: `${notes.join('; ')}.` }
+  return { name: 'scheduled jobs', level: 'ok', detail: 'CRON_SECRET is set, and every job’s last run worked.' }
 }
 
 async function databaseCheck(): Promise<HealthCheck> {
@@ -183,7 +212,7 @@ export async function runHealthChecks({ deep = false }: { deep?: boolean } = {})
   const database = await databaseCheck()
   const checks: HealthCheck[] = [settingsCheck(), database]
   // With the database down the rest would only repeat it.
-  if (database.level !== 'fail') checks.push(...(await Promise.all([outboxCheck(), rateLimitCheck(), shopifyCopyCheck(), zohoBacklogCheck(), errorsCheck()])))
+  if (database.level !== 'fail') checks.push(...(await Promise.all([outboxCheck(), rateLimitCheck(), shopifyCopyCheck(), zohoBacklogCheck(), errorsCheck(), jobsCheck()])))
   if (deep) {
     checks.push(
       ...(await Promise.all([

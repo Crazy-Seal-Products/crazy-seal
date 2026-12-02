@@ -92,6 +92,7 @@ export const ADMIN_SECTIONS = [
   { key: 'support', label: 'Support inbox', group: 'Support', href: '/portal/admin/support/' },
   { key: 'ai_review', label: 'AI review', group: 'Support', href: '/portal/admin/ai/' },
   { key: 'assistant', label: 'Assistant', group: 'Support', href: '/portal/admin/assistant/' },
+  { key: 'jobs', label: 'Scheduled jobs', group: 'Support', href: '/portal/admin/jobs/' },
   { key: 'users', label: 'Users & roles', group: 'Access', href: '/portal/admin/users/' },
 ] as const
 
@@ -114,8 +115,8 @@ const SALES_SECTIONS: readonly AdminSection[] = [
 ]
 
 /**
- * The Support area (Support inbox, AI review, Assistant): Developers only for
- * now. Unlike other sections this isn't on the Users & roles matrix, so no
+ * The Support area (Support inbox, AI review, Assistant, Scheduled jobs):
+ * Developers only for now. Unlike other sections this isn't on the Users & roles matrix, so no
  * saved permission can open it to another role (see ./permissions).
  */
 export const DEVELOPER_ONLY: readonly AdminSection[] = ADMIN_SECTIONS.filter((s) => s.group === 'Support').map((s) => s.key)

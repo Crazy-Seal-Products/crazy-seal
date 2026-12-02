@@ -1,6 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { refreshFromShopify } from '@/lib/portal/admin/refresh'
-import { cronGuard } from '@/lib/security/cron-auth'
+import type { NextRequest } from 'next/server'
+import { scheduledRun } from '@/lib/security/cron-auth'
 
 /**
  * Every four hours, from Vercel Cron (vercel.json): pulls the orders and
@@ -21,16 +20,10 @@ import { cronGuard } from '@/lib/security/cron-auth'
  * that runs more than once a day; on Pro, one every-fifteen-minutes line can
  * replace them). Opening the admin or the contractor portal also tops the copy up
  * when it hasn't been refreshed in the last ten minutes.
+ *
+ * Who may start it, and how often, is decided in one place for every job:
+ * scheduledRun (src/lib/security/cron-auth.ts) and the job list (src/lib/ops/jobs.ts).
  */
 export const maxDuration = 300
 
-export async function GET(request: NextRequest) {
-  const denied = cronGuard(request, 'shopify-sync')
-  if (denied) return denied
-  const result = await refreshFromShopify()
-  if (result.error) {
-    console.error('[cron/shopify-sync]', result.error)
-    return NextResponse.json({ ok: false, error: 'Shopify refresh failed', at: result.at }, { status: 502 })
-  }
-  return NextResponse.json({ ok: true, orders: result.orders, customers: result.customers, hasMore: result.hasMore, at: result.at })
-}
+export const GET = (request: NextRequest) => scheduledRun(request, 'shopify-sync')

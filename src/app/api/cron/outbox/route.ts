@@ -1,6 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { deliverDue, type DeliveryRun } from '@/lib/outbox'
-import { cronGuard } from '@/lib/security/cron-auth'
+import type { NextRequest } from 'next/server'
+import { scheduledRun } from '@/lib/security/cron-auth'
 
 /**
  * Every three hours, from Vercel Cron (vercel.json): delivers the outbox rows
@@ -18,26 +17,10 @@ import { cronGuard } from '@/lib/security/cron-auth'
  * be replaced with a single every-ten-minutes line. Retries don't wait for this job
  * alone: every form submission and every admin page view also delivers a few
  * rows that are due (flush in src/lib/outbox, the admin layout).
+ *
+ * Who may start it, and how often, is decided in one place for every job:
+ * scheduledRun (src/lib/security/cron-auth.ts) and the job list (src/lib/ops/jobs.ts).
  */
 export const maxDuration = 300
 
-export async function GET(request: NextRequest) {
-  const denied = cronGuard(request, 'outbox')
-  if (denied) return denied
-  const started = Date.now()
-  const total: DeliveryRun = { sent: 0, retrying: 0, dead: 0 }
-  try {
-    while (Date.now() - started < 240_000) {
-      const run = await deliverDue({ limit: 20 })
-      total.sent += run.sent
-      total.retrying += run.retrying
-      total.dead += run.dead
-      if (run.sent + run.retrying + run.dead === 0) break
-    }
-    if (total.dead) console.error(`[cron/outbox] ${total.dead} delivery(ies) gave up for good; see the admin's Deliveries page`)
-    return NextResponse.json({ ok: true, ...total })
-  } catch (err) {
-    console.error('[cron/outbox]', err)
-    return NextResponse.json({ error: 'Failed', ...total }, { status: 500 })
-  }
-}
+export const GET = (request: NextRequest) => scheduledRun(request, 'outbox')
