@@ -68,6 +68,7 @@ interface RegRow {
   source: string | null
   project_id: string | null
   filed_by_pro_user_id: string | null
+  contractor_id: string | null
 }
 
 interface ClaimRow {
@@ -80,10 +81,11 @@ interface ClaimRow {
   project_id: string | null
   warranty_registration_id: string | null
   filed_by_pro_user_id: string | null
+  contractor_id: string | null
 }
 
-const REG_COLS = 'id, name, email, order_number, status, created_at, source, project_id, filed_by_pro_user_id'
-const CLAIM_COLS = 'id, name, order_number, status, created_at, failure_description, project_id, warranty_registration_id, filed_by_pro_user_id'
+const REG_COLS = 'id, name, email, order_number, status, created_at, source, project_id, filed_by_pro_user_id, contractor_id'
+const CLAIM_COLS = 'id, name, order_number, status, created_at, failure_description, project_id, warranty_registration_id, filed_by_pro_user_id, contractor_id'
 const LIMIT = 300
 
 function chunks<T>(list: T[], size = 120): T[][] {
@@ -133,6 +135,12 @@ export async function listContractorWarranties(
   // What active members filed is the company's; invited and disabled members don't bring theirs in.
   const teamIds = team.filter((m) => m.status === 'active').map((m) => m.pro_user_id)
   const numbers = orderNumberSet(orderNames)
+  // A row that names its company belongs to that company and no other. Matching by who filed it
+  // or by order number is only for rows no company has claimed (filed before the portal, or from
+  // the public form): otherwise a member who used to work elsewhere would bring their old
+  // company's warranties with them, and two companies whose order numbers happen to match (or
+  // were typed to match) would see each other's customers and certificate links.
+  const ours = <T extends { contractor_id: string | null }>(rows: T[]) => rows.filter((r) => !r.contractor_id || r.contractor_id === contractorId)
 
   const [regsByContractor, regsByTeam, regsByOrder] = await Promise.all([
     db.from('warranty_registrations').select(REG_COLS).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
@@ -140,7 +148,7 @@ export async function listContractorWarranties(
     rowsWhere<RegRow>('warranty_registrations', REG_COLS, 'order_number', numbers),
   ])
   if (regsByContractor.error) throw new Error(`warranty_registrations: ${regsByContractor.error.message}`)
-  const regs = merge((regsByContractor.data ?? []) as RegRow[], regsByTeam, regsByOrder)
+  const regs = merge((regsByContractor.data ?? []) as RegRow[], ours(regsByTeam), ours(regsByOrder))
 
   const [claimsByContractor, claimsByTeam, claimsByOrder, claimsByReg] = await Promise.all([
     db.from('warranty_claims').select(CLAIM_COLS).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
@@ -154,7 +162,7 @@ export async function listContractorWarranties(
     ),
   ])
   if (claimsByContractor.error) throw new Error(`warranty_claims: ${claimsByContractor.error.message}`)
-  const claims = merge((claimsByContractor.data ?? []) as ClaimRow[], claimsByTeam, claimsByOrder, claimsByReg)
+  const claims = merge((claimsByContractor.data ?? []) as ClaimRow[], ours(claimsByTeam), ours(claimsByOrder), ours(claimsByReg))
 
   const projectIds = [...new Set([...regs, ...claims].map((r) => r.project_id).filter((id): id is string => Boolean(id)))]
   const projects = new Map<string, string>()

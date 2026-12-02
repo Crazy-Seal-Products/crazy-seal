@@ -1,0 +1,170 @@
+// Who can see and change what: a company's warranties stay with that company (G3), two admin
+// actions stay inside their own resources (N7 / G9), staff password recovery never leaves someone
+// without a working link (G12), a password change voids unused links (Should-fix 6), and the store
+// checkout and legacy media routes only act on well-formed input.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup, post, request, json, mail } from '../helpers.mjs'
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
+process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
+process.env.AWS_ACCESS_KEY_ID = 'AKIAEXAMPLEEXAMPLE00'
+process.env.AWS_SECRET_ACCESS_KEY = 'x'.repeat(40)
+delete process.env.SHOPIFY_STOREFRONT_TOKEN
+process.env.SHOPIFY_PUBLIC_DOMAIN = 'buy.crazyseal.com'
+
+const { listContractorWarranties } = await import('@/lib/contractor/warranties')
+const { setLeadStatus } = await import('@/lib/portal/admin/lead-actions')
+const { POST: moveAssets } = await import('@/app/api/admin/assets/move/route')
+const { POST: sitemapHealth } = await import('@/app/api/admin/sitemap/health/route')
+const { requestPasswordLink } = await import('@/lib/portal/admin/password-setup')
+const { POST: storeCheckout } = await import('@/app/api/store/checkout/route')
+const { GET: legacyMedia } = await import('@/app/index.php/route')
+const { POST: changePassword } = await import('@/app/api/pro/auth/password/route')
+const { createSession, createMagicLink, consumeMagicLink } = await import('@/lib/pro/auth')
+const { hashPassword } = await import('@/lib/pro/password')
+const { clearAdminCache } = await import('@/lib/portal/admin/cache')
+const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
+
+const US = '11111111-1111-4111-8111-111111111111'
+const THEM = '22222222-2222-4222-8222-222222222222'
+const LEAD = '33333333-3333-4333-8333-333333333333'
+const APPLICATION = '44444444-4444-4444-8444-444444444444'
+
+function world(tables = {}) {
+  resetLocalRateLimits()
+  clearAdminCache()
+  return setup({ tables: { staff: [], admin_role_permissions: [], admin_access_log: [], ...tables } })
+}
+function signIn(role, sections) {
+  const db = globalThis.__cs.db
+  db.tables.staff.push({ id: `staff-${role}`, auth_user_id: `auth-${role}`, name: 'Sam', email: `${role}@crazyseal.com`, role, is_active: true })
+  // The saved permission matrix: this role gets exactly these sections.
+  if (sections) for (const s of ['leads', 'applications', 'assets', 'sitemap']) db.tables.admin_role_permissions.push({ role, section: s, allowed: sections.includes(s) })
+  globalThis.__cs.staffUserId = `auth-${role}`
+}
+
+test('a company sees its own warranties, not another company\'s that share an order number or a former member', async () => {
+  world({
+    warranty_registrations: [
+      { id: 'r-ours', name: 'Ours', contractor_id: US, order_number: '#9001', filed_by_pro_user_id: 'pro-1', created_at: '2026-11-01' },
+      { id: 'r-theirs-order', name: 'Their customer, same order number', contractor_id: THEM, order_number: '#9001', filed_by_pro_user_id: 'pro-9', created_at: '2026-11-02' },
+      { id: 'r-theirs-member', name: 'Filed by our member while at their old company', contractor_id: THEM, order_number: '#7777', filed_by_pro_user_id: 'pro-1', created_at: '2026-11-03' },
+      { id: 'r-unclaimed', name: 'Public form, our order, no company yet', contractor_id: null, order_number: '9001', filed_by_pro_user_id: null, created_at: '2026-11-04' },
+    ],
+    warranty_claims: [
+      { id: 'c-theirs', name: 'Their claim', contractor_id: THEM, order_number: '#9001', warranty_registration_id: 'r-theirs-order', filed_by_pro_user_id: 'pro-9', created_at: '2026-11-05' },
+      { id: 'c-ours', name: 'Our claim', contractor_id: US, order_number: '#9001', warranty_registration_id: 'r-ours', filed_by_pro_user_id: 'pro-1', created_at: '2026-11-06' },
+    ],
+    contractor_projects: [],
+  })
+  const team = [{ pro_user_id: 'pro-1', status: 'active', name: 'Chase', email: 'chase@example.com' }]
+  const { registrations, claims } = await listContractorWarranties(US, team, ['#9001'])
+  assert.deepEqual(registrations.map((r) => r.id).sort(), ['r-ours', 'r-unclaimed'])
+  assert.deepEqual(claims.map((c) => c.id), ['c-ours'])
+})
+
+test('an applications-only role can change an application\'s status but not any other lead\'s', async () => {
+  const db = world({ leads: [{ id: LEAD, lead_type: 'quote', status: 'new' }, { id: APPLICATION, lead_type: 'business', status: 'new' }] })
+  signIn('staff', ['applications'])
+  const refused = await setLeadStatus(LEAD, 'contacted')
+  assert.equal(refused.ok, false)
+  assert.equal(db.tables.leads[0].status, 'new', 'a purchase lead is untouched')
+  assert.equal((await setLeadStatus(APPLICATION, 'contacted')).ok, true)
+  assert.equal(db.tables.leads[1].status, 'contacted')
+  assert.equal((await setLeadStatus('not-an-id', 'contacted')).ok, false)
+})
+
+test('site assets can only be moved within site-assets/, and the sitemap checker only checks this site', async () => {
+  world()
+  signIn('developer')
+  const move = (fileKeys, targetFolder) => post(moveAssets, '/api/admin/assets/move/', { fileKeys, targetFolder })
+  for (const keys of [['user-uploads/roof-docs/c-1/invoice.pdf'], ['gravity-forms/4-abc/2020/05/photo.jpg'], ['site-assets/../user-uploads/x.jpg'], ['site-assets/a.jpg', 'user-uploads/b.jpg'], [42]]) {
+    assert.equal((await move(keys, 'hero')).status, 400, JSON.stringify(keys))
+  }
+  assert.equal((await move(['site-assets/a.jpg'], '../user-uploads')).status, 400, 'nor out of it')
+  const check = (paths) => post(sitemapHealth, '/api/admin/sitemap/health/', { paths })
+  for (const paths of [['/\\evil.example/x'], ['//evil.example/x'], ['https://evil.example/'], ['/ok', '/\\\\evil.example']]) assert.equal((await check(paths)).status, 400, JSON.stringify(paths))
+})
+
+test('staff recovery: the earlier link keeps working when the new one can\'t be sent, and stops once it is', async () => {
+  const staff = [{ id: 's1', name: 'Sam Staff', email: 'Sam@CrazySeal.com', auth_user_id: 'auth-1', is_active: true }]
+  const earlier = { id: 'l-old', auth_user_id: 'auth-1', email: 'sam@crazyseal.com', token_hash: 'old', expires_at: new Date(Date.now() + 3_600_000).toISOString(), used_at: null, created_at: new Date(Date.now() - 7_200_000).toISOString() }
+  let db = world({ staff, staff_password_setups: [{ ...earlier }] })
+  globalThis.__cs.mailFails = 'ETIMEDOUT'
+  const original = console.error
+  console.error = () => {}
+  try {
+    await requestPasswordLink('sam@crazyseal.com', 'https://crazyseal.com')
+  } finally {
+    console.error = original
+  }
+  assert.equal(mail().length, 0)
+  assert.equal(db.tables.staff_password_setups.find((l) => l.id === 'l-old').used_at, null, 'Gmail was down: the link they already have still works')
+  assert.ok(db.tables.staff_password_setups.find((l) => l.id !== 'l-old').used_at, 'and the link nobody received is void')
+
+  db = world({ staff, staff_password_setups: [{ ...earlier }] })
+  await requestPasswordLink('SAM@crazyseal.com', 'https://crazyseal.com')
+  assert.equal(mail().length, 1)
+  assert.equal(mail()[0].to, 'sam@crazyseal.com', 'sent to the address on the staff row')
+  assert.ok(db.tables.staff_password_setups.find((l) => l.id === 'l-old').used_at, 'the earlier link is void now')
+  assert.equal(db.tables.staff_password_setups.filter((l) => !l.used_at).length, 1)
+})
+
+test('staff recovery never guesses between look-alike addresses', async () => {
+  const db = world({
+    staff: [{ id: 's1', name: 'Sam', email: 'sam@crazyseal.com', auth_user_id: 'auth-1', is_active: true }, { id: 's2', name: 'Sam Too', email: 'SAM@crazyseal.com', auth_user_id: 'auth-2', is_active: true }],
+    staff_password_setups: [],
+  })
+  const original = console.error
+  console.error = () => {}
+  try {
+    await requestPasswordLink('sam@crazyseal.com', 'https://crazyseal.com')
+    await requestPasswordLink('s_m@crazyseal.com', 'https://crazyseal.com') // "_" is a wildcard in a pattern; here it is just a character
+    await requestPasswordLink('%@crazyseal.com', 'https://crazyseal.com')
+  } finally {
+    console.error = original
+  }
+  assert.equal(mail().length, 0)
+  assert.equal(db.tables.staff_password_setups.length, 0)
+})
+
+test('changing the Pro Hub password voids sign-in links that were never used', async () => {
+  const db = world({ pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', password_hash: await hashPassword('old-password-123'), last_magic_link_at: null }], pro_sessions: [], pro_magic_links: [] })
+  const { token } = await createMagicLink('mike@mikesroofing.com', { createIfMissing: false })
+  assert.ok(token)
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-1'))
+  assert.equal((await post(changePassword, '/api/pro/auth/password/', { current: 'old-password-123', password: 'new-password-456', confirm: 'new-password-456' })).status, 200)
+  assert.equal(await consumeMagicLink(token), null, 'the link from before the change no longer signs anyone in')
+  assert.ok(db.tables.pro_magic_links[0].used_at)
+})
+
+test('store checkout takes a real, bounded list of variants and nothing else', async () => {
+  world()
+  const cart = (items, opts) => post(storeCheckout, '/api/store/checkout/', { items }, opts)
+  for (const items of [
+    null, [], 'x', [null], [[]], [{ variantId: 123, quantity: 1 }], [{ variantId: 'gid://shopify/ProductVariant/1', quantity: 0 }], [{ variantId: 'gid://shopify/ProductVariant/1', quantity: 1000 }],
+    [{ variantId: 'gid://shopify/ProductVariant/1"}){evil', quantity: 1 }], [{ variantId: 'gid://shopify/Product/1', quantity: 1 }],
+    Array.from({ length: 51 }, (_, i) => ({ variantId: String(i + 1), quantity: 1 })),
+  ]) {
+    assert.equal((await cart(items)).status, 400, JSON.stringify(items)?.slice(0, 60))
+  }
+  const ok = await cart([{ variantId: 'gid://shopify/ProductVariant/42', quantity: 2, extra: 'ignored' }, { variantId: '43', quantity: 1 }])
+  assert.equal(ok.status, 200)
+  assert.match((await ok.json()).url, /^https:\/\/buy\.crazyseal\.com\/cart\/42:2,43:1/)
+  let last
+  for (let i = 0; i < 31; i++) last = await cart([{ variantId: '42', quantity: 1 }], { ip: '198.51.100.20' })
+  assert.equal(last.status, 429)
+})
+
+test('an old Gravity Forms download link can only lead to a file in its own form\'s folder', async () => {
+  world()
+  globalThis.fetch = async () => new Response(null, { status: 404 })
+  const open = (query) => legacyMedia(request(`/index.php?${query}`))
+  const good = await open('gf-download=2020%2F05%2FIMG_6547.jpeg&form-id=4')
+  assert.equal(good.headers.get('location'), 'https://media.crazyseal.com/gravity-forms/4-da9fb5521a526a6657587613b14048ee/2020/05/IMG_6547.jpeg')
+  for (const query of ['gf-download=..%2F..%2Fuser-uploads%2Froof-docs%2Fc-1%2Finvoice.pdf&form-id=4', 'gf-download=%2Fetc%2Fpasswd', 'gf-download=2020%2F..%2F..%2Fx.jpg', 'gf-download=%E0%A4%A', 'gf-download=a%5C..%5Cb', 'gf-download=https%3A%2F%2Fevil.example%2Fx']) {
+    const res = await open(query)
+    assert.equal(res.headers.get('location'), 'https://crazyseal.com/', query)
+  }
+})

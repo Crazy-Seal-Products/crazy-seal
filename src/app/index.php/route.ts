@@ -24,6 +24,19 @@ const DEFAULT_FORM_HASHES = FORM_HASH_MAP['4']
  * Old format: /index.php?gf-download=2020/05/IMG_6547.jpeg&form-id=4&field-id=15&hash=...
  * New: 301 -> https://media.crazyseal.com/gravity-forms/{form-hash}/2020/05/IMG_6547.jpeg
  */
+function legacyUploadPath(raw: string): string | null {
+  let path: string
+  try {
+    path = decodeURIComponent(raw)
+  } catch {
+    return null
+  }
+  if (path.length > 300 || !/^[A-Za-z0-9][A-Za-z0-9 ._()\-/]*$/.test(path)) return null
+  const parts = path.split('/')
+  if (parts.some((part) => part === '' || part === '.' || part === '..')) return null
+  return parts.map(encodeURIComponent).join('/')
+}
+
 export async function GET(request: NextRequest) {
   const gfDownload = request.nextUrl.searchParams.get('gf-download')
 
@@ -31,7 +44,11 @@ export async function GET(request: NextRequest) {
     const cdnDomain = process.env.CLOUDFRONT_DOMAIN || 'media.crazyseal.com'
     const formId = request.nextUrl.searchParams.get('form-id') || '4'
     const formHashes = FORM_HASH_MAP[formId] || DEFAULT_FORM_HASHES
-    const cleanPath = decodeURIComponent(gfDownload)
+    // The path comes from the link. It is only ever a file under the form's own upload folder
+    // ("2020/05/IMG_6547.jpeg"): anything with "..", a leading slash, a backslash or an odd
+    // character could otherwise walk out of gravity-forms/ into other files on the media host.
+    const cleanPath = legacyUploadPath(gfDownload)
+    if (!cleanPath) return NextResponse.redirect(new URL('/', request.url), 302)
 
     // Probe candidate dirs on the CDN; permanent redirect once confirmed.
     for (const formHash of formHashes) {

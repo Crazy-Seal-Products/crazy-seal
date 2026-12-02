@@ -213,6 +213,21 @@ export async function endAllSessions(proUserId: string): Promise<void> {
   if (error) throw error
 }
 
+/**
+ * Voids every sign-in, sign-up and reset link for this email that hasn't been
+ * used yet. Called when the password changes: a link emailed before then (and
+ * perhaps read by whoever prompted the change) must not still open the
+ * account afterwards.
+ */
+export async function voidMagicLinks(email: string): Promise<void> {
+  const { error } = await createAdminClient()
+    .from('pro_magic_links')
+    .update({ used_at: new Date().toISOString() })
+    .eq('email', normalizeEmail(email))
+    .is('used_at', null)
+  if (error) throw error
+}
+
 export function applySessionCookie(response: NextResponse, token: string): NextResponse {
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,

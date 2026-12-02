@@ -372,6 +372,64 @@ function parseProblems(fd: FormData): FoundProblem[] {
   return out
 }
 
+/** PostgREST or Postgres saying a function isn't there (its migration hasn't been applied). */
+function isMissingFunction(error: { code?: string; message?: string } | null): boolean {
+  return Boolean(error && (error.code === 'PGRST202' || error.code === '42883' || /could not find the function/i.test(error.message ?? '')))
+}
+
+/**
+ * The inspection as three separate writes: what recordInspection did before
+ * roof_record_inspection existed, kept only for a database that doesn't have
+ * 044_roof_transactions.sql yet.
+ */
+async function recordInspectionInSteps(
+  contractorId: string,
+  roof: RoofRow,
+  i: { kind: string; inspectedOn: string; inspector: string | null; score: number; summary: string | null; next: string | null; actor: string | null; problems: FoundProblem[] },
+): Promise<string> {
+  const db = createAdminClient()
+  const stamp = now()
+  const { data, error } = await db
+    .from('roof_inspections')
+    .insert({
+      contractor_id: contractorId,
+      roof_asset_id: roof.id,
+      kind: i.kind,
+      inspected_on: i.inspectedOn,
+      inspector_id: i.inspector,
+      condition_score: i.score,
+      summary: i.summary,
+      assigned_to: i.inspector ?? i.actor,
+      created_by: i.actor,
+      created_at: stamp,
+      updated_at: stamp,
+    })
+    .select('id')
+    .single()
+  checkRoofError(error, 'roof_inspections')
+  const inspectionId = (data as { id: string }).id
+
+  if (i.problems.length) {
+    const { error: dError } = await db.from('roof_deficiencies').insert(
+      i.problems.map((p) => ({ ...p, contractor_id: contractorId, roof_asset_id: roof.id, inspection_id: inspectionId, status: 'open', assigned_to: i.actor, created_by: i.actor, created_at: stamp, updated_at: stamp })),
+    )
+    checkRoofError(dError, 'roof_deficiencies')
+  }
+
+  const roofPatch: Partial<RoofRow> = {}
+  if (!roof.last_inspected_on || i.inspectedOn >= roof.last_inspected_on) {
+    roofPatch.condition_score = i.score
+    roofPatch.last_inspected_on = i.inspectedOn
+  }
+  if (i.next) roofPatch.next_inspection_on = i.next
+  else if (roof.next_inspection_on && roof.next_inspection_on <= i.inspectedOn) roofPatch.next_inspection_on = null
+  if (Object.keys(roofPatch).length) {
+    const { error: rError } = await db.from('roof_assets').update({ ...roofPatch, updated_at: stamp }).eq('id', roof.id).eq('contractor_id', contractorId)
+    checkRoofError(rError, 'roof_assets')
+  }
+  return inspectionId
+}
+
 /**
  * Records an inspection of a roof, and the problems found on it. When it's
  * the roof's latest inspection, the roof's condition and last inspection date
@@ -400,60 +458,39 @@ export async function recordInspection(_prev: PortalResult | null, fd: FormData)
     const summary = formText(fd, 'summary', 'Findings', 4000)
     const problems = parseProblems(fd)
 
+    // One transaction for the inspection, its problems and the roof's summary
+    // (roof_record_inspection, 044_roof_transactions.sql): all of it is saved or none of it, the
+    // roof follows its latest inspection even when two are saved at once, and the form's
+    // request id makes a retry return the inspection already saved.
+    const requestId = isUuid(fd.get('request_id')) ? String(fd.get('request_id')) : null
     const db = createAdminClient()
-    const stamp = now()
-    const { data, error } = await db
-      .from('roof_inspections')
-      .insert({
-        contractor_id: viewer.contractor.id,
-        roof_asset_id: roof.id,
-        kind,
-        inspected_on: inspectedOn,
-        inspector_id: inspector,
-        condition_score: score,
-        summary,
-        assigned_to: inspector ?? me(viewer),
-        created_by: me(viewer),
-        created_at: stamp,
-        updated_at: stamp,
-      })
-      .select('id')
-      .single()
-    checkRoofError(error, 'roof_inspections')
-    const inspectionId = (data as { id: string }).id
-
-    if (problems.length) {
-      const { error: dError } = await db.from('roof_deficiencies').insert(
-        problems.map((p) => ({
-          ...p,
-          contractor_id: viewer.contractor.id,
-          roof_asset_id: roof.id,
-          inspection_id: inspectionId,
-          status: 'open',
-          assigned_to: me(viewer),
-          created_by: me(viewer),
-          created_at: stamp,
-          updated_at: stamp,
-        })),
-      )
-      checkRoofError(dError, 'roof_deficiencies')
-    }
-
+    let inspectionId: string
+    const saved = await db.rpc('roof_record_inspection', {
+      p_contractor: viewer.contractor.id,
+      p_roof: roof.id,
+      p_kind: kind,
+      p_inspected_on: inspectedOn,
+      p_inspector: inspector,
+      p_score: score,
+      p_summary: summary,
+      p_next: next,
+      p_actor: me(viewer),
+      p_problems: problems,
+      p_request_id: requestId,
+    })
     const latest = !roof.last_inspected_on || inspectedOn >= roof.last_inspected_on
-    const roofPatch: Partial<RoofRow> = {}
-    if (latest) {
-      roofPatch.condition_score = score
-      roofPatch.last_inspected_on = inspectedOn
-    }
-    if (next) roofPatch.next_inspection_on = next
-    else if (roof.next_inspection_on && roof.next_inspection_on <= inspectedOn) roofPatch.next_inspection_on = null
-    if (Object.keys(roofPatch).length) {
-      const { error: rError } = await db
-        .from('roof_assets')
-        .update({ ...roofPatch, updated_at: stamp })
-        .eq('id', roof.id)
-        .eq('contractor_id', viewer.contractor.id)
-      checkRoofError(rError, 'roof_assets')
+    if (saved.error && isMissingFunction(saved.error)) {
+      // Before 044 is applied: the separate writes this used to make.
+      inspectionId = await recordInspectionInSteps(viewer.contractor.id, roof, { kind, inspectedOn, inspector, score, summary, next, actor: me(viewer), problems })
+    } else {
+      checkRoofError(saved.error, 'roof_inspections')
+      const outcome = saved.data as { inspection_id: string; repeat: boolean }
+      inspectionId = outcome.inspection_id
+      // The same form sent twice: it is already recorded and logged.
+      if (outcome.repeat) {
+        refresh()
+        return { ok: true, message: 'Inspection recorded.', id: inspectionId }
+      }
     }
 
     const problemsNote = problems.length ? `, ${problems.length} problem${problems.length === 1 ? '' : 's'} found` : ''
@@ -685,21 +722,26 @@ export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData
       throw new FormError(`An estimate that’s ${ESTIMATE_STATUS_LABEL[est.status].toLowerCase()} can’t be marked ${ESTIMATE_STATUS_LABEL[status].toLowerCase()}.`)
     }
     const decided = status === 'approved' || status === 'declined'
-    const patch = {
-      status,
-      approved_at: decided ? now() : null,
-      approval_note: decided ? formText(fd, 'approval_note', 'Note', 2000) : null,
-    }
-    const { error } = await createAdminClient().from('roof_estimates').update({ ...patch, updated_at: now() }).eq('id', est.id).eq('contractor_id', viewer.contractor.id)
-    checkRoofError(error, 'roof_estimates')
-
-    const covered = est.deficiency_ids ?? []
+    const note = decided ? formText(fd, 'approval_note', 'Note', 2000) : null
     const cid = viewer.contractor.id
-    const roofId = found.roof.id
-    if (status === 'approved') await moveDeficiencies(cid, roofId, covered, ['open', 'scoped'], 'scheduled')
-    if (status === 'declined') await moveDeficiencies(cid, roofId, covered, ['scoped'], 'open')
-    if (status === 'sent' && est.status === 'approved') await moveDeficiencies(cid, roofId, covered, ['scheduled'], 'scoped')
-    if (status === 'draft' && est.status === 'declined') await moveDeficiencies(cid, roofId, covered, ['open'], 'scoped')
+    // The status and the problems the estimate covers change together, and only if the estimate
+    // is still in the status this page showed (roof_set_estimate_status, 044_roof_transactions.sql).
+    const moved = await createAdminClient().rpc('roof_set_estimate_status', { p_contractor: cid, p_estimate: est.id, p_from: est.status, p_to: status, p_note: note })
+    if (moved.error && isMissingFunction(moved.error)) {
+      // Before 044 is applied: the separate writes this used to make.
+      const patch = { status, approved_at: decided ? now() : null, approval_note: note }
+      const { error } = await createAdminClient().from('roof_estimates').update({ ...patch, updated_at: now() }).eq('id', est.id).eq('contractor_id', cid)
+      checkRoofError(error, 'roof_estimates')
+      const covered = est.deficiency_ids ?? []
+      const roofId = found.roof.id
+      if (status === 'approved') await moveDeficiencies(cid, roofId, covered, ['open', 'scoped'], 'scheduled')
+      if (status === 'declined') await moveDeficiencies(cid, roofId, covered, ['scoped'], 'open')
+      if (status === 'sent' && est.status === 'approved') await moveDeficiencies(cid, roofId, covered, ['scheduled'], 'scoped')
+      if (status === 'draft' && est.status === 'declined') await moveDeficiencies(cid, roofId, covered, ['open'], 'scoped')
+    } else {
+      checkRoofError(moved.error, 'roof_estimates')
+      if (!(moved.data as { ok: boolean }).ok) throw new FormError('Someone else changed this estimate while you were working. Reload the page.')
+    }
 
     const label = roofName(found.facility, found.roof)
     message =
@@ -709,8 +751,8 @@ export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData
           : `Sent estimate ${est.number} for ${label} to the customer`
         : status === 'draft'
           ? `Moved estimate ${est.number} for ${label} back to draft`
-          : `Estimate ${est.number} for ${label} ${status}${patch.approval_note ? `: “${patch.approval_note}”` : ''}`
-    await logActivity(viewer, { entity: 'roofs', entityId: roofId, action: 'update', summary: message, changes: { status: [est.status, status] } })
+          : `Estimate ${est.number} for ${label} ${status}${note ? `: “${note}”` : ''}`
+    await logActivity(viewer, { entity: 'roofs', entityId: found.roof.id, action: 'update', summary: message, changes: { status: [est.status, status] } })
   } catch (err) {
     return failed(err)
   }

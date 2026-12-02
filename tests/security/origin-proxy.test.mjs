@@ -3,7 +3,7 @@
 // (Should-fix 6), and a slow redirect lookup can't stall every page (Should-fix 8).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setup, request, post, json } from '../helpers.mjs'
+import { setup, request, post } from '../helpers.mjs'
 
 process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'

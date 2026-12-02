@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { applySessionCookie, createSession, endAllSessions, getProUser, isMissingRelation, setPasswordHash } from '@/lib/pro/auth'
+import { applySessionCookie, createSession, endAllSessions, getProUser, isMissingRelation, setPasswordHash, voidMagicLinks } from '@/lib/pro/auth'
 import { hashPassword, passwordError, verifyPassword } from '@/lib/pro/password'
 import { isViewingAs, VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
 
@@ -30,6 +30,8 @@ export async function POST(request: NextRequest) {
     // session open on another device, is out the moment the password changes.
     await setPasswordHash(user.id, await hashPassword(password))
     await endAllSessions(user.id)
+    // And any sign-in or reset link still sitting unused in an inbox.
+    await voidMagicLinks(user.email)
     const sessionToken = await createSession(user.id)
     return applySessionCookie(NextResponse.json({ success: true }), sessionToken)
   } catch (err) {

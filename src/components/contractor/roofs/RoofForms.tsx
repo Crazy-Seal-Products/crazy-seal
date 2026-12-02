@@ -491,6 +491,9 @@ export function InspectionForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(recordInspection, onDone)
+  // Made once for this form: sent again (a double tap, a retry after a dropped connection), the
+  // server answers with the inspection it already saved instead of recording a second one.
+  const [requestId] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : ''))
   const [roofId, setRoofId] = useState(fixedRoofId ?? '')
   const roof = roofs.find((r) => r.id === roofId)
   const [score, setScore] = useState(roof?.condition_score ?? 70)
@@ -506,6 +509,7 @@ export function InspectionForm({
 
   return (
     <form onSubmit={onSubmit} className="space-y-7">
+      <input type="hidden" name="request_id" value={requestId} />
       <Section title="Inspection">
         <RoofPicker
           roofs={roofs}

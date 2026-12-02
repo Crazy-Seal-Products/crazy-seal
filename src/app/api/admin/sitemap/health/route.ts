@@ -7,6 +7,14 @@ const BATCH_LIMIT = 30
 
 // Checks a batch of site paths and reports the final HTTP status after
 // following redirects. Used by the /admin/sitemap health check.
+function safeOrigin(path: string, origin: string): string | null {
+  try {
+    return new URL(path, origin).origin
+  } catch {
+    return null
+  }
+}
+
 export async function POST(request: NextRequest) {
   const staff = await requireStaff('sitemap')
   if (!staff) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -23,6 +31,11 @@ export async function POST(request: NextRequest) {
   }
 
   const origin = request.nextUrl.origin
+  // Only this site is checked. "/\\host" and friends start with a slash but resolve to another
+  // host, which would make the server fetch whatever address it was handed.
+  if (paths.some((p: string) => /[\\\u0000-\u001f]/.test(p) || safeOrigin(p, origin) !== origin)) {
+    return NextResponse.json({ error: 'Invalid paths' }, { status: 400 })
+  }
   const results = await Promise.all(
     paths.map(async (path: string) => {
       try {

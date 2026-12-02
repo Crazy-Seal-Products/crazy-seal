@@ -64,53 +64,74 @@ export async function findPasswordSetup(token: string | null | undefined): Promi
 }
 
 /**
- * "Forgot your password?" for staff. When the email belongs to an active staff
- * login, it voids that login's earlier unused links and emails a new one from
- * the site's Gmail sender (the one that sent the first set-password emails).
+ * "Forgot your password?" for staff. When the email belongs to exactly one
+ * active staff login, it emails a new set-password link from the site's Gmail
+ * sender (the one that sent the first set-password emails), to the address on
+ * that staff row, and then voids that login's earlier unused links.
+ *
  * It never says whether it did, so the form can't be used to find staff
  * emails, and the current password keeps working until a link is used, so
- * asking for links can't lock anyone out.
+ * asking for links can't lock anyone out. An earlier link is only voided once
+ * the new one has actually been sent: if Gmail is down the link someone
+ * already has keeps working, instead of being cancelled with nothing to
+ * replace it.
  */
 export async function requestPasswordLink(rawEmail: string, origin: string): Promise<void> {
   const email = rawEmail.trim().toLowerCase()
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return
 
   const db = createAdminClient()
-  const { data: staff } = await db
+  // The whole address, whatever its capitals (the wildcards are escaped). Two rows that match
+  // means the staff list has a duplicate: neither is picked by guessing.
+  const { data: matches } = await db
     .from('staff')
     .select('name, email, auth_user_id')
     .ilike('email', email.replace(/[\\%_]/g, '\\$&'))
     .eq('is_active', true)
     .not('auth_user_id', 'is', null)
-    .limit(1)
-    .maybeSingle<{ name: string | null; email: string; auth_user_id: string }>()
-  if (!staff) return
+    .limit(2)
+  const rows = ((matches ?? []) as { name: string | null; email: string; auth_user_id: string }[]).filter((r) => r.email.trim().toLowerCase() === email)
+  if (rows.length !== 1) {
+    if (rows.length > 1) console.error('[password-setup] more than one active staff row has this email; no link sent')
+    return
+  }
+  const staff = rows[0]
+  // Sent to the address on the staff row, not to what was typed into the form.
+  const to = staff.email.trim().toLowerCase()
 
   const hourAgo = new Date(Date.now() - 3_600_000).toISOString()
   const { count } = await db.from(TABLE).select('id', { count: 'exact', head: true }).eq('auth_user_id', staff.auth_user_id).gt('created_at', hourAgo)
   if ((count ?? 0) >= REQUESTS_PER_HOUR) return
 
   const now = new Date()
-  await db.from(TABLE).update({ used_at: now.toISOString() }).eq('auth_user_id', staff.auth_user_id).is('used_at', null)
   const token = randomBytes(32).toString('base64url')
-  const { error } = await db.from(TABLE).insert({
-    auth_user_id: staff.auth_user_id,
-    email,
-    token_hash: hashToken(token),
-    expires_at: new Date(now.getTime() + REQUEST_VALID_MINUTES * 60_000).toISOString(),
-    created_by: 'forgot-password form',
-  })
-  if (error) {
-    console.error('[password-setup] could not store a link:', error.message)
+  const { data: created, error } = await db
+    .from(TABLE)
+    .insert({
+      auth_user_id: staff.auth_user_id,
+      email: to,
+      token_hash: hashToken(token),
+      expires_at: new Date(now.getTime() + REQUEST_VALID_MINUTES * 60_000).toISOString(),
+      created_by: 'forgot-password form',
+    })
+    .select('id')
+    .single<{ id: string }>()
+  if (error || !created) {
+    console.error('[password-setup] could not store a link:', error?.message)
     return
   }
   try {
-    await sendStaffPasswordLink(email, staff.name, `${origin}/portal/set-password/?t=${token}`, REQUEST_VALID_MINUTES)
+    await sendStaffPasswordLink(to, staff.name, `${origin}/portal/set-password/?t=${token}`, REQUEST_VALID_MINUTES)
   } catch (err) {
     console.error('[password-setup] could not email a link:', err)
+    // Nobody received this link. Void it, and leave any earlier link working. (It stays as a row
+    // so it still counts toward the hourly limit.)
+    await db.from(TABLE).update({ used_at: now.toISOString() }).eq('id', created.id)
     return
   }
-  await logAccess({ email, name: staff.name }, 'password_setup_sent', email, { by: 'forgot-password form', validMinutes: REQUEST_VALID_MINUTES })
+  // The new link is in their inbox: now the earlier ones stop working.
+  await db.from(TABLE).update({ used_at: now.toISOString() }).eq('auth_user_id', staff.auth_user_id).is('used_at', null).neq('id', created.id)
+  await logAccess({ email: to, name: staff.name }, 'password_setup_sent', to, { by: 'forgot-password form', validMinutes: REQUEST_VALID_MINUTES })
 }
 
 export function passwordProblem(password: string, confirm: string): string | null {

@@ -126,11 +126,14 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
     for (const row of byEmail ?? []) registrationsById.set(row.id, row as WarrantyRow)
   }
 
+  // By order number: only registrations no company has claimed. One that names a contractor
+  // belongs to that company's portal, not to whoever has (or types) the same order number.
   if (uniqueVariants.length) {
     const { data: byOrder } = await supabase
       .from('warranty_registrations')
       .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls')
       .in('order_number', uniqueVariants)
+      .is('contractor_id', null)
       .order('created_at', { ascending: false })
       .limit(200)
     for (const row of byOrder ?? []) registrationsById.set(row.id, row as WarrantyRow)
@@ -162,6 +165,7 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
       .from('warranty_claims')
       .select('id, name, email, order_number, failure_description, status, created_at')
       .in('order_number', uniqueVariants)
+      .is('contractor_id', null)
       .limit(100)
     for (const row of claimsOrder ?? []) claimsById.set(row.id, row as ClaimRow)
 
