@@ -7,17 +7,20 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 }
 
+// Four of the site's own pages, under the names its footer already gives them. No descriptions:
+// what the site says about itself is Crazy Seal's to write.
 const PLACES = [
-  { href: '/kit-builder/', label: 'Build your kit', desc: 'Answer a few questions and get the right Crazy Seal kit for your roof.' },
-  { href: '/contractor/', label: 'Find a contractor', desc: 'Certified installers near you, for RVs and commercial roofs.' },
-  { href: '/installation/', label: 'How to install', desc: 'Step-by-step guides and videos for every roof type.' },
-  { href: '/warranty/', label: 'Warranty', desc: 'Register your 50 year warranty, transfer it or file a claim.' },
+  { href: '/kit-builder/', label: 'Kit Builder' },
+  { href: '/installation/', label: 'Installation' },
+  { href: '/warranty/', label: 'Warranty' },
+  { href: '/faq/', label: 'FAQ' },
 ]
 
 /**
  * The site's 404, for any address that doesn't exist (it used to be
  * Next.js's unstyled default). Rendered inside the root layout, so the
- * public site's header and footer are around it.
+ * public site's header and footer are around it. Deliberately plain: it says
+ * the page wasn't found and links to pages that exist, and nothing more.
  */
 export default function NotFound() {
   return (
@@ -33,7 +36,7 @@ export default function NotFound() {
               We Can’t Find <span className="text-highlight">That Page</span>
             </h1>
             <p className="mx-auto mt-4 max-w-2xl text-base text-white/80 sm:text-lg">
-              The link may be old or mistyped. The roof you came to fix is still fixable: start from one of the pages below.
+              The link may be old or mistyped.
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
               <LinkButton href="/" variant="accent" size="lg">
@@ -49,23 +52,18 @@ export default function NotFound() {
 
       <Container size="xl" className="pt-4 md:pt-8">
         <div className="rounded-3xl border border-gray-200/80 bg-white px-4 py-6 md:p-6 lg:p-8">
-          <h2 className="text-center text-2xl font-bold text-primary sm:text-3xl">Popular Pages</h2>
-          <ul className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-6 lg:grid-cols-4">
+          <ul className="grid grid-cols-2 gap-4 md:grid-cols-4 md:gap-6">
             {PLACES.map((place) => (
               <li key={place.href}>
                 <a
                   href={place.href}
-                  className="block h-full overflow-hidden rounded-2xl border border-gray-200/80 bg-gray-50 px-4 py-4 transition hover:border-accent/60 hover:bg-white hover:shadow-md"
+                  className="block h-full overflow-hidden rounded-2xl border border-gray-200/80 bg-gray-50 px-4 py-4 text-center text-base font-semibold text-primary transition hover:border-accent/60 hover:bg-white hover:shadow-md"
                 >
-                  <span className="block text-base font-semibold text-primary">{place.label}</span>
-                  <span className="mt-1 block text-sm text-gray-600">{place.desc}</span>
+                  {place.label}
                 </a>
               </li>
             ))}
           </ul>
-          <p className="mt-6 text-center text-sm text-gray-500 md:text-base">
-            Or call us at <a href="tel:+18009630131" className="font-semibold text-primary underline underline-offset-2">(800) 963-0131</a>, Monday to Friday, 9 AM to 6 PM Eastern.
-          </p>
         </div>
       </Container>
     </>
