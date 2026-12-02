@@ -197,8 +197,8 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 export type Queued = { queued: true; ids: string[] } | { queued: false; jobs: OutboxJob[] }
 
-/** An outbox row for a job. */
-function toRow(job: OutboxJob) {
+/** An outbox row for a job (also what the SQL functions that queue with a change take). */
+export function toRow(job: OutboxJob) {
   return {
     kind: job.kind,
     topic: job.topic,

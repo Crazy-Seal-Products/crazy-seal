@@ -1,7 +1,8 @@
 import { overLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { deliverDue, toRow } from '@/lib/outbox'
 import { toQuote } from './data'
-import { emailStaff } from './emails'
+import { emailStaff, quoteStaffEmail } from './emails'
 import { addQuoteEvent } from './events'
 import { isActive, type QuoteRow } from './types'
 
@@ -15,9 +16,10 @@ import { isActive, type QuoteRow } from './types'
  *   terms_order: a contractor on payment terms asked to order. Crazy Seal
  *     invoices them, so staff build the order.
  * Staff get one email per request (repeats in the same half hour are only
- * logged): the email is queued in the outbox under a key made of the quote,
- * the request and the half hour, so two clicks at once queue one email, and a
- * Gmail failure is retried instead of lost.
+ * logged): the email is queued in the outbox, in the same transaction as the
+ * request, under a key made of the quote, the request and the half hour, so
+ * two clicks at once queue one email, and a Gmail failure is retried instead
+ * of lost.
  *
  * Returns `queued: false`, having done nothing, for a quote that is no longer
  * open or at checkout. Callers must not tell the buyer it was sent then.
@@ -35,16 +37,34 @@ const SUMMARY: Record<HandoffRequest, string> = {
 export async function requestHandoff(quote: QuoteRow, kind: HandoffRequest, opts: { actor: string; message?: string | null }): Promise<{ quote: QuoteRow; queued: boolean }> {
   if (!isActive(quote)) return { quote, queued: false }
   const db = createAdminClient()
+  const message = opts.message?.trim().slice(0, 2000) || null
+  const headline = kind === 'specialist' ? 'A buyer wants to talk to a specialist' : 'Order on terms: invoice this contractor'
+  const summary = message ? `${SUMMARY[kind]}: “${message}”` : SUMMARY[kind]
+  const bucket = Math.floor(Date.now() / HALF_HOUR_MS)
 
+  // The request, the quote marked for staff and the staff email, in one transaction (quote_handoff,
+  // 043): a request on record always has its email on the way. The email is the same one in the
+  // same half hour, so repeats are only recorded.
+  const email = await quoteStaffEmail({ ...quote, handoff: quote.handoff ?? 'incomplete' }, headline, message ?? undefined)
+  const job = toRow({ kind: 'email', topic: 'quote.staff', dedupeKey: `quote:${quote.id}:staff:${kind}:${bucket}`, subject: { table: 'quotes', id: quote.id }, payload: email })
+  const { data, error } = await db.rpc('quote_handoff', { p_quote: quote.id, p_event: { actor: opts.actor, summary, data: { request: kind } }, p_jobs: [job] })
+  if (!error) {
+    const answer = data as { quote: Record<string, unknown>; outbox_ids: string[] } | null
+    if (!answer) return { quote, queued: false }
+    if (answer.outbox_ids?.length) await deliverDue({ ids: answer.outbox_ids })
+    return { quote: toQuote(answer.quote), queued: true }
+  }
+  if (!['PGRST202', '42883'].includes(error.code ?? '')) throw new Error(`quote_handoff: ${error.message}`)
+
+  // Before migration 043: the same steps one after another, as before.
   let next = quote
   if (!quote.handoff) {
-    const { data } = await db.from('quotes').update({ handoff: 'incomplete', updated_at: new Date().toISOString() }).eq('id', quote.id).is('handoff', null).select('*').maybeSingle()
-    if (data) next = toQuote(data as Record<string, unknown>)
+    const { data: marked } = await db.from('quotes').update({ handoff: 'incomplete', updated_at: new Date().toISOString() }).eq('id', quote.id).is('handoff', null).select('*').maybeSingle()
+    if (marked) next = toQuote(marked as Record<string, unknown>)
   }
-  const message = opts.message?.trim().slice(0, 2000) || null
-  await addQuoteEvent(quote.id, 'handoff', message ? `${SUMMARY[kind]}: “${message}”` : SUMMARY[kind], { actor: opts.actor, data: { request: kind } })
-  await emailStaff(next, kind === 'specialist' ? 'A buyer wants to talk to a specialist' : 'Order on terms: invoice this contractor', message ?? undefined, {
-    key: `${kind}:${Math.floor(Date.now() / HALF_HOUR_MS)}`,
+  await addQuoteEvent(quote.id, 'handoff', summary, { actor: opts.actor, data: { request: kind } })
+  await emailStaff(next, headline, message ?? undefined, {
+    key: `${kind}:${bucket}`,
     // Without the outbox: the first request in 30 minutes, counted in one statement, gets the email.
     withoutOutbox: async () => !(await overLimit('quote-handoff-email', `${quote.id}:${kind}`, { max: 1, windowSeconds: 30 * 60 })),
   })

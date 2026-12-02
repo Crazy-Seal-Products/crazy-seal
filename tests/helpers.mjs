@@ -105,6 +105,23 @@ export function fakeFunctions() {
       db.rows('pricing_log').push({ id: db.rows('pricing_log').length + 1, at: new Date().toISOString(), ...structuredClone(p_log) })
       return true
     },
+    // 043_quote_rules.sql: a request for staff, the quote marked, and its email, together.
+    quote_handoff: ({ p_quote, p_event, p_jobs = [] }, db) => {
+      const q = db.rows('quotes').find((r) => r.id === p_quote && ['open', 'checkout'].includes(r.status))
+      if (!q) return null
+      const now = new Date().toISOString()
+      if (!q.handoff) Object.assign(q, { handoff: 'incomplete', updated_at: now })
+      db.rows('quote_events').push({ id: db.rows('quote_events').length + 1, quote_id: p_quote, at: now, kind: 'handoff', actor: p_event.actor, summary: p_event.summary, data: p_event.data ?? null })
+      const outbox = db.rows('outbox')
+      const ids = []
+      for (const j of p_jobs) {
+        if (j.dedupe_key && outbox.some((r) => r.dedupe_key === j.dedupe_key)) continue
+        const id = randomUUID()
+        outbox.push({ id, status: 'pending', attempts: 0, max_attempts: 10, next_attempt_at: now, locked_until: null, last_error: null, result: null, sent_at: null, created_at: now, updated_at: now, ...structuredClone(j) })
+        ids.push(id)
+      }
+      return { quote: structuredClone(q), outbox_ids: ids }
+    },
     // 043_quote_rules.sql: an order linked to a quote by hand, with its project and history line, together.
     quote_link_order: ({ p_quote, p_order, p_actor, p_summary, p_data = null }, db) => {
       if (db.rows('quotes').some((q) => q.shopify_order_id === p_order && q.id !== p_quote)) return 'order_taken'

@@ -507,3 +507,26 @@ test('cancelling a quote at checkout deletes its draft in Shopify before the quo
   assert.deepEqual(shop.calls, ['status', 'delete'])
   assert.deepEqual([db.tables.quotes[0].status, db.tables.quotes[0].shopify_draft_order_id], ['cancelled', null])
 })
+
+test('a hand-off and its staff email are saved together, or neither is (final check, R8)', async () => {
+  const db = world({ quotes: [quote({ audience: 'contractor', contractor_id: CONTRACTOR, rep_id: REP })] })
+  // The request stops while the staff email is being put together (the rep's address is looked up).
+  let stop = true
+  db.hooks.before.push(({ table }) => {
+    if (stop && table === 'sales_reps') throw new Error('fake: the server stopped')
+  })
+  await assert.rejects(requestHandoff(db.tables.quotes[0], 'terms_order', { actor: 'Chase' }))
+  const handoffs = () => db.tables.quote_events.filter((e) => e.kind === 'handoff').length
+  assert.equal(handoffs(), 0, 'no hand-off on record without its email')
+  assert.equal(db.tables.outbox.length, 0)
+  assert.equal(db.tables.quotes[0].handoff, null)
+  // Sent again, both go in together.
+  stop = false
+  const asked = await requestHandoff(db.tables.quotes[0], 'terms_order', { actor: 'Chase' })
+  assert.equal(asked.queued, true)
+  assert.equal(handoffs(), 1)
+  assert.equal(db.tables.outbox.length, 1)
+  assert.equal(db.tables.quotes[0].handoff, 'incomplete')
+  assert.ok(db.tables.outbox[0].payload.to.includes('riley@crazyseal.com'), 'to the rep too')
+  assert.match(db.tables.outbox[0].payload.subject, /Order on terms: invoice this contractor/)
+})

@@ -40,6 +40,13 @@
 --    The trigger now also runs when an order's cancelled_at, test or
 --    financial_status changes.
 --
+-- 5. quote_handoff(quote, event, jobs): a buyer or contractor asking for
+--    staff (talk to a specialist, order on terms). Marks the quote for staff,
+--    adds the request to its history and queues the staff email (outbox, 039)
+--    in one transaction, so a request on record always has its email on the
+--    way. Returns the quote and the queued email ids, or NULL when the quote is
+--    no longer open or at checkout.
+--
 -- 4. quote_link_order(quote, order, actor, summary, data): staff linking an
 --    order to a quote by hand (Admin → Quotes). The quote (closing its
 --    draft), its project and the history line are saved together, or not at
@@ -274,6 +281,45 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.quote_link_order(UUID, TEXT, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.quote_link_order(UUID, TEXT, TEXT, TEXT, JSONB) TO service_role;
+
+-- ─── 5. A request for staff, with its email ───
+
+CREATE OR REPLACE FUNCTION public.quote_handoff(p_quote UUID, p_event JSONB, p_jobs JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public
+AS $function$
+DECLARE
+  saved JSONB;
+  ids JSONB;
+BEGIN
+  UPDATE quotes AS q
+     SET handoff = COALESCE(q.handoff, 'incomplete'),
+         updated_at = CASE WHEN q.handoff IS NULL THEN NOW() ELSE q.updated_at END
+   WHERE q.id = p_quote AND q.status IN ('open', 'checkout')
+  RETURNING to_jsonb(q.*) INTO saved;
+  IF saved IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  INSERT INTO quote_events (quote_id, kind, actor, summary, data)
+  VALUES (p_quote, 'handoff', left(p_event->>'actor', 200), left(COALESCE(p_event->>'summary', 'Asked for staff'), 2500), p_event->'data');
+
+  WITH added AS (
+    INSERT INTO outbox (kind, topic, dedupe_key, payload, subject_table, subject_id, max_attempts)
+    SELECT j->>'kind', j->>'topic', j->>'dedupe_key', j->'payload', j->>'subject_table', j->>'subject_id', COALESCE((j->>'max_attempts')::INTEGER, 10)
+      FROM jsonb_array_elements(COALESCE(p_jobs, '[]'::jsonb)) AS j
+    ON CONFLICT (dedupe_key) DO NOTHING
+    RETURNING id
+  )
+  SELECT COALESCE(jsonb_agg(id), '[]'::jsonb) INTO ids FROM added;
+
+  RETURN jsonb_build_object('quote', saved, 'outbox_ids', ids);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.quote_handoff(UUID, JSONB, JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.quote_handoff(UUID, JSONB, JSONB) TO service_role;
 
 -- Into the record of applied migrations (045), when it is there: in this file's own transaction.
 DO $$

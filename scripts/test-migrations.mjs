@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -275,6 +275,20 @@ const linkAgain = (await one(`select quote_link_order('bbbbbbbb-bbbb-4bbb-8bbb-b
 ok(linkAgain === 'quote_has_order', 'a quote that has an order is not linked again')
 await db.query(`insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5', 'Q-5', repeat('e', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 1, 'open')`)
 ok((await one(`select quote_link_order('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5', 'gid://shopify/Order/3', 'Sam', 'x', null) r`)).r === 'order_taken' && (await one(`select status from quotes where number = 'Q-5'`)).status === 'open', 'an order another quote has is not linked to a second')
+// A request for staff (final check, R8): the quote marked, the history line and the staff email together.
+await db.query(`insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', 'Q-7', repeat('g', 32), 'contractor', 'portal', 'Chase', 'c@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 1, 'open')`)
+const handoffJob = (key, kind = 'email') => JSON.stringify([{ kind, topic: 'quote.staff', dedupe_key: key, payload: { to: ['info@crazyseal.com'], subject: 'Order on terms' }, subject_table: 'quotes', subject_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', max_attempts: 10 }])
+const handoffEvent = JSON.stringify({ actor: 'Chase', summary: 'Asked to order on payment terms', data: { request: 'terms_order' } })
+let badHandoff = 'ok'
+try { await one(`select quote_handoff('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', $1::jsonb, $2::jsonb) r`, [handoffEvent, handoffJob('h0', 'fax')]) } catch (e) { badHandoff = e.message }
+const afterBad = await one(`select q.handoff, (select count(*)::int from quote_events e where e.quote_id = q.id) ev from quotes q where number = 'Q-7'`)
+ok(/check/i.test(badHandoff) && afterBad.handoff === null && afterBad.ev === 0, 'a request whose email can\'t be queued is not saved either', JSON.stringify(afterBad))
+const ho1 = (await one(`select quote_handoff('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', $1::jsonb, $2::jsonb) r`, [handoffEvent, handoffJob('h1')])).r
+const ho2 = (await one(`select quote_handoff('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', $1::jsonb, $2::jsonb) r`, [handoffEvent, handoffJob('h1')])).r
+const afterGood = await one(`select q.handoff, (select count(*)::int from quote_events e where e.quote_id = q.id and kind = 'handoff') ev, (select count(*)::int from outbox where dedupe_key = 'h1') jobs from quotes q where number = 'Q-7'`)
+ok(ho1.quote.handoff === 'incomplete' && ho1.outbox_ids.length === 1 && ho2.outbox_ids.length === 0 && afterGood.ev === 2 && afterGood.jobs === 1, 'a request is saved with its email; a repeat is recorded with no second email', JSON.stringify(afterGood))
+await db.query(`update quotes set status = 'cancelled' where number = 'Q-7'`)
+ok((await one(`select quote_handoff('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb7', $1::jsonb, $2::jsonb) r`, [handoffEvent, handoffJob('h9')])).r === null && (await one(`select count(*)::int n from outbox where dedupe_key = 'h9'`)).n === 0, 'a quote no longer open takes no request and queues nothing')
 await order('gid://shopify/Order/5', '#1005', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { rev: 2 })
 ok((await one(`select count(*)::int n from quote_events where kind = 'duplicate_order'`)).n === 1, 'a second order for the same quote is reported, not linked')
 await db.query(`update shopify_orders set cancelled_at = now() where shopify_id = 'gid://shopify/Order/3'`)
