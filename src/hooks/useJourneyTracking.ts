@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import { isPrivatePath, redactUrl } from '@/lib/tracking/private-paths'
 import {
   initializeSession,
   getCurrentSession,
@@ -50,10 +51,11 @@ export interface JourneyTrackingActions {
 
 export type UseJourneyTrackingReturn = JourneyTrackingState & JourneyTrackingActions
 
-// The Crazy Seal Admin carries customer IDs and search terms in its URLs;
-// keep it out of visitor analytics.
+// Pages whose address is a secret or carries customer details (the admin, warranty
+// certificates, set-password and reset links, quotes) stay out of visitor analytics
+// (src/lib/tracking/private-paths.ts). The server refuses them too.
 function isUntrackedPath(path: string | null): boolean {
-  return Boolean(path?.startsWith('/portal/admin'))
+  return isPrivatePath(path)
 }
 
 export function useJourneyTracking(): UseJourneyTrackingReturn {
@@ -118,7 +120,7 @@ export function useJourneyTracking(): UseJourneyTrackingReturn {
           visitorId: sessionData.visitorId,
           pagePath: sessionData.landingPage,
           pageTitle: typeof document !== 'undefined' ? document.title : '',
-          pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+          pageUrl: typeof window !== 'undefined' ? (redactUrl(window.location.href) ?? '') : '',
           viewOrder: 1
         })
       } catch (error) {
@@ -142,7 +144,7 @@ export function useJourneyTracking(): UseJourneyTrackingReturn {
       visitorId: state.visitorId,
       pagePath: pathname,
       pageTitle: typeof document !== 'undefined' ? document.title : '',
-      pageUrl: typeof window !== 'undefined' ? window.location.href : '',
+      pageUrl: typeof window !== 'undefined' ? (redactUrl(window.location.href) ?? '') : '',
       viewOrder: pageViewCount.current
     }).catch(error => {
       console.error('[Tracking] PageView error:', error)

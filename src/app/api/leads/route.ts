@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
 
         await supabase
           .from('sessions')
-          .update({ converted: true, conversion_type: 'lead' })
+          .update({ converted: true, conversion_type: 'lead', conversion_at: new Date().toISOString() })
           .eq('id', session.id)
       }
     }

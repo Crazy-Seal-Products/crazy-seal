@@ -43,7 +43,21 @@ const nextConfig: NextConfig = {
     ];
   },
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      // Pages whose address is a key (a warranty certificate's ?t=, a
+      // set-password link's ?token=, a quote's /quote/<token>/): nothing a
+      // visitor clicks or loads from them is told the address, and search
+      // engines are told not to list them. Listed after the rule above so
+      // this Referrer-Policy wins.
+      ...["/print/:path*", "/pro/reset/:path*", "/portal/set-password/:path*", "/portal/reset-password/:path*", "/quote/:token/:path*"].map((source) => ({
+        source,
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      })),
+    ];
   },
   images: {
     // Nothing in the app uses next/image, but /_next/image still answered for

@@ -3,6 +3,7 @@
 import Script from 'next/script'
 import { usePathname } from 'next/navigation'
 import { useEffect, useRef } from 'react'
+import { isPrivatePath } from '@/lib/tracking/private-paths'
 
 const PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID
 
@@ -28,6 +29,9 @@ export function MetaPixel() {
       initialized.current = true
       return
     }
+    // Not on a private page (a certificate, a reset link, a quote): the pixel sends the page's
+    // full address with the event.
+    if (isPrivatePath(pathname)) return
     if (typeof window !== 'undefined' && typeof window.fbq === 'function') {
       window.fbq('track', 'PageView')
     }
