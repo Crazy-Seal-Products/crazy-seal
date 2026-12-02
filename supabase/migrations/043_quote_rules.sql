@@ -25,13 +25,22 @@
 --    Shopify order arrives, trusted any order carrying cs_quote = <quote id>.
 --    It now:
 --      - ignores test orders and orders already cancelled when they arrive;
---      - reads cs_quote_rev (the quote revision the invoice was made for,
---        added to new drafts) and, when the order paid an older revision's
---        invoice or a different total, still marks the quote ordered (the
---        buyer did pay) but says so in the quote's history for staff;
+--      - closes the quote only for an order Shopify says is paid (PAID,
+--        AUTHORIZED, or PARTIALLY_REFUNDED: it was paid), for the quote's
+--        current revision (cs_quote_rev, added to new drafts), at the quote's
+--        total (with or without sales tax on top). Any other order is not
+--        linked: one line in the quote's history (order_unmatched) tells
+--        staff why, and they can link it by hand. An order that arrives
+--        unpaid is linked when Shopify later says it is paid;
 --      - when an order already linked to a quote is cancelled later, adds a
 --        line to the quote's history. It doesn't reopen the quote by itself.
---    The trigger now also runs when an order's cancelled_at or test changes.
+--    The trigger now also runs when an order's cancelled_at, test or
+--    financial_status changes.
+--
+-- 4. quote_link_order(quote, order, actor, summary, data): staff linking an
+--    order to a quote by hand (Admin → Quotes). The quote (closing its
+--    draft), its project and the history line are saved together, or not at
+--    all. Returns 'linked', 'quote_has_order' or 'order_taken'.
 --
 -- Add-only and safe to re-run. There are no quotes in production yet.
 -- ============================================================================
@@ -70,9 +79,11 @@ DECLARE
   q_order TEXT;
   q_revision INTEGER;
   q_total NUMERIC;
+  q_shipping NUMERIC;
   q_number TEXT;
   other_quote TEXT;
   note TEXT := '';
+  reason TEXT;
 BEGIN
   IF NEW.deleted_at IS NOT NULL OR jsonb_typeof(NEW.custom_attributes) IS DISTINCT FROM 'array' THEN
     RETURN NEW;
@@ -92,8 +103,8 @@ BEGIN
       RETURN NEW;
     END IF;
 
-    SELECT id, project_id, shopify_order_id, revision, total, number
-      INTO q_id, q_project, q_order, q_revision, q_total, q_number
+    SELECT id, project_id, shopify_order_id, revision, total, shipping_total, number
+      INTO q_id, q_project, q_order, q_revision, q_total, q_shipping, q_number
       FROM quotes WHERE id = quote_ref::UUID;
     IF q_id IS NULL THEN
       RETURN NEW;
@@ -136,8 +147,11 @@ BEGIN
       RETURN NEW;
     END IF;
 
-    -- Which revision's invoice was paid, and for how much. The buyer paid, so the quote is
-    -- ordered either way; a mismatch is recorded for staff to settle.
+    -- Whether it was paid, which revision's invoice it paid, and for how much. Only a paid order
+    -- for the quote as it stands closes it; anything else is left for staff, with the reason.
+    IF upper(COALESCE(NEW.financial_status, '')) NOT IN ('PAID', 'AUTHORIZED', 'PARTIALLY_REFUNDED') THEN
+      note := note || ' Shopify shows it as ' || COALESCE(lower(replace(NEW.financial_status, '_', ' ')), 'not paid') || ', not paid.';
+    END IF;
     SELECT a->>'value' INTO paid_rev
       FROM jsonb_array_elements(NEW.custom_attributes) a
       WHERE jsonb_typeof(a) = 'object' AND a->>'key' = 'cs_quote_rev'
@@ -145,8 +159,27 @@ BEGIN
     IF paid_rev ~ '^[0-9]{1,9}$' AND paid_rev::INTEGER <> q_revision THEN
       note := note || ' It paid the invoice for revision ' || paid_rev || '; the quote is now revision ' || q_revision || '.';
     END IF;
-    IF NEW.total_price IS NOT NULL AND q_total IS NOT NULL AND abs(NEW.total_price - q_total) > 0.01 THEN
+    -- The same total, or the same total plus sales tax (charged by Shopify on top of the quote).
+    IF NEW.total_price IS NOT NULL AND q_total IS NOT NULL
+       AND abs(NEW.total_price - q_total) > 0.01
+       AND abs(NEW.total_price - COALESCE(NEW.total_tax, 0) - q_total) > 0.01 THEN
       note := note || ' The order total (' || to_char(NEW.total_price, 'FM$999,999,990.00') || ') differs from the quote (' || to_char(q_total, 'FM$999,999,990.00') || ').';
+    END IF;
+
+    IF note <> '' THEN
+      -- Once per order and reason, however often Shopify sends the order again.
+      reason := md5(note);
+      IF NOT EXISTS (
+        SELECT 1 FROM quote_events
+         WHERE quote_id = q_id AND kind = 'order_unmatched' AND data->>'shopify_order_id' = NEW.shopify_id AND data->>'reason' = reason
+      ) THEN
+        INSERT INTO quote_events (quote_id, kind, actor, summary, data)
+        VALUES (q_id, 'order_unmatched', 'Shopify',
+                'Order ' || COALESCE(NEW.name, '') || ' names this quote but was not linked to it.' || note || ' Check it, and link it by hand if it is the order for this quote.',
+                jsonb_build_object('shopify_order_id', NEW.shopify_id, 'name', NEW.name, 'total', NEW.total_price, 'financial_status', NEW.financial_status,
+                                   'paid_revision', paid_rev, 'quote_revision', q_revision, 'quote_total', q_total, 'reason', reason));
+      END IF;
+      RETURN NEW;
     END IF;
 
     UPDATE quotes
@@ -162,9 +195,9 @@ BEGIN
 
     INSERT INTO quote_events (quote_id, kind, actor, summary, data)
     VALUES (q_id, 'ordered', 'Shopify',
-            'Ordered as ' || COALESCE(NEW.name, 'a Shopify order') || CASE WHEN note <> '' THEN '.' || note || ' Check the amount.' ELSE '' END,
+            'Ordered as ' || COALESCE(NEW.name, 'a Shopify order'),
             jsonb_build_object('shopify_order_id', NEW.shopify_id, 'name', NEW.name, 'total', NEW.total_price,
-                               'paid_revision', paid_rev, 'quote_revision', q_revision, 'quote_total', q_total, 'mismatch', note <> ''));
+                               'paid_revision', paid_rev, 'quote_revision', q_revision, 'quote_total', q_total));
 
     IF q_project IS NOT NULL THEN
       INSERT INTO contractor_project_orders (project_id, shopify_order_id, linked_by)
@@ -186,7 +219,52 @@ GRANT EXECUTE ON FUNCTION link_quote_order() TO service_role;
 
 DROP TRIGGER IF EXISTS shopify_orders_link_quote ON shopify_orders;
 CREATE TRIGGER shopify_orders_link_quote
-  AFTER INSERT OR UPDATE OF custom_attributes, deleted_at, cancelled_at, test ON shopify_orders
+  AFTER INSERT OR UPDATE OF custom_attributes, deleted_at, cancelled_at, test, financial_status ON shopify_orders
   FOR EACH ROW EXECUTE FUNCTION link_quote_order();
+
+-- ─── 4. Linking an order by hand ───
+
+CREATE OR REPLACE FUNCTION public.quote_link_order(p_quote UUID, p_order TEXT, p_actor TEXT, p_summary TEXT, p_data JSONB DEFAULT NULL)
+RETURNS TEXT
+LANGUAGE plpgsql
+SET search_path = public
+AS $function$
+DECLARE
+  q_project UUID;
+  placed_at TIMESTAMPTZ;
+BEGIN
+  IF EXISTS (SELECT 1 FROM quotes WHERE shopify_order_id = p_order AND id <> p_quote) THEN
+    RETURN 'order_taken';
+  END IF;
+  SELECT shopify_created_at INTO placed_at FROM shopify_orders WHERE shopify_id = p_order;
+  UPDATE quotes
+     SET status = 'ordered',
+         shopify_order_id = p_order,
+         ordered_at = COALESCE(placed_at, NOW()),
+         shopify_draft_order_id = NULL,
+         invoice_url = NULL,
+         draft_revision = NULL,
+         updated_at = NOW()
+   WHERE id = p_quote AND shopify_order_id IS NULL
+  RETURNING project_id INTO q_project;
+  IF NOT FOUND THEN
+    RETURN 'quote_has_order';
+  END IF;
+  INSERT INTO quote_events (quote_id, kind, actor, summary, data)
+  VALUES (p_quote, 'ordered', left(p_actor, 200), left(p_summary, 500), COALESCE(p_data, '{}'::jsonb) || jsonb_build_object('shopify_order_id', p_order, 'manual', true));
+  IF q_project IS NOT NULL THEN
+    INSERT INTO contractor_project_orders (project_id, shopify_order_id, linked_by)
+    VALUES (q_project, p_order, left(p_actor, 200))
+    ON CONFLICT DO NOTHING;
+    UPDATE contractor_projects
+       SET stage = 'ordered', updated_at = NOW()
+     WHERE id = q_project AND stage IN ('lead', 'quoted', 'won');
+  END IF;
+  RETURN 'linked';
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.quote_link_order(UUID, TEXT, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.quote_link_order(UUID, TEXT, TEXT, TEXT, JSONB) TO service_role;
 
 COMMIT;

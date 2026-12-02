@@ -96,21 +96,27 @@ export const NO_DRAFT = { shopify_draft_order_id: null, invoice_url: null, draft
  * (best effort: a failure is logged and recorded for staff, never thrown) and
  * records a quote_events line. Callers clear the quote's draft columns
  * (NO_DRAFT) in the same update that changed the quote, then call this with
- * the quote as it was. A draft that has already become an order is kept.
+ * the quote as it was; or, where the draft must not be let go of until it is
+ * gone (an expired invoice, an order linked by hand), call this first and
+ * clear them only when it says 'deleted' or 'gone'. A draft that has already
+ * become an order is kept ('paid'). 'failed': Shopify couldn't be reached or
+ * refused; staff are told in the quote's history.
  */
+export type DraftOutcome = 'deleted' | 'gone' | 'paid' | 'failed' | 'none'
+
 export async function discardDraft(
   quote: Pick<QuoteRow, 'id' | 'number' | 'shopify_draft_order_id' | 'draft_revision'>,
   opts: { actor: string; reason: string },
-): Promise<void> {
+): Promise<DraftOutcome> {
   const draftId = quote.shopify_draft_order_id
-  if (!draftId) return
+  if (!draftId) return 'none'
   const data = { draft_order_id: draftId, revision: quote.draft_revision, reason: opts.reason }
   try {
     const found = await shopifyAdminGraphql<DraftOrderStatusResult>(DRAFT_ORDER_STATUS, { id: draftId })
     const draft = found.draftOrder
     if (!draft) {
       await addQuoteEvent(quote.id, 'checkout', `Checkout closed (${opts.reason}). Its Shopify draft was already gone.`, { actor: opts.actor, data })
-      return
+      return 'gone'
     }
     if (draft.order || draft.status === 'COMPLETED') {
       await addQuoteEvent(
@@ -119,12 +125,13 @@ export async function discardDraft(
         `Checkout closed (${opts.reason}), but Shopify draft ${draft.name} was already paid${draft.order ? ` as ${draft.order.name}` : ''}, so it was kept.`,
         { actor: opts.actor, data: { ...data, order_id: draft.order?.id ?? null } },
       )
-      return
+      return 'paid'
     }
     const result = await shopifyAdminGraphql<DraftOrderDeleteResult>(DRAFT_ORDER_DELETE, { input: { id: draftId } })
     const errors = result.draftOrderDelete.userErrors
     if (errors.length) throw new Error(errors.map((e) => e.message).join('; '))
     await addQuoteEvent(quote.id, 'checkout', `Checkout closed (${opts.reason}): Shopify draft ${draft.name} deleted, so the old invoice link no longer works.`, { actor: opts.actor, data })
+    return 'deleted'
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     console.error(`[quotes] deleting draft ${draftId} for ${quote.number} failed`, message)
@@ -134,6 +141,7 @@ export async function discardDraft(
       `Checkout closed (${opts.reason}), but its Shopify draft couldn’t be deleted (${message.slice(0, 300)}). Delete draft ${draftId} in Shopify so the old invoice can’t be paid.`,
       { actor: opts.actor, data: { ...data, error: message.slice(0, 500) } },
     )
+    return 'failed'
   }
 }
 

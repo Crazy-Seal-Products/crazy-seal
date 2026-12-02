@@ -84,7 +84,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -229,8 +229,8 @@ await db.query(`
     ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4', 'Q-4', repeat('d', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 3, 'checkout');
 `)
 const order = (id, name, quote, extra = {}) => db.query(
-  `insert into shopify_orders (shopify_id, name, total_price, test, cancelled_at, custom_attributes, payload) values ($1, $2, $3, $4, $5, $6, '{}')`,
-  [id, name, extra.total ?? 180, extra.test ?? false, extra.cancelled ?? null, JSON.stringify([{ key: 'cs_quote', value: quote }, ...(extra.rev ? [{ key: 'cs_quote_rev', value: String(extra.rev) }] : [])])],
+  `insert into shopify_orders (shopify_id, name, total_price, total_tax, financial_status, test, cancelled_at, custom_attributes, payload) values ($1, $2, $3, $4, $5, $6, $7, $8, '{}')`,
+  [id, name, extra.total ?? 180, extra.tax ?? 0, extra.status ?? 'PAID', extra.test ?? false, extra.cancelled ?? null, JSON.stringify([{ key: 'cs_quote', value: quote }, ...(extra.rev ? [{ key: 'cs_quote_rev', value: String(extra.rev) }] : [])])],
 )
 await order('gid://shopify/Order/1', '#T1', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { test: true })
 ok((await one(`select status from quotes where number = 'Q-1'`)).status === 'checkout', 'a test order does not mark a quote ordered')
@@ -240,9 +240,29 @@ await order('gid://shopify/Order/3', '#1003', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbb
 const q1 = await one(`select q.status, q.shopify_order_id, (select summary from quote_events e where e.quote_id = q.id and kind = 'ordered') s from quotes q where number = 'Q-1'`)
 ok(q1.status === 'ordered' && q1.shopify_order_id === 'gid://shopify/Order/3' && q1.s === 'Ordered as #1003', 'a real order for the current revision marks it ordered, with no warning', `(${q1.s})`)
 await order('gid://shopify/Order/4', '#1004', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4', { rev: 2, total: 150 })
-const q4 = await one(`select q.status, (select summary from quote_events e where e.quote_id = q.id and kind = 'ordered') s from quotes q where number = 'Q-4'`)
-ok(q4.status === 'ordered' && /revision 2; the quote is now revision 3/.test(q4.s) && /\$150\.00\) differs from the quote \(\$180\.00/.test(q4.s), 'an order that paid an older revision at a different total is ordered and flagged for staff')
+const q4 = await one(`select q.status, q.shopify_order_id, (select summary from quote_events e where e.quote_id = q.id and kind = 'order_unmatched') s from quotes q where number = 'Q-4'`)
+ok(q4.status === 'checkout' && q4.shopify_order_id === null && /revision 2; the quote is now revision 3/.test(q4.s) && /\$150\.00\) differs from the quote \(\$180\.00/.test(q4.s), 'an order that paid an older revision at a different total does not close the quote; staff are told (R3)')
 console.log('      ', q4.s)
+// Paid only (R3): an unpaid order (payment pending, e.g. on terms) is reported, and closes the quote once Shopify says it is paid.
+await order('gid://shopify/Order/6', '#1006', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2', { rev: 1, status: 'PENDING' })
+const q2 = await one(`select q.status, (select count(*)::int from quote_events e where e.quote_id = q.id and kind = 'order_unmatched') n from quotes q where number = 'Q-2'`)
+await db.query(`update shopify_orders set financial_status = 'PAID' where shopify_id = 'gid://shopify/Order/6'`)
+const q2paid = await one(`select status, shopify_order_id from quotes where number = 'Q-2'`)
+ok(q2.status === 'checkout' && q2.n === 1 && q2paid.status === 'ordered' && q2paid.shopify_order_id === 'gid://shopify/Order/6', 'an unpaid order does not close the quote; once paid, it does (R3)', JSON.stringify({ q2, q2paid }))
+// Sales tax on top of the quote's total is not a mismatch.
+await order('gid://shopify/Order/7', '#1007', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3', { rev: 1, total: 192.6, tax: 12.6 })
+ok((await one(`select status from quotes where number = 'Q-3'`)).status === 'ordered', 'an order whose total is the quote plus sales tax closes it')
+// Linking by hand (R3): the quote, its project and the history line in one step.
+const proj = (await one(`insert into contractor_projects (contractor_id, name, stage) values ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Roof', 'quoted') returning id`)).id
+await db.query(`update quotes set project_id = $1, shopify_draft_order_id = 'gid://shopify/DraftOrder/4', invoice_url = 'x', draft_revision = 2 where number = 'Q-4'`, [proj])
+const byHand = (await one(`select quote_link_order('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4', 'gid://shopify/Order/4', 'Sam (staff)', 'Linked by hand to #1004 ($150.00)', '{"manual":true}'::jsonb) r`)).r
+const linked = await one(`select q.status, q.shopify_order_id, q.shopify_draft_order_id d, p.stage, (select count(*)::int from contractor_project_orders o where o.project_id = p.id) po, (select count(*)::int from quote_events e where e.quote_id = q.id and kind = 'ordered') ev from quotes q join contractor_projects p on p.id = q.project_id where q.number = 'Q-4'`)
+ok(byHand === 'linked' && linked.status === 'ordered' && linked.d === null && linked.stage === 'ordered' && linked.po === 1 && linked.ev === 1, 'linking by hand updates the quote, its project and its history together', JSON.stringify(linked))
+const linkAgain = (await one(`select quote_link_order('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4', 'gid://shopify/Order/4', 'Sam', 'x', null) r`)).r
+const taken = (await one(`select quote_link_order('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', 'gid://shopify/Order/5', 'Sam', 'x', null) r`)).r
+ok(linkAgain === 'quote_has_order' && taken === 'quote_has_order', 'a quote that has an order is not linked again')
+await db.query(`insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status) values ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5', 'Q-5', repeat('e', 32), 'public', 'builder', 'Dana', 'd@example.com', '{}', '[]', 200, 10, 20, 'free', 180, now(), now() + interval '1 day', 1, 'open')`)
+ok((await one(`select quote_link_order('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5', 'gid://shopify/Order/4', 'Sam', 'x', null) r`)).r === 'order_taken' && (await one(`select status from quotes where number = 'Q-5'`)).status === 'open', 'an order another quote has is not linked to a second')
 await order('gid://shopify/Order/5', '#1005', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1', { rev: 2 })
 ok((await one(`select count(*)::int n from quote_events where kind = 'duplicate_order'`)).n === 1, 'a second order for the same quote is reported, not linked')
 await db.query(`update shopify_orders set cancelled_at = now() where shopify_id = 'gid://shopify/Order/3'`)

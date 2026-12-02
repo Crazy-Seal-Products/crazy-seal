@@ -18,7 +18,7 @@ const { POST: specialist } = await import('@/app/api/quotes/[token]/specialist/r
 const { POST: checkout } = await import('@/app/api/quotes/[token]/checkout/route')
 const { requestHandoff } = await import('@/lib/quotes/handoff')
 const { runQuoteFollowups } = await import('@/lib/quotes/followups')
-const { overrideQuotePrice } = await import('@/lib/quotes/admin-actions')
+const { overrideQuotePrice, linkQuoteOrder } = await import('@/lib/quotes/admin-actions')
 const { saveContractorAccount } = await import('@/lib/portal/admin/contractor-portal-actions')
 const { normalizeSettings, DEFAULT_SETTINGS } = await import('@/lib/pricing/settings')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
@@ -47,7 +47,7 @@ function world({ quotes = [quote()], settings = {}, staff = [], shopify } = {}) 
       pricing_settings: [{ id: true, offer_hours: 72, reminder_hours: 0, auto_reoffer: false, rep_max_discount_pct: 99.99, account_terms_admin_only: false, close_expired_checkouts: false, ...settings }],
       pricing_tiers: [{ id: TIER, name: 'Military 20%', audience: 'contractor', active: true }],
       contractors: [{ id: CONTRACTOR, company: 'Roadside RV Repair', first_name: 'Chase', last_name: 'Stiver', pricing_tier_id: null, rep_id: null, payment_terms: 'card' }],
-      outbox: [],
+      outbox: [], shopify_orders: [], contractor_projects: [], contractor_project_orders: [],
     },
     unique: { outbox: [['dedupe_key']] },
     fetch: shopify,
@@ -392,4 +392,74 @@ test('a reminder run that stops right after marking the quote still gets the rem
   await deliverDue()
   assert.equal(mail().filter((m) => m.to === 'dana@example.com').length, 1, 'one reminder')
   assert.match(mail()[0].subject, /offer ends soon/)
+})
+
+// ── Review round 1, R3: an order closes a quote only when it should ─────────────────────────────
+
+/** Shopify for draft deletion: `deleteFails` makes the delete fail (Shopify down). */
+function draftDeleter({ deleteFails = false } = {}) {
+  const calls = []
+  const fetch = async (url, init) => {
+    if (url.includes('/admin/oauth/access_token')) return json({ access_token: 'tok', expires_in: 86400 })
+    if (!url.includes('/graphql.json')) return
+    const { query } = JSON.parse(init.body)
+    if (/draftOrderDelete/.test(query)) {
+      calls.push('delete')
+      return deleteFails ? new Response('Service Unavailable', { status: 503 }) : json({ data: { draftOrderDelete: { deletedId: 'gid://shopify/DraftOrder/7', userErrors: [] } } })
+    }
+    calls.push('status')
+    return json({ data: { draftOrder: { id: 'gid://shopify/DraftOrder/7', name: '#D7', status: 'OPEN', order: null } } })
+  }
+  return { calls, fetch }
+}
+const atCheckout = (extra = {}) => quote({ status: 'checkout', shopify_draft_order_id: 'gid://shopify/DraftOrder/7', invoice_url: 'https://buy.crazyseal.com/invoice/7', draft_revision: 2, ...extra })
+const shopOrder = (extra = {}) => ({ shopify_id: 'gid://shopify/Order/9', name: '#1009', legacy_resource_id: '9', total_price: 180, shopify_created_at: hours(-1), test: false, cancelled_at: null, deleted_at: null, financial_status: 'PAID', ...extra })
+
+test('an expired invoice whose Shopify draft could not be deleted keeps its draft, and the next run deletes it (R3)', async () => {
+  let shop = draftDeleter({ deleteFails: true })
+  const db = world({ quotes: [atCheckout({ expires_at: hours(-3) })], settings: { close_expired_checkouts: true }, shopify: (u, i) => shop.fetch(u, i) })
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    assert.equal((await runQuoteFollowups()).closed, 0)
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(db.tables.quotes[0].status, 'checkout', 'still at checkout')
+  assert.equal(db.tables.quotes[0].shopify_draft_order_id, 'gid://shopify/DraftOrder/7', 'the draft is still known, so it can be tried again')
+  shop = draftDeleter()
+  assert.equal((await runQuoteFollowups()).closed, 1)
+  assert.equal(db.tables.quotes[0].status, 'open')
+  assert.equal(db.tables.quotes[0].shopify_draft_order_id, null)
+  assert.deepEqual(shop.calls, ['status', 'delete'])
+})
+
+test('linking an order by hand: not a test or cancelled order, and not while the quote\'s invoice can\'t be deleted (R3)', async () => {
+  let shop = draftDeleter({ deleteFails: true })
+  const db = world({ quotes: [atCheckout({ project_id: 'p-1' })], shopify: (u, i) => shop.fetch(u, i) })
+  db.tables.contractor_projects.push({ id: 'p-1', stage: 'quoted' })
+  signIn('admin')
+  db.tables.shopify_orders.push(shopOrder({ shopify_id: 'gid://shopify/Order/1', name: '#1001', legacy_resource_id: '1', test: true }), shopOrder({ shopify_id: 'gid://shopify/Order/2', name: '#1002', legacy_resource_id: '2', cancelled_at: hours(-1) }), shopOrder())
+  assert.match((await linkQuoteOrder(QUOTE, '#1001')).error, /test order/)
+  assert.match((await linkQuoteOrder(QUOTE, '#1002')).error, /cancelled/)
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    const refused = await linkQuoteOrder(QUOTE, '#1009')
+    assert.equal(refused.ok, false)
+    assert.match(refused.error, /invoice/)
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(db.tables.quotes[0].status, 'checkout', 'nothing linked while the old invoice can still be paid')
+  assert.equal(db.tables.quotes[0].shopify_order_id, null)
+
+  shop = draftDeleter()
+  const linked = await linkQuoteOrder(QUOTE, '#1009')
+  assert.equal(linked.ok, true, linked.error)
+  const q = db.tables.quotes[0]
+  assert.deepEqual([q.status, q.shopify_order_id, q.shopify_draft_order_id], ['ordered', 'gid://shopify/Order/9', null])
+  assert.equal(db.tables.contractor_projects[0].stage, 'ordered', 'its project too')
+  assert.equal(db.tables.contractor_project_orders.length, 1)
+  assert.ok(db.tables.quote_events.some((e) => e.kind === 'ordered' && /Linked by hand to #1009/.test(e.summary)))
 })

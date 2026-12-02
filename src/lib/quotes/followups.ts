@@ -145,10 +145,13 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
 
 /**
  * Closes the checkout of every quote whose offer has ended and whose invoice
- * hasn't been paid: the quote goes back to open (the buyer refreshes the price
- * to order) and its Shopify draft is deleted. Each is claimed by the update
- * that clears its draft columns, so two runs can't both close it, and a quote
- * whose order arrived in the meantime (the trigger sets it ordered) no longer
+ * hasn't been paid: its Shopify draft is deleted, then the quote goes back to
+ * open (the buyer refreshes the price to order). The draft is deleted first,
+ * so if Shopify can't delete it the quote keeps it and the next run tries
+ * again; a draft that turns out to be paid is kept, for its order to close
+ * the quote. The update that clears the draft columns checks the draft is
+ * still the one deleted, so two runs can't both close it, and a quote whose
+ * order arrived in the meantime (the trigger sets it ordered) no longer
  * matches. Returns how many were closed.
  */
 async function closeExpiredCheckouts(nowIso: string): Promise<number> {
@@ -166,6 +169,8 @@ async function closeExpiredCheckouts(nowIso: string): Promise<number> {
   let closed = 0
   for (const row of data ?? []) {
     const quote = toQuote(row as Record<string, unknown>)
+    const outcome = await discardDraft(quote, { actor: 'Follow-up', reason: 'the offer ended before the invoice was paid' })
+    if (outcome === 'failed' || outcome === 'paid') continue
     const { data: claimed } = await db
       .from('quotes')
       .update({ ...NO_DRAFT, status: 'open', updated_at: new Date().toISOString() })
@@ -175,7 +180,6 @@ async function closeExpiredCheckouts(nowIso: string): Promise<number> {
       .eq('shopify_draft_order_id', quote.shopify_draft_order_id!)
       .select('id')
     if (!claimed?.length) continue
-    await discardDraft(quote, { actor: 'Follow-up', reason: 'the offer ended before the invoice was paid' })
     closed++
   }
   return closed

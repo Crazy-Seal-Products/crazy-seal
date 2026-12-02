@@ -196,8 +196,8 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
 
   const db = createAdminClient()
   const digits = ref.replace(/^#/, '')
-  type Order = { shopify_id: string; name: string; total_price: number | null; shopify_created_at: string | null }
-  const cols = 'shopify_id, name, total_price, shopify_created_at'
+  type Order = { shopify_id: string; name: string; total_price: number | null; shopify_created_at: string | null; test: boolean | null; cancelled_at: string | null }
+  const cols = 'shopify_id, name, total_price, shopify_created_at, test, cancelled_at'
   let order: Order | null = null
   for (const [col, value] of [
     ['name', `#${digits}`],
@@ -212,11 +212,28 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
     }
   }
   if (!order) return { ok: false, error: `No Shopify order ${ref} in the store copy yet. Refresh orders and try again.` }
+  if (order.test) return { ok: false, error: `Order ${order.name} is a test order: it can’t be the order for a quote.` }
+  if (order.cancelled_at) return { ok: false, error: `Order ${order.name} was cancelled in Shopify.` }
   const { data: other } = await db.from('quotes').select('number').eq('shopify_order_id', order.shopify_id).maybeSingle()
   if (other) return { ok: false, error: `Order ${order.name} is already linked to ${other.number}.` }
 
-  // The quote's own draft is closed in the same update: it is ordered now, and an invoice left
-  // open in Shopify could be paid on top of the order just linked.
+  // The quote's open invoice is deleted first: once the quote is ordered, an invoice left open in
+  // Shopify could be paid on top of the order being linked. If Shopify can't delete it, nothing
+  // is linked yet.
+  const draft = await discardDraft(quote, { actor: actorOf(admin), reason: `linking ${order.name} by hand` })
+  if (draft === 'failed') return { ok: false, error: `The quote’s open invoice in Shopify couldn’t be deleted, so nothing was linked (it could still be paid on top of ${order.name}). Try again in a minute.` }
+
+  // The quote, its project and the history line, together (quote_link_order, 043).
+  const summary = `Linked by hand to ${order.name}${order.total_price != null ? ` (${usd(Number(order.total_price))})` : ''}`
+  const linked = await db.rpc('quote_link_order', { p_quote: id, p_order: order.shopify_id, p_actor: actorOf(admin), p_summary: summary, p_data: { name: order.name, total: order.total_price, linked_by: admin.email } })
+  if (!linked.error) {
+    if (linked.data === 'order_taken') return { ok: false, error: `Order ${order.name} is already linked to another quote.` }
+    if (linked.data !== 'linked') return { ok: false, error: 'This quote changed. Reload and try again.' }
+    return done(id, `Linked to ${order.name}`)
+  }
+  if (!['PGRST202', '42883'].includes(linked.error.code ?? '')) return { ok: false, error: linked.error.message }
+
+  // Before migration 043: the same three writes, one after another.
   const { data: updated, error } = await db
     .from('quotes')
     .update({ ...NO_DRAFT, status: 'ordered', shopify_order_id: order.shopify_id, ordered_at: order.shopify_created_at ?? new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -225,8 +242,7 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
     .select('id')
   if (error) return { ok: false, error: error.message }
   if (!updated?.length) return { ok: false, error: 'This quote changed. Reload and try again.' }
-  await discardDraft(quote, { actor: actorOf(admin), reason: `linked by hand to ${order.name}` })
-  await addQuoteEvent(id, 'ordered', `Linked by hand to ${order.name}${order.total_price != null ? ` (${usd(Number(order.total_price))})` : ''}`, {
+  await addQuoteEvent(id, 'ordered', summary, {
     actor: actorOf(admin),
     data: { shopify_order_id: order.shopify_id, name: order.name, total: order.total_price, manual: true },
   })

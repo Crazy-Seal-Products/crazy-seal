@@ -104,6 +104,23 @@ export function fakeFunctions() {
       db.rows('pricing_log').push({ id: db.rows('pricing_log').length + 1, at: new Date().toISOString(), ...structuredClone(p_log) })
       return true
     },
+    // 043_quote_rules.sql: an order linked to a quote by hand, with its project and history line, together.
+    quote_link_order: ({ p_quote, p_order, p_actor, p_summary, p_data = null }, db) => {
+      if (db.rows('quotes').some((q) => q.shopify_order_id === p_order && q.id !== p_quote)) return 'order_taken'
+      const q = db.rows('quotes').find((r) => r.id === p_quote && !r.shopify_order_id)
+      if (!q) return 'quote_has_order'
+      const placed = db.rows('shopify_orders').find((o) => o.shopify_id === p_order)?.shopify_created_at
+      const now = new Date().toISOString()
+      Object.assign(q, { status: 'ordered', shopify_order_id: p_order, ordered_at: placed ?? now, shopify_draft_order_id: null, invoice_url: null, draft_revision: null, updated_at: now })
+      db.rows('quote_events').push({ id: db.rows('quote_events').length + 1, quote_id: p_quote, at: now, kind: 'ordered', actor: p_actor, summary: p_summary, data: { ...(p_data ?? {}), shopify_order_id: p_order, manual: true } })
+      if (q.project_id) {
+        const links = db.rows('contractor_project_orders')
+        if (!links.some((l) => l.project_id === q.project_id && l.shopify_order_id === p_order)) links.push({ project_id: q.project_id, shopify_order_id: p_order, linked_by: p_actor, linked_at: now })
+        const project = db.rows('contractor_projects').find((p) => p.id === q.project_id)
+        if (project && ['lead', 'quoted', 'won'].includes(project.stage)) Object.assign(project, { stage: 'ordered', updated_at: now })
+      }
+      return 'linked'
+    },
     // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller, who passes the
     // slot it is in) one run per slot, with at most p_max_tries tries, p_retry_seconds apart.
     scheduled_job_begin: ({ p_job, p_slot = null, p_max_tries = 1, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {
