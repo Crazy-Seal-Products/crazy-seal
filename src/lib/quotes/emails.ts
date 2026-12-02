@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { sendEmail, type EmailMessage } from '@/lib/email/gmail'
+import { deliverDue, queue } from '@/lib/outbox'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import { discountLabel, HANDOFF_LABEL, usd } from '@/lib/pricing/types'
@@ -107,10 +109,23 @@ export async function quoteStaffEmail(q: QuoteRow, headline: string, detail?: st
   return { to, subject: `${headline} · ${q.number} · ${q.name}`, html: wrap(body), replyTo: q.email }
 }
 
-/** Lead inbox (and the rep): a new quote, a handoff or anything staff should act on. */
-export async function emailStaff(q: QuoteRow, headline: string, detail?: string): Promise<boolean> {
+/**
+ * Lead inbox (and the rep): a new quote, a handoff or anything staff should act
+ * on. Queued in the outbox and tried now, so if Gmail fails it is tried again
+ * rather than lost. `key` names the request: the same key again is the same
+ * email, not a second one. Without the outbox (migration 039 not applied) it is
+ * sent directly, as before, once `withoutOutbox` (if given) says to. True when
+ * it went now.
+ */
+export async function emailStaff(q: QuoteRow, headline: string, detail?: string, opts: { key?: string; withoutOutbox?: () => Promise<boolean> } = {}): Promise<boolean> {
   const message = await quoteStaffEmail(q, headline, detail)
-  return send(message.to, message.subject, message.html, message.replyTo)
+  const queued = await queue([{ kind: 'email', topic: 'quote.staff', dedupeKey: `quote:${q.id}:staff:${opts.key ?? randomUUID()}`, subject: { table: 'quotes', id: q.id }, payload: message }])
+  if (!queued.queued) {
+    if (opts.withoutOutbox && !(await opts.withoutOutbox())) return false
+    return send(message.to, message.subject, message.html, message.replyTo)
+  }
+  if (!queued.ids.length) return false // the same request was queued already
+  return (await deliverDue({ ids: queued.ids })).sent > 0
 }
 
 /** "Your price is a live offer (Live offer 10% off) until November 26 at 3:15 PM EST." */

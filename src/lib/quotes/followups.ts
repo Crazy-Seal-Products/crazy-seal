@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { deliverDue, queue } from '@/lib/outbox'
+import { deliverDue, queue, type Queued } from '@/lib/outbox'
 import type { EmailMessage } from '@/lib/email/gmail'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, usd } from '@/lib/pricing/types'
@@ -52,8 +52,8 @@ export interface FollowupRun {
 }
 
 /** Queues one follow-up email and tries it now. True when it went; false when it is waiting to be retried. */
-async function sendFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.reoffer', message: EmailMessage): Promise<boolean> {
-  const queued = await queue([{ kind: 'email', topic, dedupeKey: `quote:${quote.id}:${topic}:${quote.revision}`, subject: { table: 'quotes', id: quote.id }, payload: message }])
+async function sendFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.reoffer', message: EmailMessage, queuedFirst?: Queued): Promise<boolean> {
+  const queued = queuedFirst ?? (await queueFollowup(quote, topic, message))
   if (!queued.queued) {
     // No outbox (the migration isn't applied): send it directly, once, as before.
     const { sendEmail } = await import('@/lib/email/gmail')
@@ -61,6 +61,10 @@ async function sendFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.re
   }
   if (!queued.ids.length) return true // already queued for this revision by an earlier run
   return (await deliverDue({ ids: queued.ids })).sent > 0
+}
+
+function queueFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.reoffer', message: EmailMessage): Promise<Queued> {
+  return queue([{ kind: 'email', topic, dedupeKey: `quote:${quote.id}:${topic}:${quote.revision}`, subject: { table: 'quotes', id: quote.id }, payload: message }])
 }
 
 export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> {
@@ -86,10 +90,16 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
     if (error) throw new Error(`quotes: ${error.message}`)
 
     for (const row of due ?? []) {
+      // Queued before the quote is marked, so a run stopped in between can't leave it marked with
+      // no email on its way. The key (the quote and its revision) makes a second run's copy the
+      // same email; only the run that marks the quote sends it now.
+      const read = toQuote(row as Record<string, unknown>)
+      const message = quoteReminderEmail(read)
+      const queued = await queueFollowup(read, 'quote.reminder', message)
       const { data: claimed } = await db.from('quotes').update({ reminder_sent_at: nowIso }).eq('id', row.id).is('reminder_sent_at', null).select('*').maybeSingle()
       if (!claimed) continue
       const quote = toQuote(claimed as Record<string, unknown>)
-      const sent = await sendFollowup(quote, 'quote.reminder', quoteReminderEmail(quote))
+      const sent = await sendFollowup(quote, 'quote.reminder', message, queued)
       await addQuoteEvent(quote.id, 'reminder', sent ? `Reminder emailed to ${quote.email}: the offer ends soon` : `Reminder to ${quote.email} didn’t send; it will be tried again`, { actor: 'Follow-up', data: { sent } })
       if (sent) run.reminders++
     }

@@ -164,10 +164,8 @@ export async function notifyQuote(quote: RecordedQuote): Promise<void> {
   const business = contractor.company || contactName(contractor)
   const db = createAdminClient()
   let sent = false
-
-  if (contractor.email) {
-    try {
-      await sendEmail({
+  const toContractor: EmailMessage | null = contractor.email
+    ? {
         to: contractor.email,
         replyTo: request.email,
         subject: `New quote request from ${request.name}`,
@@ -175,7 +173,12 @@ export async function notifyQuote(quote: RecordedQuote): Promise<void> {
           quote,
           `${request.name} asked for a quote on your Crazy Seal contractor page. Reply to this email to answer them directly.`,
         ),
-      })
+      }
+    : null
+
+  if (toContractor) {
+    try {
+      await sendEmail(toContractor)
       sent = true
       await db.from('leads').update({ contractor_notified_at: new Date().toISOString() }).eq('id', quote.leadId)
     } catch (err) {
@@ -201,6 +204,9 @@ export async function notifyQuote(quote: RecordedQuote): Promise<void> {
   try {
     await sendEmail(teamCopy)
     await db.from('leads').update({ quote_team_notified_at: new Date().toISOString() }).eq('id', quote.leadId)
+    // The team has it, so resendUnsentQuotes won't look at this request again; the contractor's
+    // copy that failed is queued in the outbox instead, and retried until it goes.
+    if (!sent && toContractor) await queue([{ kind: 'email', topic: 'lead.contractor', dedupeKey: `lead:${quote.leadId}:contractor_copy`, subject: { table: 'leads', id: quote.leadId }, payload: toContractor }])
   } catch (err) {
     console.error('[contractor quote] team copy failed', err)
     // The contractor has it, so resendUnsentQuotes won't look at this request again; without this

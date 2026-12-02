@@ -342,3 +342,54 @@ test('a change is saved only together with its change-log line (R12)', async () 
   assert.equal(db.tables.contractors[0].pricing_tier_id, null, 'no change without its log line')
   assert.equal(db.tables.pricing_log.length, 0)
 })
+
+// ── Review round 1, R8: quote emails that could be lost ─────────────────────────────────────────
+
+test('an order on terms while Gmail is down: staff\'s email waits in the outbox and goes later (R8)', async () => {
+  const { deliverDue } = await import('@/lib/outbox')
+  const db = world({ quotes: [quote({ audience: 'contractor', contractor_id: CONTRACTOR })] })
+  globalThis.__cs.mailFails = 'ETIMEDOUT'
+  const quiet = console.error
+  console.error = () => {}
+  let asked
+  try {
+    asked = await requestHandoff(db.tables.quotes[0], 'terms_order', { actor: 'Chase' })
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(asked.queued, true)
+  assert.equal(mail().length, 0)
+  const row = db.tables.outbox.find((r) => r.subject_id === QUOTE)
+  assert.ok(row, 'the email is in the outbox')
+  assert.equal(row.status, 'pending')
+  assert.match(row.payload.subject, /Order on terms: invoice this contractor/)
+
+  // A second click in the same half hour adds nothing; once Gmail is back, the one email goes.
+  await requestHandoff(db.tables.quotes[0], 'terms_order', { actor: 'Chase' })
+  assert.equal(db.tables.outbox.filter((r) => r.subject_id === QUOTE).length, 1)
+  globalThis.__cs.mailFails = false
+  row.next_attempt_at = new Date(Date.now() - 1000).toISOString()
+  await deliverDue()
+  assert.equal(mail().length, 1)
+  assert.match(mail()[0].subject, /Order on terms/)
+})
+
+test('a reminder run that stops right after marking the quote still gets the reminder out (R8)', async () => {
+  const { deliverDue } = await import('@/lib/outbox')
+  const db = world({ quotes: [quote({ expires_at: hours(10) })], settings: { reminder_hours: 24 } })
+  // The run dies the moment the quote is marked reminded (the server was stopped).
+  let die = true
+  db.hooks.after.push(({ table, op, query }) => {
+    if (die && table === 'quotes' && op === 'update' && JSON.stringify(query.payload ?? query.values ?? {}).includes('reminder_sent_at')) {
+      die = false
+      throw new Error('fake: the server was stopped')
+    }
+  })
+  await assert.rejects(runQuoteFollowups(), /server was stopped/)
+  assert.ok(db.tables.quotes[0].reminder_sent_at, 'marked as reminded')
+  // The next run doesn't pick it again (it is marked), but the email was queued first.
+  await runQuoteFollowups()
+  await deliverDue()
+  assert.equal(mail().filter((m) => m.to === 'dana@example.com').length, 1, 'one reminder')
+  assert.match(mail()[0].subject, /offer ends soon/)
+})
