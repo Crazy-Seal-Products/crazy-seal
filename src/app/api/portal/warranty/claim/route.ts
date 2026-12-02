@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     const phone = str(body?.phone, 40)
     const orderNumber = str(body?.order_number, 40)
     const description = str(body?.failure_description, 4000)
-    const photos = photoUrls(body?.photo_urls)
+    const photos = photoUrls(body?.photo_urls, 30, viewer?.contractor.id ?? null)
     if (tooManyPhotos(body?.photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
 
     if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })

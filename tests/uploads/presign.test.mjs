@@ -46,7 +46,7 @@ test('a link is for one object: server-chosen name, exact type and exact size in
   assert.equal(body.publicUrl, `https://media.crazyseal.com${url.pathname}`)
   assert.equal(body.contentType, 'image/jpeg')
   assert.equal(signedHeaders(body.presignedUrl), 'content-length;content-type;host', 'S3 will refuse any other type or size')
-  assert.equal(url.searchParams.get('X-Amz-Expires'), '900')
+  assert.equal(url.searchParams.get('X-Amz-Expires'), '300', 'five minutes: the browser asks for each link right before its upload, and again for a retry (R11)')
   assert.equal(url.searchParams.get('x-amz-checksum-crc32'), null, 'no checksum of an empty body in the link')
 })
 

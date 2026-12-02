@@ -229,13 +229,14 @@ export async function contractorProject(contractorId: string, projectId: unknown
 }
 
 /**
- * Uploaded photo links from a portal form: only files on Crazy Seal's own
- * media host (what the upload and the project's photos hand back), at most
- * `max`. The same rule as the public forms, so a signed-in account can't put
- * a link to somewhere else into the emails and the admin either.
+ * Uploaded photo links from a portal form: uploads on Crazy Seal's media host
+ * (the same rule as the public forms), plus the contractor's own project
+ * photos (`contractorId`; none for an account on no team), at most `max`. So
+ * a signed-in account can't put a link to somewhere else, or to another
+ * contractor's files, into the emails and the admin.
  */
-export function photoUrls(value: unknown, max = 30): string[] {
-  return uploadUrls(value, max)
+export function photoUrls(value: unknown, max = 30, contractorId: string | null = null): string[] {
+  return uploadUrls(value, max, { contractorId })
 }
 
 /** Which of these projects already have a warranty registration. */

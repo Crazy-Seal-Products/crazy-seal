@@ -54,8 +54,8 @@ export async function POST(request: NextRequest) {
     const experienceNotes = str(body?.experience_notes, 4000)
     const contractorNotes = str(body?.contractor_notes, 4000)
     const rating = Number(body?.rating)
-    const beforeUrls = photoUrls(body?.before_photo_urls)
-    const afterUrls = photoUrls(body?.after_photo_urls)
+    const beforeUrls = photoUrls(body?.before_photo_urls, 30, viewer?.contractor.id ?? null)
+    const afterUrls = photoUrls(body?.after_photo_urls, 30, viewer?.contractor.id ?? null)
 
     if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
     if (!orderNumber) return NextResponse.json({ error: 'Add the order number for this job’s Crazy Seal.' }, { status: 400 })

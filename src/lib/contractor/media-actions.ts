@@ -16,6 +16,7 @@ import {
   fileSize,
   mediaProblem,
   resolveMedia,
+  uploadVerdict,
   type MediaItem,
   type MediaStage,
 } from './media-shared'
@@ -154,8 +155,14 @@ export async function finishMediaUploads(input: { projectId: string; ids: string
         }
         const name = row.file_name || 'That file'
         const size = await uploadedSize(row.s3_key)
-        const tooBig = typeof size === 'number' && size > MAX_BYTES[row.kind]
-        if (size === 'missing' || tooBig) {
+        const verdict = uploadVerdict(size, MAX_BYTES[row.kind])
+        // S3 didn't answer: not known to be there, so not shown as there. It stays pending.
+        if (verdict === 'unknown') {
+          problems.push({ id: row.id, error: `${name} couldn’t be checked just now. Try it again in a minute.` })
+          return
+        }
+        const tooBig = verdict === 'too_big'
+        if (verdict === 'missing' || tooBig) {
           // The row goes, and so does an oversized object. (The upload link is signed for the
           // size checked at the start, so S3 should never hold one; this is the backstop.)
           if (tooBig) await deleteUploadedObject(row.s3_key)
@@ -168,7 +175,7 @@ export async function finishMediaUploads(input: { projectId: string; ids: string
         }
         const { data: updated, error: uError } = await db
           .from('media_assets')
-          .update({ status: 'ready', bytes: typeof size === 'number' ? size : row.bytes, updated_at: new Date().toISOString() })
+          .update({ status: 'ready', bytes: size as number, updated_at: new Date().toISOString() })
           .eq('id', row.id)
           .eq('contractor_id', viewer.contractor.id)
           .select(MEDIA_COLS)

@@ -14,7 +14,15 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
  *   that many bytes. A link for a 3 MB JPEG can't be used to store a 3 GB
  *   file or an HTML page (the type a file is stored with is the type
  *   media.crazyseal.com serves it as);
- * - it lasts fifteen minutes, enough to start one upload.
+ * - it lasts five minutes: the browser asks for each link right before it
+ *   starts that upload (and asks again for a retry), so a link is not left
+ *   usable long after its photo is in.
+ *
+ * What a link does not stop: a second PUT of the same type and size with the
+ * same link while it lasts would replace the photo. Refusing that needs S3's
+ * create-only write (If-None-Match: *) signed into the link, which the
+ * browser must then send, so the bucket's CORS rule has to allow that header
+ * first: a follow-up, not changed here.
  *
  * The earlier links signed only the host: any size, and any type the uploader
  * chose to send, for an hour.
@@ -35,7 +43,7 @@ const BUCKET = process.env.S3_BUCKET_NAME || 'crazy-seal-media'
 const CDN_URL = (process.env.NEXT_PUBLIC_CLOUDFRONT_URL || `https://${process.env.CLOUDFRONT_DOMAIN || 'media.crazyseal.com'}`).replace(/\/$/, '')
 
 /** How long an upload link is good for (the upload has to start by then). */
-export const UPLOAD_LINK_SECONDS = 15 * 60
+export const UPLOAD_LINK_SECONDS = 5 * 60
 
 export function uploadedUrl(key: string): string {
   return `${CDN_URL}/${key}`
