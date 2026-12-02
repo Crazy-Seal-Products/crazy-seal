@@ -12,6 +12,12 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Agent worktrees and tool folders hold whole copies of the repo (and their own .next builds).
+    ".claude/**",
+    ".cursor/**",
+    ".t3/**",
+    ".vercel/**",
+    "coverage/**",
   ]),
 ]);
 

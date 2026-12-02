@@ -4,11 +4,23 @@
 // (to play "the server stopped here") or change rows (to play another request landing in between).
 import { randomUUID } from 'node:crypto'
 
-export function createFakeDb({ tables = {}, unique = {} } = {}) {
-  const db = { tables, unique, hooks: { before: [], after: [] }, log: [] }
+// functions: { name: (args, db) => value } stands in for Postgres functions called with db.rpc(name, args).
+// One that isn't given answers the way PostgREST does for a function that doesn't exist.
+export function createFakeDb({ tables = {}, unique = {}, functions = {} } = {}) {
+  const db = { tables, unique, functions, hooks: { before: [], after: [] }, log: [] }
   for (const name of Object.keys(unique)) db.tables[name] ??= []
   db.from = (table) => new Query(db, table)
   db.rows = (table) => (db.tables[table] ??= [])
+  db.rpc = async (name, args = {}) => {
+    await Promise.resolve()
+    const fn = db.functions[name]
+    if (!fn) return { data: null, error: { code: 'PGRST202', message: `Could not find the function public.${name} in the schema cache` } }
+    try {
+      return { data: await fn(args, db), error: null }
+    } catch (err) {
+      return { data: null, error: { code: err?.code ?? 'P0001', message: err?.message ?? String(err) } }
+    }
+  }
   return db
 }
 
@@ -16,7 +28,12 @@ class Query {
   constructor(db, table) {
     Object.assign(this, { db, table, op: 'select', filters: [], returning: false, mode: null, rangeArgs: null, limitN: null })
   }
-  select() { if (this.op !== 'select') this.returning = true; return this }
+  // select('id', { count: 'exact', head: true }) answers with a count and no rows.
+  select(_cols, opts) {
+    if (this.op !== 'select') this.returning = true
+    else if (opts?.count) { this.counting = true; this.head = Boolean(opts.head) }
+    return this
+  }
   insert(rows) { this.op = 'insert'; this.payload = [rows].flat(); return this }
   update(values) { this.op = 'update'; this.payload = values; return this }
   upsert(rows, opts = {}) { this.op = 'upsert'; this.payload = [rows].flat(); this.conflict = (opts.onConflict || 'id').split(','); return this }
@@ -38,7 +55,9 @@ class Query {
   }
   gt(k, v) { this.filters.push((r) => r[k] > v); return this }
   gte(k, v) { this.filters.push((r) => r[k] >= v); return this }
+  lt(k, v) { this.filters.push((r) => r[k] != null && r[k] < v); return this }
   lte(k, v) { this.filters.push((r) => r[k] <= v); return this }
+  contains(k, vs) { this.filters.push((r) => [vs].flat().every((v) => (r[k] ?? []).includes(v))); return this }
   // PostgREST or(): comma-separated column.eq."value" terms.
   or(expr) {
     const terms = [...expr.matchAll(/([a-z_]+)\.eq\."((?:[^"\\]|\\.)*)"/g)].map(([, col, val]) => [col, val])
@@ -83,8 +102,10 @@ class Query {
         const { k, dir } = this.sortBy
         list = [...list].sort((a, b) => (a[k] < b[k] ? -dir : a[k] > b[k] ? dir : 0))
       }
+      const count = list.length
       if (this.rangeArgs) list = list.slice(this.rangeArgs[0], this.rangeArgs[1] + 1)
       if (this.limitN != null) list = list.slice(0, this.limitN)
+      if (this.counting) return this.head ? { data: null, count, error: null } : { ...shape(list.map(copy)), count }
       return shape(list.map(copy))
     }
     if (this.op === 'insert') {

@@ -23,6 +23,11 @@ export async function shopifyAdminGraphql(query, variables) {
 const record = (kind) => async (to, url) => {
   ;(globalThis.__cs.mail ??= []).push({ kind, to, url })
 }
+// Everything else that sends mail (contractor invites, activation) goes through sendEmail.
+export async function sendEmail(message) {
+  ;(globalThis.__cs.mail ??= []).push({ kind: 'email', to: message.to, subject: message.subject, html: message.html })
+  return { messageId: `fake-${globalThis.__cs.mail.length}` }
+}
 export const sendProSignupLink = record('signup')
 export const sendProMagicLink = record('sign-in')
 export const sendProPasswordReset = record('reset')
