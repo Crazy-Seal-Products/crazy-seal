@@ -231,18 +231,29 @@ async function closeOldDraft(q: QuoteRow, actor: string): Promise<QuoteRow | nul
 async function claimForCheckout(q: QuoteRow): Promise<QuoteRow | null> {
   const claimAt = new Date().toISOString()
   const stale = new Date(Date.now() - CLAIM_MS).toISOString()
-  const { data, error } = await createAdminClient()
-    .from('quotes')
-    .update({ status: 'checkout', checkout_at: claimAt, updated_at: claimAt })
-    .eq('id', q.id)
-    .eq('revision', q.revision)
-    .in('status', ['open', 'checkout'])
-    .is('shopify_draft_order_id', null)
-    .or(`status.eq.open,checkout_at.is.null,checkout_at.lt."${stale}"`)
-    .select('*')
-    .maybeSingle()
-  if (error) throw new Error(`quotes claim: ${error.message}`)
-  return data ? toQuote(data as Record<string, unknown>) : null
+  const claim = () =>
+    createAdminClient()
+      .from('quotes')
+      .update({ status: 'checkout', checkout_at: claimAt, updated_at: claimAt })
+      .eq('id', q.id)
+      .eq('revision', q.revision)
+      .is('shopify_draft_order_id', null)
+  // The three ways a quote is free to claim, each its own conditional update, tried in turn (at
+  // most one can match, and once one has, the others can't). They are not one update with an
+  // or() filter: PostgREST also applies an or() to the rows an update returns, and a quote that
+  // was just claimed is no longer "open, unclaimed or stale", so that update claims the quote and
+  // then answers with no row, which reads here as "someone else has it".
+  const free = [
+    () => claim().eq('status', 'open'),
+    () => claim().eq('status', 'checkout').is('checkout_at', null),
+    () => claim().eq('status', 'checkout').lt('checkout_at', stale),
+  ]
+  for (const attempt of free) {
+    const { data, error } = await attempt().select('*').maybeSingle()
+    if (error) throw new Error(`quotes claim: ${error.message}`)
+    if (data) return toQuote(data as Record<string, unknown>)
+  }
+  return null
 }
 
 /** Gives the claim back (checkout_at as it was before) when no draft came of it. */

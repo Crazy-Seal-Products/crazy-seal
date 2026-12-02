@@ -4,7 +4,7 @@
 // the setting says so.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setup, post, json, mail } from '../helpers.mjs'
+import { setup, json, mail } from '../helpers.mjs'
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
@@ -174,4 +174,116 @@ test('expired invoices stay payable unless the setting says to close them', asyn
   assert.deepEqual(calls, ['status', 'delete'], 'the draft is checked, then deleted')
   assert.equal(db.tables.quotes[1].status, 'checkout', 'a quote whose offer is still live keeps its invoice')
   assert.match(db.tables.quote_events.at(-1).summary, /the offer ended before the invoice was paid/)
+})
+
+// ── Checkout: one Shopify draft order per quote revision ────────────────────────────────────────
+
+/** Shopify, as far as checkout asks: a token, and draft orders that are counted. */
+function draftShop({ refuse = null, slowMs = 0 } = {}) {
+  const shop = { created: [], inputs: [] }
+  shop.fetch = async (url, init) => {
+    if (url.includes('/admin/oauth/access_token')) return json({ access_token: 'tok', expires_in: 86400 })
+    if (!url.includes('/graphql.json')) return
+    const { query, variables } = JSON.parse(init.body)
+    if (/draftOrderCreate/.test(query)) {
+      if (slowMs) await new Promise((r) => setTimeout(r, slowMs))
+      if (refuse) return json({ data: { draftOrderCreate: { draftOrder: null, userErrors: [{ field: null, message: refuse }] } } })
+      const n = shop.created.length + 1
+      shop.created.push(`gid://shopify/DraftOrder/${n}`)
+      shop.inputs.push(variables.input)
+      return json({ data: { draftOrderCreate: { draftOrder: { id: `gid://shopify/DraftOrder/${n}`, name: `#D${n}`, invoiceUrl: `https://buy.crazyseal.com/invoice/${n}` }, userErrors: [] } } })
+    }
+    return json({ data: {} })
+  }
+  return shop
+}
+
+test('checkout makes one draft order at the quote\'s prices, and asking again gives the same invoice', async () => {
+  const shop = draftShop()
+  const db = world({ shopify: shop.fetch })
+  let res = await withToken(checkout)
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).url, 'https://buy.crazyseal.com/invoice/1')
+  const saved = db.tables.quotes[0]
+  assert.equal(saved.status, 'checkout')
+  assert.equal(saved.shopify_draft_order_id, 'gid://shopify/DraftOrder/1')
+  assert.equal(saved.draft_revision, 2)
+  // The draft carries the quote and the revision whose prices it has, and those prices.
+  assert.deepEqual(shop.inputs[0].customAttributes, [{ key: 'cs_quote', value: QUOTE }, { key: 'cs_quote_rev', value: '2' }])
+  assert.deepEqual(shop.inputs[0].lineItems, [{ variantId: 'v1', quantity: 2, priceOverride: { amount: '100.00', currencyCode: 'USD' } }])
+  assert.equal(db.tables.quote_events.filter((e) => /Checkout opened/.test(e.summary)).length, 1)
+
+  res = await withToken(checkout)
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).url, 'https://buy.crazyseal.com/invoice/1')
+  assert.equal(shop.created.length, 1, 'no second draft')
+})
+
+test('two clicks at once make one draft order, and both get its invoice', async () => {
+  const shop = draftShop({ slowMs: 50 })
+  const db = world({ shopify: shop.fetch })
+  const [a, b] = await Promise.all([withToken(checkout), withToken(checkout)])
+  assert.deepEqual([a.status, b.status], [200, 200])
+  assert.equal((await a.json()).url, (await b.json()).url)
+  assert.equal(shop.created.length, 1)
+  assert.equal(db.tables.quotes[0].shopify_draft_order_id, 'gid://shopify/DraftOrder/1')
+})
+
+test('a claim left behind by a request that died can be taken over; one still being worked on cannot', async () => {
+  // Claimed three minutes ago and never finished (the server stopped mid-request): free again.
+  let shop = draftShop()
+  let db = world({ quotes: [quote({ status: 'checkout', checkout_at: new Date(Date.now() - 3 * 60_000).toISOString() })], shopify: shop.fetch })
+  assert.equal((await withToken(checkout)).status, 200)
+  assert.equal(shop.created.length, 1)
+  assert.ok(db.tables.quotes[0].invoice_url)
+
+  // At checkout with no claim time at all (an older row): free.
+  shop = draftShop()
+  db = world({ quotes: [quote({ status: 'checkout', checkout_at: null })], shopify: shop.fetch })
+  assert.equal((await withToken(checkout)).status, 200)
+  assert.equal(shop.created.length, 1)
+
+  // Claimed a moment ago by another request that is still talking to Shopify: wait, then say so.
+  shop = draftShop()
+  db = world({ quotes: [quote({ status: 'checkout', checkout_at: new Date().toISOString() })], shopify: shop.fetch })
+  const res = await withToken(checkout)
+  assert.equal(res.status, 409)
+  assert.equal((await res.json()).busy, true)
+  assert.equal(shop.created.length, 0, 'no draft is made over someone else\'s claim')
+})
+
+test('when Shopify refuses the draft, the quote goes to staff, the claim is given back and nobody is told it worked', async () => {
+  const shop = draftShop({ refuse: 'Variant is not available' })
+  const db = world({ shopify: shop.fetch })
+  const quiet = console.error
+  console.error = () => {}
+  let res
+  try {
+    res = await withToken(checkout)
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(res.status, 502)
+  const body = await res.json()
+  assert.equal(body.handedOff, true)
+  assert.match(body.error, /specialist has your quote/)
+  const after = db.tables.quotes[0]
+  assert.equal(after.status, 'open')
+  assert.equal(after.handoff, 'no_access')
+  assert.equal(after.shopify_draft_order_id, null)
+  assert.equal(mail().length, 1)
+  assert.match(mail()[0].subject, /Checkout failed/)
+  assert.match(mail()[0].html, /Variant is not available/)
+})
+
+test('a quote whose offer has ended, or that is waiting on a specialist, does not go to checkout', async () => {
+  for (const [extra, message] of [[{ expires_at: hours(-1) }, /expired/], [{ handoff: 'freight' }, /freight/], [{ missing: ['phone'] }, /first/], [{ status: 'ordered' }, /ordered/]]) {
+    const shop = draftShop()
+    const db = world({ quotes: [quote(extra)], shopify: shop.fetch })
+    const res = await withToken(checkout)
+    assert.equal(res.status, 409, JSON.stringify(extra))
+    assert.match((await res.json()).error, message)
+    assert.equal(shop.created.length, 0)
+    assert.equal(db.tables.quotes[0].shopify_draft_order_id, null)
+  }
 })
