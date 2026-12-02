@@ -24,14 +24,14 @@ export async function POST(request: NextRequest) {
     pageUrl?: string
     visitorId?: string
   } | null
-  const message = body?.message?.trim() ?? ''
+  const message = typeof body?.message === 'string' ? body.message.trim() : ''
   if (!message) return NextResponse.json({ error: 'Type a message first.' }, { status: 400 })
   if (message.length > MAX_USER_CHARS) return NextResponse.json({ error: `Please keep messages under ${MAX_USER_CHARS} characters.` }, { status: 400 })
 
   let conversation
   let token: string | undefined
   if (body?.conversationId) {
-    if (!verifyChatToken(body.conversationId, body.token)) return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 403 })
+    if (typeof body.conversationId !== 'string' || typeof body.token !== 'string' || !verifyChatToken(body.conversationId, body.token)) return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 403 })
     conversation = await getConversation(body.conversationId)
     if (!conversation || conversation.assistant !== 'customer') return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 404 })
   } else {
@@ -42,8 +42,8 @@ export async function POST(request: NextRequest) {
       assistant: 'customer',
       title: titleFrom(message),
       model: assistantSettings('customer').model,
-      visitorId: body?.visitorId?.slice(0, 64) ?? null,
-      pageUrl: body?.pageUrl ?? null,
+      visitorId: typeof body?.visitorId === 'string' ? body.visitorId.slice(0, 64) : null,
+      pageUrl: typeof body?.pageUrl === 'string' ? body.pageUrl.slice(0, 2000) : null,
     })
     token = chatToken(conversation.id)
   }

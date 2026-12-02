@@ -78,3 +78,15 @@ test('Pro Hub login: the sixth guess is refused before the password is checked, 
   assert.equal((await guess('the-right-password', '198.51.100.7')).status, 200)
   assert.equal(db.tables.pro_sessions.length, 1)
 })
+
+test('twenty guesses sent at once: no more than five reach the password check (review round 1)', async () => {
+  const db = setup({ tables: { pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', password_hash: await hashPassword('the-right-password') }], pro_sessions: [] } })
+  const guess = (password, ip) => post(login, '/api/pro/auth/login/', { email: 'mike@mikesroofing.com', password }, { ip })
+  const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => guess(`wrong-${i}`, '203.0.113.9')))
+  const statuses = answers.map((r) => r.status)
+  assert.ok(statuses.filter((s) => s === 401).length <= 5, `checked: ${statuses.filter((s) => s === 401).length}`)
+  assert.equal(statuses.filter((s) => s === 429).length, 20 - statuses.filter((s) => s === 401).length)
+  // The right password from elsewhere still works, and clears the account's count.
+  assert.equal((await guess('the-right-password', '198.51.100.7')).status, 200)
+  assert.equal(db.tables.pro_sessions.length, 1)
+})

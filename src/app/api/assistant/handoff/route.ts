@@ -5,10 +5,12 @@ import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
 import { ipOverLimit } from '@/lib/security/rate-limit'
 import { createConversation, getConversation } from '@/lib/ai/store'
 import { createTicket, escapeHtml } from '@/lib/support/tickets'
+import { emailAddress } from '@/lib/forms/input'
 
 /** "Talk to a person" from the site chat: files a customer_handoff ticket with the chat attached. */
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** A JSON field as trimmed text, or '' when it isn't text (a number, a list, an object). */
+const str = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
 export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -28,15 +30,16 @@ export async function POST(request: NextRequest) {
   } | null
   if (body?.website) return NextResponse.json({ ok: true, number: 0 })
 
-  const name = body?.name?.trim().slice(0, 120) ?? ''
-  const email = body?.email?.trim().toLowerCase().slice(0, 200) ?? ''
-  const phone = body?.phone?.trim().slice(0, 40) || null
-  const message = body?.message?.trim().slice(0, 4000) ?? ''
-  if (!name || !EMAIL_RE.test(email)) return NextResponse.json({ error: 'Please give your name and a valid email.' }, { status: 400 })
+  const name = str(body?.name, 120)
+  // One plain address (it becomes the reply-to), or none.
+  const email = emailAddress(body?.email) ?? ''
+  const phone = str(body?.phone, 40) || null
+  const message = str(body?.message, 4000)
+  if (!name || !email) return NextResponse.json({ error: 'Please give your name and a valid email.' }, { status: 400 })
   if (!message) return NextResponse.json({ error: 'Tell us briefly what you need help with.' }, { status: 400 })
 
   let conversationId: string | null = null
-  if (body?.conversationId && verifyChatToken(body.conversationId, body.token)) {
+  if (typeof body?.conversationId === 'string' && typeof body.token === 'string' && verifyChatToken(body.conversationId, body.token)) {
     const conversation = await getConversation(body.conversationId)
     if (conversation?.assistant === 'customer') conversationId = conversation.id
   }
@@ -50,7 +53,7 @@ export async function POST(request: NextRequest) {
       assistant: 'customer',
       title: `Hand-off: ${message.slice(0, 60)}`,
       model: assistantSettings('customer').model,
-      pageUrl: body?.pageUrl ?? null,
+      pageUrl: str(body?.pageUrl, 2000) || null,
     })
     conversationId = conversation.id
   }

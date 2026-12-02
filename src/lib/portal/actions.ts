@@ -2,7 +2,7 @@
 
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { clearSignInFailures, recordSignInFailure, signInWaitMessage, signInWaitSeconds } from '@/lib/security/sign-in-guard'
+import { beginSignInAttempt, clearSignInFailures, signInWaitMessage } from '@/lib/security/sign-in-guard'
 import { logAccess } from './admin/access-log'
 import {
   endAdminSession,
@@ -32,7 +32,8 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
   // guessing is slowed whichever Vercel instance answers. Checked before any password is tried.
   const requestHeaders = await headers()
   const ip = requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() || requestHeaders.get('x-real-ip') || null
-  const wait = await signInWaitSeconds('staff', email, ip)
+  // Counted before the password is checked (so tries at once can't all pass), cleared by a correct one.
+  const wait = await beginSignInAttempt('staff', email, ip)
   if (wait > 0) return { error: signInWaitMessage(wait), field: 'password', email }
 
   // Admins: a backup env login and/or a staff account (the Supabase login the
@@ -55,13 +56,11 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
       await logAccess(staff, 'sign_in', staff.email, { via: 'staff' })
       redirect('/portal/admin/')
     }
-    await recordSignInFailure('staff', email, ip)
     return { error: 'That password isn’t right. Try again, or use “Forgot your password?”.', field: 'password', email }
   }
 
-  // An email with no staff account still counts against the IP, so the form can't be used to
-  // work through a list of addresses.
-  await recordSignInFailure('staff', email, ip)
+  // An email with no staff account still counted against the IP (above), so the form can't be
+  // used to work through a list of addresses.
   return {
     error: 'There’s no Crazy Seal staff account for this email. Contractors: use “Sign in to your contractor portal” below.',
     field: 'email',

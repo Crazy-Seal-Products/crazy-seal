@@ -18,6 +18,8 @@ interface HealthResult {
   status: number
   redirected: boolean
   finalUrl: string | null
+  /** It redirects to another site, which the check doesn't fetch. */
+  offsite?: boolean
 }
 
 type SourceFilter = 'all' | SitemapSource
@@ -45,7 +47,7 @@ const messageOf = (e: unknown) => (e instanceof Error ? e.message : 'Something w
 
 function healthKind(h: HealthResult | undefined): Exclude<HealthFilter, 'all'> {
   if (!h) return 'unchecked'
-  return h.status >= 200 && h.status < 300 ? 'ok' : 'problem'
+  return h.offsite || (h.status >= 200 && h.status < 300) ? 'ok' : 'problem'
 }
 
 async function fetchEntries(): Promise<SitemapEntry[]> {
@@ -141,7 +143,7 @@ export function SitemapManager() {
         const body = await res.json().catch(() => null)
         if (!res.ok || !Array.isArray(body?.results)) throw new Error(res.status === 401 ? 'signed out' : body?.error ?? `HTTP ${res.status}`)
         for (const r of body.results as (HealthResult & { path: string })[]) {
-          results[r.path] = { status: r.status, redirected: r.redirected, finalUrl: r.finalUrl }
+          results[r.path] = { status: r.status, redirected: r.redirected, finalUrl: r.finalUrl, offsite: r.offsite }
         }
       } catch (e) {
         for (const p of batch) results[p] = { status: 0, redirected: false, finalUrl: null }

@@ -53,8 +53,8 @@ test('a signed webhook that is not JSON, or for a topic we do not use, is acknow
   assert.equal(db.tables.shopify_orders[0].deleted_at, null)
 })
 
-test('when Shopify cannot be reached the webhook answers 500 so Shopify sends it again', async () => {
-  world() // the default fetch refuses every call except Turnstile
+test('when Shopify cannot be reached the webhook answers 500 so Shopify sends it again, and it is not noted as received', async () => {
+  const db = world() // the default fetch refuses every call except Turnstile
   const original = console.error
   console.error = () => {}
   try {
@@ -62,4 +62,6 @@ test('when Shopify cannot be reached the webhook answers 500 so Shopify sends it
   } finally {
     console.error = original
   }
+  // The health check's "last webhook" means one that was applied (review round 1).
+  assert.equal(db.tables.shopify_sync_state.length, 0)
 })

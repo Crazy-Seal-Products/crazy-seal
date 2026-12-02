@@ -87,6 +87,26 @@ test('site assets can only be moved within site-assets/, and the sitemap checker
   for (const paths of [['/\\evil.example/x'], ['//evil.example/x'], ['https://evil.example/'], ['/ok', '/\\\\evil.example']]) assert.equal((await check(paths)).status, 400, JSON.stringify(paths))
 })
 
+test('the sitemap check follows redirects on this site only: one to another site is reported, not fetched (review round 1)', async () => {
+  world()
+  signIn('admin', ['sitemap'])
+  const fetched = []
+  globalThis.fetch = async (url, init) => {
+    const u = new URL(String(url))
+    fetched.push(u.href)
+    assert.equal(init.redirect, 'manual')
+    if (u.pathname === '/old/') return new Response(null, { status: 301, headers: { location: '/new/' } })
+    if (u.pathname === '/new/') return new Response(null, { status: 200 })
+    if (u.pathname === '/shop-link/') return new Response(null, { status: 302, headers: { location: 'https://internal.example/admin' } })
+    return new Response(null, { status: 404 })
+  }
+  const res = await post(sitemapHealth, '/api/admin/sitemap/health/', { paths: ['/old/', '/shop-link/'] })
+  const { results } = await res.json()
+  assert.deepEqual(results.find((r) => r.path === '/old/'), { path: '/old/', status: 200, redirected: true, finalUrl: 'https://crazyseal.com/new/' })
+  assert.deepEqual(results.find((r) => r.path === '/shop-link/'), { path: '/shop-link/', status: 302, redirected: true, finalUrl: 'https://internal.example/admin', offsite: true })
+  assert.ok(!fetched.some((u) => u.startsWith('https://internal.example')), 'the other site was never fetched')
+})
+
 test('staff recovery: the earlier link keeps working when the new one can\'t be sent, and stops once it is', async () => {
   const staff = [{ id: 's1', name: 'Sam Staff', email: 'Sam@CrazySeal.com', auth_user_id: 'auth-1', is_active: true }]
   const earlier = { id: 'l-old', auth_user_id: 'auth-1', email: 'sam@crazyseal.com', token_hash: 'old', expires_at: new Date(Date.now() + 3_600_000).toISOString(), used_at: null, created_at: new Date(Date.now() - 7_200_000).toISOString() }
