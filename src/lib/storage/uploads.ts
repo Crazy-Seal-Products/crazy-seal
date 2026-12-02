@@ -128,8 +128,9 @@ export function readUploadGrant(grant: unknown): string | null {
  * Whether a signed-out visitor needs a grant to upload. On in production.
  * Off outside it (the Turnstile site key doesn't issue tokens on localhost,
  * like passesTurnstile), and UPLOAD_HUMAN_CHECK=off turns it off in
- * production without a deploy if the check ever gets in customers' way; the
- * size, type and rate limits stay either way.
+ * production without a code change (set it in Vercel and redeploy) if the
+ * check ever gets in customers' way; the size, type and rate limits stay
+ * either way.
  */
 export function uploadGrantRequired(): boolean {
   if (process.env.NODE_ENV !== 'production') return false
