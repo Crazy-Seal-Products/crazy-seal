@@ -28,19 +28,7 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   trailingSlash: true,
   async redirects() {
-    return [
-      // www.crazyseal.com served the whole site a second time. Pages go to the
-      // bare domain, so there is one address per page (and one set of sign-in
-      // cookies). API routes are left alone: a form already open on www when
-      // this deploys can still be sent, where a redirected POST would fail.
-      {
-        source: "/:path((?!api/).*)",
-        has: [{ type: "host", value: "www.crazyseal.com" }],
-        destination: "https://crazyseal.com/:path",
-        permanent: true,
-      },
-      ...REDIRECTS,
-    ];
+    return REDIRECTS;
   },
   async headers() {
     return [

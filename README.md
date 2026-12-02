@@ -86,7 +86,7 @@ node scripts/apply-migration.mjs supabase/migrations/XXX_name.sql          # app
 - **Health**: `/api/health/` is public and says only whether the site can reach its database (for an uptime monitor). `/api/ops/health/` needs `Authorization: Bearer $CE_OPS_SECRET` and reports each dependency and backlog; add `?deep=1` to also sign in to Gmail, Zoho and Shopify.
 - **Errors**: `src/instrumentation.ts` and the error pages report every error to `src/lib/ops/errors.ts`: one JSON line in the log (search for `cs_error`), a count in `error_events`, and Sentry when `SENTRY_DSN` is set.
 - **Rate limits** are counted in Postgres (`src/lib/security/rate-limit.ts`), so they hold across Vercel instances.
-- **Settings that change behaviour** are listed with their defaults in `.env.local.example` (certificates before approval, the upload human check, rotating the certificate secret) and in Admin → Pricing → Rules (the sales rep discount limit, who can change tiers and terms, closing expired invoices).
+- **Settings that change behaviour** are listed with their defaults in `.env.local.example` (the upload human check, rotating the certificate secret) and in Admin → Pricing → Rules (the sales rep discount limit, who can change tiers and terms, closing expired invoices).
 - **Contractor links**: `node --env-file=.env.local scripts/report-contractor-links.mjs` lists the Shopify customers linked to contractors by what each link rests on. It only reads.
 
 ## Contractor portal
@@ -179,7 +179,7 @@ node scripts/audit-wp-parity.mjs                        # against localhost:3004
 node scripts/audit-wp-parity.mjs https://crazyseal.com  # against production after DNS cutover
 ```
 
-The site is live: crazyseal.com is served by Vercel from `main` (www redirects to it). What was
+The site is live: crazyseal.com and www.crazyseal.com are both served by Vercel from `main`. What was
 the go-live sequence, kept for reference:
 
 1. Set all `.env.local` variables in Vercel and deploy.

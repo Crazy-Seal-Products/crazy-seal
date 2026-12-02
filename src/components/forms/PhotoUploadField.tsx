@@ -3,7 +3,7 @@
 import React, { useRef, useState } from 'react'
 import { Upload, X } from 'lucide-react'
 import { UploadHumanCheck, type UploadHumanCheckHandle } from '@/components/forms/UploadHumanCheck'
-import { PHOTO_TYPES_LABEL, photoProblem } from '@/lib/storage/photo-types'
+import { photoProblem } from '@/lib/storage/photo-types'
 import { startUpload } from '@/lib/storage/photo-upload-client'
 
 // The forms import the upload functions from here, where they have always lived.
@@ -84,7 +84,7 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
           <p className="min-w-0 flex-1 text-left text-xs text-gray-600 sm:text-sm">
             Drag and drop photos here, or <span className="font-semibold text-accent-dark underline decoration-accent/40 underline-offset-2">browse</span>
           </p>
-          <p className="hidden max-w-[45%] truncate text-[11px] text-gray-400 sm:block" title={hint}>{hint || PHOTO_TYPES_LABEL}</p>
+          <p className="hidden max-w-[45%] truncate text-[11px] text-gray-400 sm:block" title={hint}>{hint || 'JPG, PNG, or HEIC'}</p>
         </div>
       </div>
 
