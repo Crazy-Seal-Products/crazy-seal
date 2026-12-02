@@ -87,7 +87,18 @@ export async function contractorCustomerIds(contractor: OrderContractor): Promis
       )
     if (usersError) throw new Error(`pro_users: ${usersError.message}`)
     const people = (users ?? []) as { email: string | null; shopify_customer_id: string | null }[]
-    for (const u of people) if (u.shopify_customer_id) ids.add(u.shopify_customer_id)
+    // A member's own customer counts only when Shopify has verified that customer's email and it is
+    // the member's (a buyer can type anyone's address at checkout). An id saved on the account
+    // earlier is checked the same way.
+    const saved = people.map((u) => u.shopify_customer_id).filter((id): id is string => Boolean(id))
+    if (saved.length) {
+      const { data: savedRows, error: savedError } = await db.from('shopify_customers').select('shopify_id, email, verified_email').in('shopify_id', saved).is('deleted_at', null)
+      if (savedError) throw new Error(`shopify_customers: ${savedError.message}`)
+      const memberEmails = new Set(people.map((u) => u.email?.trim().toLowerCase()).filter(Boolean))
+      for (const c of (savedRows ?? []) as { shopify_id: string; email: string | null; verified_email: boolean | null }[]) {
+        if (c.verified_email === true && memberEmails.has(c.email?.trim().toLowerCase() ?? '')) ids.add(c.shopify_id)
+      }
+    }
     // The customer with a member's email (exact match, any case). PostgREST reads `*` in a like
     // pattern as a wildcard whatever the escaping, so such emails are skipped, and every row
     // found is checked for exact equality.
@@ -98,6 +109,7 @@ export async function contractorCustomerIds(contractor: OrderContractor): Promis
           .from('shopify_customers')
           .select('shopify_id, email')
           .ilike('email', email.replace(/[\\%_]/g, '\\$&'))
+          .eq('verified_email', true)
           .is('deleted_at', null)
           .limit(5)
         return ((data ?? []) as { shopify_id: string; email: string | null }[]).filter((c) => c.email?.trim().toLowerCase() === email)

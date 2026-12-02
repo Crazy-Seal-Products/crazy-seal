@@ -2,6 +2,7 @@
 // Phone, company and name matches are left for staff. (Blocker 5 of the 2026-12 review.)
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { setup } from '../helpers.mjs'
 import { createFakeDb } from '../../docs/statecharts/replay/fake-supabase.mjs'
 
 const { planShopifySync } = await import('@/lib/contractors/shopify-match')
@@ -87,24 +88,56 @@ test('the report of existing links: by email, by something weaker, or by nothing
     tables: {
       contractors: [
         { id: 'c-1', slug: 'roadside-rv-repair', email: 'chase@roadsiderv.com', phone: '(205) 555-0101', company: 'Roadside RV Repair', first_name: 'Chase', goes_by: null, last_name: 'Stiver', is_listed: true, shopify_customer_ids: ['S1', 'S2', 'S3', 'S4', 'S5'] },
-        { id: 'c-2', slug: 'team-email', email: null, phone: null, company: 'Team Co', first_name: 'Tee', goes_by: null, last_name: 'Em', is_listed: false, shopify_customer_ids: ['S6'] },
+        { id: 'c-2', slug: 'team-email', email: null, phone: null, company: 'Team Co', first_name: 'Tee', goes_by: null, last_name: 'Em', is_listed: false, shopify_customer_ids: ['S6', 'S7'] },
       ],
       contractor_members: [{ contractor_id: 'c-2', pro_user_id: 'pro-1', status: 'active' }],
       pro_users: [{ id: 'pro-1', email: 'owner@teamco.com', shopify_customer_id: null }],
       shopify_customers: [
-        { shopify_id: 'S1', email: 'Chase@RoadsideRV.com', phone: null, first_name: 'Chase', last_name: 'Stiver', display_name: 'Chase Stiver', company: null, number_of_orders: 12, amount_spent: '18450.00', deleted_at: null },
+        { shopify_id: 'S1', verified_email: true, email: 'Chase@RoadsideRV.com', phone: null, first_name: 'Chase', last_name: 'Stiver', display_name: 'Chase Stiver', company: null, number_of_orders: 12, amount_spent: '18450.00', deleted_at: null },
         { shopify_id: 'S2', email: 'other@example.com', phone: '205-555-0101', first_name: 'Sam', last_name: 'Buyer', display_name: 'Sam Buyer', company: null, number_of_orders: 3, amount_spent: '900.00', deleted_at: null },
         { shopify_id: 'S3', email: 'x@example.com', phone: null, first_name: 'X', last_name: 'Y', display_name: 'X Y', default_address: { company: 'Roadside RV Repair LLC' }, number_of_orders: 1, amount_spent: null, deleted_at: null },
         { shopify_id: 'S4', email: 'z@example.com', phone: null, first_name: 'Zed', last_name: 'Zee', display_name: 'Zed Zee', company: null, number_of_orders: 2, amount_spent: '50.00', deleted_at: null },
         { shopify_id: 'S5', email: 'gone@example.com', phone: null, first_name: 'Gone', last_name: 'Away', display_name: 'Gone Away', company: null, number_of_orders: 0, amount_spent: null, deleted_at: '2026-11-01' },
-        { shopify_id: 'S6', email: 'OWNER@teamco.com', phone: null, first_name: 'Tee', last_name: 'Em', display_name: 'Tee Em', company: null, number_of_orders: 4, amount_spent: '10.00', deleted_at: null },
+        { shopify_id: 'S7', verified_email: false, email: 'owner@teamco.com', phone: null, first_name: 'Some', last_name: 'Buyer', display_name: 'Some Buyer', company: null, number_of_orders: 1, amount_spent: '5.00', deleted_at: null },
+        { shopify_id: 'S6', verified_email: true, email: 'OWNER@teamco.com', phone: null, first_name: 'Tee', last_name: 'Em', display_name: 'Tee Em', company: null, number_of_orders: 4, amount_spent: '10.00', deleted_at: null },
       ],
     },
   })
   const before = JSON.stringify(db.tables)
   const links = await auditContractorLinks(db)
-  assert.deepEqual(links.map((l) => [l.customer.shopifyId, l.basis]), [['S1', 'email'], ['S2', 'phone'], ['S3', 'company'], ['S4', 'none'], ['S5', 'customer_deleted'], ['S6', 'email']])
+  assert.deepEqual(links.map((l) => [l.customer.shopifyId, l.basis]), [['S1', 'email'], ['S2', 'phone'], ['S3', 'company'], ['S4', 'none'], ['S5', 'customer_deleted'], ['S6', 'email'], ['S7', 'email_unverified']])
   assert.equal(links.find((l) => l.customer.shopifyId === 'S6').portalMembers, 1, 'matched through a team member\'s sign-in email')
   assert.equal(JSON.stringify(db.tables), before, 'the report changes nothing')
   assert.ok(db.log.every((q) => q.op === 'select'), 'it only reads')
+})
+
+test('a verified email that two contractors share links to neither by itself: staff choose (R2)', () => {
+  const p = plan([contractor(), contractor({ id: 'c-2', phone: null, company: 'Other Co', state: 'FL', service_states: ['FL'], first_name: 'Other', last_name: 'Person' })], [customer({ email: 'chase@roadsiderv.com', province: null })])
+  assert.deepEqual(p.links, [])
+  assert.deepEqual(p.ambiguous, [{ customerId: 'gid://shopify/Customer/1', contractorIds: ['c-1', 'c-2'], how: 'email' }])
+})
+
+test('orders reach a portal only through a customer whose email Shopify has verified (R2)', async () => {
+  const { contractorCustomerIds } = await import('@/lib/contractor/orders')
+  const { getLocalCustomerByEmail } = await import('@/lib/shopify/commerce')
+  setup({
+    tables: {
+      contractor_members: [{ contractor_id: 'c-1', pro_user_id: 'pro-1', status: 'active' }],
+      // An id saved on the account earlier, from before only verified emails counted.
+      pro_users: [{ id: 'pro-1', email: 'owner@teamco.com', shopify_customer_id: 'S-typo' }],
+      shopify_customers: [
+        // A stranger who typed the owner's address at checkout: Shopify never verified it.
+        { shopify_id: 'S-typo', email: 'Owner@TeamCo.com', verified_email: false, deleted_at: null },
+        { shopify_id: 'S-null', email: 'owner@teamco.com', verified_email: null, deleted_at: null },
+        { shopify_id: 'S-real', email: 'owner@teamco.com', verified_email: true, deleted_at: null },
+        { shopify_id: 'S-staff', email: 'someone@else.com', verified_email: false, deleted_at: null },
+      ],
+    },
+  })
+  // Staff's own link (shopify_customer_ids) stays as staff made it; it is in the link report.
+  const ids = await contractorCustomerIds({ id: 'c-1', shopify_customer_ids: ['S-staff'] })
+  assert.deepEqual(ids.sort(), ['S-real', 'S-staff'])
+  assert.equal((await getLocalCustomerByEmail('owner@teamco.com'))?.id, 'S-real')
+  globalThis.__cs.db.tables.shopify_customers = globalThis.__cs.db.tables.shopify_customers.filter((c) => c.shopify_id !== 'S-real')
+  assert.equal(await getLocalCustomerByEmail('owner@teamco.com'), null, 'no verified customer: no orders, rather than a stranger\'s')
 })

@@ -27,9 +27,9 @@ function setup() {
       pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', display_name: null, business_name: null, phone: null, shopify_customer_id: null, status_override: null, password_hash: null, created_at: '2026-01-01' }],
       pro_sessions: [],
       shopify_customers: [
-        { shopify_id: MIKE, display_name: 'Mike Rivera', email: 'mike@mikesroofing.com', phone: '555-0101', company: "Mike's Roofing", tags: ['dealer'], number_of_orders: 3, amount_spent: '2400.00', amount_spent_currency: 'USD', deleted_at: null },
+        { verified_email: true, shopify_id: MIKE, display_name: 'Mike Rivera', email: 'mike@mikesroofing.com', phone: '555-0101', company: "Mike's Roofing", tags: ['dealer'], number_of_orders: 3, amount_spent: '2400.00', amount_spent_currency: 'USD', deleted_at: null },
         // Ruth is on the dealer roster with no Pro Hub account.
-        { shopify_id: RUTH, display_name: 'Ruth Carter', email: 'ruth@carterrv.com', phone: '555-0144', company: 'Carter RV', tags: ['dealer'], number_of_orders: 1, amount_spent: '900.00', amount_spent_currency: 'USD', deleted_at: null },
+        { verified_email: true, shopify_id: RUTH, display_name: 'Ruth Carter', email: 'ruth@carterrv.com', phone: '555-0144', company: 'Carter RV', tags: ['dealer'], number_of_orders: 1, amount_spent: '900.00', amount_spent_currency: 'USD', deleted_at: null },
       ],
       shopify_orders: [{ shopify_id: 'gid://shopify/Order/9', name: '#9001', customer_shopify_id: MIKE, shopify_created_at: '2026-10-01', fulfillment_status: 'FULFILLED', financial_status: 'PAID', total_price: '1290.00', currency: 'USD', deleted_at: null, shopify_order_line_items: [] }],
       admin_view_as_log: [],

@@ -197,8 +197,8 @@ export function planShopifySync({
       let pick = unique
       if (pick.length > 1 && state && pick.some(covers)) pick = pick.filter(covers)
       if (pick.length > 1 && name && pick.some((d) => byName.get(name)?.includes(d))) pick = pick.filter((d) => byName.get(name)?.includes(d))
-      // Only a proven email links without a person looking at it.
-      if (proven) plan.links.push({ contractorId: pick[0].id, customerId: c.shopify_id, how })
+      // Only a proven email that fits exactly one contractor links without a person looking at it.
+      if (proven && pick.length === 1) plan.links.push({ contractorId: pick[0].id, customerId: c.shopify_id, how })
       else plan.ambiguous.push({ customerId: c.shopify_id, contractorIds: pick.map((d) => d.id), how })
       break
     }

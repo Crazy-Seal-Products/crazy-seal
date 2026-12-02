@@ -14,7 +14,7 @@ import { companyKey, phoneKey } from './shopify-match'
  * Run it with scripts/report-contractor-links.mjs.
  */
 
-export type LinkBasis = 'email' | 'phone' | 'company' | 'name' | 'none' | 'customer_missing' | 'customer_deleted'
+export type LinkBasis = 'email' | 'email_unverified' | 'phone' | 'company' | 'name' | 'none' | 'customer_missing' | 'customer_deleted'
 
 export interface AuditedLink {
   contractor: { id: string; slug: string; name: string; email: string | null; listed: boolean }
@@ -103,9 +103,12 @@ export async function auditContractorLinks(db: SupabaseClient): Promise<AuditedL
         continue
       }
       const matches: string[] = []
-      // The customer's own email, or the email of a Pro Hub account tied to that customer.
-      const customerEmails = [low(c.email), ...accounts.filter((a) => a.shopify_customer_id === shopifyId).map((a) => low(a.email))].filter(Boolean)
-      if (customerEmails.some((e) => emails.has(e))) matches.push('email')
+      // The customer's own email when Shopify has verified it, or the email of a Pro Hub account tied
+      // to that customer (proven by the account's sign-in link). The same email unverified is noted
+      // as such: a buyer can type anyone's address at checkout.
+      const provenEmails = [c.verified_email === true ? low(c.email) : '', ...accounts.filter((a) => a.shopify_customer_id === shopifyId).map((a) => low(a.email))].filter(Boolean)
+      if (provenEmails.some((e) => emails.has(e))) matches.push('email')
+      else if (low(c.email) && emails.has(low(c.email))) matches.push('email_unverified')
       if (phoneKey(c.phone) && phoneKey(c.phone) === phoneKey(d.phone)) matches.push('phone')
       if (companyKey(c.company) && companyKey(c.company) === companyKey(d.company)) matches.push('company')
       const customerName = nameKey(c.first_name, c.last_name)

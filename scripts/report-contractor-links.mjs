@@ -39,6 +39,7 @@ const links = await auditContractorLinks(db)
 
 const WHY = {
   email: 'same email',
+  email_unverified: 'same email, but Shopify has not verified it',
   phone: 'same phone only',
   company: 'same company name only',
   name: 'same name only',

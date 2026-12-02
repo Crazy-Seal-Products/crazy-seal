@@ -35,6 +35,7 @@ interface CustomersQuery {
       id: string
       displayName: string
       email?: string | null
+      verifiedEmail?: boolean | null
       phone?: string | null
       tags: string[]
       numberOfOrders: number
@@ -75,6 +76,7 @@ const CUSTOMER_FIELDS = `
   id
   displayName
   email
+  verifiedEmail
   phone
   tags
   numberOfOrders
@@ -103,9 +105,10 @@ export async function findShopifyCustomerByEmail(email: string): Promise<Shopify
     }`,
     { query: `email:${escaped}` },
   )
-  // Shopify's search is fuzzy; only a customer with exactly this email counts.
+  // Shopify's search is fuzzy; only a customer with exactly this email, verified by Shopify, counts
+  // (a buyer can type anyone's address at checkout).
   const wanted = email.trim().toLowerCase()
-  const exact = (data.customers?.nodes ?? []).find((n) => n.email?.trim().toLowerCase() === wanted)
+  const exact = (data.customers?.nodes ?? []).find((n) => n.email?.trim().toLowerCase() === wanted && n.verifiedEmail === true)
   return exact ? mapCustomer(exact) : null
 }
 
