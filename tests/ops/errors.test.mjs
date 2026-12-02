@@ -151,3 +151,43 @@ test('the health check warns when there were errors in the last hour', async () 
   assert.match(check.detail, /1 different error\(s\) in the last hour/)
   assert.match(check.detail, /Lead insert failed/)
 })
+
+test('phone numbers, street addresses and a forged digest never reach the log, the table or Sentry (R13)', async () => {
+  const sent = []
+  const logged = []
+  const db = world(async (url, init) => {
+    if (url.includes('sentry.io')) {
+      sent.push(init.body)
+      return json({ id: 'x' })
+    }
+  })
+  process.env.SENTRY_DSN = 'https://abc123@o1.ingest.sentry.io/42'
+  const original = console.error
+  console.error = (...a) => logged.push(a.join(' '))
+  try {
+    await reportError({
+      source: 'client',
+      message: 'Could not save Dana at 1234 Bay Shore Drive, Tampa, phone (813) 555-0199, alt 813.555.0177, card 4111111111111111',
+      stack: 'Error: x\n    at f (/var/task/a.js:1:2)\n    +1 813 555 0100',
+      digest: 'Dana Lopez 1234 Bay Shore Drive',
+      path: '/portal/admin/customers/dana%40example.com/',
+      route: 'lookup 813-555-0199',
+    })
+  } finally {
+    console.error = original
+    delete process.env.SENTRY_DSN
+  }
+  const everywhere = [JSON.stringify(db.tables.error_events), logged.join('\n'), sent.join('\n')]
+  for (const where of everywhere) {
+    for (const personal of ['1234 Bay Shore Drive', '555-0199', '555.0177', '555 0100', '4111111111111111', 'Dana Lopez', 'dana%40example.com', 'dana@example.com']) {
+      assert.ok(!where.includes(personal), `${personal} leaked`)
+    }
+  }
+  assert.equal(db.tables.error_events[0].digest, null, 'not a digest: dropped')
+  assert.match(db.tables.error_events[0].message, /\[address\].*\[phone\]/)
+  // A real digest is kept.
+  const { cleanDigest } = await import('@/lib/ops/errors')
+  assert.equal(cleanDigest('2381961736'), '2381961736')
+  assert.equal(cleanDigest('NEXT_NOT_FOUND'), 'NEXT_NOT_FOUND')
+  assert.equal(cleanDigest('a b'), null)
+})

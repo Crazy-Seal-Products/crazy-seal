@@ -67,6 +67,22 @@ export function scrub(text: string): string {
     .replace(/\b((?:access_|refresh_)?token|api_?key|key|secret|signature|password|grant|authorization)(["']?\s*[=:]\s*["']?)(?:bearer\s+)?[^&\s"'<>,;]+/gi, '$1$2[removed]')
     .replace(/\b[0-9a-f]{32,}\b/gi, '[removed]')
     .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[email]')
+    // Phone numbers: (813) 555-0199, 813-555-0199, +1 813 555 0199, 8135550199.
+    .replace(/(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\b\d{3})[\s.-]?\d{3}[\s.-]?\d{4}\b/g, '[phone]')
+    // A street address: a house number followed by words and a street type.
+    .replace(/\b\d{1,6}\s+(?:[A-Za-z0-9.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|boulevard|blvd|court|ct|circle|cir|way|place|pl|highway|hwy|parkway|pkwy|terrace|trail|trl)\b\.?/gi, '[address]')
+    // Any other long run of digits (card, account or order references).
+    .replace(/\b\d{9,}\b/g, '[number]')
+}
+
+/**
+ * Next.js's error digest is a number (or a short hex/alphanumeric code). The
+ * browser sends it, so anything else in that field is not a digest and is
+ * dropped rather than stored, logged and tagged.
+ */
+export function cleanDigest(digest: unknown): string | null {
+  const value = typeof digest === 'string' ? digest.trim() : typeof digest === 'number' ? String(digest) : ''
+  return /^[A-Za-z0-9@_-]{1,64}$/.test(value) ? value : null
 }
 
 export function cleanPath(path: string | null | undefined): string | null {
@@ -77,6 +93,18 @@ export function cleanPath(path: string | null | undefined): string | null {
     .replace(/(\/quote\/)[^/]+/i, '$1[token]')
     .replace(/(\/api\/quotes\/)[^/]+/i, '$1[token]')
     .replace(/[0-9a-f]{32,}/gi, '[removed]')
+    // Anything in a path that looks like personal data (an email in /customers/<email>, a phone).
+    .split('/')
+    .map((part) => (part && scrub(decodeSafe(part)) !== decodeSafe(part) ? '[removed]' : part))
+    .join('/')
+}
+
+function decodeSafe(part: string): string {
+  try {
+    return decodeURIComponent(part)
+  } catch {
+    return part
+  }
 }
 
 export function fingerprint(report: ErrorReport): string {
@@ -153,9 +181,9 @@ export async function reportError(input: ErrorReport): Promise<void> {
       source: input.source,
       message: scrub(String(input.message || 'Unknown error')).slice(0, 1000),
       stack: input.stack ? scrub(String(input.stack)).slice(0, 6000) : null,
-      digest: input.digest ? String(input.digest).slice(0, 100) : null,
+      digest: cleanDigest(input.digest),
       path: cleanPath(input.path),
-      route: input.route ? String(input.route).slice(0, 300) : null,
+      route: input.route ? scrub(String(input.route)).slice(0, 300) : null,
       method: input.method ? String(input.method).slice(0, 10).toUpperCase() : null,
     }
     const print = fingerprint(report)
