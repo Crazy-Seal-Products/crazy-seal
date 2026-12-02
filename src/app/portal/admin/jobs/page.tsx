@@ -60,16 +60,17 @@ export default async function AdminJobsPage() {
         {open && (
           <Panel title="CRON_SECRET is not set" meta="the jobs are running in open mode" tone="dealers">
             <p className="px-3 py-3 text-[12.5px] leading-relaxed text-adm-text">
-              Without it the site can’t tell Vercel’s scheduled call from anyone else’s, so it accepts any call but runs each job no more often than its schedule: a call that comes too soon after the
-              last successful run does nothing. Set CRON_SECRET in Vercel (Settings → Environment Variables) and redeploy to make the jobs answer to Vercel only.
+              Without it the site can’t tell Vercel’s scheduled call from anyone else’s, so it accepts any call but runs each job only in the hour of each scheduled time (and up to 75 minutes after it,
+              since Vercel can start a job late), once each time: any other call does nothing. Set CRON_SECRET in Vercel (Settings → Environment Variables) and redeploy to make the jobs answer to Vercel only.
             </p>
           </Panel>
         )}
         {!recorded && (
           <Panel title="Runs are not being recorded yet" meta="database migration 046_scheduled_jobs.sql hasn’t been applied" tone="dealers">
             <p className="px-3 py-3 text-[12.5px] leading-relaxed text-adm-text">
-              The jobs still run, and Run now works, but this page can’t show their last run until the migration is applied
-              {open ? ', and the minimum time between runs is kept by each server on its own rather than in the database' : ''}.
+              {open
+                ? 'With CRON_SECRET unset, no job runs on schedule until the migration is applied: the scheduled calls are refused, because without the record the site can’t tell a second call from the first. Run now still works.'
+                : 'The jobs still run, and Run now works, but this page can’t show their last run until the migration is applied.'}
             </p>
           </Panel>
         )}

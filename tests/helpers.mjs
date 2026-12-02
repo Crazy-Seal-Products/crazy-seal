@@ -104,19 +104,20 @@ export function fakeFunctions() {
       db.rows('pricing_log').push({ id: db.rows('pricing_log').length + 1, at: new Date().toISOString(), ...structuredClone(p_log) })
       return true
     },
-    // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller) a minimum
-    // time since the last success, or since a failed attempt.
-    scheduled_job_begin: ({ p_job, p_min_interval_seconds = 0, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {
+    // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller, who passes the
+    // slot it is in) one run per slot, with at most p_max_tries tries, p_retry_seconds apart.
+    scheduled_job_begin: ({ p_job, p_slot = null, p_max_tries = 1, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {
       const rows = db.rows('scheduled_jobs')
       let row = rows.find((r) => r.job === p_job)
-      if (!row) rows.push((row = { job: p_job, last_started_at: null, last_finished_at: null, last_succeeded_at: null, last_status: null, last_trigger: null, last_run_by: null, last_result: null, locked_until: null, run_token: null }))
+      if (!row) rows.push((row = { job: p_job, last_started_at: null, last_finished_at: null, last_succeeded_at: null, last_status: null, last_trigger: null, last_run_by: null, last_result: null, locked_until: null, run_token: null, slot_at: null, slot_tries: 0, slot_done: false, run_slot: null }))
       const now = Date.now()
       if (row.locked_until && Date.parse(row.locked_until) > now) return { decision: 'busy', next_at: row.locked_until }
-      const min = Math.max(p_min_interval_seconds ?? 0, 0)
-      if (min > 0) {
-        let due = row.last_succeeded_at ? Date.parse(row.last_succeeded_at) + min * 1000 : null
-        if (row.last_status !== 'ok' && row.last_started_at) due = Math.max(due ?? Date.parse(row.last_started_at), Date.parse(row.last_started_at) + p_retry_seconds * 1000)
-        if (due != null && due > now) return { decision: 'not_due', next_at: new Date(due).toISOString() }
+      let tries = 1
+      if (p_slot && row.slot_at && Date.parse(row.slot_at) === Date.parse(p_slot)) {
+        if (row.slot_done || row.slot_tries >= Math.max(p_max_tries ?? 1, 1)) return { decision: 'not_due', next_at: null }
+        const retryAt = row.last_started_at ? Date.parse(row.last_started_at) + (p_retry_seconds ?? 0) * 1000 : 0
+        if (retryAt > now) return { decision: 'not_due', next_at: new Date(retryAt).toISOString() }
+        tries = row.slot_tries + 1
       }
       const token = randomUUID()
       Object.assign(row, {
@@ -128,6 +129,8 @@ export function fakeFunctions() {
         last_result: null,
         locked_until: new Date(now + Math.max(p_lock_seconds ?? 300, 30) * 1000).toISOString(),
         run_token: token,
+        ...(p_slot ? { slot_at: p_slot, slot_tries: tries, slot_done: false } : {}),
+        run_slot: p_slot,
       })
       return { decision: 'run', token }
     },
@@ -135,7 +138,8 @@ export function fakeFunctions() {
       const row = db.rows('scheduled_jobs').find((r) => r.job === p_job && r.run_token === p_token)
       if (!row) return false
       const now = new Date().toISOString()
-      Object.assign(row, { last_finished_at: now, last_status: p_ok ? 'ok' : 'failed', last_succeeded_at: p_ok ? now : row.last_succeeded_at, last_result: p_result, locked_until: null })
+      const slotDone = p_ok && row.run_slot && row.slot_at && Date.parse(row.run_slot) === Date.parse(row.slot_at)
+      Object.assign(row, { last_finished_at: now, last_status: p_ok ? 'ok' : 'failed', last_succeeded_at: p_ok ? now : row.last_succeeded_at, last_result: p_result, locked_until: null, slot_done: slotDone ? true : row.slot_done })
       return true
     },
   }

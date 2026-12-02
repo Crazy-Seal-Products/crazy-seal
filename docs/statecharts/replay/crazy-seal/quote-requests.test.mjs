@@ -3,9 +3,10 @@
 // resendUnsentQuotes and the cron route, with a fake database and fake Gmail. Each test asserts the
 // rule now holds.
 // Run with: node --import ./register-quote-requests.mjs --test quote-requests.test.mjs
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { createFakeDb } from '../fake-supabase.mjs'
+import { fakeFunctions } from '../../../../tests/helpers.mjs'
 
 const { POST } = await import('@/app/api/contractors/quote/route')
 const { GET: cron } = await import('@/app/api/cron/contractor-quotes/route')
@@ -140,6 +141,10 @@ test('two calls to the route at once: one runs the job, the other is told it is 
 
 test('with CRON_SECRET set only Vercel Cron runs the job; unset, the job still runs, once a day at most', async () => {
   const db = setup()
+  // Open mode keeps its once-per-slot record in scheduled_jobs (046); this test has it.
+  const { scheduled_job_begin, scheduled_job_finish } = fakeFunctions()
+  Object.assign(db.functions, { scheduled_job_begin, scheduled_job_finish })
+  db.tables.scheduled_jobs = []
   await recordQuote(cleanQuote(form('roadside-rv-repair')), {})
   db.tables.leads[0].created_at = new Date(Date.now() - 3_600_000).toISOString()
   assert.equal((await callCron({})).status, 401, 'no secret sent')
@@ -148,6 +153,9 @@ test('with CRON_SECRET set only Vercel Cron runs the job; unset, the job still r
   process.env.CRON_SECRET = ''
   const quiet = console.warn
   console.warn = () => {}
+  // Twenty minutes into the job's 14:00 UTC slot.
+  mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 2, 14, 20) })
+  db.tables.leads[0].created_at = new Date(Date.now() - 3_600_000).toISOString()
   try {
     // Open mode: Vercel's plain call (no header) runs the job, and says only that it ran.
     const first = await callCron({})
@@ -159,10 +167,13 @@ test('with CRON_SECRET set only Vercel Cron runs the job; unset, the job still r
     for (let i = 0; i < 3; i++) assert.deepEqual(await (await callCron({ authorization: 'Bearer anything' })).json(), { ok: true, ran: false, skipped: 'not due yet' })
     assert.equal(globalThis.__cs.mail.length, 2, 'no second run')
   } finally {
+    mock.timers.reset()
     process.env.CRON_SECRET = 'replay-secret'
     console.warn = quiet
   }
-  // With the secret back, Vercel's call runs it whenever it comes.
+  // With the secret back, Vercel's call runs it whenever it comes. (The second request was made
+  // while the clock was set ahead; back to an hour ago.)
+  db.tables.leads[1].created_at = new Date(Date.now() - 3_600_000).toISOString()
   assert.deepEqual(await (await callCron()).json(), { ok: true, ran: true, tried: 1 })
 })
 

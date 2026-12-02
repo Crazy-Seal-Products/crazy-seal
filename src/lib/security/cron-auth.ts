@@ -13,13 +13,16 @@ import { runJob, type JobName } from '@/lib/ops/jobs'
  *                 gets 401. This is the mode to be in.
  *
  *   Secret unset  "Open mode". The route can't tell Vercel's call from anyone
- *                 else's, so it doesn't try: every call is accepted, but a
- *                 job that already ran recently enough (its minimum interval,
- *                 kept in the database from its last successful run) answers
- *                 "not due yet" and does nothing. Nobody can make a job run
- *                 more often than its schedule, which is all an open route
- *                 could be abused for. The answer says only whether the job
- *                 ran, never what it found.
+ *                 else's, so it doesn't try: every call is accepted, but the
+ *                 job runs only in one of its scheduled slots (the hour of
+ *                 its scheduled time, and up to 75 minutes after it), once
+ *                 per slot, kept in
+ *                 the database (046). Any other call answers "not due yet"
+ *                 and does nothing. Nobody can make a job run early or more
+ *                 often than its schedule, which is all an open route could
+ *                 be abused for. The answer says only whether the job ran,
+ *                 never what it found. Until 046 is applied there is no
+ *                 shared record, and the routes answer 503 instead.
  *
  * The routes used to skip the check entirely when the secret was unset (run
  * on every call), and for a while refused to run at all. Refusing would have
@@ -50,7 +53,7 @@ export async function scheduledRun(request: Request, name: JobName): Promise<Nex
   if (mode === 'secret' && !isCronRequest(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   if (mode === 'open' && !saidOpen) {
     saidOpen = true
-    console.warn('[cron] CRON_SECRET is not set: scheduled jobs are running in open mode (each no more often than its schedule). Set it in Vercel to require it.')
+    console.warn('[cron] CRON_SECRET is not set: scheduled jobs are running in open mode (each only in its scheduled slots). Set it in Vercel to require it.')
   }
 
   const report = await runJob(name, { trusted: mode === 'secret', trigger: 'schedule' })

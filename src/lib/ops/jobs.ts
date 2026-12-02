@@ -19,10 +19,16 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * also the guard:
  *   - one run of a job at a time, always;
  *   - when the caller isn't trusted (CRON_SECRET is not set, so the route
- *     can't tell Vercel from anyone else), a job that last succeeded less
- *     than `minIntervalSeconds` ago is not run again: the call is answered
- *     "not due yet" and nothing happens. So an open route can't be used to
- *     run a job more often than its schedule.
+ *     can't tell Vercel from anyone else), the job runs only in one of its
+ *     scheduled slots: from the top of the hour of a time in `runsAtUtc`
+ *     until SLOT_WINDOW_SECONDS after it (Vercel starts a Hobby job anywhere
+ *     within its hour), once per slot,
+ *     with up to MAX_TRIES_PER_SLOT tries if it fails. Any other call is
+ *     answered "not due yet" and nothing happens. So an open route can't run
+ *     a job early (and use up the scheduled run) or more often than its
+ *     schedule.
+ *   - until 046 is applied there is no shared record, so an untrusted call is
+ *     refused (503); a trusted one runs with an in-memory lock, as before.
  */
 
 export type JobName = 'outbox' | 'shopify-sync' | 'maintenance' | 'contractor-quotes' | 'quote-followups'
@@ -40,14 +46,8 @@ export interface JobDef {
   what: string
   /** Its /api/cron/ route, as written in vercel.json. */
   path: string
-  /** When Vercel starts it, each day, in UTC ("HH:MM"). Must match vercel.json (a test checks). */
+  /** When Vercel starts it, each day, in UTC ("HH:MM"). Must match vercel.json (a test checks). Its slots. */
   runsAtUtc: string[]
-  /**
-   * The least time between two runs when the caller isn't trusted. Well under
-   * the gap between two scheduled starts (Vercel may start a job up to an
-   * hour late on the Hobby plan), so the schedule itself is never refused.
-   */
-  minIntervalSeconds: number
   /** How long a run may hold the job before another may start: the route's time limit and a margin. */
   lockSeconds: number
   run: () => Promise<JobOutcome>
@@ -120,7 +120,6 @@ export const JOBS: Record<JobName, JobDef> = {
     what: 'Sends emails and Zoho pushes that are waiting or failed earlier.',
     path: '/api/cron/outbox/',
     runsAtUtc: every(3, 0, 10),
-    minIntervalSeconds: 5 * 60,
     lockSeconds: 360,
     run: runOutbox,
   },
@@ -130,7 +129,6 @@ export const JOBS: Record<JobName, JobDef> = {
     what: 'Brings the local copy of Shopify orders and customers up to date.',
     path: '/api/cron/shopify-sync/',
     runsAtUtc: every(4, 1, 40),
-    minIntervalSeconds: 2 * HOUR,
     lockSeconds: 360,
     run: runShopifySync,
   },
@@ -140,7 +138,6 @@ export const JOBS: Record<JobName, JobDef> = {
     what: 'Removes expired sessions and sign-in links, old rate-limit counts, delivered outbox rows and old error reports.',
     path: '/api/cron/maintenance/',
     runsAtUtc: ['09:30'],
-    minIntervalSeconds: 20 * HOUR,
     lockSeconds: 180,
     run: runCleanup,
   },
@@ -150,7 +147,6 @@ export const JOBS: Record<JobName, JobDef> = {
     what: 'Emails again any quote request from a contractor’s page whose email didn’t go.',
     path: '/api/cron/contractor-quotes/',
     runsAtUtc: ['14:00'],
-    minIntervalSeconds: 20 * HOUR,
     lockSeconds: 180,
     run: runContractorQuotes,
   },
@@ -160,7 +156,6 @@ export const JOBS: Record<JobName, JobDef> = {
     what: 'Sends quote reminders and re-offers, and closes expired checkouts when that setting is on.',
     path: '/api/cron/quote-followups/',
     runsAtUtc: ['15:00'],
-    minIntervalSeconds: 20 * HOUR,
     lockSeconds: 360,
     run: runFollowups,
   },
@@ -172,9 +167,29 @@ export function isJobName(value: unknown): value is JobName {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(JOBS, value)
 }
 
-/** A failed or unfinished run may be tried again after this long, even by an untrusted caller. */
-export function retrySeconds(job: JobDef): number {
-  return Math.min(job.minIntervalSeconds, 15 * 60)
+/**
+ * A slot runs from the top of the scheduled hour until this long after the
+ * scheduled time: on the Hobby plan Vercel starts a job anywhere within its
+ * hour ("0 1 * * *" fires between 01:00 and 01:59), so a "30 9" job may come
+ * at 09:05 or, read the other way, as late as 10:29.
+ */
+export const SLOT_WINDOW_SECONDS = 75 * 60
+/** Runs an untrusted caller may start in one slot: the first, and two more if it fails. */
+export const MAX_TRIES_PER_SLOT = 3
+/** The least time between two tries in one slot. */
+export const SLOT_RETRY_SECONDS = 10 * 60
+
+/** The scheduled time whose slot `now` falls in (from the top of its hour to SLOT_WINDOW_SECONDS after it), or null between slots. */
+export function currentSlot(job: JobDef, now = new Date()): Date | null {
+  for (const t of job.runsAtUtc) {
+    const [h, m] = t.split(':').map(Number)
+    for (const dayOffset of [0, -1]) {
+      const at = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + dayOffset, h, m)
+      const opens = at - m * 60_000
+      if (now.getTime() >= opens && now.getTime() <= at + SLOT_WINDOW_SECONDS * 1000) return new Date(at)
+    }
+  }
+  return null
 }
 
 /** When Vercel next starts the job, from its daily times. */
@@ -203,7 +218,7 @@ export interface RunReport {
   decision: RunDecision
   /** Set when the job ran. */
   outcome?: JobOutcome
-  /** For "busy" and "not_due": when it may run again (not shown to untrusted callers). "unavailable": the record couldn't be read, so an untrusted call was not let through. */
+  /** For "busy" and "not_due": when it may run again, if known (not shown to untrusted callers). "unavailable": the shared record couldn't be read or isn't there yet (046), so an untrusted call was not let through. */
   nextAt?: string | null
   /** False when the run record isn't in the database yet (migration 046) and the guard was kept in memory. */
   recorded: boolean
@@ -213,11 +228,11 @@ export interface RunReport {
 const notThereYet = (error: { code?: string } | null | undefined) => ['PGRST202', 'PGRST205', '42883', '42P01'].includes(error?.code ?? '')
 
 /**
- * The guard for one server instance, used only until the table exists. Each
- * instance keeps its own, so across many instances it is weaker than the
- * database's; the health check says so while it is in use.
+ * The lock for trusted runs on one server instance, used only until the table
+ * exists. Each instance keeps its own, so across many instances it is weaker
+ * than the database's; the health check says so while it is in use.
  */
-const local = new Map<JobName, { running: boolean; lastSuccess: number; lastAttempt: number; lastOk: boolean }>()
+const local = new Map<JobName, { running: boolean; lastAttempt: number }>()
 
 export function resetLocalJobGuard(): void {
   local.clear()
@@ -229,24 +244,36 @@ let warnedUnrecorded = false
  * Runs a job if it may run now.
  *
  * `trusted` callers (the call carried CRON_SECRET, or a developer pressed Run
- * now) are only held back by the one-at-a-time lock. Untrusted ones are also
- * held to the job's minimum interval since its last success.
+ * now) are only held back by the one-at-a-time lock, and don't use up a slot.
+ * Untrusted ones run only in a scheduled slot, once per slot.
  */
 export async function runJob(name: JobName, opts: { trusted: boolean; trigger: 'schedule' | 'manual'; by?: string | null }): Promise<RunReport> {
   const job = JOBS[name]
-  const db = createAdminClient()
-  const minInterval = opts.trusted ? 0 : job.minIntervalSeconds
+  const now = new Date()
+  const slot = opts.trusted ? null : currentSlot(job, now)
+  // Between slots an untrusted call does nothing, and doesn't need the database to know it.
+  if (!opts.trusted && !slot) return { decision: 'not_due', nextAt: nextScheduledRun(job, now).toISOString(), recorded: false }
 
+  const db = createAdminClient()
   const begin = await db.rpc('scheduled_job_begin', {
     p_job: name,
-    p_min_interval_seconds: minInterval,
-    p_retry_seconds: retrySeconds(job),
+    p_slot: slot ? slot.toISOString() : null,
+    p_max_tries: MAX_TRIES_PER_SLOT,
+    p_retry_seconds: SLOT_RETRY_SECONDS,
     p_lock_seconds: job.lockSeconds,
     p_trigger: opts.trigger,
     p_run_by: opts.by ?? null,
   })
 
-  if (begin.error && notThereYet(begin.error)) return runUnrecorded(job, minInterval)
+  if (begin.error && notThereYet(begin.error)) {
+    // No shared record yet (046): without it an open route can't tell a second call in the slot
+    // from the first, so an untrusted call is refused. A trusted one runs, as it always did.
+    if (!opts.trusted) {
+      warnUnrecorded()
+      return { decision: 'unavailable', nextAt: null, recorded: false }
+    }
+    return runUnrecorded(job)
+  }
   if (begin.error) {
     // The record can't be reached for another reason (the database is down). A trusted caller's
     // job still runs, as it always did; an untrusted call is not let through on a guess.
@@ -274,21 +301,21 @@ async function safely(job: JobDef): Promise<JobOutcome> {
   }
 }
 
-async function runUnrecorded(job: JobDef, minIntervalSeconds: number): Promise<RunReport> {
-  if (!warnedUnrecorded) {
-    warnedUnrecorded = true
-    console.warn('[jobs] scheduled_jobs is not in the database yet (apply 046_scheduled_jobs.sql): runs are not recorded, and the minimum interval is kept per server instance')
-  }
+function warnUnrecorded() {
+  if (warnedUnrecorded) return
+  warnedUnrecorded = true
+  console.warn('[jobs] scheduled_jobs is not in the database yet (apply 046_scheduled_jobs.sql): runs are not recorded; with CRON_SECRET unset, no job runs on schedule until it is applied')
+}
+
+/** A trusted run before migration 046: one at a time per server instance, not recorded. */
+async function runUnrecorded(job: JobDef): Promise<RunReport> {
+  warnUnrecorded()
   const now = Date.now()
-  const state = local.get(job.name) ?? { running: false, lastSuccess: 0, lastAttempt: 0, lastOk: true }
+  const state = local.get(job.name) ?? { running: false, lastAttempt: 0 }
   if (state.running && now - state.lastAttempt < job.lockSeconds * 1000) return { decision: 'busy', nextAt: null, recorded: false }
-  if (minIntervalSeconds > 0) {
-    const due = Math.max(state.lastSuccess ? state.lastSuccess + minIntervalSeconds * 1000 : 0, !state.lastOk && state.lastAttempt ? state.lastAttempt + retrySeconds(job) * 1000 : 0)
-    if (due > now) return { decision: 'not_due', nextAt: new Date(due).toISOString(), recorded: false }
-  }
-  local.set(job.name, { ...state, running: true, lastAttempt: now })
+  local.set(job.name, { running: true, lastAttempt: now })
   const outcome = await safely(job)
-  local.set(job.name, { running: false, lastAttempt: now, lastOk: outcome.ok, lastSuccess: outcome.ok ? Date.now() : state.lastSuccess })
+  local.set(job.name, { running: false, lastAttempt: now })
   return { decision: 'run', outcome, recorded: false }
 }
 

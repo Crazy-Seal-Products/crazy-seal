@@ -9,10 +9,10 @@ import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
  * "Run now" on the admin's Scheduled jobs page: starts one job straight away.
  *
  * Developers only (the top role), checked here on the server whatever the
- * page showed, and only for a POST from the site's own pages. It skips the
- * job's minimum interval (a person asked for it) but not the one-at-a-time
- * rule: a job that is running answers "running right now". Who ran what is
- * written to the access log.
+ * page showed, and only for a POST from the site's own pages. It isn't held
+ * to the job's scheduled slots (a person asked for it), and doesn't use one
+ * up, but the one-at-a-time rule holds: a job that is running answers
+ * "running right now". Who ran what is written to the access log.
  */
 export const maxDuration = 300
 

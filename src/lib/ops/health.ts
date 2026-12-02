@@ -86,10 +86,11 @@ function settingsCheck(): HealthCheck {
  */
 async function jobsCheck(now = new Date()): Promise<HealthCheck> {
   const notes: string[] = []
-  if (cronMode() === 'open') notes.push('CRON_SECRET not set: jobs running in open mode (each runs no more often than its schedule; set CRON_SECRET in Vercel to require it)')
+  const open = cronMode() === 'open'
+  if (open) notes.push('CRON_SECRET not set: jobs running in open mode (each only in its scheduled slots; set CRON_SECRET in Vercel to require it)')
   try {
     const { recorded, jobs } = await listJobs(now)
-    if (!recorded) notes.push('runs are not recorded (is 046_scheduled_jobs.sql applied?)')
+    if (!recorded) notes.push(open ? 'NO JOB IS RUNNING: open mode needs 046_scheduled_jobs.sql applied (the cron routes answer 503 until it is)' : 'runs are not recorded (is 046_scheduled_jobs.sql applied?)')
     for (const job of jobs) {
       if (job.running) continue
       const allowedMs = (2 * shortestScheduledGap(JOBS[job.name]) + 3600) * 1000

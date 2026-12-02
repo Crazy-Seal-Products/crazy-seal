@@ -279,30 +279,44 @@ const m2 = (await move('sent', 'approved')).r
 ok(m2.ok && m2.moved === 2, 'pressing Approve again finishes a change that was cut off')
 const m3 = (await move('draft', 'sent')).r
 ok(m3.ok === false && m3.status === 'approved', 'a stale page (it thinks the estimate is still a draft) changes nothing')
-// Scheduled jobs (046): one run at a time, the minimum interval for an untrusted caller, and only
-// the run that holds the lock can record its result.
+// Scheduled jobs (046): one run at a time, one run per scheduled slot for an untrusted caller (a few
+// tries if it fails), and only the run that holds the lock can record its result.
 await db.query(`delete from scheduled_jobs`)
-const begin = (min, trigger = 'schedule') => one(`select scheduled_job_begin('cleanup', $1, 900, 120, $2, null) r`, [min, trigger])
-const starts = await Promise.all(Array.from({ length: 8 }, async () => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select scheduled_job_begin('cleanup', 0, 900, 120, 'schedule', null) r`); await c.end(); return r.rows[0].r }))
+const slotA = '2026-12-02T09:30:00Z', slotB = '2026-12-03T09:30:00Z'
+const begin = (slot, trigger = 'schedule', retry = 600) => one(`select scheduled_job_begin('cleanup', $1::timestamptz, 3, $3, 120, $2, null) r`, [slot, trigger, retry])
+const starts = await Promise.all(Array.from({ length: 8 }, async () => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select scheduled_job_begin('cleanup', $1::timestamptz, 3, 600, 120, 'schedule', null) r`, [slotA]); await c.end(); return r.rows[0].r }))
 const runs = starts.filter((r) => r.decision === 'run')
-ok(runs.length === 1 && starts.filter((r) => r.decision === 'busy').length === 7, 'eight callers at once: one runs, seven are told it is busy', starts.map((r) => r.decision).join(','))
+ok(runs.length === 1 && starts.filter((r) => r.decision === 'busy').length === 7, 'eight callers at once in one slot: one runs, seven are told it is busy', starts.map((r) => r.decision).join(','))
 const notHolder = (await one(`select scheduled_job_finish('cleanup', gen_random_uuid(), true, '{}'::jsonb) f`)).f
 ok(notHolder === false, 'a run that does not hold the lock can\'t record a result')
 ok((await one(`select scheduled_job_finish('cleanup', $1::uuid, true, '{"removed":3}'::jsonb) f`, [runs[0].token])).f === true, 'the run that holds it can')
-const rec = await one(`select last_status, locked_until, last_succeeded_at is not null s, last_result from scheduled_jobs where job = 'cleanup'`)
-ok(rec.last_status === 'ok' && rec.locked_until === null && rec.s && rec.last_result.removed === 3, 'the result is recorded and the lock freed', JSON.stringify(rec))
-ok((await begin(72000)).r.decision === 'not_due', 'an untrusted call inside the interval does not run')
-const trusted = (await begin(0, 'manual')).r
+const rec = await one(`select last_status, locked_until, last_succeeded_at is not null s, last_result, slot_done from scheduled_jobs where job = 'cleanup'`)
+ok(rec.last_status === 'ok' && rec.locked_until === null && rec.s && rec.last_result.removed === 3 && rec.slot_done === true, 'the result is recorded, the lock freed and the slot done', JSON.stringify(rec))
+ok((await begin(slotA, 'schedule', 0)).r.decision === 'not_due', 'another untrusted call in the same slot does not run')
+const trusted = (await begin(null, 'manual')).r
 ok(trusted.decision === 'run', 'a trusted call (secret, or Run now) does')
-await one(`select scheduled_job_finish('cleanup', $1::uuid, false, '{"error":"Failed"}'::jsonb) f`, [trusted.token])
-await db.query(`update scheduled_jobs set last_succeeded_at = now() - interval '3 days' where job = 'cleanup'`)
-ok((await begin(72000)).r.decision === 'not_due', 'after a failed run, not again straight away')
-await db.query(`update scheduled_jobs set last_started_at = now() - interval '16 minutes' where job = 'cleanup'`)
-ok((await begin(72000)).r.decision === 'run', 'but after the retry wait, it may')
+await one(`select scheduled_job_finish('cleanup', $1::uuid, true, '{}'::jsonb) f`, [trusted.token])
+const slotState = await one(`select slot_at, slot_done from scheduled_jobs where job = 'cleanup'`)
+ok(slotState.slot_done === true && new Date(slotState.slot_at).toISOString() === new Date(slotA).toISOString(), 'and leaves the slot as it was')
+// The next slot: a failed run is tried again after the wait, at most three times.
+const b1 = (await begin(slotB)).r
+await one(`select scheduled_job_finish('cleanup', $1::uuid, false, '{"error":"Failed"}'::jsonb) f`, [b1.token])
+ok(b1.decision === 'run' && (await begin(slotB)).r.decision === 'not_due', 'a new slot runs; after its run failed, not again straight away')
+let tries = 1
+for (let i = 0; i < 4; i++) {
+  await db.query(`update scheduled_jobs set last_started_at = now() - interval '11 minutes' where job = 'cleanup'`)
+  const t = (await begin(slotB)).r
+  if (t.decision !== 'run') break
+  tries++
+  await one(`select scheduled_job_finish('cleanup', $1::uuid, false, '{}'::jsonb) f`, [t.token])
+}
+ok(tries === 3, 'after the retry wait it may, up to three tries in the slot', `(${tries})`)
+await db.query(`update scheduled_jobs set locked_until = now() + interval '1 minute' where job = 'cleanup'`)
+ok((await begin(null)).r.decision === 'busy', 'a run in progress blocks even a trusted call')
 await db.query(`update scheduled_jobs set locked_until = now() - interval '1 second' where job = 'cleanup'`)
-ok((await begin(0)).r.decision === 'run', 'a lock that ran out (the run died) does not block the job')
+ok((await begin(null)).r.decision === 'run', 'a lock that ran out (the run died) does not block the job')
 let badName = 'ok'
-try { await one(`select scheduled_job_begin('', 0, 0, 60, 'schedule', null) r`) } catch (e) { badName = e.message }
+try { await one(`select scheduled_job_begin('', null, 3, 0, 60, 'schedule', null) r`) } catch (e) { badName = e.message }
 ok(/bad job name/.test(badName), 'an empty job name is refused')
 // Pro passwords (047): the new password, a new version and no sessions, together.
 await db.query(`delete from pro_sessions; delete from pro_users where email = 'fence@example.com'`)
