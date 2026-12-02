@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
     }
 
-    const blocked = screenProEmailForm(request, body, 'pro-forgot', sent)
+    const blocked = await screenProEmailForm(request, body, 'pro-forgot', sent)
     if (blocked) return blocked
 
     // A contractor portal page to land on after the new password is set.

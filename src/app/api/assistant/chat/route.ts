@@ -2,7 +2,8 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
-import { chatToken, passesHumanCheck, rateLimited, verifyChatToken } from '@/lib/ai/guard'
+import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { screenCustomerConversation } from '@/lib/ai/screen'
 import { createConversation, getConversation, getMessages, pruneCustomerChats } from '@/lib/ai/store'
 
@@ -12,7 +13,7 @@ export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (rateLimited(request, 'site-chat', 20, 5 * 60_000)) {
+  if (await ipOverLimit(request, 'site-chat', { max: 20, windowSeconds: 5 * 60 })) {
     return NextResponse.json({ error: 'You’re sending messages too quickly. Please wait a minute.' }, { status: 429 })
   }
   const body = (await request.json().catch(() => null)) as {

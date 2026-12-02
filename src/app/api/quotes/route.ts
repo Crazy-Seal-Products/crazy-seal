@@ -1,8 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
-import { rateLimited } from '@/lib/ai/guard'
+import { clientIp, ipOverLimit } from '@/lib/security/rate-limit'
 import { getPortalAdmin } from '@/lib/portal/admin/auth'
 import { getPricingSettings } from '@/lib/pricing/settings'
-import { clientIp } from '@/lib/pro/signup-guard'
 import { QuoteError } from '@/lib/quotes/create'
 import { emailQuoteToBuyer, emailStaff } from '@/lib/quotes/emails'
 import { cleanPublicQuote, createPublicQuote, pushQuoteLeadToZoho } from '@/lib/quotes/public'
@@ -26,7 +25,7 @@ export async function POST(request: NextRequest) {
   const staff = settings?.public_builder_live ? null : await getPortalAdmin()
   if (!settings || (!settings.public_builder_live && !staff)) return NextResponse.json({ error: 'The quote builder isn’t open yet.' }, { status: 404 })
 
-  if (clientIp(request) && rateLimited(request, 'quote-create', 6, 10 * 60_000)) {
+  if (await ipOverLimit(request, 'quote-create', { max: 6, windowSeconds: 10 * 60 })) {
     return NextResponse.json({ error: 'Too many quotes from here. Wait a few minutes and try again.' }, { status: 429 })
   }
 

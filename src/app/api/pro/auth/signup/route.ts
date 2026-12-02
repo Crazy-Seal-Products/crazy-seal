@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
     }
 
-    const blocked = screenProEmailForm(request, body, 'pro-signup', sent)
+    const blocked = await screenProEmailForm(request, body, 'pro-signup', sent)
     if (blocked) return blocked
 
     const existing = await getProUserByEmail(email)

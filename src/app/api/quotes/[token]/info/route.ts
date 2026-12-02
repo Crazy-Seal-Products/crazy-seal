@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { rateLimited } from '@/lib/ai/guard'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { QuoteError, updateBuyerInfo } from '@/lib/quotes/create'
 import { getQuoteByToken } from '@/lib/quotes/data'
 import { cleanShipTo } from '@/lib/quotes/public'
 
 /** The buyer fills in what the quote still needs before checkout (phone, ship-to address). */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
-  if (rateLimited(request, 'quote-info', 20, 10 * 60_000)) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
+  if (await ipOverLimit(request, 'quote-info', { max: 20, windowSeconds: 10 * 60 })) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
   const quote = await getQuoteByToken((await params).token)
   if (!quote) return NextResponse.json({ error: 'Quote not found.' }, { status: 404 })
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
