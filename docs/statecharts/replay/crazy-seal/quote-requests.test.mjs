@@ -81,15 +81,16 @@ test('NoRequestIsLost: when both emails fail, the request is sent again later', 
   assert.equal(await resendUnsentQuotes(), 0, 'and it is sent once')
 })
 
-const callCron = (headers = {}) => cron(new Request('https://crazyseal.com/api/cron/contractor-quotes/', { headers }))
+// The job runs only for Vercel Cron, which sends CRON_SECRET with every call (cronGuard).
+process.env.CRON_SECRET = 'replay-secret'
+const callCron = (headers = { authorization: 'Bearer replay-secret' }) => cron(new Request('https://crazyseal.com/api/cron/contractor-quotes/', { headers }))
 
-test('NoRequestIsLost: when the server stops before its after() work, the daily job sends it (no CRON_SECRET needed)', async () => {
+test('NoRequestIsLost: when the server stops before its after() work, the daily job sends it', async () => {
   const db = setup()
   const res = await send('roadside-rv-repair')
   assert.equal(res.status, 200)
   globalThis.__cs.after.length = 0 // the server stopped: the queued emails never run
   assert.equal(globalThis.__cs.mail.length, 0)
-  delete process.env.CRON_SECRET
   const ran = await callCron()
   assert.deepEqual(await ran.json(), { ok: true, tried: 1 })
   assert.deepEqual(globalThis.__cs.mail.map((m) => m.to), ['chase@example.com', TEAM])
@@ -97,7 +98,7 @@ test('NoRequestIsLost: when the server stops before its after() work, the daily 
   assert.deepEqual(await (await callCron()).json(), { ok: true, tried: 0 }, 'calling it again sends nothing')
 })
 
-test('anyone can call the job, but it tries each unsent request at most once an hour', async () => {
+test('however often the job runs, it tries each unsent request at most once an hour', async () => {
   const db = setup()
   const recorded = await recordQuote(cleanQuote(form('roadside-rv-repair')), {})
   globalThis.__cs.mailFails = true
@@ -123,15 +124,22 @@ test('two calls at once send a request once', async () => {
   assert.deepEqual(globalThis.__cs.mail.map((m) => m.to), ['chase@example.com', TEAM])
 })
 
-test('if CRON_SECRET is ever set, only Vercel Cron can call the job', async () => {
-  setup()
-  process.env.CRON_SECRET = 'replay-secret'
+test('only Vercel Cron can call the job, and with no CRON_SECRET set nobody can', async () => {
+  const db = setup()
+  await recordQuote(cleanQuote(form('roadside-rv-repair')), {})
+  db.tables.leads[0].created_at = new Date(Date.now() - 3_600_000).toISOString()
+  assert.equal((await callCron({})).status, 401, 'no secret sent')
+  assert.equal((await callCron({ authorization: 'Bearer wrong' })).status, 401)
+  process.env.CRON_SECRET = ''
   try {
-    assert.equal((await callCron()).status, 401)
-    assert.equal((await callCron({ authorization: 'Bearer replay-secret' })).status, 200)
+    const refused = await callCron()
+    assert.equal(refused.status, 503, 'unset: refused for everyone, and loudly')
+    assert.match((await refused.json()).error, /CRON_SECRET is not configured/)
+    assert.equal(globalThis.__cs.mail.length, 0, 'the job did not run')
   } finally {
-    delete process.env.CRON_SECRET
+    process.env.CRON_SECRET = 'replay-secret'
   }
+  assert.equal((await callCron()).status, 200)
 })
 
 test('Send again in the admin skips the hourly wait', async () => {

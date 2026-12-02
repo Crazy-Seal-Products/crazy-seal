@@ -10,6 +10,10 @@ const transport = {
     cs.mail.push(message)
     return { messageId: `<fake-${cs.mail.length}@test>` }
   },
+  async verify() {
+    if (globalThis.__cs.mailFails) throw Object.assign(new Error('fake: Gmail refused the sign-in'), { code: 'EAUTH' })
+    return true
+  },
   close() {},
 }
 export function createTransport() {

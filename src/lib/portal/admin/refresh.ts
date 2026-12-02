@@ -140,10 +140,32 @@ export function refreshFromShopify(): Promise<RefreshResult> {
   return running
 }
 
-/** Background refresh when this instance hasn't refreshed recently. */
+/**
+ * True when any instance finished a refresh in the last ten minutes: read
+ * from shopify_sync_state, so a page view on a fresh Vercel instance doesn't
+ * start another one. When the state can't be read it says no and the refresh
+ * goes ahead.
+ */
+async function refreshedRecently(): Promise<boolean> {
+  try {
+    const { data, error } = await createAdminClient().from('shopify_sync_state').select('updated_at').eq('resource', 'orders_refresh').maybeSingle()
+    if (error || !data?.updated_at) return false
+    return Date.now() - new Date(data.updated_at).getTime() < STALE_MS
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Background refresh when the copy hasn't been refreshed recently, by this
+ * instance or any other. Called after the response on admin and contractor
+ * portal page views; /api/cron/shopify-sync/ covers the hours nobody is
+ * signed in.
+ */
 export async function refreshIfStale(): Promise<void> {
   if (running) return
   if (lastRun && Date.now() - lastRun.at < STALE_MS && !lastRun.result.hasMore) return
+  if (!lastRun?.result.hasMore && (await refreshedRecently())) return
   await refreshFromShopify()
 }
 

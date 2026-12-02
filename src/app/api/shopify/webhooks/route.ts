@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { fetchAndUpsertCustomer, fetchAndUpsertOrder, markShopifyDeleted } from '@/lib/shopify/sync'
 import { gidFromRest } from '@/lib/shopify/commerce-map'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
 
@@ -19,6 +20,23 @@ function verifyHmac(rawBody: string, header: string | null) {
   return timingSafeEqual(a, b)
 }
 
+/**
+ * Notes that a genuine webhook arrived (shopify_sync_state, resource
+ * 'webhooks'), so the health check can say when Shopify has gone quiet. The
+ * webhooks were found not to be arriving at all, with nothing to show it.
+ * Never fails the webhook.
+ */
+async function noteWebhookReceived(topic: string) {
+  try {
+    const { error } = await createAdminClient()
+      .from('shopify_sync_state')
+      .upsert({ resource: 'webhooks', cursor: topic.slice(0, 80) || null, updated_at: new Date().toISOString() }, { onConflict: 'resource' })
+    if (error) console.error('[shopify/webhooks] could not note the delivery:', error.message)
+  } catch (err) {
+    console.error('[shopify/webhooks] could not note the delivery:', err)
+  }
+}
+
 export async function POST(request: NextRequest) {
   const raw = await request.text()
   const hmac = request.headers.get('x-shopify-hmac-sha256')
@@ -27,7 +45,14 @@ export async function POST(request: NextRequest) {
   }
 
   const topic = (request.headers.get('x-shopify-topic') || '').toLowerCase()
-  const payload = JSON.parse(raw || '{}') as { admin_graphql_api_id?: string; id?: number | string }
+  let payload: { admin_graphql_api_id?: string; id?: number | string }
+  try {
+    payload = JSON.parse(raw || '{}')
+  } catch {
+    // Signed by Shopify but not JSON: nothing to act on, and retrying won't change it.
+    return NextResponse.json({ ok: true, skipped: true })
+  }
+  await noteWebhookReceived(topic)
 
   try {
     if (topic.startsWith('customers/')) {
