@@ -63,7 +63,7 @@ test('the right email gets the certificate link, sent to the address on the regi
   const links = linksIn(mail()[0])
   assert.equal(links.length, 1, 'only the registration for that entry number')
   const url = new URL(links[0])
-  assert.equal(url.pathname, `/print/warranty-certificate/${RUTH}`)
+  assert.equal(url.pathname, `/print/warranty-certificate/${RUTH}/`)
   assert.ok(verifyCertificateToken(RUTH, url.searchParams.get('t')), 'the link is a valid signed certificate link')
 })
 
@@ -72,17 +72,31 @@ test('without an entry number, every certificate registered to that email is in 
   await ask({ email: 'ruth@example.com' })
   await runAfter()
   assert.equal(mail().length, 1)
-  assert.deepEqual(linksIn(mail()[0]).map((l) => new URL(l).pathname).sort(), [`/print/warranty-certificate/${RUTH}`, `/print/warranty-certificate/${RUTH_2}`].sort())
+  assert.deepEqual(linksIn(mail()[0]).map((l) => new URL(l).pathname).sort(), [`/print/warranty-certificate/${RUTH}/`, `/print/warranty-certificate/${RUTH_2}/`].sort())
 })
 
-test('a wrong email, a wrong number and an email with no registration all get the same answer and no email', async () => {
+test('a number that isn\'t this address\'s gets the address its own certificates, and never anyone else\'s', async () => {
+  world()
+  // Dana's number with Ruth's email, then a number nobody has: Ruth is emailed Ruth's two certificates.
+  for (const [i, entry] of [17880, 999999].entries()) {
+    assert.equal((await ask({ email: 'ruth@example.com', entry }, { ip: `198.51.100.${60 + i}` })).status, 200)
+  }
+  await runAfter()
+  assert.equal(mail().length, 2)
+  for (const m of mail()) {
+    assert.equal(m.to, 'ruth@example.com')
+    assert.deepEqual(linksIn(m).map((l) => new URL(l).pathname).sort(), [`/print/warranty-certificate/${RUTH}/`, `/print/warranty-certificate/${RUTH_2}/`].sort())
+    assert.ok(!m.html.includes(DANA), 'nothing of the certificate that number belongs to')
+  }
+})
+
+test('a wrong email and an email with no registration get the same answer as a match, and no email', async () => {
   world()
   const answers = []
   for (const body of [
     { email: 'eve@example.com', entry: 17879 }, // someone else's entry number
-    { email: 'ruth@example.com', entry: 17880 }, // Dana's number with Ruth's email
     { email: 'nobody@example.com' },
-    { email: 'ruth@example.com', entry: 999999 },
+    { email: 'nobody@example.com', entry: 999999 },
     { email: 'unknown@legacy.import', entry: 9 }, // the placeholder on imports with no email
   ]) {
     const res = await ask(body, { ip: `198.51.100.${answers.length + 1}` })

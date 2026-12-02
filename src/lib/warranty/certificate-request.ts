@@ -65,21 +65,28 @@ function linkEmail(to: string, rows: Row[]): EmailMessage {
 }
 
 /**
- * Emails the certificate link(s) for registrations made with `email` (and
- * `entryId`, the old Gravity Forms entry number, when given) to that address.
- * Returns how many registrations were in the email (0 when nothing matched or
- * the address has had its emails for today). Never throws.
+ * Emails the certificate link(s) for registrations made with `email` to that
+ * address. `entryId` (the old Gravity Forms entry number, from an old /pdf/
+ * link) narrows the email to that one certificate when it belongs to this
+ * address; when it doesn't (a mistyped link, or someone else's), the address
+ * still gets its own certificates and nothing about the number. Returns how
+ * many registrations were in the email (0 when the address has none, or has
+ * had its emails for today). Never throws.
  */
 export async function sendCertificateLinks({ email, entryId }: { email: string; entryId?: number | null }): Promise<number> {
   try {
     const address = email.trim().toLowerCase()
     if (!isSendableCustomerEmail(address)) return 0
 
-    let query = createAdminClient().from('warranty_registrations').select('id, name, email, order_number, created_at').eq('email', address)
-    if (entryId) query = query.eq('gf_entry_id', entryId)
-    const { data, error } = await query.order('created_at', { ascending: false }).limit(10)
-    if (error) throw new Error(error.message)
-    const rows = (data ?? []) as Row[]
+    const registrations = async (entry: number | null): Promise<Row[]> => {
+      let query = createAdminClient().from('warranty_registrations').select('id, name, email, order_number, created_at').eq('email', address)
+      if (entry) query = query.eq('gf_entry_id', entry)
+      const { data, error } = await query.order('created_at', { ascending: false }).limit(10)
+      if (error) throw new Error(error.message)
+      return (data ?? []) as Row[]
+    }
+    let rows = entryId ? await registrations(entryId) : []
+    if (!rows.length) rows = await registrations(null)
     if (!rows.length) return 0
 
     // Counted only for addresses that do have a registration, so the limit can't be used to

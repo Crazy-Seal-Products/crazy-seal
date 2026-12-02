@@ -42,8 +42,9 @@ export function verifyCertificateToken(registrationId: string, token: string | u
   return matches(secret()) || Boolean(previous && matches(previous))
 }
 
+/** The page's own address (the site's pages end in a slash, so the link opens without a redirect). */
 export function certificatePath(registrationId: string): string {
-  return `/print/warranty-certificate/${registrationId}?t=${certificateToken(registrationId)}`
+  return `/print/warranty-certificate/${registrationId}/?t=${certificateToken(registrationId)}`
 }
 
 export function certificateUrl(registrationId: string): string {

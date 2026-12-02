@@ -42,7 +42,7 @@ test('a registration is saved with its order check, and the customer, installer 
   const res = await post(register, '/api/warranty/register/', registration())
   assert.equal(res.status, 200)
   const body = await res.json()
-  assert.match(body.certificate_url, /\/print\/warranty-certificate\/[0-9a-f-]{36}\?t=[0-9a-f]{32}$/)
+  assert.match(body.certificate_url, /\/print\/warranty-certificate\/[0-9a-f-]{36}\/\?t=[0-9a-f]{32}$/)
   const row = db.tables.warranty_registrations[0]
   assert.equal(row.order_check, 'matched')
   assert.equal(row.order_shopify_id, 'gid://shopify/Order/1')
