@@ -21,6 +21,10 @@ const VALID_EVENT_TYPES = [
   'phone_clicked',
   'email_clicked',
   'quote_requested',
+  // Sent by the warranty registration form and the kit builder. They were missing from this
+  // list, so each was answered 400 and never recorded.
+  'warranty_registered',
+  'kit_built',
 ]
 
 const CONVERSION_EVENTS = ['email_captured', 'form_submitted']

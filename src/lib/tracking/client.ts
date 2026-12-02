@@ -352,6 +352,7 @@ export function getReferrer(): string {
   }
 }
 
+// Each address ends in a slash, as the site's routes do: without it every request is first answered with a redirect.
 const API_BASE = '/api/tracking'
 
 export async function trackSession(data: {
@@ -368,7 +369,7 @@ export async function trackSession(data: {
   device: DeviceInfo
 }): Promise<{ success: boolean; error?: string }> {
   try {
-    const response = await fetch(`${API_BASE}/session`, {
+    const response = await fetch(`${API_BASE}/session/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -386,7 +387,7 @@ export async function trackSession(data: {
 
 export async function trackPageView(data: PageViewData): Promise<{ success: boolean; error?: string }> {
   try {
-    const response = await fetch(`${API_BASE}/pageview`, {
+    const response = await fetch(`${API_BASE}/pageview/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -404,7 +405,7 @@ export async function trackPageView(data: PageViewData): Promise<{ success: bool
 
 export async function trackEvent(data: TrackingEventData): Promise<{ success: boolean; error?: string }> {
   try {
-    const response = await fetch(`${API_BASE}/event`, {
+    const response = await fetch(`${API_BASE}/event/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)
@@ -425,7 +426,7 @@ export async function identifyVisitor(data: IdentifyData): Promise<{
   error?: string
 }> {
   try {
-    const response = await fetch(`${API_BASE}/identify`, {
+    const response = await fetch(`${API_BASE}/identify/`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data)

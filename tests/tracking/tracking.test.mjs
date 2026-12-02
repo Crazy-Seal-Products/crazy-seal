@@ -138,3 +138,28 @@ test('certificate links: the previous secret keeps old links working during a ro
     else process.env.PDF_SECRET_PREVIOUS = before.previous
   }
 })
+
+test('every event the site\'s own pages send is one the event route records', async () => {
+  // The names come from the source, so adding a trackEvent('new_name') without allowing it here
+  // fails this test instead of being answered 400 in production and never recorded.
+  const { readdirSync, readFileSync, statSync } = await import('node:fs')
+  const path = await import('node:path')
+  const src = path.resolve(import.meta.dirname, '../../src')
+  const files = (dir) => readdirSync(dir).flatMap((name) => {
+    const full = path.join(dir, name)
+    return statSync(full).isDirectory() ? files(full) : /\.tsx?$/.test(name) ? [full] : []
+  })
+  const sent = new Set()
+  for (const file of files(src)) {
+    if (file.includes(`${path.sep}app${path.sep}api${path.sep}`)) continue
+    for (const [, name] of readFileSync(file, 'utf8').matchAll(/\btrackEvent\(\s*'([a-z_]+)'/g)) sent.add(name)
+    for (const [, name] of readFileSync(file, 'utf8').matchAll(/eventType:\s*'([a-z_]+)'/g)) sent.add(name)
+  }
+  assert.ok(sent.has('form_submitted') && sent.has('warranty_registered') && sent.has('kit_built'), `found: ${[...sent].join(', ')}`)
+  const db = world()
+  for (const eventType of sent) {
+    const res = await post(event, '/api/tracking/event/', { visitorId: V, sessionId: S, eventType, eventData: { order_number: '9001' }, pagePath: '/warranty/' })
+    assert.equal(res.status, 200, eventType)
+  }
+  assert.deepEqual(db.tables.journey_events.map((e) => e.event_type).sort(), [...sent].sort())
+})
