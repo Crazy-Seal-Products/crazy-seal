@@ -302,7 +302,9 @@ export async function getContractorList() {
       ambiguous: plan.ambiguous.map((a) => ({
         customer: customerById.get(a.customerId)!,
         contractors: a.contractorIds.map((id) => contractorById.get(id)).filter((d): d is ContractorListRow => Boolean(d)),
+        how: a.how,
       })),
+      held: plan.held.length,
     },
     recentDays: RECENT_DAYS,
   }

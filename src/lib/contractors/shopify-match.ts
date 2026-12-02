@@ -4,22 +4,36 @@
  * Shopify dealer roster into contractors, and by the admin's Contractors page.
  * Plain module with no imports, so the sync script can load it too.
  *
- * A customer already linked to a contractor stays with them. Otherwise, from
- * the strongest match down: the same email (theirs, or their Pro Hub
- * account's), the same 10-digit phone, the same company in a state the
- * contractor covers, and for Shopify dealers only, the same name in a state
- * the contractor covers. A customer with no state on file passes the state
- * checks. The first kind that finds anyone decides: one contractor gets the
- * link; two or more are narrowed to those in the customer's state, then those
- * with the customer's name. Several left with the same email are the same
- * person listed in more than one state, so the first listed gets it; several
- * left any other way are left for an admin. A contractor never gets a customer
- * an admin unlinked from them.
+ * A customer already linked to a contractor stays with them. Otherwise the
+ * sync looks for a match, from the strongest kind down: the same email
+ * (theirs, or their Pro Hub account's), the same 10-digit phone, the same
+ * company in a state the contractor covers, and for Shopify dealers only, the
+ * same name in a state the contractor covers. A customer with no state on
+ * file passes the state checks. The first kind that finds anyone decides.
+ *
+ * Only a verified email links by itself. A link shows that customer's orders
+ * in the contractor's portal and counts them toward the contractor's
+ * order-count discount, so it has to rest on something only the right person
+ * controls. An email does: the contractor's is set by Crazy Seal staff, a Pro
+ * Hub account's is proven by its sign-in link, and Shopify says whether the
+ * customer's is verified. A phone or a company name doesn't: a contractor can
+ * set their own phone from "Your page", and the company on a Shopify record
+ * is whatever the buyer typed at checkout, so either could be made to match a
+ * stranger's. Those matches, name matches, and an email Shopify hasn't
+ * verified go to the list an admin links by hand (`ambiguous`), with the
+ * candidates and the kind of match.
+ *
+ * Two or more contractors with the same verified email are the same person
+ * listed in more than one state: they are narrowed to those in the customer's
+ * state, then those with the customer's name, and the first listed gets it.
+ * A contractor never gets a customer an admin unlinked from them.
  *
  * Shopify dealers (customers tagged Dealer, Pro or Professional, or with an
- * order tagged Dealer) who match no contractor become new contractors, one per
- * person: those who share an email, phone, company or name and state become
- * one contractor with all of them linked.
+ * order tagged Dealer) who match no contractor become new contractors. Those
+ * who share a verified email become one contractor with all of them linked.
+ * One who only shares a phone, company, or name and state with another new
+ * dealer is held back (`held`): once the sync has added the first, the next
+ * sync lists the held one against it for an admin to link by hand.
  */
 
 export interface MatchContractor {
@@ -46,6 +60,8 @@ export interface MatchCustomer {
   company: string | null
   /** Their default address's 2-letter state. */
   province: string | null
+  /** Whether Shopify has verified their email. Anything but true counts as unverified. */
+  verified_email?: boolean | null
 }
 
 export interface MatchAccount {
@@ -60,8 +76,18 @@ export interface ShopifyPlan {
   links: { contractorId: string; customerId: string; how: MatchHow }[]
   /** Shopify dealers who match no contractor, grouped by person: each group becomes a new contractor. */
   adds: string[][]
-  /** Customers who match several contractors equally well: an admin links them by hand. */
+  /**
+   * Customers an admin links by hand: matched by phone, company or name, by
+   * an email Shopify hasn't verified, or matching several contractors equally
+   * well. `how` is the kind of match that found the candidates.
+   */
   ambiguous: { customerId: string; contractorIds: string[]; how: MatchHow }[]
+  /**
+   * Shopify dealers who match no contractor and share only a phone, company
+   * or name with a dealer this sync is adding: not added, so the next sync
+   * lists them against that new contractor for an admin.
+   */
+  held: string[][]
 }
 
 /** An order the sales team tagged "Dealer". */
@@ -138,7 +164,7 @@ export function planShopifySync({
     if (p) phoneUse.set(p, (phoneUse.get(p) ?? 0) + 1)
   }
 
-  const plan: ShopifyPlan = { links: [], adds: [], ambiguous: [] }
+  const plan: ShopifyPlan = { links: [], adds: [], ambiguous: [], held: [] }
   const unmatched: MatchCustomer[] = []
   for (const c of customers) {
     if (linked.has(c.shopify_id)) continue
@@ -148,52 +174,77 @@ export function planShopifySync({
     const phone = phoneKey(c.phone)
     const name = nameKey(c.first_name, c.last_name)
 
-    const tiers: [MatchHow, MatchContractor[]][] = [
-      ['email', allowed([...new Set([low(c.email), ...(accountEmails.get(c.shopify_id) ?? [])])].flatMap((e) => (e ? byEmail.get(e) ?? [] : [])))],
-      ['phone', phone && (phoneUse.get(phone) ?? 0) <= SHARED_PHONE ? allowed(byPhone.get(phone)) : []],
-      ['company', allowed(byCompany.get(companyKey(c.company) ?? '')).filter(covers)],
-      ['name', roster.has(c.shopify_id) && name ? allowed(byName.get(name)).filter(covers) : []],
+    // Emails that are proven to be this customer's: their own when Shopify has verified it, and
+    // the email of a Pro Hub account tied to this customer (proven by the account's sign-in link).
+    const provenEmails = [...new Set([c.verified_email === true ? low(c.email) : '', ...(accountEmails.get(c.shopify_id) ?? [])])].filter(Boolean)
+    const byProvenEmail = allowed(provenEmails.flatMap((e) => byEmail.get(e) ?? []))
+    // An email Shopify hasn't verified still points staff at a candidate; it just can't link by itself.
+    const byUnprovenEmail = c.verified_email === true || !low(c.email) ? [] : allowed(byEmail.get(low(c.email)))
+
+    const tiers: [MatchHow, MatchContractor[], boolean][] = [
+      ['email', byProvenEmail, true],
+      ['email', byUnprovenEmail, false],
+      ['phone', phone && (phoneUse.get(phone) ?? 0) <= SHARED_PHONE ? allowed(byPhone.get(phone)) : [], false],
+      ['company', allowed(byCompany.get(companyKey(c.company) ?? '')).filter(covers), false],
+      ['name', roster.has(c.shopify_id) && name ? allowed(byName.get(name)).filter(covers) : [], false],
     ]
 
     let decided = false
-    for (const [how, found] of tiers) {
+    for (const [how, found, proven] of tiers) {
       const unique = [...new Map(found.map((d) => [d.id, d])).values()]
       if (!unique.length) continue
       decided = true
       let pick = unique
       if (pick.length > 1 && state && pick.some(covers)) pick = pick.filter(covers)
       if (pick.length > 1 && name && pick.some((d) => byName.get(name)?.includes(d))) pick = pick.filter((d) => byName.get(name)?.includes(d))
-      if (pick.length === 1 || how === 'email') plan.links.push({ contractorId: pick[0].id, customerId: c.shopify_id, how })
+      // Only a proven email links without a person looking at it.
+      if (proven) plan.links.push({ contractorId: pick[0].id, customerId: c.shopify_id, how })
       else plan.ambiguous.push({ customerId: c.shopify_id, contractorIds: pick.map((d) => d.id), how })
       break
     }
     if (!decided && roster.has(c.shopify_id)) unmatched.push(c)
   }
-  plan.adds = groupByPerson(unmatched)
+  const { adds, held } = groupNewDealers(unmatched, (p) => (phoneUse.get(p) ?? 0) <= SHARED_PHONE)
+  plan.adds = adds
+  plan.held = held
   return plan
 }
 
-/** Unmatched Shopify dealers who share an email, phone, company, or name and state, as one group each. */
-function groupByPerson(customers: MatchCustomer[]): string[][] {
-  const parent = customers.map((_, i) => i)
-  const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])))
-  const owner = new Map<string, number>()
-  customers.forEach((c, i) => {
-    const name = nameKey(c.first_name, c.last_name)
-    const keys = [
-      low(c.email) && `e:${low(c.email)}`,
-      phoneKey(c.phone) && `p:${phoneKey(c.phone)}`,
-      companyKey(c.company) && `c:${companyKey(c.company)}`,
-      name && c.province && `n:${name}:${c.province.toUpperCase()}`,
-    ]
-    for (const k of keys) {
-      if (!k) continue
-      const j = owner.get(k)
-      if (j === undefined) owner.set(k, i)
-      else parent[root(i)] = root(j)
+/**
+ * Unmatched Shopify dealers as the contractors to add. Records with the same
+ * verified email are one person: one group, one new contractor. A group that
+ * only shares a phone, company, or name and state with a group already being
+ * added is held instead of merged into it or added as a duplicate.
+ */
+function groupNewDealers(customers: MatchCustomer[], phoneIsPersonal: (phone: string) => boolean): { adds: string[][]; held: string[][] } {
+  const groups = new Map<string, MatchCustomer[]>()
+  for (const c of customers) {
+    const key = c.verified_email === true && low(c.email) ? `e:${low(c.email)}` : `id:${c.shopify_id}`
+    groups.set(key, [...(groups.get(key) ?? []), c])
+  }
+  const softKeys = (group: MatchCustomer[]) =>
+    group.flatMap((c) => {
+      const name = nameKey(c.first_name, c.last_name)
+      const phone = phoneKey(c.phone)
+      return [
+        // An unverified email is a soft key too: it suggests the same person without proving it.
+        c.verified_email !== true && low(c.email) ? `e:${low(c.email)}` : null,
+        phone && phoneIsPersonal(phone) ? `p:${phone}` : null,
+        companyKey(c.company) ? `c:${companyKey(c.company)}` : null,
+        name && c.province ? `n:${name}:${c.province.toUpperCase()}` : null,
+      ].filter((k): k is string => Boolean(k))
+    })
+  const adds: string[][] = []
+  const held: string[][] = []
+  const taken = new Set<string>()
+  for (const [key, group] of groups) {
+    // A verified-email group also claims its email, so an unverified record with that email is held.
+    const keys = [...softKeys(group), ...(key.startsWith('e:') ? [key] : [])]
+    if (keys.some((k) => taken.has(k))) held.push(group.map((c) => c.shopify_id))
+    else {
+      adds.push(group.map((c) => c.shopify_id))
+      for (const k of keys) taken.add(k)
     }
-  })
-  const groups = new Map<number, string[]>()
-  customers.forEach((c, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), c.shopify_id]))
-  return [...groups.values()]
+  }
+  return { adds, held }
 }

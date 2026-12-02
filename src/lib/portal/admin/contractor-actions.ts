@@ -247,7 +247,11 @@ export async function syncContractorsFromShopify(): Promise<ActionResult> {
   try {
     const report = await syncShopifyContractors(createAdminClient())
     revalidatePath('/portal/admin/dealers/contractors', 'layout')
-    const parts = [report.added.length && `added ${plural(report.added.length, 'contractor')} (hidden)`, report.linked.length && `linked ${plural(report.linked.length, 'customer')}`]
+    const parts = [
+      report.added.length && `added ${plural(report.added.length, 'contractor')} (hidden)`,
+      report.linked.length && `linked ${plural(report.linked.length, 'customer')} by verified email`,
+      report.ambiguous.length && `left ${plural(report.ambiguous.length, 'customer')} for you to link by hand`,
+    ]
     return { ok: true, message: parts.filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'Nothing new' }
   } catch (e) {
     console.error('[contractors] Shopify sync failed', e)

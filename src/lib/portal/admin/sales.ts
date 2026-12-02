@@ -557,6 +557,8 @@ export interface CustomerLite {
   first_name: string | null
   last_name: string | null
   email: string | null
+  /** Whether Shopify has verified the email (the contractor sync only links on a verified one). */
+  verified_email: boolean | null
   phone: string | null
   number_of_orders: number
   amount_spent: number | null
@@ -579,7 +581,7 @@ export function allCustomers(): Promise<CustomerLite[]> {
       supabase
         .from('shopify_customers')
         .select(
-          'shopify_id, legacy_resource_id, display_name, first_name, last_name, email, phone, number_of_orders, amount_spent, is_dealer, is_commercial, tags, email_marketing_state, province:default_address->>provinceCode, city:default_address->>city, company:default_address->>company, last_order_at:payload->lastOrder->>createdAt, shopify_created_at, shopify_updated_at',
+          'shopify_id, legacy_resource_id, display_name, first_name, last_name, email, verified_email, phone, number_of_orders, amount_spent, is_dealer, is_commercial, tags, email_marketing_state, province:default_address->>provinceCode, city:default_address->>city, company:default_address->>company, last_order_at:payload->lastOrder->>createdAt, shopify_created_at, shopify_updated_at',
         )
         .is('deleted_at', null)
         .order('id')

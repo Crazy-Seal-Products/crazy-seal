@@ -46,6 +46,10 @@ if (report.added.length) {
     console.log(`  ${a.name}  /contractor/${a.slug}${a.customers.length > 1 ? `  (${a.customers.length} Shopify records: ${a.customers.join(', ')})` : ''}`)
 }
 if (report.ambiguous.length) {
-  console.log(`\nMatches more than one contractor; link by hand on the contractor's page (${report.ambiguous.length}):`)
-  for (const a of report.ambiguous) console.log(`  ${a.customer}  →  ${a.contractors.join(', ')}`)
+  console.log(`\nNot linked: only a verified email links by itself. Link by hand on the contractor's page (${report.ambiguous.length}):`)
+  for (const a of report.ambiguous) console.log(`  ${a.customer}  →  ${a.contractors.join(', ')}  (same ${a.how})`)
+}
+if (report.held.length) {
+  console.log(`\nDealers not added: they share a phone, company or name with a dealer added above. The next sync lists them to link by hand (${report.held.length}):`)
+  for (const h of report.held) console.log(`  ${h.customers.join(', ')}`)
 }
