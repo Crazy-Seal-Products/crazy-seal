@@ -307,3 +307,61 @@ test('the hourly cap on recovery links holds for requests at once (R15)', async 
   assert.equal(db.tables.staff_password_setups.length, 3, 'three an hour, however many arrive together')
   assert.equal(mail().length, 3)
 })
+
+test('staff recovery: a token issued before the new password stops working at once (final check, R10)', async () => {
+  const { createHash } = await import('node:crypto')
+  const { completePasswordSetup } = await import('@/lib/portal/admin/password-setup')
+  const { getPortalAdmin } = await import('@/lib/portal/admin/auth')
+  const TOKEN = 'r'.repeat(40)
+  const db = world({
+    staff: [{ id: 's1', name: 'Sam', email: 'sam@crazyseal.com', auth_user_id: 'auth-1', role: 'admin', is_active: true, sessions_valid_from: null }],
+    staff_password_setups: [{ id: 'l1', auth_user_id: 'auth-1', email: 'sam@crazyseal.com', token_hash: createHash('sha256').update(TOKEN).digest('hex'), expires_at: new Date(Date.now() + 3_600_000).toISOString(), used_at: null }],
+  })
+  db.auth = { admin: { updateUserById: async () => ({ data: {}, error: null }), generateLink: async () => ({ data: null, error: { message: 'fake: no auth server' } }) } }
+  // Someone holds a token for the login, issued an hour ago (before the recovery).
+  globalThis.__cs.staffUserId = 'auth-1'
+  globalThis.__cs.staffTokenIssuedAt = Date.now() - 3_600_000
+  assert.ok(await getPortalAdmin(), 'it works before')
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    assert.equal((await completePasswordSetup(TOKEN, 'a-new-long-password-1', 'a-new-long-password-1')).ok, true)
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(await getPortalAdmin(), null, 'the old token is refused, even though Supabase would still accept it until it expires')
+  globalThis.__cs.staffTokenIssuedAt = Date.now() + 1000
+  assert.ok(await getPortalAdmin(), 'a sign-in with the new password works')
+  delete globalThis.__cs.staffTokenIssuedAt
+})
+
+test('a Pro reset link: used and the password written in one step, and refused once the password changed after it was sent (final check, R10)', async () => {
+  const { POST: reset } = await import('@/app/api/pro/auth/reset/route')
+  const { createMagicLink, setPasswordHash, getProUserFromToken } = await import('@/lib/pro/auth')
+  const { verifyPassword } = await import('@/lib/pro/password')
+  const db = world({ pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', password_hash: await hashPassword('old-password-123'), credential_version: 0, last_magic_link_at: null }], pro_sessions: [], pro_magic_links: [], rate_limits: [] })
+  const sendReset = (token, password) => post(reset, '/api/pro/auth/reset/', { token, password, confirm: password })
+
+  // The link was sent; then the owner changed the password (version 1), and the old link wasn't voided.
+  const { token: stale } = await createMagicLink('mike@mikesroofing.com', { createIfMissing: false })
+  await setPasswordHash('pro-1', await hashPassword('changed-password-789'))
+  const refused = await sendReset(stale, 'reset-password-000')
+  assert.equal(refused.status, 400)
+  assert.equal((await refused.json()).error, 'That link expired or was already used. Request a new one.', 'main\'s message')
+  assert.ok(await verifyPassword('changed-password-789', db.tables.pro_users[0].password_hash), 'the newer password stands')
+
+  // A link sent after the change works, and the link is used up by the same step that writes the password.
+  db.tables.pro_users[0].last_magic_link_at = null
+  const { token: fresh } = await createMagicLink('mike@mikesroofing.com', { createIfMissing: false })
+  let wrote = 0
+  db.hooks.before.push(({ table, op }) => {
+    if (table === 'pro_users' && op === 'update') wrote++
+  })
+  const ok = await sendReset(fresh, 'reset-password-000')
+  assert.equal(ok.status, 200)
+  assert.ok(await verifyPassword('reset-password-000', db.tables.pro_users[0].password_hash))
+  assert.equal(wrote, 0, 'no separate write: the link and the password went in one step (pro_reset_password)')
+  const session = (ok.headers.get('set-cookie') || '').match(/cs_pro_session=([0-9a-f]{64})/)[1]
+  assert.equal((await getProUserFromToken(session))?.id, 'pro-1')
+  assert.equal((await sendReset(fresh, 'another-password-1')).status, 400, 'used once only')
+})

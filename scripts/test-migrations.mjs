@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -374,6 +374,27 @@ ok(pro.v === 0 && v1 === 1 && fenced.v === 1 && fenced.h === 'new-hash-xxxxxxxxx
 let noAccount = 'ok'
 try { await one(`select pro_set_password(gen_random_uuid(), 'new-hash-xxxxxxxxxxxxxxxxxxxx') v`) } catch (e) { noAccount = e.message }
 ok(/no such account/.test(noAccount), 'and refuses an account that does not exist')
+// A reset link and a password change at the same time (final check, R10): the reset, sent before
+// the change, waits for it and then writes nothing.
+await db.query(`delete from pro_sessions; delete from pro_magic_links`)
+await db.query(`insert into pro_magic_links (email, token_hash, expires_at, credential_version) values ('fence@example.com', 'reset-before', now() + interval '1 hour', $1)`, [v1])
+const p1 = conn('cs_migrations_upgrade'), p2 = conn('cs_migrations_upgrade')
+await p1.connect(); await p2.connect()
+await p1.query('begin')
+await p1.query(`select pro_set_password($1, 'changed-hash-xxxxxxxxxxxxxxxxx')`, [pro.id])
+const resetting = p2.query(`select pro_reset_password('reset-before', 'reset-hash-xxxxxxxxxxxxxxxxxxx') r`)
+await new Promise((r) => setTimeout(r, 200))
+await p1.query('commit')
+const resetResult = (await resetting).rows[0].r
+const afterReset = await one(`select password_hash h, credential_version v from pro_users where id = $1`, [pro.id])
+ok(resetResult === null && afterReset.h === 'changed-hash-xxxxxxxxxxxxxxxxx', 'a reset link sent before a password change, used while it happens, writes nothing: the change stands', JSON.stringify(afterReset))
+await db.query(`insert into pro_magic_links (email, token_hash, expires_at, credential_version) values ('fence@example.com', 'reset-after', now() + interval '1 hour', $1), ('fence@example.com', 'other-link', now() + interval '1 hour', $1)`, [afterReset.v])
+await db.query(`insert into pro_sessions (pro_user_id, token_hash, expires_at, credential_version) values ($1, 'c', now() + interval '1 day', $2)`, [pro.id, afterReset.v])
+const resetGood = (await p2.query(`select pro_reset_password('reset-after', 'reset-hash-xxxxxxxxxxxxxxxxxxx') r`)).rows[0].r
+const afterReset2 = await one(`select u.password_hash h, u.credential_version v, (select count(*)::int from pro_sessions s where s.pro_user_id = u.id) s, (select count(*)::int from pro_magic_links l where l.email = u.email and l.used_at is null) links from pro_users u where id = $1`, [pro.id])
+ok(resetGood?.version === afterReset.v + 1 && afterReset2.h === 'reset-hash-xxxxxxxxxxxxxxxxxxx' && afterReset2.s === 0 && afterReset2.links === 0, 'a current link writes the password, bumps the version, ends sessions and voids the other links, in one step', JSON.stringify(afterReset2))
+ok((await p2.query(`select pro_reset_password('reset-after', 'again-hash-xxxxxxxxxxxxxxxxxxx') r`)).rows[0].r === null, 'and works once')
+await p1.end(); await p2.end()
 // Pricing changes with their log line (048), from two sessions at once.
 await db.query(`delete from pricing_log`)
 const ct = (await one(`insert into contractors (slug, segment, company, payment_terms) values ('audit-test', 'rv', 'Audit Test', 'card') returning id`)).id

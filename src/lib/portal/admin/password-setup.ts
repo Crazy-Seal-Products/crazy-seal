@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { sendStaffPasswordLink } from '@/lib/email/gmail'
 import { overLimit } from '@/lib/security/rate-limit'
 import { logAccess } from './access-log'
+import { forget } from './cache'
 
 /**
  * Set-your-own-password links (table staff_password_setups). Two things make
@@ -199,6 +200,14 @@ export async function completePasswordSetup(
     await release()
     return { ok: false, error: error.message || 'Could not save that password. Try another.' }
   }
+
+  // Access tokens issued before now stop working for the admin at once (they would otherwise last
+  // until they expire): the staff row's sessions_valid_from (047), to the second as tokens are.
+  // Before 047 the column isn't there, and the sign-out below is what remains.
+  const validFrom = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString()
+  const { error: fenceError } = await db.from('staff').update({ sessions_valid_from: validFrom }).eq('auth_user_id', claimed.auth_user_id)
+  if (fenceError && !['PGRST204', '42703'].includes(fenceError.code ?? '')) console.error('[password-setup] could not cut off earlier tokens:', fenceError.message)
+  forget(`staff:${claimed.auth_user_id}`)
 
   // Anyone still signed in with the old password is signed out.
   let signedOut = true

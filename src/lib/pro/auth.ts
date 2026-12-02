@@ -119,11 +119,12 @@ export async function createMagicLink(
   const token = newSecretToken()
   const expires = new Date(Date.now() + MAGIC_LINK_MINUTES * 60 * 1000).toISOString()
 
-  const { error } = await supabase.from('pro_magic_links').insert({
-    email: normalized,
-    token_hash: hashToken(token),
-    expires_at: expires,
-  })
+  // The account's credential version when the link is sent (047): a reset with it is refused once
+  // the password has changed since.
+  const row: Record<string, unknown> = { email: normalized, token_hash: hashToken(token), expires_at: expires }
+  const version = (user as { credential_version?: number | null }).credential_version
+  let { error } = await supabase.from('pro_magic_links').insert(typeof version === 'number' ? { ...row, credential_version: version } : row)
+  if (error && typeof version === 'number' && notThereYet(error)) ({ error } = await supabase.from('pro_magic_links').insert(row))
   if (error) throw error
 
   await supabase
@@ -240,6 +241,32 @@ export async function endAllSessions(proUserId: string): Promise<void> {
  * perhaps read by whoever prompted the change) must not still open the
  * account afterwards.
  */
+/**
+ * A password set from an emailed link (a reset, or the link sign-up sends): in
+ * one step (pro_reset_password, 047) the link is used, and only while the
+ * password hasn't changed since the link was sent, the new password saved,
+ * every earlier session ended and the account's other links voided. Returns
+ * the account and its new credential version, or null for a link that doesn't
+ * work. Before 047: the link, then the password, then the other links, as before.
+ */
+export async function resetPasswordWithLink(token: string, passwordHash: string): Promise<{ user: ProUser; version: number | null } | null> {
+  if (!token) return null
+  const supabase = createAdminClient()
+  const { data, error } = await supabase.rpc('pro_reset_password', { p_token_hash: hashToken(token), p_hash: passwordHash })
+  if (!error) {
+    const done = data as { user_id: string; email: string; version: number } | null
+    if (!done) return null
+    const { data: user } = await supabase.from('pro_users').select('*').eq('id', done.user_id).maybeSingle()
+    return user ? { user: user as ProUser, version: Number(done.version) } : null
+  }
+  if (!notThereYet(error)) throw error
+  const user = await consumeMagicLink(token)
+  if (!user) return null
+  const version = await setPasswordHash(user.id, passwordHash)
+  await voidMagicLinks(user.email)
+  return { user, version }
+}
+
 export async function voidMagicLinks(email: string): Promise<void> {
   const { error } = await createAdminClient()
     .from('pro_magic_links')

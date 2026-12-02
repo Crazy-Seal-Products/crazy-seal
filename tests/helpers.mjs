@@ -93,6 +93,23 @@ export function fakeFunctions() {
       sessions.push(...keep)
       return user.credential_version
     },
+    // 047_credential_fencing.sql: a reset link used and the password written in one step, only
+    // while the account's version is still the link's.
+    pro_reset_password: ({ p_token_hash, p_hash }, db) => {
+      const now = new Date().toISOString()
+      const link = db.rows('pro_magic_links').find((l) => l.token_hash === p_token_hash && !l.used_at && l.expires_at > now)
+      if (!link) return null
+      link.used_at = now
+      const user = db.rows('pro_users').find((u) => u.email === link.email)
+      if (!user || (link.credential_version != null && link.credential_version !== (user.credential_version ?? 0))) return null
+      Object.assign(user, { password_hash: p_hash, credential_version: (user.credential_version ?? 0) + 1, last_login_at: now })
+      const sessions = db.rows('pro_sessions')
+      const keep = sessions.filter((r) => r.pro_user_id !== user.id)
+      sessions.length = 0
+      sessions.push(...keep)
+      for (const l of db.rows('pro_magic_links')) if (l.email === link.email && !l.used_at) l.used_at = now
+      return { user_id: user.id, email: link.email, version: user.credential_version }
+    },
     // 048_audited_changes.sql: only the patched columns, only while the row still has `expected`,
     // and the change-log line in the same step (a log line the table refuses undoes the change).
     pricing_change: ({ p_table, p_id, p_patch, p_expected = {}, p_log }, db) => {

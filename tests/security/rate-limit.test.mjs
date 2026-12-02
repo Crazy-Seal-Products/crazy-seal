@@ -90,3 +90,12 @@ test('twenty guesses sent at once: no more than five reach the password check (r
   assert.equal((await guess('the-right-password', '198.51.100.7')).status, 200)
   assert.equal(db.tables.pro_sessions.length, 1)
 })
+
+test('guesses already over their own limit don\'t use up the account\'s quota: the owner can still sign in from elsewhere (final check, R10)', async () => {
+  const db = setup({ tables: { pro_users: [{ id: 'pro-1', email: 'mike@mikesroofing.com', password_hash: await hashPassword('the-right-password') }], pro_sessions: [] } })
+  const guess = (password, ip) => post(login, '/api/pro/auth/login/', { email: 'mike@mikesroofing.com', password }, { ip })
+  // Sixty guesses from one address: five are checked, the rest refused there.
+  for (let i = 0; i < 60; i++) await guess(`wrong-${i}`, '203.0.113.9')
+  assert.equal((await guess('the-right-password', '198.51.100.7')).status, 200, 'the account-wide limit (50 an hour) was not reached by refused guesses')
+  assert.equal(db.tables.pro_sessions.length, 1)
+})

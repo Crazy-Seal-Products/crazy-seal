@@ -60,17 +60,21 @@ export async function signInWaitSeconds(realm: SignInRealm, email: string, ip: s
  */
 export async function beginSignInAttempt(realm: SignInRealm, email: string, ip: string | null): Promise<number> {
   const s = subjects(realm, email, ip)
-  const [short, long, ipAll, accountAll] = await Promise.all([
+  // This caller's own limits first (this account from this IP, and this IP overall).
+  const [short, long, ipAll] = await Promise.all([
     hit(s.name('acct-ip-5m'), s.accountIp, ACCOUNT_IP_SHORT.windowSeconds),
     hit(s.name('acct-ip-1h'), s.accountIp, ACCOUNT_IP_LONG.windowSeconds),
     hit(s.name('ip'), s.ip, IP_ALL.windowSeconds),
-    hit(s.name('acct'), s.account, ACCOUNT_ALL.windowSeconds),
   ])
   let wait = 0
   if (short > ACCOUNT_IP_SHORT.max) wait = Math.max(wait, secondsLeftInWindow(ACCOUNT_IP_SHORT.windowSeconds))
   if (long > ACCOUNT_IP_LONG.max) wait = Math.max(wait, secondsLeftInWindow(ACCOUNT_IP_LONG.windowSeconds))
   if (ipAll > IP_ALL.max) wait = Math.max(wait, secondsLeftInWindow(IP_ALL.windowSeconds))
-  if (accountAll > ACCOUNT_ALL.max) wait = Math.max(wait, secondsLeftInWindow(ACCOUNT_ALL.windowSeconds))
+  // A try already refused by them doesn't count against the account across all IPs, so guessing
+  // from one place can't lock the owner out everywhere else.
+  if (wait > 0) return wait
+  const accountAll = await hit(s.name('acct'), s.account, ACCOUNT_ALL.windowSeconds)
+  if (accountAll > ACCOUNT_ALL.max) wait = secondsLeftInWindow(ACCOUNT_ALL.windowSeconds)
   return wait
 }
 
