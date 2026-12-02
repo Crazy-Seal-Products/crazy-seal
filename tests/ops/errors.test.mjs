@@ -4,7 +4,7 @@
 // message, stack or the page's address (Blocker 7; final check, R13).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { setup, post, json } from '../helpers.mjs'
+import { setup, json } from '../helpers.mjs'
 
 const { reportError, errorKind, fingerprint, sentryEndpoint, resetErrorReporting, recentErrors } = await import('@/lib/ops/errors')
 const { onRequestError } = await import('@/instrumentation')
