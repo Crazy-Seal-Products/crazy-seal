@@ -1,6 +1,6 @@
 'use client'
 
-import React, { Suspense, useCallback, useEffect, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Lightbulb, Loader2, MessageSquarePlus, MessagesSquare, Send, Trash2, LifeBuoy } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -283,27 +283,41 @@ function TicketView({ id, readOnly, onChange, onOpenChat }: { id: string; readOn
   const [reply, setReply] = useState('')
   const [busy, setBusy] = useState(false)
 
+  // The request on screen now. Refreshed after each render, before the effects below run.
+  const openId = useRef(id)
+  useLayoutEffect(() => {
+    openId.current = id
+  })
+
   const load = useCallback(
     () =>
-      fetch(`/api/pro/support/tickets/${id}/`).then(async (res) => {
-        const json = await res.json()
-        if (!res.ok) setError(json.error || 'Could not load this request')
-        else {
-          setData(json)
-          onChange()
-        }
-      }),
+      fetch(`/api/pro/support/tickets/${id}/`)
+        .then(async (res) => {
+          const json = await res.json()
+          // The person has opened another request since this one was asked for: a slow answer
+          // must not replace what is on screen now (a reply typed under it would go to the other).
+          if (openId.current !== id) return
+          if (!res.ok) setError(json.error || 'Could not load this request')
+          else {
+            setData(json)
+            onChange()
+          }
+        })
+        .catch(() => {
+          if (openId.current === id) setError('Could not load this request')
+        }),
     // onChange only refreshes the unread dots; it's stable from the parent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [id],
   )
 
-  // Opening another request clears the one shown until it loads.
+  // Opening another request clears the one shown, and a reply started under it, until it loads.
   const [shownId, setShownId] = useState(id)
   if (shownId !== id) {
     setShownId(id)
     setData(null)
     setError(null)
+    setReply('')
   }
 
   useEffect(() => {
