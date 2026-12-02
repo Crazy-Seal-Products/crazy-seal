@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { leadAutoReplyEmail, leadNotificationEmail } from '@/lib/email/gmail'
-import { emailAddress, honeypotFilled, jsonBody, optionalText, text, uploadUrls, uuidOrNull } from '@/lib/forms/input'
+import { emailAddress, honeypotFilled, jsonBody, text, uploadUrls, uuidOrNull } from '@/lib/forms/input'
 import { flush, queue, type OutboxJob } from '@/lib/outbox'
 import { clientIp, ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'

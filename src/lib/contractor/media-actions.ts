@@ -19,6 +19,7 @@ import {
   type MediaItem,
   type MediaStage,
 } from './media-shared'
+import { deleteUploadedObject } from '@/lib/storage/uploads'
 import { getProjectRow } from './projects'
 import type { ProjectRow } from './types'
 import type { ContractorViewer } from './viewer'
@@ -30,7 +31,8 @@ import type { ContractorViewer } from './viewer'
  * see (getProjectRow: a sales rep only their own).
  *
  * An upload is three steps: startMediaUpload records the row ('uploading')
- * and returns a presigned PUT, the browser sends the file straight to S3, and
+ * and returns a presigned PUT signed for the file's exact type and size, the
+ * browser sends the file straight to S3, and
  * finishMediaUploads checks the object is there and within the size limit and
  * marks it 'ready'. Videos play from the original file: the MediaConvert
  * pipeline (src/app/api/admin/mediaconvert) is staff-only and browser-polled,
@@ -95,8 +97,8 @@ export async function startMediaUpload(input: { projectId: string; stage: string
     if (countError) throw new Error(`media_assets count: ${countError.message}`)
     if ((count ?? 0) >= MAX_PER_PROJECT) return { ok: false, error: `This project has ${MAX_PER_PROJECT} photos and videos, the most it can hold. Delete some first.` }
 
-    const key = mediaKey(viewer.contractor.id, project.id, fileName)
-    const [claimId, uploadUrl] = await Promise.all([stage === 'claim' ? newestClaimId(project.id) : Promise.resolve(null), presignMediaPut(key, media.contentType)])
+    const key = mediaKey(viewer.contractor.id, project.id, fileName, media.contentType)
+    const [claimId, uploadUrl] = await Promise.all([stage === 'claim' ? newestClaimId(project.id) : Promise.resolve(null), presignMediaPut(key, media.contentType, bytes)])
     const { data, error } = await db
       .from('media_assets')
       .insert({
@@ -154,7 +156,9 @@ export async function finishMediaUploads(input: { projectId: string; ids: string
         const size = await uploadedSize(row.s3_key)
         const tooBig = typeof size === 'number' && size > MAX_BYTES[row.kind]
         if (size === 'missing' || tooBig) {
-          // The row goes; an oversized object stays in the bucket (nothing here deletes from S3).
+          // The row goes, and so does an oversized object. (The upload link is signed for the
+          // size checked at the start, so S3 should never hold one; this is the backstop.)
+          if (tooBig) await deleteUploadedObject(row.s3_key)
           await db.from('media_assets').delete().eq('id', row.id).eq('contractor_id', viewer.contractor.id)
           problems.push({
             id: row.id,

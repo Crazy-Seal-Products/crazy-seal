@@ -19,4 +19,5 @@ const transport = {
 export function createTransport() {
   return transport
 }
-export default { createTransport }
+const nodemailer = { createTransport }
+export default nodemailer

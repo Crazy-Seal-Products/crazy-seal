@@ -880,13 +880,17 @@ export type StartDocUploadResult = { ok: true; uploadUrl: string; key: string; c
 
 const DOC_PREFIX = 'user-uploads/roof-docs'
 
-/** "Roof survey (2).pdf" -> "Roof_survey_2_.pdf", at most 80 characters, keeping the extension. */
+/**
+ * "Roof survey (2).PDF" -> "Roof_survey_2_.pdf": safe in a key, at most 80
+ * characters, ending in the lowercased extension the file was accepted by
+ * (docContentType only takes known extensions, and the link is signed for
+ * that extension's Content-Type).
+ */
 function safeName(fileName: string): string {
-  const clean = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/_+/g, '_') || 'file'
-  if (clean.length <= 80) return clean
-  const dot = clean.lastIndexOf('.')
-  const ext = dot > 0 && clean.length - dot <= 6 ? clean.slice(dot) : ''
-  return clean.slice(0, 80 - ext.length) + ext
+  const dot = fileName.lastIndexOf('.')
+  const ext = (dot > 0 ? fileName.slice(dot + 1) : '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName).replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 80 - ext.length - 1) || 'file'
+  return `${stem}.${ext}`
 }
 
 /** Checks a document can be uploaded and returns where the browser PUTs it. */
@@ -904,7 +908,8 @@ export async function startRoofDocumentUpload(input: { fileName: string; bytes: 
     checkRoofError(error, 'roof_documents')
     const contentType = docContentType(fileName)!
     const key = `${DOC_PREFIX}/${viewer.contractor.id}/${Date.now()}-${randomUUID().slice(0, 8)}-${safeName(fileName)}`
-    const uploadUrl = await presignMediaPut(key, contentType)
+    // Signed for this exact type and size: S3 refuses anything else.
+    const uploadUrl = await presignMediaPut(key, contentType, bytes)
     return { ok: true, uploadUrl, key, contentType }
   } catch (err) {
     return failed(err)

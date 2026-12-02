@@ -8,7 +8,7 @@ import { Input, Textarea, Select } from '@/lib/design-system'
 import { useTracking } from '@/components/tracking'
 import { trackMetaEvent, generateEventId, pushDedupEventId } from '@/lib/tracking/meta-pixel'
 import { reportLeadToGoogleAds } from '@/lib/tracking/google-ads'
-import { PhotoUploadField, uploadPhotos } from '@/components/forms/PhotoUploadField'
+import { PhotoUploadField, uploadPhotosOrExplain } from '@/components/forms/PhotoUploadField'
 import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/components/forms/FormTurnstile'
 import {
   FieldLabel,
@@ -56,7 +56,15 @@ export function ProfessionalContactForm({
       return
     }
 
-    const photo_urls = await uploadPhotos(photoFiles, 'lead-photos')
+    // A photo that didn't upload stops the form here, with the reason, rather than the request
+    // going in without the photos the customer thinks they sent.
+    const uploaded = await uploadPhotosOrExplain(photoFiles, 'lead-photos')
+    if (uploaded.error) {
+      setError(uploaded.error)
+      setSubmitting(false)
+      return
+    }
+    const photo_urls = uploaded.urls
 
     const firstName = (formData.get('first_name') as string || '').trim()
     const lastName = (formData.get('last_name') as string || '').trim()

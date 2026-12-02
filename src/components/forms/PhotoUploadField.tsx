@@ -2,6 +2,12 @@
 
 import React, { useRef, useState } from 'react'
 import { Upload, X } from 'lucide-react'
+import { UploadHumanCheck, type UploadHumanCheckHandle } from '@/components/forms/UploadHumanCheck'
+import { PHOTO_TYPES_LABEL, photoProblem } from '@/lib/storage/photo-types'
+import { startUpload } from '@/lib/storage/photo-upload-client'
+
+// The forms import the upload functions from here, where they have always lived.
+export { PHOTOS_FAILED, startUpload, uploadPhotos, uploadPhotosOrExplain } from '@/lib/storage/photo-upload-client'
 
 interface PhotoUploadFieldProps {
   label: React.ReactNode
@@ -13,27 +19,22 @@ interface PhotoUploadFieldProps {
   folder?: string
 }
 
-const IMAGE_EXT_RE = /\.(heic|heif|jpe?g|png|gif|webp|bmp|tiff?)$/i
-const EXT_TO_MIME: Record<string, string> = {
-  heic: 'image/heic',
-  heif: 'image/heif',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  png: 'image/png',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  bmp: 'image/bmp',
-  tif: 'image/tiff',
-  tiff: 'image/tiff',
-}
-
 export function PhotoUploadField({ label, hint, files, onChange, inputLabel, folder }: PhotoUploadFieldProps) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
+  // Files that were picked but can't be taken, with why, so they don't just vanish.
+  const [refused, setRefused] = useState<string[]>([])
+
+  // The human check a signed-out visitor's uploads need shows under this box (UploadHumanCheck).
+  const humanCheck = useRef<UploadHumanCheckHandle>(null)
 
   function addFiles(incoming: FileList | File[]) {
-    const images = Array.from(incoming).filter(isImageFile)
+    const picked = Array.from(incoming)
+    const problems = picked.map((file) => photoProblem(file.name, file.type, file.size))
+    const images = picked.filter((_, i) => !problems[i])
+    setRefused(problems.filter((p): p is string => Boolean(p)))
     if (!images.length) return
+    humanCheck.current?.prefer()
     if (folder) images.forEach((file) => startUpload(file, folder).catch(() => {}))
     onChange([...files, ...images])
   }
@@ -83,9 +84,19 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
           <p className="min-w-0 flex-1 text-left text-xs text-gray-600 sm:text-sm">
             Drag and drop photos here, or <span className="font-semibold text-accent-dark underline decoration-accent/40 underline-offset-2">browse</span>
           </p>
-          <p className="hidden max-w-[45%] truncate text-[11px] text-gray-400 sm:block" title={hint}>{hint || 'JPG, PNG, or HEIC'}</p>
+          <p className="hidden max-w-[45%] truncate text-[11px] text-gray-400 sm:block" title={hint}>{hint || PHOTO_TYPES_LABEL}</p>
         </div>
       </div>
+
+      {refused.length > 0 && (
+        <ul role="alert" className="mt-1.5 space-y-0.5 text-xs text-red-600">
+          {refused.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+
+      <UploadHumanCheck ref={humanCheck} />
 
       {files.length > 0 && (
         <div className="mt-2 flex flex-wrap gap-2">
@@ -114,105 +125,4 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
       )}
     </div>
   )
-}
-
-/**
- * Some browsers report HEIC as an empty MIME, application/octet-stream, or
- * image/heic. Accept all of those when the filename looks like an image.
- */
-function isImageFile(file: File): boolean {
-  if (file.type.startsWith('image/')) return true
-  return IMAGE_EXT_RE.test(file.name)
-}
-
-function imageContentType(file: File): string {
-  if (file.type.startsWith('image/')) return file.type
-  const ext = file.name.split('.').pop()?.toLowerCase() || ''
-  return EXT_TO_MIME[ext] || 'image/jpeg'
-}
-
-const MAX_ATTEMPTS = 3
-const MAX_PARALLEL_UPLOADS = 3
-
-const uploads = new WeakMap<File, Promise<string>>()
-const waiting: (() => void)[] = []
-let activeUploads = 0
-
-async function withUploadSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (activeUploads < MAX_PARALLEL_UPLOADS) activeUploads++
-  else await new Promise<void>((resolve) => waiting.push(resolve))
-  try {
-    return await fn()
-  } finally {
-    const next = waiting.shift()
-    if (next) next()
-    else activeUploads--
-  }
-}
-
-async function uploadViaPresign(file: File, folder: string): Promise<string> {
-  const contentType = imageContentType(file)
-  const res = await fetch('/api/upload/presign/', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileName: file.name, fileType: contentType, folder }),
-  })
-  if (!res.ok) throw new Error(`Presign failed (${res.status})`)
-  const { presignedUrl, publicUrl } = await res.json()
-
-  const put = await fetch(presignedUrl, {
-    method: 'PUT',
-    headers: { 'Content-Type': contentType },
-    body: file,
-  })
-  if (!put.ok) throw new Error(`S3 upload failed (${put.status})`)
-  return publicUrl
-}
-
-/**
- * Cellular connections drop mid-upload often enough that a single attempt
- * surfaces as "Failed to fetch" / "Load failed", so each photo gets retries.
- */
-async function uploadWithRetry(file: File, folder: string): Promise<string> {
-  let lastError: unknown
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    try {
-      return await withUploadSlot(() => uploadViaPresign(file, folder))
-    } catch (err) {
-      lastError = err
-      if (attempt < MAX_ATTEMPTS - 1) await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt))
-    }
-  }
-  throw lastError
-}
-
-/**
- * Starts (or reuses) the upload for one file. Successful uploads are cached
- * per File so resubmitting the form never uploads the same photo twice.
- */
-export function startUpload(file: File, folder: string): Promise<string> {
-  const existing = uploads.get(file)
-  if (existing) return existing
-  const pending = uploadWithRetry(file, folder)
-  uploads.set(file, pending)
-  pending.catch(() => {
-    if (uploads.get(file) === pending) uploads.delete(file)
-  })
-  return pending
-}
-
-/**
- * Uploads image files directly to S3 via a presigned URL and returns CDN URLs.
- * Always uses S3 so Vercel's request-body limit never applies, and originals
- * are not compressed or rejected by size.
- * Returns [] if any upload fails.
- */
-export async function uploadPhotos(files: File[], folder: string): Promise<string[]> {
-  if (!files.length) return []
-  try {
-    return await Promise.all(files.map((file) => startUpload(file, folder)))
-  } catch (err) {
-    console.error('[uploadPhotos]', err)
-    return []
-  }
 }
