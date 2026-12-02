@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'crypto'
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
+import { linkOrigin } from '@/lib/security/origin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   MAGIC_LINK_COOLDOWN_SECONDS,
@@ -293,9 +294,14 @@ export function siteOrigin(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || 'https://crazyseal.com').replace(/\/$/, '')
 }
 
-/** Use the incoming request host so local magic links hit localhost, not production. */
+/**
+ * The origin for links and redirects made while answering this request. In
+ * production it is the site's own address (NEXT_PUBLIC_SITE_URL), never the
+ * host the request named; on a preview or localhost it is the request's
+ * origin, so local magic links hit localhost, not production (linkOrigin).
+ */
 export function requestOrigin(request: NextRequest): string {
-  return request.nextUrl.origin.replace(/\/$/, '')
+  return linkOrigin(request.nextUrl.origin)
 }
 
 export function isMissingRelation(err: unknown): boolean {

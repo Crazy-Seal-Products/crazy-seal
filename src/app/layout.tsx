@@ -30,6 +30,10 @@ export const metadata: Metadata = {
   keywords:
     "Crazy Seal, DIY roofing, seamless roofing system, silicone roof coating, RV roof, flat roof repair, fluid applied roofing, 50 year warranty",
   metadataBase: new URL(SITE_URL),
+  // Every page names itself as the one address for its content ("./" is resolved against the
+  // page's own path), so www, a vercel.app alias or a tracking query string never count as a
+  // second copy. A page can still set its own.
+  alternates: { canonical: "./" },
   icons: {
     icon: "/icon.png",
     apple: "/apple-icon.png",

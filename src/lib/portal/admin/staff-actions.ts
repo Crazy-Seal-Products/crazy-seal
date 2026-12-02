@@ -68,9 +68,15 @@ async function activeTopRoleCount(): Promise<number> {
 }
 
 /**
- * Adds someone to the staff list. An existing Supabase login (for example
- * from the old site admin) is reused with its password; otherwise a login is
- * created with a temporary password shown once to the admin adding them.
+ * Adds someone to the staff list.
+ *
+ * - Someone who was on the list before keeps the login that staff row
+ *   already had, and its password.
+ * - Otherwise they get a temporary password, shown once to the admin adding
+ *   them. That is so even when a Supabase login with their email already
+ *   exists: this project has had public sign-up switched on, so a login no
+ *   staff row vouches for may have been registered by anyone, who would know
+ *   its password. It is kept (same account id) and its password replaced.
  */
 export async function addStaff(_prev: AddStaffState, formData: FormData): Promise<AddStaffState> {
   const admin = await requirePortalAdmin('users')
@@ -87,18 +93,29 @@ export async function addStaff(_prev: AddStaffState, formData: FormData): Promis
   if (row?.is_active) return { ok: false, error: `${email} is already on the staff list.` }
   if (row && !canManageRole(admin.role, normalizeRole(row.role))) return { ok: false, error: `${email} was a ${roleLabel(row.role)}; ask a Developer to bring them back.` }
 
-  let authUserId = row?.auth_user_id ?? (await findAuthUserIdByEmail(email))
+  let authUserId = row?.auth_user_id ?? null
   let password: string | undefined
+  let replacedLogin = false
   if (!authUserId) {
     password = tempPassword()
-    const { data, error } = await db.auth.admin.createUser({
-      email,
-      password,
-      email_confirm: true,
-      user_metadata: { name },
-    })
-    if (error || !data.user) return { ok: false, error: 'Could not create their login.' }
-    authUserId = data.user.id
+    const unvouched = await findAuthUserIdByEmail(email)
+    if (unvouched) {
+      // A login with this email that no staff row has ever pointed at. Whoever made it knows its
+      // password, so it gets a new one before it becomes a staff login.
+      const { error } = await db.auth.admin.updateUserById(unvouched, { password, email_confirm: true, user_metadata: { name } })
+      if (error) return { ok: false, error: 'They already have a login, and its password could not be replaced. Try again.' }
+      authUserId = unvouched
+      replacedLogin = true
+    } else {
+      const { data, error } = await db.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { name },
+      })
+      if (error || !data.user) return { ok: false, error: 'Could not create their login.' }
+      authUserId = data.user.id
+    }
   }
 
   const { error } = row
@@ -106,12 +123,17 @@ export async function addStaff(_prev: AddStaffState, formData: FormData): Promis
     : await db.from('staff').insert({ name, email, auth_user_id: authUserId, role, is_active: true })
   if (error) return { ok: false, error: 'Could not save the staff record.' }
 
-  await logAccess(admin, 'staff_added', email, { role: roleLabel(role), newLogin: Boolean(password) })
+  await logAccess(admin, 'staff_added', email, { role: roleLabel(role), newLogin: Boolean(password) && !replacedLogin, replacedPassword: replacedLogin })
   clearAdminCache()
   revalidatePath(USERS_PATH)
-  return password
-    ? { ok: true, message: `${name} can sign in at /portal/login/ with this temporary password:`, tempPassword: password }
-    : { ok: true, message: `${name} already had a login, so they sign in with their existing password (or use “Forgot your password?”).` }
+  if (!password) return { ok: true, message: `${name} is back on the staff list and signs in with the password they had (or “Forgot your password?”).` }
+  return {
+    ok: true,
+    message: replacedLogin
+      ? `A login with this email already existed, so its password was replaced. ${name} can sign in at /portal/login/ with this temporary password:`
+      : `${name} can sign in at /portal/login/ with this temporary password:`,
+    tempPassword: password,
+  }
 }
 
 export async function setStaffActive(id: string, active: boolean): Promise<ActionResult> {
