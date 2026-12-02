@@ -75,6 +75,20 @@ const ORDER_LIMIT = 200
 export async function contractorCustomerIds(contractor: OrderContractor): Promise<string[]> {
   const db = createAdminClient()
   const ids = new Set((contractor.shopify_customer_ids ?? []).filter(Boolean))
+  // A company link that is also a customer id some Pro account saved may have been made from
+  // that saved id (an earlier sync did that), so it counts only while Shopify verifies that
+  // customer's email. Links staff made to other customers stay as they are (the link report lists them).
+  if (ids.size) {
+    const { data: savedBy, error: savedByError } = await db.from('pro_users').select('shopify_customer_id').in('shopify_customer_id', [...ids])
+    if (savedByError) throw new Error(`pro_users: ${savedByError.message}`)
+    const saved = [...new Set(((savedBy ?? []) as { shopify_customer_id: string | null }[]).map((u) => u.shopify_customer_id).filter((id): id is string => Boolean(id)))]
+    if (saved.length) {
+      const { data: verified, error: verifiedError } = await db.from('shopify_customers').select('shopify_id').in('shopify_id', saved).eq('verified_email', true).is('deleted_at', null)
+      if (verifiedError) throw new Error(`shopify_customers: ${verifiedError.message}`)
+      const ok = new Set(((verified ?? []) as { shopify_id: string }[]).map((c) => c.shopify_id))
+      for (const id of saved) if (!ok.has(id)) ids.delete(id)
+    }
+  }
   const { data: members, error } = await db.from('contractor_members').select('pro_user_id').eq('contractor_id', contractor.id).eq('status', 'active')
   if (error) throw new Error(`contractor_members: ${error.message}`)
   if (members?.length) {

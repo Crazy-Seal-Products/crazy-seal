@@ -52,14 +52,23 @@ test('an email Shopify has not verified does not link, but still points staff at
   }
 })
 
-test('a Pro Hub account tied to the customer proves the email even when Shopify has not verified it', () => {
+test('a customer id saved on a Pro Hub account links only while Shopify verifies that customer\'s email; otherwise staff decide (final check, R2)', () => {
   const p = planShopifySync({
     contractors: [contractor()],
     customers: [customer({ email: 'old-address@example.com', verified_email: false })],
     accounts: [{ email: 'chase@roadsiderv.com', shopify_customer_id: 'gid://shopify/Customer/1' }],
     roster: new Set(),
   })
-  assert.deepEqual(p.links.map((l) => l.how), ['email'])
+  assert.deepEqual(p.links, [], 'not linked by itself')
+  assert.deepEqual(p.ambiguous.map((a) => [a.customerId, a.contractorIds]), [['gid://shopify/Customer/1', ['c-1']]], 'but staff are pointed at it')
+  // Verified (and the account's own address): links as any verified email does.
+  const q = planShopifySync({
+    contractors: [contractor()],
+    customers: [customer({ email: 'chase@roadsiderv.com', verified_email: true })],
+    accounts: [{ email: 'chase@roadsiderv.com', shopify_customer_id: 'gid://shopify/Customer/1' }],
+    roster: new Set(),
+  })
+  assert.deepEqual(q.links.map((l) => l.contractorId), ['c-1'])
 })
 
 test('an email match wins over a phone match to someone else, and existing or unlinked customers are left alone', () => {
@@ -140,4 +149,22 @@ test('orders reach a portal only through a customer whose email Shopify has veri
   assert.equal((await getLocalCustomerByEmail('owner@teamco.com'))?.id, 'S-real')
   globalThis.__cs.db.tables.shopify_customers = globalThis.__cs.db.tables.shopify_customers.filter((c) => c.shopify_id !== 'S-real')
   assert.equal(await getLocalCustomerByEmail('owner@teamco.com'), null, 'no verified customer: no orders, rather than a stranger\'s')
+})
+
+test('the company order reader skips a linked customer that a Pro account saved but Shopify does not verify; staff links stay (final check, R2)', async () => {
+  const { contractorCustomerIds } = await import('@/lib/contractor/orders')
+  setup({
+    tables: {
+      contractor_members: [],
+      // A Pro account's saved id that an earlier sync turned into a company link.
+      pro_users: [{ id: 'pro-9', email: 'owner@teamco.com', shopify_customer_id: 'S-promoted' }],
+      shopify_customers: [
+        { shopify_id: 'S-promoted', email: 'owner@teamco.com', verified_email: false, deleted_at: null },
+        { shopify_id: 'S-staff', email: 'someone@else.com', verified_email: false, deleted_at: null },
+        { shopify_id: 'S-verified', email: 'buyer@teamco.com', verified_email: true, deleted_at: null },
+      ],
+    },
+  })
+  const ids = await contractorCustomerIds({ id: 'c-1', shopify_customer_ids: ['S-promoted', 'S-staff', 'S-verified'] })
+  assert.deepEqual(ids.sort(), ['S-staff', 'S-verified'])
 })

@@ -174,12 +174,15 @@ export function planShopifySync({
     const phone = phoneKey(c.phone)
     const name = nameKey(c.first_name, c.last_name)
 
-    // Emails that are proven to be this customer's: their own when Shopify has verified it, and
-    // the email of a Pro Hub account tied to this customer (proven by the account's sign-in link).
-    const provenEmails = [...new Set([c.verified_email === true ? low(c.email) : '', ...(accountEmails.get(c.shopify_id) ?? [])])].filter(Boolean)
-    const byProvenEmail = allowed(provenEmails.flatMap((e) => byEmail.get(e) ?? []))
-    // An email Shopify hasn't verified still points staff at a candidate; it just can't link by itself.
-    const byUnprovenEmail = c.verified_email === true || !low(c.email) ? [] : allowed(byEmail.get(low(c.email)))
+    // The one email proven to be this customer's: their own, while Shopify verifies it. A Pro Hub
+    // account that saved this customer's id proves nothing about the customer by itself (the id
+    // may have been saved from an address Shopify never verified, or no longer does).
+    const provenEmail = c.verified_email === true ? low(c.email) : ''
+    const byProvenEmail = provenEmail ? allowed(byEmail.get(provenEmail)) : []
+    // Other emails still point staff at a candidate; they just can't link by themselves: the
+    // customer's own when Shopify hasn't verified it, and those of accounts that saved its id.
+    const unprovenEmails = [...new Set([provenEmail ? '' : low(c.email), ...(accountEmails.get(c.shopify_id) ?? [])])].filter((e) => e && e !== provenEmail)
+    const byUnprovenEmail = allowed(unprovenEmails.flatMap((e) => byEmail.get(e) ?? []))
 
     const tiers: [MatchHow, MatchContractor[], boolean][] = [
       ['email', byProvenEmail, true],
