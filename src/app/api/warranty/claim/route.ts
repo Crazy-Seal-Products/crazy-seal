@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server'
-import { emailAddress, honeypotFilled, jsonBody, text, uploadUrls } from '@/lib/forms/input'
+import { emailAddress, honeypotFilled, jsonBody, text, tooManyPhotos, uploadUrls } from '@/lib/forms/input'
 import { flush, queue } from '@/lib/outbox'
 import { orderNumberVariants } from '@/lib/pro/status'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
@@ -25,6 +25,7 @@ export async function POST(request: NextRequest) {
     const order_number = text(body.order_number, 60)
     const failure_description = text(body.failure_description, 5000)
     const photo_urls = uploadUrls(body.photo_urls)
+    if (tooManyPhotos(body.photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
 
     if (!name || !failure_description) {
       return NextResponse.json(

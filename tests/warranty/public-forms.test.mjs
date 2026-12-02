@@ -154,3 +154,32 @@ test('the warranty forms share a per-IP limit', async () => {
   assert.equal((await post(register, '/api/warranty/register/', registration())).status, 429)
   assert.equal(db.tables.warranty_registrations.length, 0)
 })
+
+test('more photos than a form can send is refused, not cut short; consent has to be exactly true (R17)', async () => {
+  const db = world()
+  const many = (n, label) => Array.from({ length: n }, (_, i) => PHOTO(`${label}-${i}`))
+  let res = await post(register, '/api/warranty/register/', registration({ before_photo_urls: many(31, 'b') }), { ip: '198.51.100.61' })
+  assert.equal(res.status, 400)
+  assert.match((await res.json()).error, /up to 30/)
+  assert.equal(db.tables.warranty_registrations.length, 0, 'nothing saved with a photo missing')
+  res = await post(claim, '/api/warranty/claim/', { name: 'Dana', email: 'dana@example.com', failure_description: 'Leak', photo_urls: many(31, 'c'), turnstile_token: 'ok' }, { ip: '198.51.100.62' })
+  assert.equal(res.status, 400)
+  assert.equal(db.tables.warranty_claims.length, 0)
+  for (const [i, consent] of ['yes', 1, 'true', {}].entries()) {
+    res = await post(register, '/api/warranty/register/', registration({ warranty_consent: consent }), { ip: `198.51.100.${70 + i}` })
+    assert.equal(res.status, 400, JSON.stringify(consent))
+  }
+  assert.equal(db.tables.warranty_registrations.length, 0)
+  // Thirty is fine.
+  res = await post(register, '/api/warranty/register/', registration({ before_photo_urls: many(30, 'b') }), { ip: '198.51.100.80' })
+  assert.equal(res.status, 200)
+  assert.equal(db.tables.warranty_registrations[0].before_photo_urls.length, 30)
+})
+
+test('the photo pickers say when a box is full instead of taking more than the form sends (R17)', async () => {
+  const { photoCountProblem, MAX_FORM_PHOTOS } = await import('@/lib/storage/photo-types')
+  assert.equal(MAX_FORM_PHOTOS, 30)
+  assert.equal(photoCountProblem(29, 1), null)
+  assert.equal(photoCountProblem(29, 2), 'You can add up to 30 photos here.')
+  assert.equal(photoCountProblem(0, 31), 'You can add up to 30 photos here.')
+})

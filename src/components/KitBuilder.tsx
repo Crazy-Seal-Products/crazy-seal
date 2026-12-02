@@ -22,7 +22,7 @@ import { FormModal } from '@/components/forms/FormModal'
 import { GlowOrb, EASE_OUT_EXPO } from '@/components/motion'
 import { uploadPhotosOrExplain } from '@/components/forms/PhotoUploadField'
 import { UploadHumanCheck, type UploadHumanCheckHandle } from '@/components/forms/UploadHumanCheck'
-import { photoProblem } from '@/lib/storage/photo-types'
+import { photoCountProblem, photoProblem, MAX_FORM_PHOTOS } from '@/lib/storage/photo-types'
 import { Stars } from '@/components/store/Stars'
 import { CallRepLink, SpeakToRepButton } from '@/components/store/SpeakToRep'
 import { useCart } from '@/contexts/CartContext'
@@ -579,8 +579,10 @@ function KitLeadForm({ summary, onSubmitted }: { summary: () => string; onSubmit
     // instead of being dropped without a word or failing at submit.
     const picked = Array.from(incoming)
     const problems = picked.map((f) => photoProblem(f.name, f.type, f.size))
-    const images = picked.filter((_, i) => !problems[i])
-    setError(problems.find(Boolean) ?? null)
+    const fine = picked.filter((_, i) => !problems[i])
+    // Never more than the form takes: the rest are refused here, with the reason.
+    const images = fine.slice(0, Math.max(MAX_FORM_PHOTOS - photoFiles.length, 0))
+    setError(problems.find(Boolean) ?? photoCountProblem(photoFiles.length, fine.length))
     humanCheck.current?.prefer()
     if (images.length) setPhotoFiles((prev) => [...prev, ...images])
   }

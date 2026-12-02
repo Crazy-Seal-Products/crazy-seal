@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { leadAutoReplyEmail, leadNotificationEmail } from '@/lib/email/gmail'
-import { emailAddress, honeypotFilled, jsonBody, text, uploadUrls, uuidOrNull } from '@/lib/forms/input'
+import { emailAddress, honeypotFilled, jsonBody, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
 import { flush, queue, type OutboxJob } from '@/lib/outbox'
 import { clientIp, ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -53,7 +53,8 @@ export async function POST(request: NextRequest) {
     const session_id = uuidOrNull(body.session_id)
     const texting_consent = body.texting_consent === true
     // Photos are only ever files on our own media host (what /api/upload/presign hands back).
-    const photo_urls = uploadUrls([...(Array.isArray(body.photo_urls) ? body.photo_urls : []), body.photo_url], 20)
+    const photo_urls = uploadUrls([...(Array.isArray(body.photo_urls) ? body.photo_urls : []), body.photo_url])
+    if (tooManyPhotos(body.photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
 
     if (!name) return NextResponse.json({ error: 'Name and email are required.' }, { status: 400 })
     if (!email) return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })

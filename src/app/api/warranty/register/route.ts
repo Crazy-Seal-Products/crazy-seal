@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from 'next/server'
-import { emailAddress, honeypotFilled, jsonBody, optionalText, text, uploadUrls, uuidOrNull } from '@/lib/forms/input'
+import { emailAddress, honeypotFilled, jsonBody, optionalText, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
 import { flush, queue } from '@/lib/outbox'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -59,8 +59,10 @@ export async function POST(request: NextRequest) {
     if (!beforeUrls.length || !afterUrls.length) {
       return NextResponse.json({ error: 'Before and after photos are required.' }, { status: 400 })
     }
+    if (tooManyPhotos(body.before_photo_urls, body.after_photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
 
-    if (!body.warranty_consent) {
+    // The box has to have been ticked: true, not just any value that reads as true.
+    if (body.warranty_consent !== true) {
       return NextResponse.json({ error: 'Warranty consent is required.' }, { status: 400 })
     }
 

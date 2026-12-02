@@ -1,3 +1,4 @@
+import { MAX_FORM_PHOTOS } from '@/lib/storage/photo-types'
 import { isSingleEmailAddress, ownUrl } from '@/lib/email/html'
 
 /**
@@ -48,6 +49,11 @@ export function uploadUrls(value: unknown, max = 30): string[] {
     if (out.length >= max) break
   }
   return out
+}
+
+/** True when a form sent more photos than it can (MAX_FORM_PHOTOS): the route refuses it rather than keep some. */
+export function tooManyPhotos(...lists: unknown[]): boolean {
+  return lists.some((list) => Array.isArray(list) && list.length > MAX_FORM_PHOTOS)
 }
 
 /** A JSON body as a plain object, or null when it is missing, malformed or not an object. */

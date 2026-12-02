@@ -30,6 +30,14 @@ export const MAX_PHOTO_BYTES = 25 * 1024 * 1024
 
 export const PHOTO_TYPES_LABEL = 'JPG, PNG, HEIC or WebP'
 
+/** The most photos one photo box (and the field it fills in a form) takes. The routes refuse more. */
+export const MAX_FORM_PHOTOS = 30
+
+/** "You can add up to 30 photos here." when adding these would go over the limit, else null. */
+export function photoCountProblem(already: number, adding: number, max = MAX_FORM_PHOTOS): string | null {
+  return already + adding > max ? `You can add up to ${max} photos here.` : null
+}
+
 /**
  * The Content-Type and extension to store a photo with, or null when it
  * isn't one we take. Browsers often report HEIC with an empty type or

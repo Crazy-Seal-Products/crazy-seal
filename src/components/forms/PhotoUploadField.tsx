@@ -3,7 +3,7 @@
 import React, { useRef, useState } from 'react'
 import { Upload, X } from 'lucide-react'
 import { UploadHumanCheck, type UploadHumanCheckHandle } from '@/components/forms/UploadHumanCheck'
-import { photoProblem } from '@/lib/storage/photo-types'
+import { photoCountProblem, photoProblem, MAX_FORM_PHOTOS } from '@/lib/storage/photo-types'
 import { startUpload } from '@/lib/storage/photo-upload-client'
 
 // The forms import the upload functions from here, where they have always lived.
@@ -31,8 +31,13 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
   function addFiles(incoming: FileList | File[]) {
     const picked = Array.from(incoming)
     const problems = picked.map((file) => photoProblem(file.name, file.type, file.size))
-    const images = picked.filter((_, i) => !problems[i])
-    setRefused(problems.filter((p): p is string => Boolean(p)))
+    const fine = picked.filter((_, i) => !problems[i])
+    // Never more than the form takes: the rest are refused here, with the reason, rather than
+    // uploaded and then left out of the record.
+    const room = Math.max(MAX_FORM_PHOTOS - files.length, 0)
+    const images = fine.slice(0, room)
+    const tooMany = photoCountProblem(files.length, fine.length)
+    setRefused([...problems.filter((p): p is string => Boolean(p)), ...(tooMany ? [tooMany] : [])])
     if (!images.length) return
     humanCheck.current?.prefer()
     if (folder) images.forEach((file) => startUpload(file, folder).catch(() => {}))

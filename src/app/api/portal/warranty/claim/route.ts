@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from '@/lib/contractor/activity'
 import { accountAction } from '@/lib/contractor/guard'
 import { linkWarrantyMedia } from '@/lib/contractor/media'
-import { emailAddress } from '@/lib/forms/input'
+import { emailAddress, tooManyPhotos } from '@/lib/forms/input'
 import { flush, queue } from '@/lib/outbox'
 import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     const orderNumber = str(body?.order_number, 40)
     const description = str(body?.failure_description, 4000)
     const photos = photoUrls(body?.photo_urls)
+    if (tooManyPhotos(body?.photo_urls)) return NextResponse.json({ error: 'Too many photos: a form can send up to 30.' }, { status: 400 })
 
     if (!name || !email) return NextResponse.json({ error: 'Add the owner’s name and a valid email.' }, { status: 400 })
     if (!description) return NextResponse.json({ error: 'Describe the problem.' }, { status: 400 })
