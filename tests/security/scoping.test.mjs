@@ -168,3 +168,40 @@ test('an old Gravity Forms download link can only lead to a file in its own form
     assert.equal(res.headers.get('location'), 'https://crazyseal.com/', query)
   }
 })
+
+test('someone who left a company no longer sees the registrations they filed for it (R6)', async () => {
+  const { loadJobsForPro } = await import('@/lib/pro/context')
+  world({
+    contractor_members: [{ pro_user_id: 'pro-1', contractor_id: US, status: 'active' }],
+    warranty_registrations: [
+      { id: 'r-old-company', name: 'Old company customer', email: 'customer@example.com', contractor_id: THEM, filed_by_pro_user_id: 'pro-1', created_at: '2026-10-01' },
+      { id: 'r-now', name: 'Current company customer', email: 'c2@example.com', contractor_id: US, filed_by_pro_user_id: 'pro-1', created_at: '2026-10-02' },
+      { id: 'r-personal', name: 'Filed before any company', email: 'c3@example.com', contractor_id: null, filed_by_pro_user_id: 'pro-1', created_at: '2026-10-03' },
+      { id: 'r-installer-elsewhere', name: 'Installed for the old company', email: 'c4@example.com', installer_email: 'mike@mikesroofing.com', contractor_id: THEM, created_at: '2026-10-04' },
+      { id: 'r-own-roof', name: 'His own roof, done by another company', email: 'mike@mikesroofing.com', contractor_id: THEM, created_at: '2026-10-05' },
+    ],
+    warranty_claims: [], warranty_transfers: [],
+  })
+  const jobs = await loadJobsForPro({ user: { id: 'pro-1', email: 'mike@mikesroofing.com' }, statuses: [], customer: null, orders: [], shopifyError: null })
+  assert.deepEqual(jobs.registrations.map((r) => r.id).sort(), ['r-now', 'r-own-roof', 'r-personal'])
+})
+
+test('a claim or transfer is tied only to the asker’s own registration for that order number (R6)', async () => {
+  const { POST: publicClaim } = await import('@/app/api/warranty/claim/route')
+  const { POST: transfer } = await import('@/app/api/warranty/transfer/route')
+  const db = world({
+    warranty_registrations: [
+      { id: 'r-ruth', order_number: '#9001', email: 'ruth@example.com', contractor_id: null, created_at: '2026-10-01' },
+      { id: 'r-newer-stranger', order_number: '9001', email: 'stranger@example.com', contractor_id: THEM, created_at: '2026-11-01' },
+    ],
+    warranty_claims: [], warranty_transfers: [], outbox: [],
+  })
+  const base = { name: 'X', failure_description: 'Leak', turnstile_token: 'ok', order_number: '9001' }
+  await post(publicClaim, '/api/warranty/claim/', { ...base, email: 'Ruth@Example.com' }, { ip: '203.0.113.51' })
+  await post(publicClaim, '/api/warranty/claim/', { ...base, email: 'eve@example.com' }, { ip: '203.0.113.52' })
+  assert.deepEqual(db.tables.warranty_claims.map((c) => c.warranty_registration_id), ['r-ruth', null], 'not the newer registration of someone else with the same number')
+  const t = { new_owner_name: 'Nora', new_owner_email: 'nora@example.com', order_number: '#9001', turnstile_token: 'ok' }
+  await post(transfer, '/api/warranty/transfer/', { ...t, original_owner_email: 'ruth@example.com' }, { ip: '203.0.113.53' })
+  await post(transfer, '/api/warranty/transfer/', { ...t, original_owner_email: 'eve@example.com' }, { ip: '203.0.113.54' })
+  assert.deepEqual(db.tables.warranty_transfers.map((x) => x.warranty_registration_id), ['r-ruth', null])
+})

@@ -10,7 +10,7 @@ import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
 import { receivedJobs } from '@/lib/warranty/notify'
 import { contractorProject, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
-import { orderNumberVariants } from '@/lib/pro/status'
+import { registrationFor } from '@/lib/warranty/match'
 
 /**
  * Contractor portal: file a warranty claim for a job, on behalf of its owner.
@@ -56,16 +56,9 @@ export async function POST(request: NextRequest) {
 
     const db = createAdminClient()
     let registrationId = project ? ((await projectRegistration(project.id))?.id ?? null) : null
-    if (!registrationId && orderNumber) {
-      const { data } = await db
-        .from('warranty_registrations')
-        .select('id')
-        .in('order_number', orderNumberVariants(orderNumber))
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle<{ id: string }>()
-      registrationId = data?.id ?? null
-    }
+    // Otherwise the company's own registration for that order number, or the owner's
+    // (lib/warranty/match); never another company's.
+    if (!registrationId && orderNumber) registrationId = await registrationFor({ orderNumber, ownerEmail: email, contractorId: viewer?.contractor.id ?? null })
 
     const { data: claim, error } = await db
       .from('warranty_claims')

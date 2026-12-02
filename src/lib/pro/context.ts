@@ -106,24 +106,38 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
 
   const registrationsById = new Map<string, WarrantyRow>()
 
+  // A registration filed for a company belongs to that company. The account sees one it filed, or
+  // was the installer on, only while it works for that company (or when it is the customer
+  // itself): someone who has left a company keeps no access to its customers' warranties.
+  const { data: membership } = await supabase
+    .from('contractor_members')
+    .select('contractor_id')
+    .eq('pro_user_id', ctx.user.id)
+    .eq('status', 'active')
+    .maybeSingle<{ contractor_id: string }>()
+  const company = membership?.contractor_id ?? null
+  const ownEmail = ctx.user.email.trim().toLowerCase()
+  const visible = (row: { contractor_id?: string | null; email?: string | null }) =>
+    !row.contractor_id || row.contractor_id === company || row.email?.trim().toLowerCase() === ownEmail
+
   const { data: filed } = await supabase
     .from('warranty_registrations')
-    .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls')
+    .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id')
     .eq('filed_by_pro_user_id', ctx.user.id)
     .order('created_at', { ascending: false })
     .limit(200)
 
-  for (const row of filed ?? []) registrationsById.set(row.id, row as WarrantyRow)
+  for (const row of filed ?? []) if (visible(row)) registrationsById.set(row.id, row as WarrantyRow)
 
   // One .eq() per column rather than an .or() string, so the email is never parsed as filter syntax.
   for (const column of ['email', 'installer_email']) {
     const { data: byEmail } = await supabase
       .from('warranty_registrations')
-      .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls')
+      .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id')
       .eq(column, ctx.user.email)
       .order('created_at', { ascending: false })
       .limit(200)
-    for (const row of byEmail ?? []) registrationsById.set(row.id, row as WarrantyRow)
+    for (const row of byEmail ?? []) if (visible(row)) registrationsById.set(row.id, row as WarrantyRow)
   }
 
   // By order number: only registrations no company has claimed. One that names a contractor
@@ -131,7 +145,7 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
   if (uniqueVariants.length) {
     const { data: byOrder } = await supabase
       .from('warranty_registrations')
-      .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls')
+      .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id')
       .in('order_number', uniqueVariants)
       .is('contractor_id', null)
       .order('created_at', { ascending: false })

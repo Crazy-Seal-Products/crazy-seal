@@ -126,9 +126,9 @@ test('registration input is checked: one email each, photos on our host, consent
   assert.equal(db.tables.outbox.length, 0)
 })
 
-test('a claim finds its registration with or without the #, and both emails are queued', async () => {
+test('a claim finds the claimant’s registration with or without the #, and both emails are queued', async () => {
   const db = world()
-  db.tables.warranty_registrations.push({ id: 'reg-1', order_number: '#9001', created_at: '2026-10-05T00:00:00Z' })
+  db.tables.warranty_registrations.push({ id: 'reg-1', order_number: '#9001', email: 'Dana@Example.com', created_at: '2026-10-05T00:00:00Z' })
   const res = await post(claim, '/api/warranty/claim/', { name: 'Dana Lopez', email: 'dana@example.com', order_number: '9001', failure_description: '<b>Seam lifting</b>', photo_urls: [PHOTO('claim')], turnstile_token: 'ok' })
   assert.equal(res.status, 200)
   assert.equal(db.tables.warranty_claims[0].warranty_registration_id, 'reg-1')

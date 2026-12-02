@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, text } from '@/lib/forms/input'
 import { flush, queue } from '@/lib/outbox'
-import { orderNumberVariants } from '@/lib/pro/status'
+import { registrationFor } from '@/lib/warranty/match'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
@@ -47,14 +47,9 @@ export async function POST(request: NextRequest) {
 
     const supabase = createAdminClient()
 
-    // Link to an existing registration when the order number matches
-    const { data: existing } = await supabase
-      .from('warranty_registrations')
-      .select('id')
-      .in('order_number', orderNumberVariants(order_number))
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle()
+    // Link to the original owner's registration for that order number (lib/warranty/match).
+    const existingId = await registrationFor({ orderNumber: order_number, ownerEmail: original_owner_email })
+    const existing = existingId ? { id: existingId } : null
 
     const { data: transfer, error } = await supabase
       .from('warranty_transfers')
