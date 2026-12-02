@@ -1,11 +1,10 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from '@/lib/contractor/activity'
 import { accountAction } from '@/lib/contractor/guard'
 import { linkWarrantyMedia } from '@/lib/contractor/media'
 import { emailAddress, tooManyPhotos } from '@/lib/forms/input'
-import { flush, queue } from '@/lib/outbox'
+import { flush, saveWithJobs } from '@/lib/outbox'
 import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
 import { receivedJobs } from '@/lib/warranty/notify'
@@ -54,15 +53,16 @@ export async function POST(request: NextRequest) {
     const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null
     if (body?.project_id && !project) return NextResponse.json({ error: 'That project isn’t one of yours. Refresh the page.' }, { status: 400 })
 
-    const db = createAdminClient()
     let registrationId = project ? ((await projectRegistration(project.id))?.id ?? null) : null
     // Otherwise the company's own registration for that order number, or the owner's
     // (lib/warranty/match); never another company's.
     if (!registrationId && orderNumber) registrationId = await registrationFor({ orderNumber, ownerEmail: email, contractorId: viewer?.contractor.id ?? null })
 
-    const { data: claim, error } = await db
-      .from('warranty_claims')
-      .insert({
+    // The claim and the staff copy and owner's confirmation are saved together (one transaction),
+    // before the response; the emails go through the outbox, so a failed one is retried.
+    const result = await saveWithJobs(
+      'warranty_claims',
+      {
         name,
         email,
         phone: phone || null,
@@ -74,13 +74,30 @@ export async function POST(request: NextRequest) {
         contractor_id: viewer?.contractor.id ?? null,
         filed_by_pro_user_id: account.hasAccount ? account.proUserId : null,
         source: 'portal',
-      })
-      .select('id')
-      .single<{ id: string }>()
-    if (error) {
-      console.error('[portal/warranty/claim] insert', error)
+      },
+      (id) =>
+        receivedJobs('warranty_claims', id, {
+          kind: 'claim',
+          name,
+          email,
+          fields: {
+            'Filed via': 'Contractor portal',
+            Contractor: viewer?.contractorName,
+            'Filed by': account.email || account.name,
+            Project: project?.name,
+            Phone: phone,
+            'Order Number': orderNumber,
+            'Issue Description': description,
+            'Matched Registration': registrationId ? 'Yes' : 'No match found',
+          },
+          photo_urls: photos,
+        }),
+    )
+    if (result.error) {
+      console.error('[portal/warranty/claim] insert', result.error)
       return NextResponse.json({ error: 'Could not save the claim. Try again.' }, { status: 500 })
     }
+    const { saved: claim, queued } = result
     // The project's gallery claim photos that went with it now belong to this claim.
     if (project && viewer) await linkWarrantyMedia({ contractorId: viewer.contractor.id, projectId: project.id, urls: photos, claimId: claim.id })
 
@@ -93,25 +110,6 @@ export async function POST(request: NextRequest) {
     revalidatePath('/portal/warranties/')
     if (project) revalidatePath(`/portal/projects/${project.id}/`)
 
-    // The staff copy and the owner's confirmation go through the outbox, so a failed one is retried.
-    const queued = await queue(
-      receivedJobs('warranty_claims', claim.id, {
-        kind: 'claim',
-        name,
-        email,
-        fields: {
-          'Filed via': 'Contractor portal',
-          Contractor: viewer?.contractorName,
-          'Filed by': account.email || account.name,
-          Project: project?.name,
-          Phone: phone,
-          'Order Number': orderNumber,
-          'Issue Description': description,
-          'Matched Registration': registrationId ? 'Yes' : 'No match found',
-        },
-        photo_urls: photos,
-      }),
-    )
     after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: claim.id })

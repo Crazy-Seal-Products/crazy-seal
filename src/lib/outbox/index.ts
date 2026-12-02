@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendEmail, UndeliverableEmailError, type EmailMessage } from '@/lib/email/gmail'
 import { sendMetaCapiEvent, type MetaCapiEvent } from '@/lib/tracking/meta-capi'
@@ -74,6 +75,8 @@ export interface OutboxRow {
   created_at: string
   updated_at: string
   sent_at: string | null
+  /** This claim of the row (039): the result is recorded only while it still matches. */
+  claim_token?: string | null
 }
 
 /** A failure that trying again can't fix (a bad address, data Zoho refuses). The row goes straight to dead. */
@@ -95,9 +98,9 @@ export function retryDelayMs(attemptsSoFar: number): number {
 
 type Delivered = Record<string, unknown>
 
-async function deliverEmail(message: EmailMessage): Promise<Delivered> {
+async function deliverEmail(message: EmailMessage, rowId?: string): Promise<Delivered> {
   try {
-    const sent = await sendEmail(message)
+    const sent = await sendEmail(message, rowId ? { messageId: `<outbox-${rowId}@crazyseal.com>` } : {})
     return { messageId: (sent as { messageId?: string } | undefined)?.messageId ?? null }
   } catch (err) {
     if (err instanceof UndeliverableEmailError) throw new PermanentDeliveryError(err.message)
@@ -148,6 +151,16 @@ async function deliverZohoLead(payload: ZohoLeadJobPayload): Promise<Delivered> 
         .join('\n'),
     )
     if (!note.ok) noteError = note.error ?? 'unknown error'
+    // Zoho down or busy: keep the link, and try the note again with the job (creating the lead
+    // again just finds the same lead). A refusal is recorded on the lead instead: it won't pass.
+    if (!note.ok && note.retryable) {
+      await stampLead(payload.leadId, {
+        zoho_lead_id: result.id,
+        zoho_synced_at: new Date().toISOString(),
+        zoho_sync_error: `Linked to the lead Zoho already had; the note about this enquiry is waiting to be added: ${noteError}`.slice(0, 500),
+      })
+      throw new Error(`Zoho note not added yet: ${noteError}`)
+    }
   }
 
   const stampError = await stampLead(payload.leadId, {
@@ -171,8 +184,8 @@ async function deliverMetaEvent(event: MetaCapiEvent): Promise<Delivered> {
   throw new Error(`Meta event failed: ${String(result.error ?? result.status ?? 'unknown').slice(0, 200)}`)
 }
 
-function deliverJob(kind: OutboxJob['kind'], payload: unknown): Promise<Delivered> {
-  if (kind === 'email') return deliverEmail(payload as EmailMessage)
+function deliverJob(kind: OutboxJob['kind'], payload: unknown, rowId?: string): Promise<Delivered> {
+  if (kind === 'email') return deliverEmail(payload as EmailMessage, rowId)
   if (kind === 'zoho_lead') return deliverZohoLead(payload as ZohoLeadJobPayload)
   if (kind === 'meta_event') return deliverMetaEvent(payload as MetaCapiEvent)
   return Promise.reject(new PermanentDeliveryError(`Unknown outbox kind: ${String(kind)}`))
@@ -184,6 +197,19 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 
 export type Queued = { queued: true; ids: string[] } | { queued: false; jobs: OutboxJob[] }
 
+/** An outbox row for a job. */
+function toRow(job: OutboxJob) {
+  return {
+    kind: job.kind,
+    topic: job.topic,
+    dedupe_key: job.dedupeKey ?? null,
+    payload: job.payload,
+    subject_table: job.subject?.table ?? null,
+    subject_id: job.subject?.id ?? null,
+    max_attempts: job.maxAttempts ?? 10,
+  }
+}
+
 /**
  * Writes one outbox row per job. Call it before answering the request. A job
  * whose dedupeKey is already queued is skipped. When the table can't be
@@ -193,15 +219,7 @@ export async function queue(jobs: OutboxJob[]): Promise<Queued> {
   if (!jobs.length) return { queued: true, ids: [] }
   try {
     const db = createAdminClient()
-    const rows = jobs.map((job) => ({
-      kind: job.kind,
-      topic: job.topic,
-      dedupe_key: job.dedupeKey ?? null,
-      payload: job.payload,
-      subject_table: job.subject?.table ?? null,
-      subject_id: job.subject?.id ?? null,
-      max_attempts: job.maxAttempts ?? 10,
-    }))
+    const rows = jobs.map(toRow)
     const { data, error } = await db.from('outbox').upsert(rows, { onConflict: 'dedupe_key', ignoreDuplicates: true }).select('id')
     if (error) throw new Error(error.message)
     return { queued: true, ids: ((data ?? []) as { id: string }[]).map((r) => r.id) }
@@ -215,7 +233,12 @@ export interface DeliveryRun {
   sent: number
   retrying: number
   dead: number
+  /** Set when the rows could not even be claimed: the run did nothing, and that is a failure. */
+  error?: string
 }
+
+/** A claimed row is not started with less than this left on its lock: it is left for the next run. */
+const LEASE_MARGIN_MS = 60_000
 
 /**
  * Claims rows that are due and delivers them. With `ids`, only those rows (a
@@ -233,31 +256,38 @@ export async function deliverDue({ ids, limit = 25 }: { ids?: string[]; limit?: 
     rows = (data ?? []) as OutboxRow[]
   } catch (err) {
     console.error(`[outbox] could not claim rows: ${errorText(err)}`)
-    return run
+    return { ...run, error: errorText(err) }
+  }
+
+  // Only the claim this run holds may record a result (a run whose lock ran out was taken over).
+  const mine = (row: OutboxRow) => {
+    const q = db.from('outbox')
+    return { update: (values: Record<string, unknown>) => (row.claim_token ? q.update(values).eq('id', row.id).eq('claim_token', row.claim_token) : q.update(values).eq('id', row.id)).select('id') }
   }
 
   for (const row of rows) {
+    // Too little of its lock left to start safely: another run may take it over mid-send. Left for
+    // the lock to run out and a later run to claim (counted as a try, like any other cut-off one).
+    if (row.locked_until && Date.parse(row.locked_until) - Date.now() < LEASE_MARGIN_MS) continue
     const now = new Date().toISOString()
     try {
-      const result = await deliverJob(row.kind, row.payload)
+      const result = await deliverJob(row.kind, row.payload, row.id)
       run.sent++
-      const { error } = await db.from('outbox').update({ status: 'sent', sent_at: now, updated_at: now, locked_until: null, last_error: null, result }).eq('id', row.id)
+      const { data: marked, error } = await mine(row).update({ status: 'sent', sent_at: now, updated_at: now, locked_until: null, last_error: null, result })
       if (error) console.error(`[outbox] ${row.topic} ${row.id} was delivered but could not be marked sent: ${error.message}`)
+      else if (!marked?.length) console.error(`[outbox] ${row.topic} ${row.id} was delivered after another run took it over`)
     } catch (err) {
       const dead = err instanceof PermanentDeliveryError || row.attempts >= row.max_attempts
       if (dead) run.dead++
       else run.retrying++
       console.error(`[outbox] ${row.topic} ${row.id} attempt ${row.attempts} failed${dead ? ' and will not be retried' : ''}: ${errorText(err)}`)
-      const { error } = await db
-        .from('outbox')
-        .update({
-          status: dead ? 'dead' : 'pending',
-          next_attempt_at: new Date(Date.now() + retryDelayMs(row.attempts)).toISOString(),
-          locked_until: null,
-          last_error: errorText(err),
-          updated_at: now,
-        })
-        .eq('id', row.id)
+      const { error } = await mine(row).update({
+        status: dead ? 'dead' : 'pending',
+        next_attempt_at: new Date(Date.now() + retryDelayMs(row.attempts)).toISOString(),
+        locked_until: null,
+        last_error: errorText(err),
+        updated_at: now,
+      })
       if (error) console.error(`[outbox] could not record the failure on ${row.id}: ${error.message}`)
     }
   }
@@ -279,6 +309,39 @@ export async function flush(queued: Queued): Promise<void> {
   }
   await deliverDue({ ids: queued.ids })
   await deliverDue({ limit: 5 })
+}
+
+// ─── A submission and its deliveries, together ───
+
+export type SubmissionTable = 'leads' | 'warranty_registrations' | 'warranty_claims' | 'warranty_transfers'
+
+/**
+ * Saves a form's row and queues its deliveries in one transaction
+ * (insert_with_outbox, migration 039), so a submission that was saved always
+ * has its emails and CRM push queued, even if the server stops right after.
+ * The row's id is chosen here, so `jobsFor(id)` can name it. Before the
+ * function exists: the row, then the jobs, as two writes (as before). Returns
+ * the saved row and what was queued, or the database's error (nothing saved).
+ */
+export async function saveWithJobs<T extends Record<string, unknown> = Record<string, unknown>>(
+  table: SubmissionTable,
+  row: Record<string, unknown>,
+  jobsFor: (id: string) => OutboxJob[],
+): Promise<{ saved: T & { id: string }; queued: Queued; error?: undefined } | { error: { code?: string; message: string }; saved?: undefined; queued?: undefined }> {
+  const db = createAdminClient()
+  const id = typeof row.id === 'string' ? row.id : randomUUID()
+  const full = { ...row, id }
+  const jobs = jobsFor(id)
+  const { data, error } = await db.rpc('insert_with_outbox', { p_table: table, p_row: full, p_jobs: jobs.map(toRow) })
+  if (!error) {
+    const answer = data as { row: T & { id: string }; outbox_ids: string[] }
+    return { saved: answer.row, queued: { queued: true, ids: answer.outbox_ids ?? [] } }
+  }
+  if (!['PGRST202', '42883'].includes(error.code ?? '')) return { error }
+  // Before migration 039: the row, then the jobs.
+  const inserted = await db.from(table).insert(full).select().single()
+  if (inserted.error || !inserted.data) return { error: inserted.error ?? { message: 'not saved' } }
+  return { saved: inserted.data as T & { id: string }, queued: await queue(jobs) }
 }
 
 // ─── For the admin and the health check ───

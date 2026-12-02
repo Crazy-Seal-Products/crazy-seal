@@ -168,7 +168,7 @@ export async function createZohoLead(leadData: ZohoLeadData): Promise<ZohoLeadRe
 }
 
 /** Adds a note to a Zoho lead (a repeat enquiry on a lead Zoho already has). Never throws. */
-export async function addZohoLeadNote(leadId: string, title: string, content: string): Promise<{ ok: boolean; error?: string }> {
+export async function addZohoLeadNote(leadId: string, title: string, content: string): Promise<{ ok: boolean; error?: string; retryable?: boolean }> {
   try {
     const response = await zohoFetch(`/crm/v7/Leads/${encodeURIComponent(leadId)}/Notes`, {
       method: 'POST',
@@ -181,10 +181,11 @@ export async function addZohoLeadNote(leadId: string, title: string, content: st
       ? 'The Zoho token cannot add notes. It needs the ZohoCRM.modules.notes.CREATE scope (scripts/zoho-setup.mjs).'
       : `HTTP ${response.status}: ${text.slice(0, 200)}`
     console.error('[Zoho] Add note failed:', error)
-    return { ok: false, error }
+    // Zoho being down or busy may pass; a refusal (a missing scope, bad data) won't.
+    return { ok: false, error, retryable: !scope && (response.status >= 500 || response.status === 429) }
   } catch (error) {
     console.error('[Zoho] Error adding note:', error)
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    return { ok: false, error: error instanceof Error ? error.message : String(error), retryable: true }
   }
 }
 

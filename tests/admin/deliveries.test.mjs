@@ -133,6 +133,38 @@ test('Send to Zoho says what Zoho said when it refuses', async () => {
   assert.equal(db.tables.leads[0].zoho_lead_id, null)
 })
 
+// Review round 1, R9.
+test('Send to Zoho while the lead\'s push is already being sent makes no second push', async () => {
+  const { db, calls } = await world()
+  await queue([{ kind: 'zoho_lead', topic: 'lead.zoho', dedupeKey: `lead:${LEAD}:zoho`, subject: { table: 'leads', id: LEAD }, payload: { leadId: LEAD, lead: { Last_Name: 'Lopez', Email: 'dana@example.com' } } }])
+  const row = db.tables.outbox[0]
+  Object.assign(row, { status: 'sending', attempts: 1, locked_until: new Date(Date.now() + 120_000).toISOString() })
+  const result = await sendLeadToZoho(LEAD)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /being sent to Zoho right now/)
+  assert.equal(db.tables.outbox.length, 1, 'no second job')
+  assert.equal(calls.leads.length, 0)
+})
+
+test('Send to Zoho twice for a lead with no earlier push queues one job, and a lead whose note never went gets it', async () => {
+  const { db, calls } = await world()
+  // Two clicks at once (two tabs): one job between them.
+  const [a, b] = await Promise.all([sendLeadToZoho(LEAD), sendLeadToZoho(LEAD)])
+  assert.ok(a.ok || b.ok)
+  assert.equal(db.tables.outbox.filter((r) => r.kind === 'zoho_lead').length, 1)
+  assert.equal(calls.leads.length, 1)
+
+  // A repeat enquiry whose note gave up (Zoho was down for every try): the lead is linked, but
+  // Send to Zoho still adds the note instead of saying it is already there.
+  const w = await world({ zoho: () => ({ status: 'error', code: 'DUPLICATE_DATA', details: { api_name: 'Email', id: 'zoho-existing' } }), leads: [lead({ zoho_lead_id: 'zoho-existing' })] })
+  await queue([{ kind: 'zoho_lead', topic: 'lead.zoho', dedupeKey: `lead:${LEAD}:zoho`, subject: { table: 'leads', id: LEAD }, payload: { leadId: LEAD, lead: { Last_Name: 'Lopez', Email: 'dana@example.com' } } }])
+  Object.assign(w.db.tables.outbox[0], { status: 'dead', attempts: 10, last_error: 'Zoho note not added yet: 503' })
+  const again = await sendLeadToZoho(LEAD)
+  assert.equal(again.ok, true)
+  assert.equal(w.calls.notes.length, 1, 'the note went')
+  assert.equal(w.db.tables.outbox[0].status, 'sent')
+})
+
 test('Send all to Zoho takes site leads only, and the page lists what is waiting', async () => {
   const { db, calls } = await world({
     leads: [

@@ -18,16 +18,49 @@ export function fakeFunctions() {
     rate_limit_peek: ({ p_bucket, p_window_seconds }, db) =>
       db.rows('rate_limits').find((r) => r.bucket === p_bucket && r.window_start === windowStart(p_window_seconds))?.hits ?? 0,
     // 039_outbox.sql: rows that are due (or whose lock ran out) become 'sending', one more attempt counted.
+    // A row cut off on its last attempt is dead, not claimed again; each claim gets its own token.
     outbox_claim: ({ p_ids = null, p_limit = 25, p_lock_seconds = 300 }, db) => {
       const now = new Date().toISOString()
+      for (const r of db.rows('outbox')) {
+        if (r.status === 'sending' && r.locked_until < now && r.attempts >= r.max_attempts && (!p_ids || p_ids.includes(r.id))) {
+          Object.assign(r, { status: 'dead', locked_until: null, claim_token: null, last_error: `${r.last_error ? `${r.last_error} / ` : ''}cut off during its last attempt`, updated_at: now })
+        }
+      }
       const due = db
         .rows('outbox')
-        .filter((r) => (r.status === 'pending' && r.next_attempt_at <= now) || (r.status === 'sending' && r.locked_until < now))
+        .filter((r) => (r.status === 'pending' && r.next_attempt_at <= now) || (r.status === 'sending' && r.locked_until < now && r.attempts < r.max_attempts))
         .filter((r) => !p_ids || p_ids.includes(r.id))
         .sort((a, b) => (a.next_attempt_at < b.next_attempt_at ? -1 : 1))
         .slice(0, p_limit)
-      for (const r of due) Object.assign(r, { status: 'sending', attempts: r.attempts + 1, locked_until: new Date(Date.now() + p_lock_seconds * 1000).toISOString(), updated_at: now })
+      for (const r of due) Object.assign(r, { status: 'sending', attempts: r.attempts + 1, locked_until: new Date(Date.now() + p_lock_seconds * 1000).toISOString(), claim_token: randomUUID(), updated_at: now })
       return structuredClone(due)
+    },
+    // 039_outbox.sql: a submission and its outbox jobs, in one step (either both or neither).
+    insert_with_outbox: ({ p_table, p_row, p_jobs = [] }, db) => {
+      if (!['leads', 'warranty_registrations', 'warranty_claims', 'warranty_transfers'].includes(p_table)) throw new Error(`insert_with_outbox: ${p_table} takes no submissions`)
+      const missing = (db.missingColumns[p_table] ?? []).find((c) => c in p_row)
+      if (missing) throw Object.assign(new Error(`insert_with_outbox: no column ${p_table}.${missing}`), { code: '42703' })
+      if (db.failNextSubmission) {
+        db.failNextSubmission = false
+        throw Object.assign(new Error('fake: the database went away mid-transaction'), { code: '08006' })
+      }
+      for (const cols of db.unique[p_table] || []) {
+        if (cols.every((c) => p_row[c] != null) && db.rows(p_table).some((r) => cols.every((c) => r[c] === p_row[c]))) throw Object.assign(new Error(`duplicate key on ${cols.join(',')}`), { code: '23505' })
+      }
+      const now = new Date().toISOString()
+      const saved = { created_at: now, ...structuredClone(p_row) }
+      const outbox = db.rows('outbox')
+      const ids = []
+      const added = []
+      for (const j of p_jobs) {
+        if (j.dedupe_key && outbox.some((r) => r.dedupe_key === j.dedupe_key)) continue
+        const id = randomUUID()
+        added.push({ id, status: 'pending', attempts: 0, next_attempt_at: now, locked_until: null, last_error: null, result: null, sent_at: null, created_at: now, updated_at: now, claim_token: null, ...structuredClone(j), max_attempts: j.max_attempts ?? 10 })
+        ids.push(id)
+      }
+      db.rows(p_table).push(saved)
+      outbox.push(...added)
+      return { row: structuredClone(saved), outbox_ids: ids }
     },
     // 041_error_events.sql: one row per distinct error per day, counted.
     error_event_record: (args, db) => {

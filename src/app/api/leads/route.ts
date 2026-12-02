@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { leadAutoReplyEmail, leadNotificationEmail } from '@/lib/email/gmail'
 import { emailAddress, honeypotFilled, jsonBody, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
-import { flush, queue, type OutboxJob } from '@/lib/outbox'
+import { flush, saveWithJobs, type OutboxJob } from '@/lib/outbox'
 import { clientIp, ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fbcFromFbclid, isMetaCapiConfigured } from '@/lib/tracking/meta-capi'
@@ -127,10 +127,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Insert lead with full attribution
-    const { data: lead, error: leadError } = await supabase
-      .from('leads')
-      .insert({
+    // The lead with full attribution
+    const leadRow = {
         name,
         email,
         phone: phone || null,
@@ -155,24 +153,6 @@ export async function POST(request: NextRequest) {
         session_id: validSessionId,
         ...firstTouch,
         ...lastTouch,
-      })
-      .select()
-      .single()
-
-    if (leadError || !lead) {
-      console.error('Lead insert error:', leadError)
-      return NextResponse.json({ error: 'Failed to save lead.' }, { status: 500 })
-    }
-
-    // Fire journey event
-    if (actualVisitorId) {
-      await supabase.from('journey_events').insert({
-        visitor_id: actualVisitorId,
-        session_id: validSessionId,
-        lead_id: lead.id,
-        event_type: 'lead_created',
-        event_data: { email, source_page, name },
-      })
     }
 
     const nameParts = name.split(/\s+/)
@@ -196,97 +176,117 @@ export async function POST(request: NextRequest) {
       business_type: business_type || undefined,
       message: message || undefined,
     }
-    const subject = { table: 'leads' as const, id: lead.id as string }
-
-    const jobs: OutboxJob[] = [
-      {
-        kind: 'email',
-        topic: 'lead.notification',
-        dedupeKey: `lead:${lead.id}:notification`,
-        subject,
-        payload: leadNotificationEmail({ ...emailData, photo_urls, texting_consent, source_page: source_page || undefined }),
-      },
-      {
-        kind: 'email',
-        topic: 'lead.auto_reply',
-        dedupeKey: `lead:${lead.id}:auto_reply`,
-        subject,
-        payload: leadAutoReplyEmail(emailData),
-      },
-      {
-        kind: 'zoho_lead',
-        topic: 'lead.zoho',
-        dedupeKey: `lead:${lead.id}:zoho`,
-        subject,
-        payload: {
-          leadId: lead.id,
-          noteTitle: lead_type === 'business' ? 'New dealer enquiry from crazyseal.com' : 'New enquiry from crazyseal.com',
-          lead: {
-            First_Name: firstName,
-            Last_Name: lastName,
-            Email: email,
-            Phone: phone || undefined,
-            Street: street_address || undefined,
-            City: city || undefined,
-            State: state || undefined,
-            Zip_Code: zip_code || undefined,
-            Lead_Source: zohoLeadSource,
-            How_did_you_hear_about_us: how_heard || undefined,
-            Lead_Form_Comments: [
-              `Lead type: ${lead_type}`,
-              project_type ? `Project type: ${project_type}` : null,
-              rv_length ? `RV length: ${rv_length} ft` : null,
-              square_footage ? `Square footage: ${square_footage}` : null,
-              business_name ? `Business: ${business_name} (${business_type || 'n/a'})` : null,
-              message || null,
-            ].filter(Boolean).join('\n') || undefined,
-            Photo_URLS: photo_urls.length ? photo_urls.join('\n') : undefined,
-            UTM_Source: (firstTouch.first_utm_source as string) || undefined,
-            UTM_Medium: (firstTouch.first_utm_medium as string) || undefined,
-            UTM_Campaign: (firstTouch.first_utm_campaign as string) || undefined,
-            Landing_Page: (firstTouch.first_landing_page as string) || undefined,
-            Referrer: (firstTouch.first_referrer as string) || undefined,
+    const jobsFor = (leadId: string): OutboxJob[] => {
+      const subject = { table: 'leads' as const, id: leadId }
+      const jobs: OutboxJob[] = [
+        {
+          kind: 'email',
+          topic: 'lead.notification',
+          dedupeKey: `lead:${leadId}:notification`,
+          subject,
+          payload: leadNotificationEmail({ ...emailData, photo_urls, texting_consent, source_page: source_page || undefined }),
+        },
+        {
+          kind: 'email',
+          topic: 'lead.auto_reply',
+          dedupeKey: `lead:${leadId}:auto_reply`,
+          subject,
+          payload: leadAutoReplyEmail(emailData),
+        },
+        {
+          kind: 'zoho_lead',
+          topic: 'lead.zoho',
+          dedupeKey: `lead:${leadId}:zoho`,
+          subject,
+          payload: {
+            leadId,
+            noteTitle: lead_type === 'business' ? 'New dealer enquiry from crazyseal.com' : 'New enquiry from crazyseal.com',
+            lead: {
+              First_Name: firstName,
+              Last_Name: lastName,
+              Email: email,
+              Phone: phone || undefined,
+              Street: street_address || undefined,
+              City: city || undefined,
+              State: state || undefined,
+              Zip_Code: zip_code || undefined,
+              Lead_Source: zohoLeadSource,
+              How_did_you_hear_about_us: how_heard || undefined,
+              Lead_Form_Comments: [
+                `Lead type: ${lead_type}`,
+                project_type ? `Project type: ${project_type}` : null,
+                rv_length ? `RV length: ${rv_length} ft` : null,
+                square_footage ? `Square footage: ${square_footage}` : null,
+                business_name ? `Business: ${business_name} (${business_type || 'n/a'})` : null,
+                message || null,
+              ].filter(Boolean).join('\n') || undefined,
+              Photo_URLS: photo_urls.length ? photo_urls.join('\n') : undefined,
+              UTM_Source: (firstTouch.first_utm_source as string) || undefined,
+              UTM_Medium: (firstTouch.first_utm_medium as string) || undefined,
+              UTM_Campaign: (firstTouch.first_utm_campaign as string) || undefined,
+              Landing_Page: (firstTouch.first_landing_page as string) || undefined,
+              Referrer: (firstTouch.first_referrer as string) || undefined,
+            },
           },
         },
-      },
-    ]
+      ]
 
-    // Meta Conversions API (server-side Lead), deduplicated with the browser Pixel by event_id.
-    if (event_id && isMetaCapiConfigured()) {
-      jobs.push({
-        kind: 'meta_event',
-        topic: 'lead.meta',
-        dedupeKey: `lead:${lead.id}:meta`,
-        subject,
-        // Meta only takes events for a few days after they happened; no point trying for longer.
-        maxAttempts: 6,
-        payload: {
-          eventName: 'Lead',
-          eventId: event_id,
-          eventTime: Math.floor(Date.now() / 1000),
-          eventSourceUrl: referer || `https://crazyseal.com${source_page.startsWith('/') ? source_page : ''}`,
-          userData: {
-            email,
-            phone,
-            firstName,
-            lastName,
-            city,
-            state,
-            zip: zip_code,
-            country: 'us',
-            fbc: text(request.cookies.get('_fbc')?.value, 300) || fbcFromFbclid(firstTouch.first_fbclid as string | null | undefined),
-            fbp: text(request.cookies.get('_fbp')?.value, 300) || null,
-            clientIpAddress: userIp,
-            clientUserAgent: userAgent,
+      // Meta Conversions API (server-side Lead), deduplicated with the browser Pixel by event_id.
+      if (event_id && isMetaCapiConfigured()) {
+        jobs.push({
+          kind: 'meta_event',
+          topic: 'lead.meta',
+          dedupeKey: `lead:${leadId}:meta`,
+          subject,
+          // Meta only takes events for a few days after they happened; no point trying for longer.
+          maxAttempts: 6,
+          payload: {
+            eventName: 'Lead',
+            eventId: event_id,
+            eventTime: Math.floor(Date.now() / 1000),
+            eventSourceUrl: referer || `https://crazyseal.com${source_page.startsWith('/') ? source_page : ''}`,
+            userData: {
+              email,
+              phone,
+              firstName,
+              lastName,
+              city,
+              state,
+              zip: zip_code,
+              country: 'us',
+              fbc: text(request.cookies.get('_fbc')?.value, 300) || fbcFromFbclid(firstTouch.first_fbclid as string | null | undefined),
+              fbp: text(request.cookies.get('_fbp')?.value, 300) || null,
+              clientIpAddress: userIp,
+              clientUserAgent: userAgent,
+            },
+            customData: { content_name: source_page || 'contact_form' },
           },
-          customData: { content_name: source_page || 'contact_form' },
-        },
-      })
+        })
+      }
+
+      return jobs
     }
 
-    // Written before the response, delivered after it, retried by the cron if anything fails.
-    const queued = await queue(jobs)
+    // The lead and its deliveries are saved together (one transaction), before the response;
+    // they are delivered after it, and retried by the cron if anything fails.
+    const result = await saveWithJobs('leads', leadRow, jobsFor)
+    if (result.error) {
+      console.error('Lead insert error:', result.error)
+      return NextResponse.json({ error: 'Failed to save lead.' }, { status: 500 })
+    }
+    const { saved: lead, queued } = result
     after(() => flush(queued))
+
+    // Fire journey event
+    if (actualVisitorId) {
+      await supabase.from('journey_events').insert({
+        visitor_id: actualVisitorId,
+        session_id: validSessionId,
+        lead_id: lead.id,
+        event_type: 'lead_created',
+        event_data: { email, source_page, name },
+      })
+    }
 
     return NextResponse.json({ success: true, lead_id: lead.id })
   } catch (err) {

@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, optionalText, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
-import { flush, queue } from '@/lib/outbox'
+import { flush, saveWithJobs } from '@/lib/outbox'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
@@ -118,24 +118,6 @@ export async function POST(request: NextRequest) {
       session_id: uuidOrNull(body.session_id),
     }
 
-    let { data: registration, error } = await supabase
-      .from('warranty_registrations')
-      .insert({ ...row, ...orderCheck })
-      .select()
-      .single()
-
-    // The order-check columns arrive with migration 040. Until it is applied, save the
-    // registration without them rather than turn a customer away.
-    if (error && (error.code === 'PGRST204' || error.code === '42703')) {
-      console.error('[warranty] order-check columns missing (apply 040_warranty_order_check.sql); saved without them')
-      ;({ data: registration, error } = await supabase.from('warranty_registrations').insert(row).select().single())
-    }
-
-    if (error || !registration) {
-      console.error('Warranty registration insert error:', error)
-      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 500 })
-    }
-
     const emailFields = {
       Phone: phone,
       'Order Number': order_number,
@@ -153,10 +135,11 @@ export async function POST(request: NextRequest) {
       'Photo Display Consent': photo_display_consent ? 'Yes' : 'No',
     }
 
-    const certificate_url = certificateUrl(registration.id)
-    const queued = await queue(
-      registrationJobs(
-        registration.id,
+    // The registration and its emails are saved together (one transaction), before the response.
+    const jobsFor = (id: string) => {
+      const certificate_url = certificateUrl(id)
+      return registrationJobs(
+        id,
         {
           kind: 'registration',
           name,
@@ -185,8 +168,23 @@ export async function POST(request: NextRequest) {
           photo_urls: combinedUrls,
           certificate_url,
         },
-      ),
-    )
+      )
+    }
+    let result = await saveWithJobs('warranty_registrations', { ...row, ...orderCheck }, jobsFor)
+
+    // The order-check columns arrive with migration 040. Until it is applied, save the
+    // registration without them rather than turn a customer away.
+    if (result.error && (result.error.code === 'PGRST204' || result.error.code === '42703')) {
+      console.error('[warranty] order-check columns missing (apply 040_warranty_order_check.sql); saved without them')
+      result = await saveWithJobs('warranty_registrations', row, jobsFor)
+    }
+
+    if (result.error) {
+      console.error('Warranty registration insert error:', result.error)
+      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 500 })
+    }
+    const { saved: registration, queued } = result
+    const certificate_url = certificateUrl(registration.id)
     after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: registration.id, certificate_url })

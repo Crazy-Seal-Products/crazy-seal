@@ -1,11 +1,10 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from '@/lib/contractor/activity'
 import { accountAction } from '@/lib/contractor/guard'
 import { linkWarrantyMedia } from '@/lib/contractor/media'
 import { emailAddress, tooManyPhotos } from '@/lib/forms/input'
-import { flush, queue } from '@/lib/outbox'
+import { flush, saveWithJobs } from '@/lib/outbox'
 import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
 import { receivedJobs } from '@/lib/warranty/notify'
@@ -83,9 +82,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { data: registration, error } = await createAdminClient()
-      .from('warranty_registrations')
-      .insert({
+    // The registration and the staff copy and owner's confirmation are saved together (one
+    // transaction), before the response; the emails go through the outbox, so a failed one is retried.
+    const result = await saveWithJobs(
+      'warranty_registrations',
+      {
         name,
         email,
         phone: phone || null,
@@ -110,15 +111,46 @@ export async function POST(request: NextRequest) {
         contractor_id: viewer?.contractor.id ?? null,
         filed_by_pro_user_id: account.hasAccount ? account.proUserId : null,
         source: 'portal',
-      })
-      .select('id')
-      .single<{ id: string }>()
-
-    if (error) {
-      if (error.code === '23505') return NextResponse.json({ error: ALREADY }, { status: 409 })
-      console.error('[portal/warranty/register] insert', error)
+      },
+      (id) =>
+        receivedJobs(
+          'warranty_registrations',
+          id,
+          {
+            kind: 'registration',
+            name,
+            email,
+            fields: {
+              'Filed via': viewer ? 'Contractor portal' : 'Pro portal',
+              Contractor: viewer?.contractorName,
+              'Filed by': account.email || account.name,
+              Project: project?.name,
+              Phone: phone,
+              'Order Number': orderNumber,
+              'Project Type': projectType,
+              'RV Length': rvLength ? `${rvLength} ft` : undefined,
+              'Square Footage': squareFootage,
+              'Customer Details': customerDetails,
+              "Installer's Name": installerName,
+              "Installer's Phone": installerPhone,
+              "Installer's Email": installerEmail,
+              'Experience Rating': Number.isInteger(rating) && rating >= 1 ? `${rating} / 5` : undefined,
+              'Experience Notes': experienceNotes,
+              Certificate: certificateUrl(id),
+            },
+            photo_urls: [...beforeUrls, ...afterUrls],
+            before_photo_urls: beforeUrls,
+            after_photo_urls: afterUrls,
+          },
+          certificateUrl(id),
+        ),
+    )
+    if (result.error) {
+      if (result.error.code === '23505') return NextResponse.json({ error: ALREADY }, { status: 409 })
+      console.error('[portal/warranty/register] insert', result.error)
       return NextResponse.json({ error: 'Could not save the registration. Try again.' }, { status: 500 })
     }
+    const { saved: registration, queued } = result
 
     const certificate_url = certificateUrl(registration.id)
     // The project's gallery photos that went with it now belong to this registration.
@@ -132,40 +164,6 @@ export async function POST(request: NextRequest) {
     revalidatePath('/portal/warranties/')
     if (project) revalidatePath(`/portal/projects/${project.id}/`)
 
-    // The staff copy and the owner's confirmation go through the outbox, so a failed one is retried.
-    const queued = await queue(
-      receivedJobs(
-        'warranty_registrations',
-        registration.id,
-        {
-          kind: 'registration',
-          name,
-          email,
-          fields: {
-            'Filed via': viewer ? 'Contractor portal' : 'Pro portal',
-            Contractor: viewer?.contractorName,
-            'Filed by': account.email || account.name,
-            Project: project?.name,
-            Phone: phone,
-            'Order Number': orderNumber,
-            'Project Type': projectType,
-            'RV Length': rvLength ? `${rvLength} ft` : undefined,
-            'Square Footage': squareFootage,
-            'Customer Details': customerDetails,
-            "Installer's Name": installerName,
-            "Installer's Phone": installerPhone,
-            "Installer's Email": installerEmail,
-            'Experience Rating': Number.isInteger(rating) && rating >= 1 ? `${rating} / 5` : undefined,
-            'Experience Notes': experienceNotes,
-            Certificate: certificate_url,
-          },
-          photo_urls: [...beforeUrls, ...afterUrls],
-          before_photo_urls: beforeUrls,
-          after_photo_urls: afterUrls,
-        },
-        certificate_url,
-      ),
-    )
     after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: registration.id, certificate_url })

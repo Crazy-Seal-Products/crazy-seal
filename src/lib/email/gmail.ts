@@ -88,7 +88,7 @@ export class UndeliverableEmailError extends Error {
  * dropped when it isn't one. Throws when Gmail refuses or can't be reached;
  * callers that must not lose the message queue it (src/lib/outbox).
  */
-export async function sendEmail({ to, subject, html, replyTo }: EmailMessage) {
+export async function sendEmail({ to, subject, html, replyTo }: EmailMessage, opts: { messageId?: string } = {}) {
   const recipients = (Array.isArray(to) ? to : [to]).map((address) => String(address ?? '').trim())
   if (!recipients.length || !recipients.every(isSingleEmailAddress)) {
     throw new UndeliverableEmailError('The recipient is not a single valid email address.')
@@ -110,6 +110,9 @@ export async function sendEmail({ to, subject, html, replyTo }: EmailMessage) {
         subject: cleanSubject,
         html,
         replyTo: safeReplyTo,
+        // The same Message-ID for every try of one delivery: if a try that did go out is sent
+        // again (the server stopped before it could record it), mail clients see one message.
+        ...(opts.messageId ? { messageId: opts.messageId } : {}),
       })
       console.log(`[Gmail] Email sent to ${toList}: ${result.messageId}`)
       return result

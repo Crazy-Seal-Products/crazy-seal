@@ -80,7 +80,6 @@ export async function dismissDelivery(id: string): Promise<ActionResult> {
 }
 
 async function pushLeadToZoho(lead: LeadRowForZoho & { zoho_lead_id: string | null }): Promise<{ ok: boolean; message: string }> {
-  if (lead.zoho_lead_id) return { ok: true, message: 'Already in Zoho' }
   const db = createAdminClient()
   // The delivery queued when the lead came in has everything the form sent (the street address
   // too), so that one is tried again when it exists; otherwise the lead is rebuilt from its row.
@@ -90,22 +89,32 @@ async function pushLeadToZoho(lead: LeadRowForZoho & { zoho_lead_id: string | nu
     .eq('kind', 'zoho_lead')
     .eq('subject_table', 'leads')
     .eq('subject_id', lead.id)
-    .in('status', ['dead', 'pending'])
+    .in('status', ['dead', 'pending', 'sending'])
     .order('created_at', { ascending: false })
     .limit(1)
-  let ids = ((earlier ?? []) as { id: string }[]).map((r) => r.id)
-  if (ids.length) await requeue(ids)
-  else {
+  const last = ((earlier ?? []) as { id: string; status: string }[])[0]
+  // Already on its way: a second push would make a second Zoho lead or note.
+  if (last?.status === 'sending') return { ok: false, message: 'It is being sent to Zoho right now. Refresh in a minute to see how it went.' }
+  // In Zoho, and nothing about it still waiting (a repeat enquiry's note that has not gone yet).
+  if (lead.zoho_lead_id && !last) return { ok: true, message: 'Already in Zoho' }
+  let ids: string[] = []
+  if (last) {
+    ids = (await requeue([last.id])) ? [last.id] : []
+    if (!ids.length) return { ok: false, message: 'It is being sent to Zoho right now. Refresh in a minute to see how it went.' }
+  } else {
+    // One key per staff push (the number of pushes so far): two clicks at once make one job.
+    const { count } = await db.from('outbox').select('id', { count: 'exact', head: true }).eq('kind', 'zoho_lead').eq('subject_table', 'leads').eq('subject_id', lead.id)
     const queued = await queue([
       {
         kind: 'zoho_lead',
         topic: 'lead.zoho',
-        dedupeKey: `lead:${lead.id}:zoho:again:${Date.now()}`,
+        dedupeKey: `lead:${lead.id}:zoho:again:${count ?? 0}`,
         subject: { table: 'leads', id: lead.id },
         payload: { leadId: lead.id, noteTitle: 'Enquiry from crazyseal.com (sent again by staff)', lead: zohoLeadFromRow(lead) },
       },
     ])
     if (!queued.queued) return { ok: false, message: 'The delivery queue isn’t available (is migration 039 applied?).' }
+    if (!queued.ids.length) return { ok: false, message: 'It is being sent to Zoho right now. Refresh in a minute to see how it went.' }
     ids = queued.ids
   }
   await deliverDue({ ids })

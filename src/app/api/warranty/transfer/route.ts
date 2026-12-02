@@ -1,9 +1,8 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, text } from '@/lib/forms/input'
-import { flush, queue } from '@/lib/outbox'
+import { flush, saveWithJobs } from '@/lib/outbox'
 import { registrationFor } from '@/lib/warranty/match'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { receivedJobs } from '@/lib/warranty/notify'
 
@@ -45,15 +44,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 })
     }
 
-    const supabase = createAdminClient()
-
     // Link to the original owner's registration for that order number (lib/warranty/match).
     const existingId = await registrationFor({ orderNumber: order_number, ownerEmail: original_owner_email })
     const existing = existingId ? { id: existingId } : null
 
-    const { data: transfer, error } = await supabase
-      .from('warranty_transfers')
-      .insert({
+    // The request and its emails are saved together (one transaction), before the response.
+    const result = await saveWithJobs(
+      'warranty_transfers',
+      {
         new_owner_name,
         new_owner_email,
         new_owner_phone: new_owner_phone || null,
@@ -61,17 +59,9 @@ export async function POST(request: NextRequest) {
         order_number,
         transfer_notes: transfer_notes || null,
         warranty_registration_id: existing?.id ?? null,
-      })
-      .select()
-      .single()
-
-    if (error || !transfer) {
-      console.error('Warranty transfer insert error:', error)
-      return NextResponse.json({ error: 'Failed to save transfer request.' }, { status: 500 })
-    }
-
-    const queued = await queue(
-      receivedJobs('warranty_transfers', transfer.id, {
+      },
+      (id) =>
+        receivedJobs('warranty_transfers', id, {
         kind: 'transfer',
         name: new_owner_name,
         email: new_owner_email,
@@ -84,6 +74,11 @@ export async function POST(request: NextRequest) {
         },
       }),
     )
+    if (result.error) {
+      console.error('Warranty transfer insert error:', result.error)
+      return NextResponse.json({ error: 'Failed to save transfer request.' }, { status: 500 })
+    }
+    const { saved: transfer, queued } = result
     after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: transfer.id })

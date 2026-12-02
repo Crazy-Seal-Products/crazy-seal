@@ -84,7 +84,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pricing_change']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -180,6 +180,40 @@ ok(again?.attempts === 2, 'a row cut off mid-send is claimed again once its lock
 let dup = 'inserted'
 try { await db.query(`insert into outbox (kind, topic, payload, dedupe_key) values ('email', 'x', '{}', 'k1')`) } catch { dup = 'refused' }
 ok(dup === 'refused', 'the same dedupe key cannot be queued twice')
+// Claim tokens (R7): a worker whose lock ran out cannot record over the worker that took over.
+await db.query(`insert into outbox (kind, topic, payload, dedupe_key) values ('email', 'fence', '{}', 'fence')`)
+const fenceIds = `(select array_agg(id) from outbox where dedupe_key = 'fence')`
+const firstClaim = await one(`select claim_token t from outbox_claim(${fenceIds}, 1, 300)`)
+await db.query(`update outbox set locked_until = now() - interval '1 second' where dedupe_key = 'fence'`)
+const secondClaim = await one(`select claim_token t, attempts from outbox_claim(${fenceIds}, 1, 300)`)
+const staleWrite = await db.query(`update outbox set status = 'pending' where dedupe_key = 'fence' and claim_token = $1`, [firstClaim.t])
+ok(firstClaim.t && secondClaim?.t && firstClaim.t !== secondClaim.t && staleWrite.rowCount === 0, 'each claim gets its own token, and the earlier claim\'s write matches nothing')
+await db.query(`update outbox set status = 'sending', attempts = max_attempts, locked_until = now() - interval '1 second' where dedupe_key = 'fence'`)
+const lastTry = await one(`select count(*)::int n from outbox_claim(${fenceIds}, 1, 300)`)
+const gaveUp = await one(`select status, last_error from outbox where dedupe_key = 'fence'`)
+ok(lastTry.n === 0 && gaveUp.status === 'dead' && /last attempt/.test(gaveUp.last_error), 'a row cut off on its last attempt is given up, not tried again', JSON.stringify(gaveUp))
+// A submission and its deliveries (R7): both or neither, and invisible to others until both are in.
+const subId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1'
+const jobs = (id) => JSON.stringify([{ kind: 'email', topic: 'lead.notification', dedupe_key: `lead:${id}:n`, payload: { to: 'x' }, subject_table: 'leads', subject_id: id, max_attempts: 10 }, { kind: 'zoho_lead', topic: 'lead.zoho', dedupe_key: `lead:${id}:z`, payload: {}, subject_table: 'leads', subject_id: id, max_attempts: 10 }])
+const w1 = conn('cs_migrations_upgrade'), w2 = conn('cs_migrations_upgrade')
+await w1.connect(); await w2.connect()
+await w1.query('begin')
+const savedSub = (await w1.query(`select insert_with_outbox('leads', $1, $2) r`, [JSON.stringify({ id: subId, name: 'Atomic Test', email: 'atomic@example.com', lead_type: 'quote' }), jobs(subId)])).rows[0].r
+const seenMeanwhile = (await w2.query(`select (select count(*) from leads where id = $1)::int l, (select count(*) from outbox where subject_id = $2)::int o`, [subId, subId])).rows[0]
+await w1.query('rollback')
+const afterRollback = (await w2.query(`select (select count(*) from leads where id = $1)::int l, (select count(*) from outbox where subject_id = $2)::int o`, [subId, subId])).rows[0]
+ok(savedSub.row.id === subId && savedSub.outbox_ids.length === 2 && seenMeanwhile.l === 0 && seenMeanwhile.o === 0 && afterRollback.l === 0 && afterRollback.o === 0, 'a submission and its two deliveries: nothing visible to another session until committed, and a rollback leaves neither', JSON.stringify({ seenMeanwhile, afterRollback }))
+const badJobs = JSON.stringify([{ kind: 'fax', topic: 'x', dedupe_key: 'bad', payload: {} }])
+let badJob = 'ok'
+try { await w2.query(`select insert_with_outbox('leads', $1, $2) r`, [JSON.stringify({ id: subId, name: 'Atomic Test', email: 'atomic@example.com', lead_type: 'quote' }), badJobs]) } catch (e) { badJob = e.message }
+ok(/check/i.test(badJob) && (await one(`select count(*)::int n from leads where id = $1`, [subId])).n === 0, 'a delivery that cannot be queued means the submission is not saved either')
+const committed = (await w2.query(`select insert_with_outbox('leads', $1, $2) r`, [JSON.stringify({ id: subId, name: 'Atomic Test', email: 'atomic@example.com', lead_type: 'quote' }), jobs(subId)])).rows[0].r
+ok(committed.outbox_ids.length === 2 && (await one(`select count(*)::int n from outbox where subject_id = $1`, [subId])).n === 2, 'committed: the lead and both deliveries are there')
+let unknownCol = 'ok', otherTable = 'ok'
+try { await w2.query(`select insert_with_outbox('leads', '{"nope": 1}', '[]')`) } catch (e) { unknownCol = e.code }
+try { await w2.query(`select insert_with_outbox('staff', '{"name": "x"}', '[]')`) } catch (e) { otherTable = e.message }
+ok(unknownCol === '42703' && /takes no submissions/.test(otherTable), 'an unknown column is refused as one (42703), and only the four form tables are accepted')
+await w1.end(); await w2.end()
 
 const e1 = (await one(`select error_event_record('fp1', 'server', 'boom', 'd1', '/a', '/a (render)', 'GET', 'stack') n`)).n
 const e2 = (await one(`select error_event_record('fp1', 'server', 'boom', 'd2', '/b', '/a (render)', 'GET', 'stack') n`)).n

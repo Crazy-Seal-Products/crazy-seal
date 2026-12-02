@@ -1,9 +1,8 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { emailAddress, honeypotFilled, jsonBody, text, tooManyPhotos, uploadUrls } from '@/lib/forms/input'
-import { flush, queue } from '@/lib/outbox'
+import { flush, saveWithJobs } from '@/lib/outbox'
 import { registrationFor } from '@/lib/warranty/match'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { receivedJobs } from '@/lib/warranty/notify'
 
@@ -44,14 +43,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 })
     }
 
-    const supabase = createAdminClient()
-
     // Only the claimant's own registration for that order number (lib/warranty/match).
     const registrationId = await registrationFor({ orderNumber: order_number, ownerEmail: email })
 
-    const { data: claim, error } = await supabase
-      .from('warranty_claims')
-      .insert({
+    // The claim and its emails are saved together (one transaction), before the response.
+    const result = await saveWithJobs(
+      'warranty_claims',
+      {
         name,
         email,
         phone: phone || null,
@@ -59,17 +57,9 @@ export async function POST(request: NextRequest) {
         failure_description,
         photo_urls,
         warranty_registration_id: registrationId,
-      })
-      .select()
-      .single()
-
-    if (error || !claim) {
-      console.error('Warranty claim insert error:', error)
-      return NextResponse.json({ error: 'Failed to save claim.' }, { status: 500 })
-    }
-
-    const queued = await queue(
-      receivedJobs('warranty_claims', claim.id, {
+      },
+      (id) =>
+        receivedJobs('warranty_claims', id, {
         kind: 'claim',
         name,
         email,
@@ -82,6 +72,11 @@ export async function POST(request: NextRequest) {
         photo_urls,
       }),
     )
+    if (result.error) {
+      console.error('Warranty claim insert error:', result.error)
+      return NextResponse.json({ error: 'Failed to save claim.' }, { status: 500 })
+    }
+    const { saved: claim, queued } = result
     after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: claim.id })

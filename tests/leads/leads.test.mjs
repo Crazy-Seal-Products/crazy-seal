@@ -216,6 +216,9 @@ test('before the outbox migration is applied, the follow-up is still sent, direc
   db.hooks.before.push(({ table }) => {
     if (table === 'outbox') throw Object.assign(new Error('relation "public.outbox" does not exist'), { code: '42P01' })
   })
+  // Nor its functions.
+  delete db.functions.insert_with_outbox
+  delete db.functions.outbox_claim
   // ...and leads has no zoho_sync_error column yet (it comes with the same migration).
   db.missingColumns.leads = ['zoho_sync_error']
   assert.equal((await send()).status, 200)
@@ -225,4 +228,132 @@ test('before the outbox migration is applied, the follow-up is still sent, direc
   assert.equal(calls.zohoLeads.length, 1)
   assert.equal(db.tables.leads[0].zoho_lead_id, 'zoho-1', 'the Zoho id is still written on the lead, as it was before this change')
   assert.ok(db.tables.leads[0].zoho_synced_at)
+})
+
+// ─── Review round 1: R7 (durability) and R9 (Zoho repeat enquiries) ───
+
+test('a lead and its deliveries are saved together: if the transaction fails, neither is there (R7)', async () => {
+  const { db } = world()
+  db.failNextSubmission = true
+  const quiet = console.error
+  console.error = () => {}
+  let res
+  try {
+    res = await send({}, { ip: '203.0.113.201' })
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(res.status, 500, 'the visitor is told it did not go through')
+  assert.equal(db.tables.leads.length, 0)
+  assert.equal(db.tables.outbox.length, 0)
+  // Sent again, it all goes in together.
+  assert.equal((await send({}, { ip: '203.0.113.202' })).status, 200)
+  assert.equal(db.tables.leads.length, 1)
+  assert.deepEqual(Object.keys(outbox(db)).sort(), ['lead.auto_reply', 'lead.meta', 'lead.notification', 'lead.zoho'])
+  assert.ok(db.tables.outbox.every((r) => r.subject_id === db.tables.leads[0].id))
+})
+
+test('a worker whose lock ran out cannot overwrite the result of the worker that took the row over (R7)', async () => {
+  const { db } = world()
+  await send({}, { ip: '203.0.113.203' })
+  const row = outbox(db)['lead.notification']
+  // Worker A claims everything and starts sending the staff email, but Gmail hangs.
+  let releaseA
+  const hang = new Promise((r) => (releaseA = r))
+  // The staff email: A's first try hangs and then times out (as does its own retry); B's goes.
+  let n = 0
+  globalThis.__cs.mailFails = (message) => {
+    if (message.to !== TEAM) return false
+    n++
+    if (n === 1) return hang.then(() => 'ETIMEDOUT')
+    return n === 2 ? false : 'ETIMEDOUT'
+  }
+  const workerA = deliverDue({ ids: [row.id] })
+  await new Promise((r) => setTimeout(r, 20))
+  // Its lock runs out; worker B takes the row over and delivers it.
+  row.locked_until = new Date(Date.now() - 1000).toISOString()
+  const b = await deliverDue({ ids: [row.id] })
+  assert.equal(b.sent, 1)
+  assert.equal(row.status, 'sent')
+  // A finally fails, and must not put the row back to "pending" (which would send it again).
+  releaseA()
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    await workerA
+  } finally {
+    console.error = quiet
+  }
+  assert.equal(row.status, 'sent', 'B\'s result stands')
+  assert.equal(mail().filter((m) => m.to === TEAM).length, 1)
+})
+
+test('a delivery cut off on its last attempt is given up, not tried a further time (R7)', async () => {
+  const { db } = world()
+  await send({}, { ip: '203.0.113.204' })
+  const row = outbox(db)['lead.notification']
+  Object.assign(row, { status: 'sending', attempts: row.max_attempts, locked_until: new Date(Date.now() - 1000).toISOString() })
+  const before = mail().length
+  await deliverDue({ ids: [row.id] })
+  assert.equal(row.status, 'dead')
+  assert.match(row.last_error, /cut off during its last attempt/)
+  assert.equal(mail().length, before)
+})
+
+test('a claimed row with too little of its lock left is not started; a failed claim fails the job (R7)', async () => {
+  const { db } = world()
+  await send({}, { ip: '203.0.113.205' })
+  const row = outbox(db)['lead.notification']
+  // The claim gives a lock this short (a slow batch before it used most of it).
+  db.functions.outbox_claim = ((real) => (args, d) => real({ ...args, p_lock_seconds: 30 }, d))(db.functions.outbox_claim)
+  const run = await deliverDue({ ids: [row.id] })
+  assert.equal(run.sent, 0)
+  assert.equal(row.status, 'sending', 'left for its lock to run out')
+  db.functions.outbox_claim = () => {
+    throw new Error('connection reset')
+  }
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    assert.match((await deliverDue()).error ?? '', /connection reset/)
+    const { runJob, resetLocalJobGuard } = await import('@/lib/ops/jobs')
+    resetLocalJobGuard()
+    const report = await runJob('outbox', { trusted: true, trigger: 'manual', by: 'test' })
+    assert.equal(report.outcome?.ok, false, 'the outbox job reports the failure instead of an empty success')
+  } finally {
+    console.error = quiet
+  }
+})
+
+test('every try of one email carries the same Message-ID, so a resend is the same message (R7)', async () => {
+  const { db } = world()
+  await send({}, { ip: '203.0.113.206' })
+  await runAfter()
+  const row = outbox(db)['lead.notification']
+  assert.equal(mail().find((m) => m.to === TEAM).messageId, `<outbox-${row.id}@crazyseal.com>`)
+})
+
+test('a repeat enquiry whose note Zoho could not add yet stays queued and adds it on the next try (R9)', async () => {
+  let notesDown = true
+  const { db, calls } = world({ zoho: () => ({ status: 'error', code: 'DUPLICATE_DATA', details: { api_name: 'Email', id: 'zoho-existing' } }) })
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => (notesDown && /\/Notes$/.test(String(url)) ? new Response('Service Unavailable', { status: 503 }) : originalFetch(url, init))
+  await send({}, { ip: '203.0.113.207' })
+  const quiet = console.error
+  console.error = () => {}
+  try {
+    await runAfter()
+  } finally {
+    console.error = quiet
+  }
+  const row = outbox(db)['lead.zoho']
+  assert.equal(row.status, 'pending', 'not recorded as delivered')
+  assert.equal(db.tables.leads[0].zoho_lead_id, 'zoho-existing', 'the link is kept meanwhile')
+  assert.match(db.tables.leads[0].zoho_sync_error, /waiting to be added/)
+  notesDown = false
+  row.next_attempt_at = new Date(Date.now() - 1000).toISOString()
+  await deliverDue({ ids: [row.id] })
+  assert.equal(row.status, 'sent')
+  assert.equal(db.tables.leads[0].zoho_sync_error, null)
+  assert.equal(calls.zohoNotes.length, 1, 'one note, added once Zoho was back')
 })

@@ -88,11 +88,7 @@ test('an unknown order number does not turn the customer away; the admin shows i
 
 test('before migration 040 is applied the registration is still saved', async () => {
   const db = world()
-  db.hooks.before.push(({ table, op, query }) => {
-    if (table === 'warranty_registrations' && op === 'insert' && query.payload.some((r) => 'order_check' in r)) {
-      query.execute = () => ({ data: null, error: { code: 'PGRST204', message: "Could not find the 'order_check' column" } })
-    }
-  })
+  db.missingColumns.warranty_registrations = ['order_check', 'order_checked_at', 'order_shopify_id']
   const res = await post(register, '/api/warranty/register/', registration())
   assert.equal(res.status, 200)
   assert.equal(db.tables.warranty_registrations.length, 1)

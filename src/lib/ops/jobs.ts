@@ -63,7 +63,9 @@ async function runOutbox(): Promise<JobOutcome> {
   const total: DeliveryRun = { sent: 0, retrying: 0, dead: 0 }
   try {
     while (Date.now() - started < 240_000) {
-      const run = await deliverDue({ limit: 20 })
+      // Five at a time: each claim's lock (five minutes) comfortably covers the deliveries in it.
+      const run = await deliverDue({ limit: 5 })
+      if (run.error) return { ok: false, result: { ...total, error: 'Could not claim deliveries' } }
       total.sent += run.sent
       total.retrying += run.retrying
       total.dead += run.dead
