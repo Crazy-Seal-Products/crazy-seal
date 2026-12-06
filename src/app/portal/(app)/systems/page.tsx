@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Systems' }
 export default async function SystemsPage() {
   const viewer = await requirePortal('catalog.view')
   const data = await loadContractorPricing(viewer)
-  const canQuote = !viewer.readOnly && can(viewer.role, 'quotes.create')
+  const canQuote = can(viewer.role, 'quotes.create')
 
   return (
     <>

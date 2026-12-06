@@ -117,7 +117,7 @@ function StepBubble({ n, done }: { n: number; done: boolean }) {
     <span
       className={twMerge(
         'relative grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold ring-1 transition-colors duration-300',
-        done ? 'bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)] ring-white/20' : 'bg-white/[0.05] text-[var(--p-ink)] ring-white/15',
+        done ? 'bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)] ring-white/20' : 'bg-white/[0.05] text-[var(--p-ink)] ring-white/15',
       )}
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -185,7 +185,7 @@ function Rail({ steps, isDone, children }: { steps: StepDef[]; isDone: (id: stri
                 <span
                   className={twMerge(
                     'grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ring-1 transition-colors duration-300',
-                    done ? 'bg-[var(--p-primary)] text-white shadow-[0_0_12px_-2px_var(--p-primary)] ring-white/20' : 'bg-white/[0.04] text-[var(--p-muted)] ring-white/10',
+                    done ? 'bg-[var(--p-primary)] text-[var(--p-primary-ink)] shadow-[0_0_12px_-2px_var(--p-primary)] ring-white/20' : 'bg-white/[0.04] text-[var(--p-muted)] ring-white/10',
                   )}
                 >
                   {done ? <Check className="h-3 w-3" strokeWidth={3} /> : i + 1}
@@ -210,7 +210,7 @@ function Done({ title, body, certificateUrl, projectId }: { title: string; body:
         initial={{ scale: 0, rotate: -40 }}
         animate={{ scale: 1, rotate: 0 }}
         transition={{ type: 'spring', stiffness: 260, damping: 16, delay: 0.1 }}
-        className="relative mx-auto grid h-20 w-20 place-items-center rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)] ring-8 ring-[color-mix(in_oklab,var(--p-primary)_18%,transparent)]"
+        className="relative mx-auto grid h-20 w-20 place-items-center rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)] ring-8 ring-[color-mix(in_oklab,var(--p-primary)_18%,transparent)]"
       >
         <Check className="h-10 w-10" strokeWidth={3} />
       </motion.span>
@@ -258,24 +258,21 @@ function OrderField({ orders, value, onChange, required }: { orders: OrderChoice
   )
 }
 
-function FormError({ error, readOnly }: { error: string | null; readOnly: boolean }) {
+function FormError({ error }: { error: string | null }) {
   return (
-    <>
-      <AnimatePresence>
-        {error && (
-          <motion.p
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            role="alert"
-            className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-200 ring-1 ring-red-400/30"
-          >
-            {error}
-          </motion.p>
-        )}
-      </AnimatePresence>
-      {readOnly && <p className="text-sm font-medium text-[var(--p-accent)]">You’re viewing as Crazy Seal staff: this form can’t be sent.</p>}
-    </>
+    <AnimatePresence>
+      {error && (
+        <motion.p
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          role="alert"
+          className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-200 ring-1 ring-red-400/30"
+        >
+          {error}
+        </motion.p>
+      )}
+    </AnimatePresence>
   )
 }
 
@@ -284,13 +281,11 @@ export function RegisterWarrantyForm({
   orders,
   prefill,
   installer,
-  readOnly,
 }: {
   projects: ProjectChoice[]
   orders: OrderChoice[]
   prefill: WarrantyPrefill | null
   installer: { name: string; phone: string; email: string }
-  readOnly: boolean
 }) {
   const router = useRouter()
   const [projectId, setProjectId] = useState(prefill?.projectId ?? '')
@@ -326,7 +321,7 @@ export function RegisterWarrantyForm({
   const hasAfter = afterFiles.length + afterChosen.length > 0
   const extra: Record<string, boolean> = { photos: hasBefore && hasAfter, review: rating > 0 }
   const isDone = (id: string) => Boolean(valid[id]) && (extra[id] ?? true)
-  const disabled = readOnly || submitting || !orderNumber
+  const disabled = submitting || !orderNumber
 
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -573,7 +568,7 @@ export function RegisterWarrantyForm({
               <input type="checkbox" name="photo_display_consent" defaultChecked className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--p-primary)]" />
               <span>Crazy Seal may show these photos on its website and social media.</span>
             </label>
-            <FormError error={error} readOnly={readOnly} />
+            <FormError error={error} />
             <div className="pt-1 sm:max-w-xs">{submitButton}</div>
           </div>
         </StepPanel>
@@ -593,12 +588,10 @@ export function ClaimForm({
   projects,
   orders,
   prefill,
-  readOnly,
 }: {
   projects: ProjectChoice[]
   orders: OrderChoice[]
   prefill: WarrantyPrefill | null
-  readOnly: boolean
 }) {
   const router = useRouter()
   const [projectId, setProjectId] = useState(prefill?.projectId ?? '')
@@ -666,7 +659,7 @@ export function ClaimForm({
   }
 
   const submitButton = (
-    <button type="submit" disabled={readOnly || submitting} className={twMerge(portalButton, 'w-full py-3 text-[15px]')}>
+    <button type="submit" disabled={submitting} className={twMerge(portalButton, 'w-full py-3 text-[15px]')}>
       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
       {submitting ? 'Filing…' : 'File the claim'}
     </button>
@@ -735,7 +728,7 @@ export function ClaimForm({
 
         <Panel delay={0.14}>
           <div className="space-y-3">
-            <FormError error={error} readOnly={readOnly} />
+            <FormError error={error} />
             <div className="sm:max-w-xs">{submitButton}</div>
           </div>
         </Panel>

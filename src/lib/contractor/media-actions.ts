@@ -22,6 +22,7 @@ import {
 import { getProjectRow } from './projects'
 import type { ProjectRow } from './types'
 import type { ContractorViewer } from './viewer'
+import { movedCompanyMessage } from './moved'
 
 /**
  * Writes to a project's photos and videos from the portal's project page.
@@ -52,6 +53,8 @@ const MEDIA_GONE = 'That photo or video isn’t here any more. Reload the page.'
 const SAVE_FAILED = 'That didn’t save. Try again, or call Crazy Seal if it keeps happening.'
 
 function failed(err: unknown): Fail {
+  const moved = movedCompanyMessage(err)
+  if (moved) return { ok: false, error: moved }
   console.error('[contractor-media]', err)
   return { ok: false, error: SAVE_FAILED }
 }
@@ -115,6 +118,8 @@ export async function startMediaUpload(input: { projectId: string; stage: string
       })
       .select(MEDIA_COLS)
       .single<MediaRow>()
+    // The database counts again as it inserts (042_project_media_limit.sql), for uploads started at the same moment.
+    if (error?.message?.includes('project_media_full')) return { ok: false, error: `This project has ${MAX_PER_PROJECT} photos and videos, the most it can hold. Delete some first.` }
     if (error || !data) throw new Error(`media_assets insert: ${error?.message ?? 'no row'}`)
     return { ok: true, item: toMediaItem(data), uploadUrl, contentType: media.contentType }
   } catch (err) {

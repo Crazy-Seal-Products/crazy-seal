@@ -61,7 +61,8 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
         <input
           ref={fileRef}
           type="file"
-          accept="image/*,image/heic,image/heif,.heic,.heif"
+          // The photo types /api/upload/presign takes (no SVG); anything else is refused there.
+          accept="image/jpeg,image/png,image/gif,image/webp,image/bmp,image/tiff,image/avif,image/heic,image/heif,.heic,.heif,.jpg,.jpeg,.png,.webp"
           multiple
           onChange={(e) => {
             if (e.target.files) addFiles(e.target.files)
@@ -155,9 +156,13 @@ async function uploadViaPresign(file: File, folder: string): Promise<string> {
   const res = await fetch('/api/upload/presign/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fileName: file.name, fileType: contentType, folder }),
+    body: JSON.stringify({ fileName: file.name, fileType: contentType, fileSize: file.size, folder }),
   })
-  if (!res.ok) throw new Error(`Presign failed (${res.status})`)
+  if (!res.ok) {
+    // A refused file (not a photo, or over 25 MB) won't upload on a retry either.
+    const reason = res.status === 400 ? ((await res.json().catch(() => null)) as { error?: string } | null)?.error : null
+    throw Object.assign(new Error(reason || `Presign failed (${res.status})`), { final: res.status === 400 })
+  }
   const { presignedUrl, publicUrl } = await res.json()
 
   const put = await fetch(presignedUrl, {
@@ -180,6 +185,7 @@ async function uploadWithRetry(file: File, folder: string): Promise<string> {
       return await withUploadSlot(() => uploadViaPresign(file, folder))
     } catch (err) {
       lastError = err
+      if ((err as { final?: boolean }).final) break
       if (attempt < MAX_ATTEMPTS - 1) await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt))
     }
   }

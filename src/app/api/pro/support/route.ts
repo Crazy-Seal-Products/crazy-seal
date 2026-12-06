@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getProUser } from '@/lib/pro/auth'
-import { isViewingAs, VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
+import { NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, DEALER_CHAT_LIMIT } from '@/lib/ai/config'
 import { isAssistantConfigured } from '@/lib/ai/chat'
@@ -30,7 +30,6 @@ export async function GET() {
     chats: chats.data ?? [],
     tickets: tickets.data ?? [],
     chatLimit: DEALER_CHAT_LIMIT,
-    readOnly: await isViewingAs(),
     assistantOn: assistantOpen('dealer') && isAssistantConfigured('dealer'),
   })
 }
@@ -39,7 +38,6 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const user = await getProUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (await isViewingAs()) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 })
 
   const body = (await request.json().catch(() => null)) as { kind?: string; subject?: string; body?: string } | null
   const kind = body?.kind === 'feature_request' || body?.kind === 'dealer_support' ? body.kind : 'general_feedback'
@@ -52,7 +50,8 @@ export async function POST(request: NextRequest) {
     subject,
     body: text,
     author: { type: 'pro', name: user.business_name || user.display_name, email: user.email },
-    proUserId: user.id,
+    // A base view (View as of someone with no account) has no account to file it under; staff still get it.
+    proUserId: user.id === NO_ACCOUNT_ID ? null : user.id,
     contact: { name: user.business_name || user.display_name, email: user.email, phone: user.phone },
   })
   if (!ticket) return NextResponse.json({ error: 'Could not send. Please try again.' }, { status: 500 })

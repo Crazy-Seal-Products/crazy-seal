@@ -19,7 +19,8 @@ export default async function AccountPage() {
       businessName={account.user.business_name}
       company={viewer ? { name: viewer.contractorName, role: ROLE_INFO[viewer.role].label, summary: ROLE_INFO[viewer.role].summary } : null}
       hasPassword={Boolean(account.user.password_hash)}
-      readOnly={account.readOnly}
+      // Staff in View as never set someone's password (the route refuses it too).
+      passwordEditable={!account.viewAs}
       theme={isPortalThemeKey(look) ? look : 'crazy-seal'}
     />
   )

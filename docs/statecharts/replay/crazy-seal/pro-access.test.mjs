@@ -97,7 +97,8 @@ test('an invited pro still signs in with an emailed link', async () => {
   const db = setup()
   const { token } = await createMagicLink(MIKE, { createIfMissing: false })
   const res = await callback(request(`/api/pro/auth/callback/?token=${token}`))
-  assert.equal(res.headers.get('location'), 'https://crazyseal.com/pro/')
+  // Since the contractor portal replaced Pro Hub (a1f3833), a link lands in the portal.
+  assert.equal(res.headers.get('location'), 'https://crazyseal.com/portal/')
   assert.match(res.headers.get('set-cookie') || '', /cs_pro_session=/)
   assert.equal(sessionsOf(db, 'pro-1').length, 1)
   assert.equal((await getProUserByEmail(MIKE)).password_hash, null, 'signing in by link sets no password')

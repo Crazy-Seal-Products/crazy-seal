@@ -149,7 +149,7 @@ function RepContractors({
       )}
       {rows.length > 0 && canViewAs && (
         <p className="border-t border-adm-line-soft px-3 py-2 text-[12px] leading-snug text-adm-muted">
-          Open portal shows their contractor portal in a new tab, read-only, as their owner sees it (or the base view when nobody has a login yet).
+          Open portal shows their contractor portal in a new tab as their owner sees it (or the base view when nobody has a login yet), and you can work in it as them.
         </p>
       )}
     </Panel>
@@ -307,7 +307,9 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   const sp = await searchParams
   const [sections, roster] = await Promise.all([getAdminSections(), getRepRoster()])
   const me = repForAdmin(admin, roster)
-  // A Sales rep sees their own numbers and the standings, not other reps' orders and accounts.
+  // On this page a Sales rep sees their own numbers and the standings, not another rep's breakdown.
+  // Every order and customer is open to them in Orders and Customers, as every contractor is through
+  // View as (a product decision of 2026-12-05: reps aren't walled off from each other's accounts).
   const locked = admin.role === 'sales_rep'
   const canManage = sections.includes('users')
 

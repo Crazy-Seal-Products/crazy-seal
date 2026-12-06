@@ -3,7 +3,7 @@
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
+import { sessionTrusted } from '@/lib/pro/auth'
 import { logContractorActivity } from './activity'
 import type { PortalResult } from './guard'
 import { getViewerState } from './viewer'
@@ -18,13 +18,15 @@ import { getViewerState } from './viewer'
 async function pending() {
   const state = await getViewerState()
   if (state.status !== 'personal' || !state.invitation) return { ok: false as const, error: 'There’s no invitation waiting.' }
-  if (state.account.readOnly) return { ok: false as const, error: VIEW_AS_READ_ONLY }
   return { ok: true as const, account: state.account, invitation: state.invitation }
 }
 
 export async function acceptInvitation(): Promise<PortalResult> {
   const p = await pending()
   if (!p.ok) return p
+  // Joining a team takes someone who proved they control the email the invite went to: a session
+  // from an emailed link, or from a password set that way (not one a stranger could have set).
+  if (!sessionTrusted(p.account.user)) return { ok: false, error: 'To accept, sign in with the link in your invitation email (or use Forgot password).' }
   const { error } = await createAdminClient()
     .from('contractor_members')
     .update({ status: 'active', updated_at: new Date().toISOString() })

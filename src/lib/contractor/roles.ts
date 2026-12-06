@@ -13,7 +13,7 @@
 // The same matrix drives the portal's navigation, its pages and every write
 // (src/lib/contractor/guard.ts), so a role can never do more through the
 // server than the screen shows. Crazy Seal staff opening a portal with View as
-// see what the owner sees, read-only.
+// see and can do what the account they open can.
 
 export const CONTRACTOR_ROLES = ['owner', 'admin', 'sales_manager', 'sales_rep', 'operations'] as const
 export type ContractorRole = (typeof CONTRACTOR_ROLES)[number]

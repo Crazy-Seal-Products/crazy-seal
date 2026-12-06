@@ -1,6 +1,6 @@
 'use server'
 
-import { headers } from 'next/headers'
+import { requestSiteOrigin } from '@/lib/contractor/invite'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createMagicLink, isMissingRelation, markInvited, upsertProUser } from '@/lib/pro/auth'
@@ -37,10 +37,8 @@ export async function inviteToProHub(_prev: ActionResult | null, form: FormData)
     const { data: staff } = await supabase.from('staff').select('id').eq('email', admin.email).eq('is_active', true).maybeSingle()
     await markInvited(email, staff?.id ?? null)
 
-    const h = await headers()
-    const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'crazyseal.com'
-    const proto = h.get('x-forwarded-proto') ?? (host.startsWith('localhost') ? 'http' : 'https')
-    await sendProMagicLink(email, `${proto}://${host}/api/pro/auth/callback/?token=${encodeURIComponent(token)}`)
+    // The live site in production, never a host taken from the request (requestSiteOrigin).
+    await sendProMagicLink(email, `${await requestSiteOrigin()}/api/pro/auth/callback/?token=${encodeURIComponent(token)}`)
 
     clearAdminCache()
     revalidatePath('/portal/admin/dealers', 'layout')

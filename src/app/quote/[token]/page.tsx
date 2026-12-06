@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { notFound } from 'next/navigation'
 import { Clock, ShieldCheck } from 'lucide-react'
 import { Container } from '@/lib/design-system'
@@ -33,6 +34,9 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric'
  */
 export default async function BuyerQuotePage({ params }: { params: Promise<{ token: string }> }) {
   const quote = await getQuoteByToken((await params).token)
+  // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
+  // offers' checkouts after this response, at most once a minute per server.
+  sweepEndedCheckoutsSoon()
   if (!quote) notFound()
 
   if (!quote.viewed_at && !(await getPortalAdmin())) {

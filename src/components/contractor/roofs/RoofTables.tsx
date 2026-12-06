@@ -202,7 +202,8 @@ export function DeficiencyTable({
                   id={d.id}
                   value={d.status}
                   label={`Change the status of ${d.title}`}
-                  options={DEFICIENCY_STATUSES.map((s) => ({ value: s, label: s === 'resolved' ? 'Mark resolved' : s === 'monitor' ? 'Just monitor it' : `Mark ${DEFICIENCY_STATUS_LABEL[s].toLowerCase()}` }))}
+                  // "In an estimate" and "Scheduled" follow the roof's estimates, so they aren't offered by hand.
+                  options={DEFICIENCY_STATUSES.filter((s) => (s !== 'scoped' && s !== 'scheduled') || s === d.status).map((s) => ({ value: s, label: s === 'resolved' ? 'Mark resolved' : s === 'monitor' ? 'Just monitor it' : `Mark ${DEFICIENCY_STATUS_LABEL[s].toLowerCase()}` }))}
                   className="w-40"
                 />
                 {onEdit && (

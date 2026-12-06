@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
@@ -25,17 +25,19 @@ import {
   LayoutDashboard,
   LifeBuoy,
   LogOut,
+  Moon,
   Palette,
   Phone,
-  Play,
   ShieldCheck,
   ShoppingBag,
+  Sun,
   Users,
   UsersRound,
   type LucideIcon,
 } from 'lucide-react'
 import type { NavGroup, NavIcon } from '@/lib/contractor/nav'
-import { PORTAL_INTRO_COOKIE, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
+import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
+import { setPortalTheme } from '@/lib/contractor/theme-actions'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
 
@@ -84,7 +86,6 @@ export interface FrameViewer {
   /** "Crazy Seal contractor since 2023", or "Pro account since 2025". */
   since: string
   theme: PortalTheme
-  readOnly: boolean
   viewAs: { adminName: string } | null
   /** Whose portal this is, for the once-per-session intro. */
   introKey: string
@@ -146,14 +147,12 @@ function BrandMark({ name, theme, size }: { name: string; theme: PortalTheme; si
   )
 }
 
-function IntroOverlay({ viewer, fadeIn }: { viewer: FrameViewer; fadeIn: boolean }) {
+function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
   const t = viewer.theme
   return (
     <motion.div
       className="fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden"
       style={{ backgroundColor: t.surface, backgroundImage: t.backdrop }}
-      initial={{ opacity: fadeIn ? 0 : 1 }}
-      animate={{ opacity: 1 }}
       exit={{ opacity: 0, transition: { duration: 0.7, ease: EASE, delay: 0.15 } }}
     >
       <motion.div
@@ -230,19 +229,12 @@ export function PortalFrame({
   const pathname = normalize(usePathname())
   const t = viewer.theme
   const [phase, setPhase] = useState<Phase>(playIntro ? 'intro' : 'ready')
-  const [run, setRun] = useState(playIntro ? 1 : 0)
   const timers = useRef<number[]>([])
 
   const startTimers = useCallback(() => {
     timers.current.forEach(clearTimeout)
     timers.current = [window.setTimeout(() => setPhase('settling'), INTRO_MS), window.setTimeout(() => setPhase('ready'), INTRO_MS + SETTLE_MS)]
   }, [])
-
-  const replay = useCallback(() => {
-    setPhase('intro')
-    setRun((r) => r + 1)
-    startTimers()
-  }, [startTimers])
 
   useEffect(() => {
     if (playIntro) {
@@ -255,12 +247,14 @@ export function PortalFrame({
   }, [playIntro, startTimers, viewer.introKey])
 
   const showContent = phase !== 'intro'
+  // The main column's colors: the light look's white pages, or the sidebar's own.
+  const m = t.content ?? t
   const flatNav = nav.flatMap((g) => g.items)
 
   return (
     <div className="min-h-screen font-sans antialiased" style={themeStyle(t)}>
-      <LayoutGroup id={`portal-${run}`}>
-        <AnimatePresence>{phase === 'intro' && <IntroOverlay key={`intro-${run}`} viewer={viewer} fadeIn={run > 1} />}</AnimatePresence>
+      <LayoutGroup id="portal">
+        <AnimatePresence>{phase === 'intro' && <IntroOverlay key="intro" viewer={viewer} />}</AnimatePresence>
 
         <div className="flex min-h-screen">
           <aside
@@ -338,16 +332,18 @@ export function PortalFrame({
             </div>
           </aside>
 
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
             {viewer.viewAs && <ViewAsBanner viewer={viewer} />}
+            {/* The pages, on the light look's white (the sidebar keeps the navy). */}
+            <div className={t.content ? `${PORTAL_LIGHT_CLASS} flex-1` : 'flex-1'} style={t.content ? themeStyle(t.content) : undefined}>
             <header
               className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b px-5 backdrop-blur-xl md:px-8"
-              style={{ borderColor: t.line, background: `${t.surface}b3` }}
+              style={{ borderColor: m.line, background: `${m.surface}b3` }}
             >
               <span className="md:hidden">
                 <BrandMarkSmall name={viewer.contractorName} theme={t} />
               </span>
-              <p className="hidden truncate font-mono text-sm md:block" style={{ color: t.muted }}>
+              <p className="hidden truncate font-mono text-sm md:block" style={{ color: m.muted }}>
                 {viewer.slug ? `crazyseal.com/contractor/${viewer.slug}` : 'crazyseal.com · Pro portal'}
               </p>
               <div className="ml-auto flex items-center gap-2">
@@ -357,26 +353,19 @@ export function PortalFrame({
                     target="_blank"
                     rel="noopener noreferrer"
                     className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 sm:inline-flex"
-                    style={{ borderColor: t.line, color: t.ink }}
+                    style={{ borderColor: m.line, color: m.ink }}
                   >
                     Your page <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
-                <button
-                  type="button"
-                  onClick={replay}
-                  className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 sm:inline-flex"
-                  style={{ borderColor: t.line, color: t.muted }}
-                >
-                  <Play className="h-3.5 w-3.5" /> Replay intro
-                </button>
                 <a
                   href={`tel:${SUPPORT_PHONE_TEL}`}
                   className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 lg:inline-flex"
-                  style={{ borderColor: t.line, color: t.muted }}
+                  style={{ borderColor: m.line, color: m.muted }}
                 >
                   <Phone className="h-3.5 w-3.5" /> {SUPPORT_PHONE}
                 </a>
+                <LightToggle light={Boolean(t.content)} line={m.line} color={m.muted} />
                 <Link
                   href="/portal/account/"
                   title={`${viewer.name} · ${viewer.roleLabel}`}
@@ -389,7 +378,7 @@ export function PortalFrame({
             </header>
 
             {/* Mobile: Thermo's pill menu */}
-            <nav aria-label="Portal sections" className="flex gap-1 overflow-x-auto border-b px-4 py-2 md:hidden" style={{ borderColor: t.line }}>
+            <nav aria-label="Portal sections" className="flex gap-1 overflow-x-auto border-b px-4 py-2 md:hidden" style={{ borderColor: m.line }}>
               {flatNav.map((item) => {
                 const active = isActive(pathname, item.href)
                 return (
@@ -397,7 +386,7 @@ export function PortalFrame({
                     key={item.href}
                     href={item.href}
                     className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold"
-                    style={active ? { background: `linear-gradient(180deg, ${t.primary}, ${t.primaryDeep})`, color: t.primaryInk } : { color: t.muted }}
+                    style={active ? { background: `linear-gradient(180deg, ${m.primary}, ${m.primaryDeep})`, color: m.primaryInk } : { color: m.muted }}
                   >
                     {item.label}
                   </Link>
@@ -415,11 +404,31 @@ export function PortalFrame({
                 {children}
               </motion.div>
             </main>
+            </div>
           </div>
         </div>
       </LayoutGroup>
-      <PortalFeedbackButton firstName={viewer.firstName} readOnly={viewer.readOnly} />
+      <PortalFeedbackButton firstName={viewer.firstName} />
     </div>
+  )
+}
+
+/** Top bar: switches between the light look and the navy one (Account → Look has every look). */
+function LightToggle({ light, line, color }: { light: boolean; line: string; color: string }) {
+  const [pending, start] = useTransition()
+  const label = light ? 'Switch to dark mode' : 'Switch to light mode'
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={pending}
+      onClick={() => start(async () => void (await setPortalTheme(light ? 'crazy-seal' : 'light')))}
+      className="grid h-8 w-8 place-items-center rounded-full border transition hover:bg-white/5 disabled:opacity-50"
+      style={{ borderColor: line, color }}
+    >
+      {light ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+    </button>
   )
 }
 
@@ -463,8 +472,8 @@ function ViewAsBanner({ viewer }: { viewer: FrameViewer }) {
       <span className="inline-flex items-center gap-2">
         <Eye className="h-4 w-4" />
         {viewer.viewAs?.adminName} is viewing{' '}
-        {viewer.contractorId ? `${viewer.contractorName}’s portal as ${viewer.name} (${viewer.roleLabel})` : `${viewer.name}’s portal`}. Read-only:
-        nothing can be changed here.
+        {viewer.contractorId ? `${viewer.contractorName}’s portal as ${viewer.name} (${viewer.roleLabel})` : `${viewer.name}’s portal`}. Changes
+        you make here are saved to their account.
       </span>
       <form action="/api/admin/view-as/exit/" method="post">
         <input

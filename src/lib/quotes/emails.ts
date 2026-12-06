@@ -85,8 +85,11 @@ export async function emailQuoteToBuyer(q: QuoteRow, intro?: string): Promise<bo
   return send(q.email, `Your Crazy Seal quote ${q.number}`, wrap(body))
 }
 
-/** Lead inbox (and the rep): a new quote, a handoff or anything staff should act on. */
-export async function emailStaff(q: QuoteRow, headline: string, detail?: string): Promise<boolean> {
+/**
+ * Lead inbox (and the rep): a new quote, a handoff or anything staff should act on. `link: false`
+ * leaves out the button to the admin (a quote the contractor deleted has no page left).
+ */
+export async function emailStaff(q: QuoteRow, headline: string, detail?: string, opts: { link?: boolean } = {}): Promise<boolean> {
   const to = [LEAD_INBOX()]
   const rep = await repEmail(q.rep_id)
   if (rep && !to.includes(rep)) to.push(rep)
@@ -97,7 +100,7 @@ export async function emailStaff(q: QuoteRow, headline: string, detail?: string)
     (detail ? `<p>${esc(detail)}</p>` : '') +
     `<p>${who}<br>${esc(roofSummary(q.inputs))}${ship ? `<br>Ship to: ${esc(ship)}` : ''}${q.handoff ? `<br>Handoff: ${esc(HANDOFF_LABEL[q.handoff])}` : ''}</p>` +
     linesTable(q) +
-    button(`${SITE()}/portal/admin/quotes/${q.id}/`, `Open ${q.number} in the admin`)
+    (opts.link === false ? '' : button(`${SITE()}/portal/admin/quotes/${q.id}/`, `Open ${q.number} in the admin`))
   return send(to, `${headline} · ${q.number} · ${q.name}`, wrap(body), q.email)
 }
 

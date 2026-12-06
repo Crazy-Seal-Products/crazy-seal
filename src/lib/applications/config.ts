@@ -196,6 +196,8 @@ export interface ApplicationConfig {
   tagline: string
   /** One-liner used on related-application and directory cards */
   cardBlurb: string
+  /** Photo for the hub page's guide card (16:10, under /public). Cards without one show the icon on a navy panel. */
+  cardImage?: string
   problemHeading: string
   problemParagraphs: string[]
   /** "Crazy Seal is perfect for..." checklist, application specific */
@@ -416,6 +418,7 @@ export const APPLICATIONS: ApplicationConfig[] = [
     h1: 'Industrial Roofs',
     tagline: 'Fix the roof without stopping the plant.',
     cardBlurb: 'Reseal warehouse and plant roofs in stages, with your own crew.',
+    cardImage: '/application-cards/industrial.jpg',
     problemHeading: 'Downtime costs more than the roof does.',
     problemParagraphs: [
       'On an industrial building, the roof problem is never just the roof. A tear-off means staging, crews, and exposure risk over production lines and inventory — so leaks get bucket-managed for years while the deck deteriorates and the bill grows.',
@@ -438,6 +441,7 @@ export const APPLICATIONS: ApplicationConfig[] = [
     h1: 'Metal Building Roofs',
     tagline: 'Every screw head sealed. Every lap seam closed. Permanently.',
     cardBlurb: 'Permanently seal the thousands of fasteners on a metal roof.',
+    cardImage: '/application-cards/metal-buildings.jpg',
     problemHeading: 'A metal roof is a grid of future leaks.',
     problemParagraphs: [
       'Steel buildings are held down by thousands of screws, each with a rubber washer that has an expiration date. Daily expansion backs screws out and works lap seams open — and once rust starts at the laps, patch coatings become an annual ritual that never ends.',
@@ -460,6 +464,7 @@ export const APPLICATIONS: ApplicationConfig[] = [
     h1: 'Self Storage Roofs',
     tagline: "Reseal every building without emptying a single unit.",
     cardBlurb: 'Reseal storage buildings roof by roof, tenants in place.',
+    cardImage: '/application-cards/self-storage.jpg',
     problemHeading: "A storage roof leak is a liability, not a maintenance item.",
     problemParagraphs: [
       "When a storage roof leaks, it leaks onto someone else's belongings — claims, angry tenants, and reviews that cost future occupancy. Long, low metal storage roofs are classic fastener-and-lap leakers, and a traditional re-roof disrupts dozens of occupied units.",

@@ -25,6 +25,7 @@ const HANDOFF_COPY: Record<Handoff, string> = {
   terms: 'Crazy Seal will invoice you for this order.',
   no_access: 'A Crazy Seal specialist is finishing your checkout and will email you an invoice shortly.',
   incomplete: 'A Crazy Seal specialist has your quote and will be in touch.',
+  specialist: 'A Crazy Seal specialist has your quote and will be in touch.',
 }
 
 async function post(url: string, body: unknown): Promise<Record<string, unknown>> {

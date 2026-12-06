@@ -34,11 +34,12 @@ import {
   type TeamMember,
 } from './types'
 import type { ContractorViewer } from './viewer'
+import { movedCompanyMessage } from './moved'
 
 /**
  * Writes to a contractor's projects: create, edit details, move between
  * stages, and set the install step. Each one checks the role
- * (portalAction, refused in View as), scopes the write to the viewer's
+ * (portalAction; in View as, the viewed account's role), scopes the write to the viewer's
  * contractor (and a sales rep's own projects), and logs a plain-English
  * activity line with what changed.
  */
@@ -47,6 +48,8 @@ const SAVE_FAILED = 'That didn’t save. Try again, or call Crazy Seal if it kee
 
 function failed(err: unknown): PortalResult {
   if (err instanceof FormError) return { ok: false, error: err.message }
+  const moved = movedCompanyMessage(err)
+  if (moved) return { ok: false, error: moved }
   console.error('[contractor-projects]', err)
   return { ok: false, error: SAVE_FAILED }
 }
@@ -188,15 +191,36 @@ async function loadForWrite(viewer: ContractorViewer, fd: FormData): Promise<Pro
   return row
 }
 
-async function writeProject(viewer: ContractorViewer, id: string, patch: Partial<ProjectRow>): Promise<void> {
-  const { data, error } = await createAdminClient()
+/**
+ * The stage and install step the page showed (from_stage, from_step), when it sends them: a move
+ * made from a page that's out of date (someone else, or a quote's order, moved the project) is
+ * refused rather than undoing that move.
+ */
+function checkShown(fd: FormData, before: Pick<ProjectRow, 'stage' | 'install_step'>): void {
+  const stage = fd.get('from_stage')
+  const step = fd.get('from_step')
+  const changed = (typeof stage === 'string' && stage !== '' && stage !== before.stage) || (typeof step === 'string' && step !== (before.install_step ?? ''))
+  if (changed) throw new FormError('This project changed since this page loaded (someone moved it). Reload the page and try again.')
+}
+
+/**
+ * Writes the patch. With `from`, only while the project still has that stage
+ * (and install step): a stage move made meanwhile, by someone else or by a
+ * quote's order, isn't undone or mixed with this one.
+ */
+async function writeProject(viewer: ContractorViewer, id: string, patch: Partial<ProjectRow>, from?: Pick<ProjectRow, 'stage' | 'install_step'>): Promise<void> {
+  let update = createAdminClient()
     .from('contractor_projects')
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', id)
     .eq('contractor_id', viewer.contractor.id)
-    .select('id')
+  if (from) {
+    update = update.eq('stage', from.stage)
+    update = from.install_step ? update.eq('install_step', from.install_step) : update.is('install_step', null)
+  }
+  const { data, error } = await update.select('id')
   if (error) throw new Error(`contractor_projects update: ${error.message}`)
-  if (!data?.length) throw new FormError('That project isn’t available any more. Reload the page.')
+  if (!data?.length) throw new FormError(from ? 'This project changed meanwhile (someone moved it). Reload the page and try again.' : 'That project isn’t available any more. Reload the page.')
 }
 
 /** Edit details on the project page. */
@@ -246,6 +270,7 @@ export async function moveProjectStage(_prev: PortalResult | null, fd: FormData)
   let message = ''
   try {
     const before = await loadForWrite(viewer, fd)
+    checkShown(fd, before)
     const stage = formOneOf(fd, 'stage', 'Stage', PROJECT_STAGES)
     if (!stage) throw new FormError('Pick a stage.')
     if (stage === before.stage) return { ok: true }
@@ -258,7 +283,7 @@ export async function moveProjectStage(_prev: PortalResult | null, fd: FormData)
     if (stage === 'complete') patch.completed_on = today()
     else if (before.completed_on) patch.completed_on = null
 
-    await writeProject(viewer, before.id, patch)
+    await writeProject(viewer, before.id, patch, before)
     const summary =
       stage === 'lost'
         ? `Marked “${before.name}” lost`
@@ -281,11 +306,12 @@ export async function setInstallStep(_prev: PortalResult | null, fd: FormData): 
   const viewer = g.viewer
   try {
     const before = await loadForWrite(viewer, fd)
+    checkShown(fd, before)
     if (before.stage !== 'in_progress') throw new FormError('Move the project to Installing first.')
     const step = formOneOf(fd, 'install_step', 'Install step', INSTALL_STEPS)
     if (!step) throw new FormError('Pick an install step.')
     if (step === before.install_step) return { ok: true }
-    await writeProject(viewer, before.id, { install_step: step })
+    await writeProject(viewer, before.id, { install_step: step }, before)
     await logActivity(viewer, {
       entity: 'projects',
       entityId: before.id,

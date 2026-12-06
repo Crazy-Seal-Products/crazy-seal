@@ -17,6 +17,14 @@ const REG_STATUS: Record<string, { pill: string; label: string }> = {
   flagged: { pill: 'draft', label: 'Under review' },
 }
 
+/** Transfers have their own statuses (TRANSFER_STATUSES in lib/portal/admin/warranty.ts); processed is done. */
+const TRANSFER_STATUS: Record<string, { pill: string; label: string }> = {
+  submitted: { pill: 'processing', label: 'Submitted' },
+  processed: { pill: 'registered', label: 'Transferred' },
+  denied: { pill: 'draft', label: 'Denied' },
+  approved: { pill: 'registered', label: 'Transferred' },
+}
+
 const CLAIM_STATUS: Record<string, { pill: string; label: string }> = {
   submitted: { pill: 'processing', label: 'Submitted' },
   in_review: { pill: 'shipped', label: 'In review' },
@@ -45,7 +53,7 @@ function Badge({ icon: Icon, tone }: { icon: LucideIcon; tone: 'good' | 'active'
     <span
       className={twMerge(
         'grid h-9 w-9 shrink-0 place-items-center rounded-xl ring-1',
-        tone === 'good' && 'bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)] ring-white/20',
+        tone === 'good' && 'bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)] ring-white/20',
         tone === 'active' && 'bg-[color-mix(in_oklab,var(--p-accent)_14%,transparent)] text-[var(--p-accent)] ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]',
         tone === 'quiet' && 'bg-white/[0.05] text-[var(--p-muted)] ring-white/10',
         tone === 'warn' && 'bg-[rgba(255,106,61,0.12)] text-[#ff8a66] ring-[rgba(255,106,61,0.25)]',
@@ -267,12 +275,12 @@ export function WarrantiesView({
               </thead>
               <tbody>
                 {transfers.map((t, i) => {
-                  const status = REG_STATUS[t.status] ?? { pill: 'draft', label: t.status.replace(/_/g, ' ') }
+                  const status = TRANSFER_STATUS[t.status] ?? { pill: 'draft', label: t.status.replace(/_/g, ' ') }
                   return (
                     <Row key={t.id} index={i}>
                       <td className={CELL}>
                         <div className="flex items-center gap-3">
-                          <Badge icon={ArrowRightLeft} tone={t.status === 'approved' ? 'good' : 'active'} />
+                          <Badge icon={ArrowRightLeft} tone={t.status === 'processed' || t.status === 'approved' ? 'good' : 'active'} />
                           <span className="min-w-0">
                             <span className="block truncate font-semibold">To {t.newOwnerName}</span>
                             <span className="block max-w-[16rem] truncate text-xs text-[var(--p-muted)]">{t.newOwnerEmail}</span>

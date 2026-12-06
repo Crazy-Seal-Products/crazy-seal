@@ -102,10 +102,23 @@ export async function provisionCompany(user: ProUser): Promise<MemberRow | null>
   return member
 }
 
-/** Whether anything has been made in this company yet (so leaving it would strand it). */
+/** Whether anything has been made in this company yet (so leaving it would strand it). Same list as contractor_has_records (039). */
 export async function companyHasRecords(contractorId: string): Promise<boolean> {
   const db = createAdminClient()
-  const tables = ['contractor_projects', 'contractor_customers', 'quotes', 'roof_facilities', 'media_assets', 'contractor_quotes', 'contractor_opportunities'] as const
+  const tables = [
+    'contractor_projects',
+    'contractor_customers',
+    'contractor_opportunities',
+    'contractor_quotes',
+    'contractor_jobs',
+    'contractor_lead_imports',
+    'quotes',
+    'media_assets',
+    'warranty_registrations',
+    'warranty_claims',
+    'roof_facilities',
+    'roof_documents',
+  ] as const
   const counts = await Promise.all(
     tables.map(async (t) => {
       const { count, error } = await db.from(t).select('*', { count: 'exact', head: true }).eq('contractor_id', contractorId)
@@ -120,11 +133,22 @@ export async function companyHasRecords(contractorId: string): Promise<boolean> 
 /**
  * Lets an account that only owns its automatic company join a real one:
  * removes its seat on the automatic company. Only when nothing has been made
- * there yet and nobody else works in it, so no projects, customers, quotes or
- * roofs are ever stranded; otherwise returns false and staff move them.
+ * there yet and nobody else works in it, so no projects, customers, quotes,
+ * roofs, documents or warranties are ever stranded; otherwise returns false
+ * and staff move them. The checks and the removal are one locked step in the
+ * database (release_auto_company, migration 039), and anything made there
+ * afterwards is refused (contractor_record_guard), so a project saved at the
+ * same moment either stops the move or fails.
  */
 export async function releaseAutoCompany(proUserId: string): Promise<boolean> {
   const db = createAdminClient()
+  const { data, error } = await db.rpc('release_auto_company', { p_user: proUserId })
+  if (!error) return data === true
+  if (error.code !== 'PGRST202' && error.code !== '42883') {
+    console.error('[contractor-provision] release failed', error.message)
+    return false
+  }
+  // Migration 039 isn't applied yet: the old checks, then the removal.
   const { data: member } = await db.from('contractor_members').select('contractor_id').eq('pro_user_id', proUserId).maybeSingle<{ contractor_id: string }>()
   if (!member) return true
   const { data: contractor } = await db.from('contractors').select('import_key').eq('id', member.contractor_id).maybeSingle<{ import_key: string | null }>()
@@ -132,18 +156,22 @@ export async function releaseAutoCompany(proUserId: string): Promise<boolean> {
   const { count } = await db.from('contractor_members').select('pro_user_id', { count: 'exact', head: true }).eq('contractor_id', member.contractor_id)
   if ((count ?? 0) > 1) return false
   if (await companyHasRecords(member.contractor_id)) return false
-  const { error } = await db.from('contractor_members').delete().eq('pro_user_id', proUserId).eq('contractor_id', member.contractor_id)
-  return !error
+  const { error: deleteError } = await db.from('contractor_members').delete().eq('pro_user_id', proUserId).eq('contractor_id', member.contractor_id)
+  return !deleteError
 }
+
+/** The id of previewCompany, which no contractor row has. */
+export const PREVIEW_COMPANY_ID = '00000000-0000-0000-0000-000000000000'
 
 /**
  * A stand-in company for View as of an account that has no company yet, so
- * staff see the full portal (read-only, empty). Never written anywhere.
+ * staff see the full portal (empty). Never written anywhere: portalAction
+ * refuses changes to it, as there's no company to save them to.
  */
 export function previewCompany(user: ProUser): PortalContractor {
   const now = new Date().toISOString()
   return {
-    id: '00000000-0000-0000-0000-000000000000',
+    id: PREVIEW_COMPANY_ID,
     slug: 'preview',
     segment: 'rv',
     company: companyName(user),

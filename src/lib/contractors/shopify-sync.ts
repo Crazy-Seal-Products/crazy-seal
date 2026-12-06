@@ -124,12 +124,19 @@ export async function syncShopifyContractors(db: SupabaseClient, { dryRun = fals
   for (const l of plan.links) adding.set(l.contractorId, [...(adding.get(l.contractorId) ?? []), l.customerId])
   if (!dryRun) {
     for (const [id, ids] of adding) {
-      const { data: now, error: readError } = await db.from('contractors').select('shopify_customer_ids').eq('id', id).maybeSingle<{ shopify_customer_ids: string[] }>()
+      // One update in the database (contractor_add_customers, migration 040): it skips customers an
+      // admin unlinked from this contractor as the row is now, and can't write back a stale list.
+      const { error: rpcError } = await db.rpc('contractor_add_customers', { p_contractor: id, p_ids: ids })
+      if (!rpcError) continue
+      if (rpcError.code !== 'PGRST202' && rpcError.code !== '42883') throw new Error(`link ${contractorById.get(id)?.slug}: ${rpcError.message}`)
+      // Migration 040 isn't applied yet: the old read-and-write.
+      const { data: now, error: readError } = await db.from('contractors').select('shopify_customer_ids, unlinked_customer_ids').eq('id', id).maybeSingle<{ shopify_customer_ids: string[]; unlinked_customer_ids: string[] }>()
       if (readError) throw new Error(readError.message)
       if (!now) continue
+      const fresh = ids.filter((c) => !(now.unlinked_customer_ids ?? []).includes(c))
       const { error } = await db
         .from('contractors')
-        .update({ shopify_customer_ids: [...new Set([...now.shopify_customer_ids, ...ids])] })
+        .update({ shopify_customer_ids: [...new Set([...now.shopify_customer_ids, ...fresh])] })
         .eq('id', id)
       if (error) throw new Error(`link ${contractorById.get(id)?.slug}: ${error.message}`)
     }

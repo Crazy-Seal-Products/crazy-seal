@@ -9,11 +9,13 @@ import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { StatTile, StatusPill } from '@/components/portal/ui'
 import { usd } from '@/lib/pricing/types'
+import { DeleteQuoteButton } from './DeleteQuote'
 
 /**
  * Client pieces of the contractor portal's quote pages (Thermo's "All quotes"
  * table, the number tiles and the quote's history timeline). The server
- * pages hand them plain rows.
+ * pages hand them plain rows. A row the viewer may delete has a trash button
+ * (it asks first; the server has the last word).
  */
 
 export interface QuoteListRow {
@@ -27,6 +29,8 @@ export interface QuoteListRow {
   created: string
   /** Saved in the last few minutes: the row flashes in, like Thermo's newly saved quote. */
   fresh: boolean
+  /** Not ordered, and the viewer makes quotes: shows Delete. */
+  deletable: boolean
 }
 
 export function QuoteStats({ open, openValue, ordered, orderedValue }: { open: number; openValue: number; ordered: number; orderedValue: number }) {
@@ -44,6 +48,7 @@ const HEAD = 'px-3 pb-3 pt-4 text-[11px] font-semibold uppercase tracking-[0.14e
 export function PortalQuotesTable({ rows, empty }: { rows: QuoteListRow[]; empty?: React.ReactNode }) {
   const router = useRouter()
   if (!rows.length) return <>{empty}</>
+  const deletes = rows.some((r) => r.deletable)
   return (
     <div className="overflow-x-auto">
       <table className="w-full min-w-[640px] text-left text-sm text-[var(--p-ink)]">
@@ -64,8 +69,8 @@ export function PortalQuotesTable({ rows, empty }: { rows: QuoteListRow[]; empty
             <th scope="col" className={twMerge(HEAD, 'text-right')}>
               Status
             </th>
-            <th scope="col" className={twMerge(HEAD, 'w-10 pr-5')}>
-              <span className="sr-only">Open</span>
+            <th scope="col" className={twMerge(HEAD, deletes ? 'w-20 pr-4' : 'w-10 pr-5')}>
+              <span className="sr-only">{deletes ? 'Delete or open' : 'Open'}</span>
             </th>
           </tr>
         </thead>
@@ -99,8 +104,21 @@ export function PortalQuotesTable({ rows, empty }: { rows: QuoteListRow[]; empty
               <td className="px-3 py-3.5 text-right">
                 <StatusPill status={q.pill} label={q.label} />
               </td>
-              <td className="py-3.5 pr-5 text-right">
-                <ChevronRight className="ml-auto h-4 w-4 text-[var(--p-muted)] opacity-0 transition duration-300 group-hover:translate-x-0.5 group-hover:opacity-100" />
+              <td className={twMerge('py-2 text-right', deletes ? 'pr-4' : 'pr-5')}>
+                <span className="flex items-center justify-end gap-1">
+                  {q.deletable && (
+                    <DeleteQuoteButton
+                      variant="icon"
+                      goToList={false}
+                      quoteId={q.id}
+                      number={q.number}
+                      summary={q.roof}
+                      total={q.total}
+                      className="opacity-70 group-hover:opacity-100 focus-visible:opacity-100"
+                    />
+                  )}
+                  <ChevronRight className="h-4 w-4 text-[var(--p-muted)] opacity-0 transition duration-300 group-hover:translate-x-0.5 group-hover:opacity-100" />
+                </span>
               </td>
             </motion.tr>
           ))}
@@ -118,7 +136,7 @@ export function QuotesEmpty({ canCreate, children }: { canCreate: boolean; child
         initial={{ scale: 0.6, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 260, damping: 18, delay: 0.1 }}
-        className="relative mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)]"
+        className="relative mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)]"
       >
         <Calculator className="h-6 w-6" />
       </motion.span>

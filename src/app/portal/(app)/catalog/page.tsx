@@ -28,7 +28,7 @@ export default async function PortalCatalogPage({ searchParams }: { searchParams
   const viewer = await requirePortal('catalog.view')
   const sp = await searchParams
   const data = await loadContractorPricing(viewer)
-  const canQuote = !viewer.readOnly && can(viewer.role, 'quotes.create')
+  const canQuote = can(viewer.role, 'quotes.create')
   const discount = data.discount ? { pct: data.discount.pct, label: `${discountLabel(data.discount.name, data.discount.pct)} off` } : null
 
   return (

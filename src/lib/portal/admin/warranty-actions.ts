@@ -2,7 +2,9 @@
 
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { sendEmail } from '@/lib/email/gmail'
 import { sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { isSendableCustomerEmail } from '@/lib/warranty/legacy'
 import { IMAGE_TYPES, REVIEWS_FOR_MARKETING } from '@/lib/warranty/classification'
@@ -174,15 +176,60 @@ export async function resendWarrantyEmails(id: string): Promise<ActionResult> {
   }
 }
 
+/** What the person who filed a claim is told when staff move it on. Submitted is the status it starts in, so it isn't sent. */
+const CLAIM_EMAIL: Record<string, { subject: string; line: string }> = {
+  in_review: { subject: 'We’re reviewing your warranty claim', line: 'Crazy Seal is reviewing your warranty claim. We’ll be in touch with what happens next.' },
+  resolved: { subject: 'Your warranty claim is resolved', line: 'Your warranty claim has been resolved.' },
+  denied: { subject: 'An update on your warranty claim', line: 'We’ve finished reviewing your warranty claim and weren’t able to approve it.' },
+}
+
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+
+/**
+ * Saves a claim's status and notes. When the status moves to one the person
+ * who filed it hasn't been emailed about (warranty_claims.notified_status,
+ * which migration 032 keeps for this; 043 sets it for every claim that
+ * existed before, so old claims aren't emailed), they get a short email. The
+ * resolution notes are staff's own and are never sent. The column is claimed
+ * before sending, so a second save or two staff at once don't send it twice,
+ * and put back if the send fails.
+ */
 export async function saveClaim(id: string, _prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   await requirePortalAdmin('warranties')
   const status = String(form.get('status') ?? '')
   if (!CLAIM_STATUSES.some((s) => s.key === status)) return { ok: false, error: 'Unknown status' }
   const notes = String(form.get('resolution_notes') ?? '').trim() || null
-  const { error } = await createAdminClient().from('warranty_claims').update({ status, resolution_notes: notes }).eq('id', id)
+  const db = createAdminClient()
+  const { error } = await db.from('warranty_claims').update({ status, resolution_notes: notes, updated_at: new Date().toISOString() }).eq('id', id)
   if (error) return { ok: false, error: 'Could not save' }
+
+  let emailed = false
+  const mail = CLAIM_EMAIL[status]
+  if (mail) {
+    const { data: was } = await db.from('warranty_claims').select('notified_status').eq('id', id).maybeSingle<{ notified_status: string | null }>()
+    const before = was?.notified_status ?? null
+    let claim = db.from('warranty_claims').update({ notified_status: status }).eq('id', id).eq('status', status)
+    claim = before === null ? claim.is('notified_status', null) : claim.eq('notified_status', before)
+    const { data: claimed } = before === status ? { data: null } : await claim.select('name, email, order_number').maybeSingle<{ name: string | null; email: string | null; order_number: string | null }>()
+    if (claimed?.email && isSendableCustomerEmail(claimed.email)) {
+      const first = claimed.name?.trim().split(/\s+/)[0]
+      try {
+        await sendEmail({
+          to: claimed.email,
+          subject: `${mail.subject}${claimed.order_number ? ` (order ${claimed.order_number})` : ''}`,
+          html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:600px"><p style="margin:0 0 12px">Hi${first ? ` ${esc(first)}` : ''},</p><p style="margin:0 0 12px">${esc(mail.line)}</p><p style="margin:0 0 12px">Questions? Reply to this email or call ${SUPPORT_PHONE}.</p><p style="margin-top:24px;color:#666;font-size:13px">Crazy Seal · ${SUPPORT_PHONE} · info@crazyseal.com</p></div>`,
+          replyTo: 'info@crazyseal.com',
+        })
+        emailed = true
+      } catch (err) {
+        console.error('[portal/admin] claim status email', err)
+        // Not sent: put the column back so the next save tries again.
+        await db.from('warranty_claims').update({ notified_status: before }).eq('id', id).eq('notified_status', status)
+      }
+    }
+  }
   done()
-  return { ok: true, message: 'Saved' }
+  return { ok: true, message: emailed ? 'Saved and emailed the customer' : 'Saved' }
 }
 
 export async function saveTransfer(id: string, _prev: ActionResult | null, form: FormData): Promise<ActionResult> {

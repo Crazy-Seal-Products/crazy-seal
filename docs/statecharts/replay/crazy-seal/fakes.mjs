@@ -26,6 +26,19 @@ const record = (kind) => async (to, url) => {
 export const sendProSignupLink = record('signup')
 export const sendProMagicLink = record('sign-in')
 export const sendProPasswordReset = record('reset')
+// sendEmail, for mail the code writes itself (contractor invites, src/lib/contractor/invite.ts): kind
+// 'email', and as url the first link in it that carries a token.
+export async function sendEmail({ to, subject, html }) {
+  const url = /href="([^"]*[?&]token=[^"]*)"/.exec(html ?? '')?.[1]?.replaceAll('&amp;', '&') ?? null
+  ;(globalThis.__cs.mail ??= []).push({ kind: 'email', to, subject, url })
+}
+// The warranty emails (src/app/api/portal/warranty/register/route.ts and the others).
+export async function sendWarrantyNotification(data) {
+  ;(globalThis.__cs.mail ??= []).push({ kind: 'warranty', to: 'crazy seal', data })
+}
+export async function sendWarrantyAutoReply(data) {
+  ;(globalThis.__cs.mail ??= []).push({ kind: 'warranty-reply', to: data?.email, data })
+}
 
 // src/lib/pro/view-as.ts
 export const VIEW_AS_COOKIE = 'cs_pro_view_as'

@@ -30,8 +30,8 @@ import { MEDIA_TONE, MediaLightbox } from './MediaLightbox'
  * tile. Files go straight to S3 (startMediaUpload → PUT with progress →
  * finishMediaUploads), three at a time, and the batch is logged as one
  * activity line. A thumbnail opens the lightbox: zoom, play, caption, move,
- * delete. Without edit rights (View as, or a role without projects.edit)
- * it's the gallery alone.
+ * delete. Without edit rights (a role without projects.edit) it's the
+ * gallery alone.
  */
 
 interface Upload {
@@ -509,7 +509,7 @@ function AddTile({ stage, big, onFiles }: { stage: MediaStage; big?: boolean; on
 }
 
 const tileCls =
-  'group relative aspect-square overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-[var(--p-line,rgba(255,255,255,0.08))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)]'
+  'portal-own-colors group relative aspect-square overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-[var(--p-line,rgba(255,255,255,0.08))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)]'
 
 /** A thumbnail: the photo (or the video's first frame) fading in once loaded. */
 function Thumb({ item, index, onOpen }: { item: MediaItem; index: number; onOpen: () => void }) {

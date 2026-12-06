@@ -15,6 +15,9 @@ const variantStyles = {
     'bg-white/5 backdrop-blur-sm border-2 border-white/30 text-white hover:bg-white/15 hover:border-white/60 hover:-translate-y-0.5',
   white:
     'btn-sheen bg-white text-primary shadow-[0_8px_22px_-8px_rgba(0,0,0,0.35)] hover:shadow-[0_16px_32px_-12px_rgba(0,0,0,0.45)] hover:-translate-y-0.5',
+  /** Brand gold: the same fill as the "Speak to a rep" buttons (REP_GOLD in components/store/SpeakToRep). */
+  gold:
+    'btn-sheen bg-gradient-to-b from-[#ffe27a] to-[#f5c542] text-primary-dark ring-1 ring-inset ring-[#e3b42a] shadow-[0_8px_22px_-10px_rgb(227_180_42/0.9)] hover:from-[#ffe68e] hover:to-[#f7cb52] hover:shadow-[0_14px_30px_-10px_rgb(227_180_42/0.95)] hover:-translate-y-0.5',
 } as const
 
 const sizeStyles = {

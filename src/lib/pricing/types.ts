@@ -137,7 +137,7 @@ export interface ShipTo {
   phone?: string | null
 }
 
-export const HANDOFFS = ['freight', 'terms', 'no_access', 'incomplete'] as const
+export const HANDOFFS = ['freight', 'terms', 'no_access', 'incomplete', 'specialist'] as const
 export type Handoff = (typeof HANDOFFS)[number]
 
 export const HANDOFF_LABEL: Record<Handoff, string> = {
@@ -145,6 +145,7 @@ export const HANDOFF_LABEL: Record<Handoff, string> = {
   terms: 'Invoiced on terms',
   no_access: 'Checkout needs staff',
   incomplete: 'Needs details',
+  specialist: 'Asked for a specialist',
 }
 
 /** What the buyer still has to give before checkout (quotes.missing). */

@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getProUser, type ProUser } from '@/lib/pro/auth'
+import { getProUser, sessionTrusted, type ProUser } from '@/lib/pro/auth'
 import { getViewAs, NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { linkAsOwner, matchContractor } from './link'
 import { isAutoCompany, previewCompany, provisionCompany, releaseAutoCompany } from './provision'
@@ -17,9 +17,11 @@ import { contractorName, type MemberRow, type PortalContractor } from './types'
  * account whose Shopify customer or email matches a contractor that has no
  * owner yet is linked as that contractor's owner the first time it signs in.
  *
- * Crazy Seal staff can open a portal with View as (src/lib/pro/view-as): then
- * the viewer is read-only, and for a contractor whose team has no accounts yet
- * it's a base view with the owner's role.
+ * Crazy Seal staff can open a portal with View as (src/lib/pro/view-as) and
+ * use it as the account would, changes included. For a contractor whose team
+ * has no accounts yet it's a base view with the owner's role. Opening a view
+ * changes nothing by itself: getViewerState skips its own writes (linking,
+ * the automatic company, invited → active) while viewAs is set.
  */
 
 /** The signed-in Pro Hub account, with or without a contractor. */
@@ -33,8 +35,7 @@ export interface AccountViewer {
   /** Their name, or their email. */
   name: string
   firstName: string
-  /** Crazy Seal staff looking in with View as: nothing can be changed. */
-  readOnly: boolean
+  /** Crazy Seal staff looking in with View as (they can change things, as the account could). */
   viewAs: { adminName: string; expiresAt: number } | null
 }
 
@@ -84,7 +85,6 @@ function accountViewer(user: ProUser, viewAs: Awaited<ReturnType<typeof getViewA
     email: user.email,
     name,
     firstName: name.split(/[\s@]/)[0] || name,
-    readOnly: Boolean(viewAs),
     viewAs: viewAs ? { adminName: viewAs.admin.name || viewAs.admin.email, expiresAt: viewAs.expiresAt } : null,
   }
 }
@@ -121,7 +121,8 @@ export const getViewerState = cache(async (): Promise<ViewerState> => {
 
   if (member?.status === 'disabled' && !viewAs) return { status: 'personal', account, disabled: true, invitation: null }
   if (!contractorId && viewAs) {
-    // View as of an account with no company yet: the full portal they'll get, read-only and empty.
+    // View as of an account with no company yet: the full portal they'll get, empty. Company changes are
+    // refused (portalAction: there's no company to save them to); the account's own things work as personal.
     const preview = previewCompany(user)
     return { status: 'ok', viewer: { ...account, role: 'owner', member: null, contractor: preview, contractorName: contractorName(preview) } }
   }
@@ -144,9 +145,11 @@ export const getViewerState = cache(async (): Promise<ViewerState> => {
     }
   }
 
-  if (member?.status === 'invited') {
+  // View as shows the contractor's portal whatever this person's own invitation says.
+  if (member?.status === 'invited' && !viewAs) {
     const ownEmail = Boolean(contractor.email && contractor.email.trim().toLowerCase() === user.email.trim().toLowerCase())
-    if (ownEmail && !viewAs) {
+    // Only someone who proved they control the email (sessionTrusted): not a password a stranger set.
+    if (ownEmail && sessionTrusted(user)) {
       // The contractor activating its own account (Forgot password on its email on record): no one to ask.
       await db
         .from('contractor_members')

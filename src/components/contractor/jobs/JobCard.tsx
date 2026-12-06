@@ -213,6 +213,9 @@ export function JobCard({ job, canEdit, canWarranty, delay }: { job: JobSummary;
           canEdit && (
             <form action={run}>
               <input type="hidden" name="id" value={job.id} />
+              {/* What this card shows: the move is refused if the project moved meanwhile. */}
+              <input type="hidden" name="from_stage" value={shown.stage} />
+              <input type="hidden" name="from_step" value={shown.install_step ?? ''} />
               {move.kind === 'step' ? (
                 <>
                   <input type="hidden" name="kind" value="step" />

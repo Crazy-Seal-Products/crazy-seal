@@ -52,12 +52,13 @@ import { can } from './roles'
 import { activeTeam } from './team-data'
 import { ROOF_TYPES, type TeamMember } from './types'
 import type { ContractorViewer } from './viewer'
+import { movedCompanyMessage } from './moved'
 
 /**
  * Writes on the Roofs pages: buildings, roofs, inspections (with the
  * problems found), deficiencies, estimates and their status, the budget plan
- * and documents. Each one checks the role (portalAction('roofs.edit'),
- * refused in View as), scopes the write to the viewer's contractor and to a
+ * and documents. Each one checks the role (portalAction('roofs.edit'); in
+ * View as, the viewed account's role), scopes the write to the viewer's contractor and to a
  * building or roof they can see (roofs.ts: a sales rep, their own), logs a
  * plain-English activity line under 'roofs' (the roof's id, or the
  * building's) and refreshes the Roofs pages.
@@ -78,6 +79,8 @@ type Fail = { ok: false; error: string }
 function failed(err: unknown): Fail {
   if (err instanceof FormError) return { ok: false, error: err.message }
   if (err instanceof RoofsNotReady) return { ok: false, error: NOT_READY }
+  const moved = movedCompanyMessage(err)
+  if (moved) return { ok: false, error: moved }
   console.error('[contractor-roofs]', err)
   return { ok: false, error: SAVE_FAILED }
 }
@@ -502,8 +505,16 @@ export async function saveDeficiency(_prev: PortalResult | null, fd: FormData): 
     if (before) {
       const changes = diff({ ...before, est_cost: before.est_cost === null ? null : Number(before.est_cost) } as unknown as Record<string, unknown>, fields)
       if (!Object.keys(changes).length) return { ok: true, message: 'Nothing changed.', id: before.id }
-      const { error } = await db.from('roof_deficiencies').update({ ...fields, updated_at: now() }).eq('id', before.id).eq('contractor_id', viewer.contractor.id)
+      if (fields.status !== before.status) await checkEstimateBacked(viewer.contractor.id, found.roof.id, before.id, fields.status)
+      const { data: saved, error } = await db
+        .from('roof_deficiencies')
+        .update({ ...fields, updated_at: now() })
+        .eq('id', before.id)
+        .eq('contractor_id', viewer.contractor.id)
+        .eq('status', before.status)
+        .select('id')
       checkRoofError(error, 'roof_deficiencies')
+      if (!saved?.length) throw new FormError('This problem changed meanwhile (an estimate may have moved it). Reload the page.')
       await logActivity(viewer, { entity: 'roofs', entityId: found.roof.id, action: 'update', summary: `Updated “${fields.title}” on ${label}`, changes })
       result = { ok: true, message: 'Saved.', id: before.id }
     } else {
@@ -524,6 +535,18 @@ export async function saveDeficiency(_prev: PortalResult | null, fd: FormData): 
   return result
 }
 
+/**
+ * "In an estimate" and "Scheduled" follow the roof's estimates: a problem is in
+ * an estimate while a draft or sent one covers it, and scheduled once an
+ * approved one does. Set by hand, they'd say so with no estimate behind them.
+ */
+async function checkEstimateBacked(contractorId: string, roofId: string, deficiencyId: string, status: DeficiencyStatus): Promise<void> {
+  if (status !== 'scoped' && status !== 'scheduled') return
+  const covering = (await liveEstimates(contractorId, roofId)).filter((e) => e.deficiency_ids.includes(deficiencyId))
+  if (status === 'scoped' && !covering.some((e) => e.status === 'draft' || e.status === 'sent')) throw new FormError('Add it to an estimate to mark it in an estimate.')
+  if (status === 'scheduled' && !covering.some((e) => e.status === 'approved')) throw new FormError('It’s scheduled once an estimate that covers it is approved.')
+}
+
 /** Moves a problem to another status (fields: id, status). */
 export async function setDeficiencyStatus(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
   const g = await portalAction('roofs.edit')
@@ -536,12 +559,16 @@ export async function setDeficiencyStatus(_prev: PortalResult | null, fd: FormDa
     const status = formOneOf(fd, 'status', 'Status', DEFICIENCY_STATUSES)
     if (!status) throw new FormError('Pick a status.')
     if (status === found.row.status) return { ok: true }
-    const { error } = await createAdminClient()
+    await checkEstimateBacked(viewer.contractor.id, found.roof.id, found.row.id, status)
+    const { data: changed, error } = await createAdminClient()
       .from('roof_deficiencies')
       .update({ status, updated_at: now() })
       .eq('id', found.row.id)
       .eq('contractor_id', viewer.contractor.id)
+      .eq('status', found.row.status)
+      .select('id')
     checkRoofError(error, 'roof_deficiencies')
+    if (!changed?.length) throw new FormError('This problem changed meanwhile. Reload the page.')
     message = `“${found.row.title}” on ${roofName(found.facility, found.roof)}: ${DEFICIENCY_STATUS_LABEL[status]}`
     await logActivity(viewer, { entity: 'roofs', entityId: found.roof.id, action: 'update', summary: message, changes: { status: [found.row.status, status] } })
   } catch (err) {
@@ -565,6 +592,37 @@ async function moveDeficiencies(contractorId: string, roofId: string, ids: strin
     .in('id', list)
     .in('status', from)
   checkRoofError(error, 'roof_deficiencies')
+}
+
+/** The roof's live estimates (not declined) other than `except`, with the problems each covers. */
+async function liveEstimates(contractorId: string, roofId: string, except: string | null = null): Promise<{ id: string; number: string; status: EstimateStatus; deficiency_ids: string[] }[]> {
+  let q = createAdminClient().from('roof_estimates').select('id, number, status, deficiency_ids').eq('contractor_id', contractorId).eq('roof_asset_id', roofId).neq('status', 'declined')
+  if (except) q = q.neq('id', except)
+  const { data, error } = await q
+  checkRoofError(error, 'roof_estimates')
+  return ((data ?? []) as { id: string; number: string; status: EstimateStatus; deficiency_ids: string[] | null }[]).map((e) => ({ ...e, deficiency_ids: e.deficiency_ids ?? [] }))
+}
+
+/**
+ * The roof's estimates (other than `except`) that hold any of these problems now: a draft or sent
+ * one holds every problem it covers; an approved one only those still scheduled (a problem that was
+ * fixed, or came back and was reopened, is free for a new estimate).
+ */
+async function estimatesHolding(contractorId: string, roofId: string, ids: string[], except: string | null): Promise<{ number: string; held: string[] }[]> {
+  if (!ids.length) return []
+  const live = await liveEstimates(contractorId, roofId, except)
+  const { data, error } = await createAdminClient().from('roof_deficiencies').select('id, status').eq('contractor_id', contractorId).eq('roof_asset_id', roofId).in('id', ids)
+  checkRoofError(error, 'roof_deficiencies')
+  const scheduled = new Set(((data ?? []) as { id: string; status: DeficiencyStatus }[]).filter((d) => d.status === 'scheduled').map((d) => d.id))
+  return live
+    .map((e) => ({ number: e.number, held: e.deficiency_ids.filter((d) => ids.includes(d) && (e.status !== 'approved' || scheduled.has(d))) }))
+    .filter((e) => e.held.length)
+}
+
+/** Of these problems, the ones no other estimate of the roof holds (safe to put back to open). */
+async function coveredNowhereElse(contractorId: string, roofId: string, ids: string[], except: string): Promise<string[]> {
+  const held = new Set((await estimatesHolding(contractorId, roofId, ids, except)).flatMap((e) => e.held))
+  return ids.filter((id) => !held.has(id))
 }
 
 /** The covered problems from the form: the roof's own, by id. */
@@ -603,6 +661,10 @@ export async function saveEstimate(_prev: PortalResult | null, fd: FormData): Pr
     const budgetYear = formWhole(fd, 'budget_year', 'Budget year', 2100)
     if (budgetYear !== null && budgetYear < 2000) throw new FormError('Budget year looks wrong.')
     const covered = await parseCovered(fd, viewer.contractor.id, found.roof.id)
+    // A problem is in one estimate at a time, so declining or deleting one never reopens a problem
+    // another estimate still covers.
+    const elsewhere = await estimatesHolding(viewer.contractor.id, found.roof.id, covered, before?.id ?? null)
+    if (elsewhere.length) throw new FormError(`Some of these problems are already in estimate ${elsewhere.map((e) => e.number).join(', ')}. Take them off there first.`)
     const fields = {
       scenario,
       amount: formMoney(fd, 'amount', 'Amount'),
@@ -617,11 +679,21 @@ export async function saveEstimate(_prev: PortalResult | null, fd: FormData): Pr
     if (before) {
       const changes = diff({ ...before, amount: Number(before.amount) } as unknown as Record<string, unknown>, fields as Record<string, unknown>)
       if (!Object.keys(changes).length) return { ok: true, message: 'Nothing changed.', id: before.id }
-      const { error } = await db.from('roof_estimates').update({ ...fields, updated_at: now() }).eq('id', before.id).eq('contractor_id', viewer.contractor.id)
+      // Only over the estimate as it was read: a status change or another edit made meanwhile isn't undone.
+      const { data: saved, error } = await db
+        .from('roof_estimates')
+        .update({ ...fields, updated_at: now() })
+        .eq('id', before.id)
+        .eq('contractor_id', viewer.contractor.id)
+        .eq('status', before.status)
+        .eq('updated_at', before.updated_at)
+        .select('id')
       checkRoofError(error, 'roof_estimates')
+      if (!saved?.length) throw new FormError('This estimate changed while you were editing. Reload the page and try again.')
       const was = before.deficiency_ids ?? []
       await moveDeficiencies(viewer.contractor.id, found.roof.id, covered, ['open'], 'scoped')
-      await moveDeficiencies(viewer.contractor.id, found.roof.id, was.filter((d) => !covered.includes(d)), ['scoped'], 'open')
+      // Problems taken off go back to open, unless another estimate still holds them.
+      await moveDeficiencies(viewer.contractor.id, found.roof.id, await coveredNowhereElse(viewer.contractor.id, found.roof.id, was.filter((d) => !covered.includes(d)), before.id), ['scoped'], 'open')
       await logActivity(viewer, { entity: 'roofs', entityId: found.roof.id, action: 'update', summary: `Updated estimate ${before.number} for ${label}`, changes })
       result = { ok: true, message: 'Saved.', id: before.id }
     } else {
@@ -684,20 +756,34 @@ export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData
     if (!ESTIMATE_MOVES[est.status].includes(status)) {
       throw new FormError(`An estimate that’s ${ESTIMATE_STATUS_LABEL[est.status].toLowerCase()} can’t be marked ${ESTIMATE_STATUS_LABEL[status].toLowerCase()}.`)
     }
+    if (status === 'draft' && est.status === 'declined') {
+      // Back to draft takes its problems again: not while another estimate has taken them since.
+      const elsewhere = await estimatesHolding(viewer.contractor.id, found.roof.id, est.deficiency_ids ?? [], est.id)
+      if (elsewhere.length) throw new FormError(`Some of its problems are in estimate ${elsewhere.map((e) => e.number).join(', ')} now. Take them off there first.`)
+    }
     const decided = status === 'approved' || status === 'declined'
     const patch = {
       status,
       approved_at: decided ? now() : null,
       approval_note: decided ? formText(fd, 'approval_note', 'Note', 2000) : null,
     }
-    const { error } = await createAdminClient().from('roof_estimates').update({ ...patch, updated_at: now() }).eq('id', est.id).eq('contractor_id', viewer.contractor.id)
+    // Only from the status read here, so approving and declining at the same moment can't both land
+    // (and their problems can't end up moved by the one that lost).
+    const { data: moved, error } = await createAdminClient()
+      .from('roof_estimates')
+      .update({ ...patch, updated_at: now() })
+      .eq('id', est.id)
+      .eq('contractor_id', viewer.contractor.id)
+      .eq('status', est.status)
+      .select('id')
     checkRoofError(error, 'roof_estimates')
+    if (!moved?.length) throw new FormError('This estimate changed meanwhile. Reload the page to see where it is now.')
 
     const covered = est.deficiency_ids ?? []
     const cid = viewer.contractor.id
     const roofId = found.roof.id
     if (status === 'approved') await moveDeficiencies(cid, roofId, covered, ['open', 'scoped'], 'scheduled')
-    if (status === 'declined') await moveDeficiencies(cid, roofId, covered, ['scoped'], 'open')
+    if (status === 'declined') await moveDeficiencies(cid, roofId, await coveredNowhereElse(cid, roofId, covered, est.id), ['scoped'], 'open')
     if (status === 'sent' && est.status === 'approved') await moveDeficiencies(cid, roofId, covered, ['scheduled'], 'scoped')
     if (status === 'draft' && est.status === 'declined') await moveDeficiencies(cid, roofId, covered, ['open'], 'scoped')
 
@@ -764,9 +850,10 @@ export async function deleteEstimate(_prev: PortalResult | null, fd: FormData): 
     const found = await childForWrite<EstimateRow>(viewer, 'roof_estimates', str(fd, 'id'))
     if (!found) return { ok: true }
     if (found.row.status !== 'draft') throw new FormError('Only drafts can be deleted. Mark it declined instead.')
-    const { error } = await createAdminClient().from('roof_estimates').delete().eq('id', found.row.id).eq('contractor_id', viewer.contractor.id)
+    const { data: gone, error } = await createAdminClient().from('roof_estimates').delete().eq('id', found.row.id).eq('contractor_id', viewer.contractor.id).eq('status', 'draft').select('id')
     checkRoofError(error, 'roof_estimates')
-    await moveDeficiencies(viewer.contractor.id, found.roof.id, found.row.deficiency_ids ?? [], ['scoped'], 'open')
+    if (!gone?.length) throw new FormError('This estimate changed meanwhile (it may have been sent). Reload the page.')
+    await moveDeficiencies(viewer.contractor.id, found.roof.id, await coveredNowhereElse(viewer.contractor.id, found.roof.id, found.row.deficiency_ids ?? [], found.row.id), ['scoped'], 'open')
     await logActivity(viewer, { entity: 'roofs', entityId: found.roof.id, action: 'delete', summary: `Deleted draft estimate ${found.row.number} for ${roofName(found.facility, found.roof)}` })
   } catch (err) {
     return failed(err)

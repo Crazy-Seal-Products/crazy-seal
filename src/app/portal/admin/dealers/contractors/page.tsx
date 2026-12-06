@@ -107,21 +107,10 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
   const [{ contractors, summary: s, reps, pending, recentDays }, coverage, roster] = await Promise.all([getContractorList(), getCoverage(), getRepRoster()])
   const since = coverage.first ? dateShort(coverage.first) : 'the start of the history'
 
-  // A login linked to a sales rep opens on their own contractors; others see everyone, and (not Sales reps) can pick a rep.
+  // A login linked to a sales rep opens on their own contractors; others see everyone.
   const myRepId = repForAdmin(admin, roster)?.id ?? null
   const scope = myRepId ? pick(sp.scope, SCOPES, 'mine') : 'all'
-  const repOptions = [
-    { key: 'all', label: 'All reps' },
-    ...roster.reps
-      .filter((r): r is typeof r & { id: string } => Boolean(r.id) && (r.active || contractors.some((d) => d.repId === r.id)))
-      .map((r) => ({ key: r.id, label: r.name, count: contractors.filter((d) => d.repId === r.id).length })),
-    { key: 'none', label: 'No rep', count: contractors.filter((d) => !d.repId).length },
-  ]
-  const showRepFilter = scope === 'all' && admin.role !== 'sales_rep' && repOptions.length > 2
-  const rep = showRepFilter ? pick(sp.rep, repOptions, 'all') : 'all'
-  const scoped = contractors.filter((d) =>
-    scope === 'mine' ? d.repId === myRepId : rep === 'all' ? true : rep === 'none' ? !d.repId : d.repId === rep,
-  )
+  const scoped = scope === 'mine' ? contractors.filter((d) => d.repId === myRepId) : contractors
 
   const searched = scoped.filter(
     (d) =>
@@ -133,7 +122,6 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
   const params = {
     q: one(sp.q),
     scope: myRepId && scope === 'all' ? 'all' : undefined,
-    rep: rep === 'all' ? undefined : rep,
     filter: filter === 'all' ? undefined : filter,
     type: type === 'all' ? undefined : type,
     sort: sort === 'lifetime' ? undefined : sort,
@@ -267,10 +255,9 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
             value={scope}
             param="scope"
             base={BASE}
-            params={{ ...params, rep: undefined }}
+            params={params}
           />
         )}
-        {showRepFilter && <Segmented options={repOptions} value={rep} param="rep" base={BASE} params={params} />}
         <Segmented options={FILTERS.map((f) => ({ ...f, count: searched.filter((d) => test(f.key, d)).length }))} value={filter} param="filter" base={BASE} params={params} />
         <Segmented options={TYPES} value={type} param="type" base={BASE} params={params} />
         <Segmented options={SORTS} value={sort} param="sort" base={BASE} params={params} />
@@ -279,7 +266,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
 
       {/* Keyed so a new filter, sort or search starts the list back at the top. */}
       <ContractorsBoard
-        key={`${scope}:${rep}:${filter}:${type}:${sort}:${q ?? ''}`}
+        key={`${scope}:${filter}:${type}:${sort}:${q ?? ''}`}
         rows={rows}
         since={since}
         empty={scope === 'mine' && !scoped.length ? 'No contractors are assigned to you yet. A contractor’s rep is set on their page, under Pricing & account.' : undefined}

@@ -23,7 +23,6 @@ export default async function BrandPage() {
       slug={c.slug}
       listed={c.is_listed}
       segment={c.segment}
-      canEdit={!viewer.readOnly}
     />
   )
 }

@@ -4,11 +4,12 @@ import { loadPricing, type PricingContext } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, HANDOFF_LABEL, usd, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
-import { discardDraft, NO_DRAFT } from './checkout'
+import { closeCheckoutFirst, NO_DRAFT } from './checkout'
 import { addQuoteEvent } from './events'
 import { toQuote } from './data'
 import { newQuoteToken } from './token'
-import { isActive, type QuoteAudience, type QuoteRow, type QuoteSource } from './types'
+import { isActive, type PriceOverride, type QuoteAudience, type QuoteRow, type QuoteSource } from './types'
+import { movedCompanyMessage } from '@/lib/contractor/moved'
 
 /**
  * Creating and repricing quotes. Every price comes from the engine
@@ -109,10 +110,12 @@ function priced(r: PriceResult) {
 
 const clip = (v: string | null | undefined, max: number) => (v ?? '').trim().slice(0, max) || null
 
+const CHANGED_SINCE = 'This quote changed since you opened it (someone repriced or changed it). Reload to see it, then make your changes again.'
+
 const SHIP_TO_KEYS = ['name', 'company', 'street', 'street2', 'city', 'state', 'zip', 'phone'] as const
 
 /** Same address, field by field (jsonb doesn't keep key order, so JSON text can't be compared). */
-function sameShipTo(a: ShipTo | null | undefined, b: ShipTo | null | undefined): boolean {
+export function sameShipTo(a: ShipTo | null | undefined, b: ShipTo | null | undefined): boolean {
   if (!a || !b) return !a && !b
   return SHIP_TO_KEYS.every((k) => (a[k] ?? null) === (b[k] ?? null))
 }
@@ -155,7 +158,7 @@ export async function createQuote(input: NewQuote, actor: string): Promise<Quote
     .single()
   if (error) {
     console.error('[quotes] insert failed', error)
-    throw new QuoteError('The quote couldn’t be saved. Try again.')
+    throw new QuoteError(movedCompanyMessage(error) ?? 'The quote couldn’t be saved. Try again.')
   }
   const quote = toQuote(data as Record<string, unknown>)
   await addQuoteEvent(quote.id, 'created', `${quote.number} created: ${roofSummary(quote.inputs)}, ${usd(quote.total)} (${discountText(quote)}, ${r.basis.label.toLowerCase()}), offer good ${ctx.settings.offer_hours} hours`, {
@@ -182,64 +185,113 @@ async function contractorFor(q: Pick<QuoteRow, 'contractor_id'>): Promise<QuoteC
 }
 
 /**
- * Prices the quote again from today's price list, costs, discounts (the
- * contractor's order count as of now) and settings: revision + 1, priced_at
- * now, and a new live offer of offer_hours. Keeps any staff override. A quote
- * at checkout goes back to open, and its draft order (for the old revision)
- * is closed: its columns cleared in the same update and the draft deleted in
- * Shopify.
+ * New answers for a quote from the contractor portal's builder ("Edit
+ * quote"): the roof, ship-to, notes and project. `fromRevision` is the
+ * revision the builder opened, so changes made on an older one are refused.
  */
-export async function repriceQuote(quote: QuoteRow, opts: { actor: string; reason?: string }): Promise<QuoteRow> {
-  if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}; it can’t be repriced.`)
-  const contractor = await contractorFor(quote)
+export interface QuoteChanges {
+  inputs: RoofInputs
+  shipTo: ShipTo | null
+  notes: string | null
+  projectId: string | null
+  fromRevision: number
+}
+
+/**
+ * Prices the quote again from today's price list, costs and discounts (the
+ * contractor's order count as of now) and settings: revision + 1, priced_at
+ * now, and a new live offer of offer_hours. With `changes`, it's priced from
+ * those answers and saves them in the same update. Keeps the staff override,
+ * or saves `override` (null removes it) in the same update as the price made
+ * with it. A request for a specialist stays with staff unless staff reprice.
+ * Its checkout (a draft for the old revision) is closed in Shopify first
+ * (closeCheckoutFirst); if that draft was just paid, or Shopify can't close
+ * it, nothing is repriced.
+ */
+export async function repriceQuote(
+  quote: QuoteRow,
+  opts: { actor: string; reason?: string; staff?: boolean; override?: PriceOverride | null; changes?: QuoteChanges },
+): Promise<QuoteRow> {
+  const changes = opts.changes
+  if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}; it can’t be ${changes ? 'changed' : 'repriced'}.`)
+  if (changes && quote.revision !== changes.fromRevision) throw new QuoteError(CHANGED_SINCE)
+  const ready = await closeCheckoutFirst(quote, { actor: opts.actor, reason: `${changes ? 'saving changes' : 'repricing it'} as revision ${quote.revision + 1}` })
+  if (!ready.ok) throw new QuoteError(ready.error)
+  const read = ready.quote
+  if (!isActive(read)) throw new QuoteError(`This quote is ${read.status}; it can’t be ${changes ? 'changed' : 'repriced'}.`)
+  if (changes && read.revision !== changes.fromRevision) throw new QuoteError(CHANGED_SINCE)
+  const override = opts.override !== undefined ? opts.override : read.price_override
+  const contractor = await contractorFor(read)
   const { ctx, orderCount } = await pricingFor(contractor)
   const now = Date.now()
-  const r = price(ctx, { audience: quote.audience, inputs: quote.inputs, phone: quote.phone, shipTo: quote.ship_to, contractor, orderCount, override: quote.price_override })
+  const inputs = changes ? changes.inputs : read.inputs
+  const shipTo = changes ? changes.shipTo : read.ship_to
+  const r = price(ctx, { audience: read.audience, inputs, phone: read.phone, shipTo, contractor, orderCount, override })
   if (!r.lines.length) throw new QuoteError('Nothing on this quote can be priced right now.')
 
   const expires = offerExpiresAt(now, ctx.settings.offer_hours)
-  const revision = quote.revision + 1
-  let update = createAdminClient()
+  const revision = read.revision + 1
+  const pricedNow = priced(r)
+  // A buyer's own refresh doesn't take a specialist request away from staff.
+  if (read.handoff === 'specialist' && !opts.staff) pricedNow.handoff = 'specialist'
+  const { data, error } = await createAdminClient()
     .from('quotes')
     .update({
-      ...priced(r),
+      ...pricedNow,
       ...NO_DRAFT,
+      ...(changes ? { inputs, ship_to: shipTo, zip: shipTo?.zip || read.zip, notes: clip(changes.notes, 3000), project_id: changes.projectId } : {}),
+      price_override: override,
       revision,
       priced_at: new Date(now).toISOString(),
       expires_at: new Date(expires).toISOString(),
       status: 'open',
       updated_at: new Date(now).toISOString(),
     })
-    .eq('id', quote.id)
-    .eq('revision', quote.revision)
+    .eq('id', read.id)
+    .eq('revision', read.revision)
     .in('status', ['open', 'checkout'])
-  // Only the draft read here is closed below; one made since then means the quote changed.
-  update = quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
-  const { data, error } = await update.select('*').maybeSingle()
+    // Its draft was closed above; one made since then means the quote changed.
+    .is('shopify_draft_order_id', null)
+    .select('*')
+    .maybeSingle()
   if (error) throw new QuoteError(error.message)
   if (!data) throw new QuoteError('This quote changed while you were working. Reload and try again.')
   const next = toQuote(data as Record<string, unknown>)
-  await discardDraft(quote, { actor: opts.actor, reason: `repriced as revision ${revision}` })
-  const change = next.total === quote.total ? 'unchanged' : `${usd(quote.total)} → ${usd(next.total)}`
+  const change = next.total === read.total ? 'unchanged' : `${usd(read.total)} → ${usd(next.total)}`
   await addQuoteEvent(
     next.id,
     'priced',
-    `Repriced as revision ${revision}: ${usd(next.total)} (${change}; ${discountText(next)}), offer good ${ctx.settings.offer_hours} hours${opts.reason ? `. ${opts.reason}` : ''}`,
+    `${changes ? `Changed to ${roofSummary(next.inputs)} and repriced` : 'Repriced'} as revision ${revision}: ${usd(next.total)} (${change}; ${discountText(next)}), offer good ${ctx.settings.offer_hours} hours${opts.reason ? `. ${opts.reason}` : ''}`,
     {
       actor: opts.actor,
-      data: { revision, total: next.total, previous_total: quote.total, discount_pct: next.discount_pct, tier: next.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, expires_at: next.expires_at },
+      data: { revision, total: next.total, previous_total: read.total, discount_pct: next.discount_pct, tier: next.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, expires_at: next.expires_at },
     },
   )
   if (r.unavailable.length) await addQuoteEvent(next.id, 'handoff', `The store had nothing to price for: ${r.unavailable.join(', ')}`, { actor: 'Quote builder', data: { unavailable: r.unavailable } })
   return next
 }
 
+/** Whether saving these details would change what the quote's draft carries. */
+function detailsWouldChange(quote: QuoteRow, info: { name?: string | null; phone?: string | null; company?: string | null; shipTo?: ShipTo | null }): boolean {
+  const phone = info.phone !== undefined ? clip(info.phone, 40) : quote.phone
+  const shipTo = info.shipTo !== undefined ? info.shipTo : quote.ship_to
+  return (
+    phone !== quote.phone ||
+    !sameShipTo(shipTo, quote.ship_to) ||
+    Boolean(info.name?.trim() && clip(info.name, 120) !== quote.name) ||
+    (info.company !== undefined && clip(info.company, 160) !== quote.company)
+  )
+}
+
 /**
  * The buyer filled in details (phone, ship-to address, name): saves them and
  * works out again what's missing and whether the quote still goes to staff.
  * Prices don't change. A no_access handoff (checkout failed) stays until staff
- * or a reprice clears it. When the details change, an open checkout (its
- * draft carries the old ones) is closed and the quote goes back to open.
+ * or a reprice clears it, and a specialist request until staff act on it.
+ * When the details change, its checkout (the draft carries the old ones) is
+ * closed in Shopify first (closeCheckoutFirst) and the quote goes back to
+ * open; if that draft was just paid, or Shopify can't close it, nothing is
+ * saved.
  */
 export async function updateBuyerInfo(
   quote: QuoteRow,
@@ -247,14 +299,20 @@ export async function updateBuyerInfo(
   actor: string,
 ): Promise<QuoteRow> {
   if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}.`)
+  if (quote.shopify_draft_order_id && detailsWouldChange(quote, info)) {
+    const ready = await closeCheckoutFirst(quote, { actor, reason: 'the buyer’s details changed' })
+    if (!ready.ok) throw new QuoteError(ready.error)
+    quote = ready.quote
+    if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}.`)
+  }
   const settings = await getPricingSettings()
   const phone = info.phone !== undefined ? clip(info.phone, 40) : quote.phone
   const shipTo = info.shipTo !== undefined ? info.shipTo : quote.ship_to
   const missing = missingInfo(quote.total, { phone, shipTo }, settings)
   const contractor = await contractorFor(quote)
   const handoff =
-    quote.handoff === 'no_access'
-      ? 'no_access'
+    quote.handoff === 'no_access' || quote.handoff === 'specialist'
+      ? quote.handoff
       : decideHandoff({ shipping: quote.shipping, audience: quote.audience, paymentTerms: contractor?.payment_terms ?? null, missing })
   const patch: Record<string, unknown> = { phone, ship_to: shipTo, missing, handoff, updated_at: new Date().toISOString() }
   if (info.name?.trim()) patch.name = clip(info.name, 120)
@@ -265,19 +323,17 @@ export async function updateBuyerInfo(
     !sameShipTo(shipTo, quote.ship_to) ||
     ('name' in patch && patch.name !== quote.name) ||
     ('company' in patch && patch.company !== quote.company)
-  // New details close the draft read here (it carries the old ones); one made since then means the quote changed.
-  const closeDraft = detailsChanged ? { ...NO_DRAFT, ...(quote.status === 'checkout' && quote.shopify_draft_order_id ? { status: 'open' } : {}) } : {}
   let update = createAdminClient()
     .from('quotes')
-    .update({ ...patch, ...closeDraft })
+    .update(patch)
     .eq('id', quote.id)
     .in('status', ['open', 'checkout'])
-  if (detailsChanged) update = quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
+  // New details only go on a quote with no draft (closed above); one made since then carries the old ones.
+  if (detailsChanged) update = update.is('shopify_draft_order_id', null)
   const { data, error } = await update.select('*').maybeSingle()
   if (error) throw new QuoteError(error.message)
   if (!data) throw new QuoteError('This quote changed while you were working. Reload and try again.')
   const next = toQuote(data as Record<string, unknown>)
-  if (detailsChanged) await discardDraft(quote, { actor, reason: 'the buyer’s details changed' })
   const filled = [phone !== quote.phone && phone ? 'phone' : null, !sameShipTo(shipTo, quote.ship_to) && shipTo ? 'ship-to address' : null].filter(Boolean)
   if (filled.length) await addQuoteEvent(next.id, 'note', `Added ${filled.join(' and ')}`, { actor })
   return next

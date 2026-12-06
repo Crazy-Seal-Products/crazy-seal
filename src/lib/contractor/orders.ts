@@ -259,13 +259,17 @@ export async function listCheckoutQuotes(contractorId: string): Promise<Checkout
   const db = createAdminClient()
   const { data, error } = await db
     .from('quotes')
-    .select('id, number, name, total, invoice_url, checkout_at, project_id')
+    .select('id, number, name, total, invoice_url, checkout_at, project_id, expires_at')
     .eq('contractor_id', contractorId)
     .eq('status', 'checkout')
     .order('checkout_at', { ascending: false, nullsFirst: false })
     .limit(50)
   if (error) throw new Error(`quotes: ${error.message}`)
-  const rows = (data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null }[]
+  // An ended offer's checkout is being closed (closeEndedCheckouts): its link isn't handed out.
+  const now = Date.now()
+  const rows = ((data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null; expires_at: string }[]).filter(
+    (r) => r.invoice_url && Date.parse(r.expires_at) > now,
+  )
   const projectIds = [...new Set(rows.map((r) => r.project_id).filter((id): id is string => Boolean(id)))]
   const names = new Map<string, string>()
   if (projectIds.length) {

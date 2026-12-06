@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
@@ -25,6 +26,9 @@ const STATUS_TONE: Record<QuoteStatus, 'good' | 'warn' | 'bad' | 'neutral' | 'in
  */
 export default async function AdminQuotesPage({ searchParams }: { searchParams: SearchParams }) {
   const admin = await requirePortalAdmin('quotes')
+  // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
+  // offers' checkouts after this response, at most once a minute per server.
+  sweepEndedCheckoutsSoon()
   const sp = await searchParams
   const status = pick(sp.status, ADMIN_STATUS_FILTERS, 'active')
   const audience = pick(sp.audience, ADMIN_AUDIENCE_FILTERS, 'all')

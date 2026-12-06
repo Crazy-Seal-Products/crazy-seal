@@ -198,6 +198,7 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
                     <form action={step} className="contents">
                       <input type="hidden" name="id" value={project.id} />
                       <input type="hidden" name="install_step" value={s} />
+                      <input type="hidden" name="from_step" value={project.install_step ?? ''} />
                       <button
                         type="submit"
                         disabled={stepping || active}
@@ -233,6 +234,7 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
           {next && (
             <form action={move}>
               <input type="hidden" name="id" value={project.id} />
+              <input type="hidden" name="from_stage" value={project.stage} />
               <input type="hidden" name="stage" value={next} />
               <button type="submit" disabled={moving} className={portalButton}>
                 {moving ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
@@ -242,6 +244,7 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
           )}
           <form action={move} className="flex items-center gap-2">
             <input type="hidden" name="id" value={project.id} />
+            <input type="hidden" name="from_stage" value={project.stage} />
             <ChevronSelect key={project.stage} name="stage" defaultValue="" required aria-label="Move to stage" className="!w-auto !rounded-full !py-2 !text-sm">
               <option value="" disabled style={OPTION_STYLE}>
                 Move to…
@@ -259,6 +262,7 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
           {!lost && (
             <form action={move} className="sm:ml-auto">
               <input type="hidden" name="id" value={project.id} />
+              <input type="hidden" name="from_stage" value={project.stage} />
               <input type="hidden" name="stage" value="lost" />
               <button
                 type="submit"

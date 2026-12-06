@@ -26,7 +26,7 @@ export function VideoFrame({
       : null
 
   return (
-    <div className={twMerge('relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10 shadow-2xl', className)}>
+    <div className={twMerge('portal-own-colors relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10 shadow-2xl', className)}>
       {playing && src ? (
         <iframe
           src={src}

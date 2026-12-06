@@ -102,7 +102,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
             layout
             transition={{ type: 'spring', stiffness: 260, damping: 32 }}
             className={twMerge(
-              'mx-auto overflow-hidden border border-white/10 bg-[#0b1220] shadow-[0_40px_90px_-40px_rgba(0,0,0,0.95)]',
+              'portal-own-colors mx-auto overflow-hidden border border-white/10 bg-[#0b1220] shadow-[0_40px_90px_-40px_rgba(0,0,0,0.95)]',
               device === 'phone' && page.listed ? 'max-w-[400px] rounded-[2.2rem] border-[6px] border-[#1b1f26]' : 'w-full rounded-2xl',
             )}
           >

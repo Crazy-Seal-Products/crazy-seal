@@ -39,6 +39,7 @@ function Note({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 
 const HANDOFF_COPY: Partial<Record<Handoff, string>> = {
   freight: 'This order ships freight. Crazy Seal will quote the freight and send the invoice.',
   no_access: 'Crazy Seal is finishing this checkout and will send the invoice.',
+  specialist: 'A Crazy Seal specialist has this quote and will be in touch.',
 }
 
 export function PortalQuoteActions({

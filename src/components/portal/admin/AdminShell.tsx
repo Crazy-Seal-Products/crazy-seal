@@ -1,9 +1,9 @@
 'use client'
 
-import React, { useState, useTransition } from 'react'
+import React, { useId, useMemo, useState, useSyncExternalStore, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Archive,
   ArrowRight,
@@ -13,6 +13,7 @@ import {
   BadgePercent,
   Calculator,
   ChartColumn,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -61,7 +62,7 @@ import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 
 const LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 
-type Tone = 'sales' | 'marketing' | 'dealers' | 'site' | 'support' | 'access'
+type Tone = 'sales' | 'marketing' | 'dealers' | 'projects' | 'site' | 'support' | 'access'
 
 interface Item {
   href: string
@@ -71,10 +72,24 @@ interface Item {
   badge?: 'openOrders' | 'newApplications' | 'newTickets'
 }
 
+/**
+ * A sidebar category. Its heading opens and closes it (remembered in this
+ * browser), and it opens on its own while you're on one of its pages.
+ */
 interface Group {
   id: Tone
   label: string
   items: Item[]
+}
+
+/** Categories open in a browser that hasn't chosen yet. */
+const DEFAULT_OPEN_GROUPS: Tone[] = ['sales']
+
+/** What each badge counts, read out when a closed category hides it. */
+const BADGE_WORDS: Record<NonNullable<Item['badge']>, string> = {
+  openOrders: 'open orders',
+  newApplications: 'new applications',
+  newTickets: 'new tickets',
 }
 
 const OVERVIEW: Item = { href: '/portal/admin/', label: 'Overview', icon: LayoutDashboard, section: 'overview' }
@@ -113,11 +128,18 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    id: 'site',
-    label: 'Site',
+    id: 'projects',
+    label: 'Warranties & projects',
     items: [
       { href: '/portal/admin/warranties/', label: 'Warranties', icon: ShieldCheck, section: 'warranties' },
       { href: '/portal/admin/projects/', label: 'Projects', icon: Images, section: 'projects' },
+    ],
+  },
+  {
+    // Developers only (see DEVELOPER_ONLY in lib/portal/admin/sections), so other roles never see it.
+    id: 'site',
+    label: 'Site',
+    items: [
       { href: '/portal/admin/assets/', label: 'Site assets', icon: FolderOpen, section: 'assets' },
       { href: '/portal/admin/redirects/', label: 'Redirects', icon: Shuffle, section: 'redirects' },
       { href: '/portal/admin/sitemap/', label: 'Sitemap', icon: MapIcon, section: 'sitemap' },
@@ -334,10 +356,11 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
 }
 
 /**
- * Fits without scrolling on desktop: rows are flex items that shrink from
- * 34px towards 25px as the window gets shorter, and on short screens the
- * group headings become plain dividers. Only below that does the nav scroll
- * (and in the mobile drawer).
+ * Fits without scrolling on desktop: rows shrink from 34px towards 25px as
+ * the window gets shorter (flex shrink outside a category, a vh-based height
+ * inside one), and category headings shrink from 32px to 26px. Only below
+ * that does the nav scroll (and in the mobile drawer). Each category folds
+ * open and closed; only Sales starts open.
  */
 function Sidebar({
   pathname,
@@ -356,6 +379,7 @@ function Sidebar({
   const can = (section: AdminSection) => sections.includes(section)
   const groups = GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.section)) })).filter((g) => g.items.length)
   const links = QUICK_LINKS.filter((l) => !l.any || l.any.some(can))
+  const openGroups = useOpenGroups()
 
   return (
     <div className="flex h-full w-full min-w-0 flex-col">
@@ -379,23 +403,47 @@ function Sidebar({
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
         {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} />}
 
-        {groups.map((g) => (
-          <React.Fragment key={g.id}>
-            <GroupLabel label={g.label} collapsed={collapsed} />
-            {g.items.map((item) => (
-              <NavLink
-                key={item.href}
-                item={item}
-                on={norm(item.href) === active}
-                collapsed={collapsed}
-                count={item.badge ? badges[item.badge] : 0}
-                countTone={item.badge === 'openOrders' ? 'blue' : 'gold'}
-              />
-            ))}
-          </React.Fragment>
-        ))}
+        {groups.map((g) => {
+          const links = g.items.map((item) => (
+            <NavLink
+              key={item.href}
+              item={item}
+              on={norm(item.href) === active}
+              collapsed={collapsed}
+              count={item.badge ? badges[item.badge] : 0}
+              countTone={item.badge === 'openOrders' ? 'blue' : 'gold'}
+            />
+          ))
+          // Icon-only sidebar: no heading to click, so each category just lists its icons under a divider.
+          if (collapsed) {
+            return (
+              <React.Fragment key={g.id}>
+                <GroupDivider label={g.label} />
+                {links}
+              </React.Fragment>
+            )
+          }
+          // What the closed heading shows so nothing waiting gets hidden.
+          const waiting = g.items.flatMap((i) => (i.badge && badges[i.badge] > 0 ? [{ badge: i.badge, count: badges[i.badge] }] : []))
+          return (
+            <FoldingGroup
+              key={g.id}
+              label={g.label}
+              open={openGroups.ids.includes(g.id)}
+              onToggle={(next) => openGroups.set(g.id, next)}
+              hasActive={g.items.some((i) => norm(i.href) === active)}
+              waiting={{
+                count: waiting.reduce((n, w) => n + w.count, 0),
+                tone: waiting.some((w) => w.badge !== 'openOrders') ? 'gold' : 'blue',
+                words: waiting.map((w) => `${w.count} ${BADGE_WORDS[w.badge]}`).join(', '),
+              }}
+            >
+              {links}
+            </FoldingGroup>
+          )
+        })}
 
-        {collapsed && links.length > 0 && <GroupLabel label="Links" collapsed />}
+        {collapsed && links.length > 0 && <GroupDivider label="Links" />}
         {collapsed && links.map((l) => <QuickLink key={l.href} link={l} collapsed />)}
       </nav>
 
@@ -425,25 +473,164 @@ function Sidebar({
   )
 }
 
-function GroupLabel({ label, collapsed }: { label: string; collapsed: boolean }) {
-  if (collapsed) {
-    return (
-      <p className={twMerge('mx-2 my-1 shrink-0 border-t', SIDE_LINE)}>
-        <span className="sr-only">{label}</span>
-      </p>
-    )
+/** The icon-only sidebar's stand-in for a category heading: a line, with the name for screen readers. */
+function GroupDivider({ label }: { label: string }) {
+  return (
+    <p className={twMerge('mx-2 my-1 shrink-0 border-t', SIDE_LINE)}>
+      <span className="sr-only">{label}</span>
+    </p>
+  )
+}
+
+/** Remembers which sidebar categories are open in this browser, as a JSON list of group ids. */
+const OPEN_GROUPS_KEY = 'cs_admin_open_groups'
+const openGroupsListeners = new Set<() => void>()
+/** Stands in for localStorage when the browser blocks it, so folding still works on this page. */
+let openGroupsFallback: string | null = null
+
+function openGroupsSnapshot(): string | null {
+  if (openGroupsFallback !== null) return openGroupsFallback
+  try {
+    return window.localStorage.getItem(OPEN_GROUPS_KEY)
+  } catch {
+    return null
+  }
+}
+
+function subscribeOpenGroups(onChange: () => void) {
+  openGroupsListeners.add(onChange)
+  // Folding in another tab.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === OPEN_GROUPS_KEY) onChange()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    openGroupsListeners.delete(onChange)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+function parseOpenGroups(raw: string | null): string[] {
+  if (raw === null) return DEFAULT_OPEN_GROUPS
+  try {
+    const v: unknown = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : DEFAULT_OPEN_GROUPS
+  } catch {
+    return DEFAULT_OPEN_GROUPS
+  }
+}
+
+function setGroupOpen(id: string, open: boolean) {
+  const rest = parseOpenGroups(openGroupsSnapshot()).filter((g) => g !== id)
+  const value = JSON.stringify(open ? [...rest, id] : rest)
+  try {
+    window.localStorage.setItem(OPEN_GROUPS_KEY, value)
+    openGroupsFallback = null
+  } catch {
+    openGroupsFallback = value
+  }
+  openGroupsListeners.forEach((l) => l())
+}
+
+/**
+ * The categories open in this browser. The server can't see localStorage, so
+ * it and the hydrating render use the defaults (only Sales open); React then
+ * swaps in the stored list, so the two renders always agree.
+ */
+function useOpenGroups() {
+  const raw = useSyncExternalStore(subscribeOpenGroups, openGroupsSnapshot, () => null)
+  const ids = useMemo(() => parseOpenGroups(raw), [raw])
+  return { ids, set: setGroupOpen }
+}
+
+/**
+ * A sidebar category whose heading opens and closes it. Always open while
+ * one of its pages is the current one; while closed, the heading shows the
+ * total of any badges inside so nothing waiting gets hidden.
+ */
+function FoldingGroup({
+  label,
+  open: chosen,
+  onToggle,
+  hasActive,
+  waiting,
+  children,
+}: {
+  label: string
+  open: boolean
+  onToggle: (open: boolean) => void
+  hasActive: boolean
+  waiting: { count: number; tone: 'blue' | 'gold'; words: string }
+  children: React.ReactNode
+}) {
+  const id = useId()
+  const reduceMotion = useReducedMotion()
+  // Only animate folds the admin asks for, not the swap to the remembered state after loading.
+  const [animated, setAnimated] = useState(false)
+  const open = hasActive || chosen
+  const toggle = () => {
+    if (hasActive) return
+    setAnimated(true)
+    onToggle(!open)
   }
   return (
-    // Shrinks from 32px to 22px; on short screens only the divider line is left.
-    <p
-      className={twMerge(
-        'mt-1.5 flex min-h-[22px] shrink basis-8 flex-col justify-end border-t px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#9db8d8]',
-        '[@media(max-height:800px)]:my-1.5 [@media(max-height:800px)]:min-h-0 [@media(max-height:800px)]:basis-0 [@media(max-height:800px)]:p-0',
-        SIDE_LINE,
-      )}
-    >
-      <span className="[@media(max-height:800px)]:sr-only">{label}</span>
-    </p>
+    <div className={twMerge('mt-1.5 flex shrink-0 flex-col border-t pt-1.5', SIDE_LINE)}>
+      <button
+        type="button"
+        id={`${id}-heading`}
+        onClick={toggle}
+        aria-expanded={open}
+        aria-controls={open ? `${id}-panel` : undefined}
+        aria-disabled={hasActive || undefined}
+        title={hasActive ? `${label} stays open while you're on one of its pages` : undefined}
+        className={twMerge(
+          'group/fold flex h-[clamp(26px,3.4vh,32px)] w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold tracking-[0.01em] transition-colors',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
+          hasActive ? 'cursor-default text-white' : 'text-[#c3d5ec] hover:bg-white/[0.07] hover:text-white',
+        )}
+      >
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {!open && waiting.count > 0 && (
+          <span
+            title={waiting.words}
+            className={twMerge(
+              'grid h-[18px] min-w-[18px] place-items-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums',
+              waiting.tone === 'gold' ? 'bg-adm-gold text-adm-gold-ink' : 'bg-[#2f80d8] text-white',
+            )}
+          >
+            <span aria-hidden="true">{waiting.count}</span>
+            <span className="sr-only">, {waiting.words}</span>
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          strokeWidth={2.2}
+          className={twMerge(
+            'h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
+            open ? 'rotate-0' : '-rotate-90',
+            hasActive ? 'text-[#9fb6d3] opacity-50' : 'text-[#9fb6d3] group-hover/fold:text-white',
+          )}
+        />
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="items"
+            id={`${id}-panel`}
+            role="group"
+            aria-labelledby={`${id}-heading`}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: animated && !reduceMotion ? 0.18 : 0, ease: 'easeOut' }}
+            className="overflow-hidden"
+          >
+            {/* Rows here can't flex-shrink (the panel sizes to them), so they scale with the window height instead. */}
+            <div className="flex flex-col pt-0.5 [&>a]:basis-[clamp(25px,3.6vh,34px)]">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }
 

@@ -27,8 +27,8 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
     <JobsView
       jobs={jobs.map((j) => jobSummary(j, viewer))}
       canViewAll={viewAll}
-      canEdit={!viewer.readOnly && can(viewer.role, 'projects.edit')}
-      canWarranty={!viewer.readOnly && can(viewer.role, 'warranties.edit')}
+      canEdit={can(viewer.role, 'projects.edit')}
+      canWarranty={can(viewer.role, 'warranties.edit')}
       recentDays={RECENT_COMPLETE_DAYS}
       initial={{
         who: viewAll && sp.who === 'mine' ? 'mine' : 'all',

@@ -6,15 +6,20 @@ import { adminCan, getPortalAdmin, type PortalAdmin } from '@/lib/portal/admin/a
 import type { ProUser } from './auth'
 
 /**
- * "View as" for Crazy Seal Admins: open the Pro Hub as a dealer, read-only.
+ * "View as" for Crazy Seal Admins: open the Pro Hub as a dealer and use it as
+ * they would, changes included.
  *
- * Nothing touches the dealer's own sessions or account. The admin's browser
- * gets a short signed cookie naming the dealer, and it only counts while that
- * same browser is still signed in to the Crazy Seal Admin as the admin who
- * started it. So the cookie alone is useless, and dealers can never use it.
- * Pro Hub routes that change data refuse while a view is active (see
- * isViewingAs), and loadProContext skips its pro_users sync. Every start and
- * end goes in admin_view_as_log: ending a view (Exit, or pressing View as
+ * Opening a view touches neither the dealer's sessions nor their account. The
+ * admin's browser gets a short signed cookie naming the dealer, and it only
+ * counts while that same browser is still signed in to the Crazy Seal Admin as
+ * the admin who started it. So the cookie alone is useless, and dealers can
+ * never use it. Whatever the admin does in the view (a quote, a project, a
+ * support request…) is saved to the dealer's account as if they did it,
+ * except the password: the password route refuses View as, so staff can never
+ * set one and sign in as the dealer outside the view and its log.
+ * Looking alone changes nothing: loadProContext skips its pro_users sync and
+ * an opened request stays unread for the dealer (see isViewingAs). Every start
+ * and end goes in admin_view_as_log: ending a view (Exit, or pressing View as
  * again) logs it even when the view no longer counts.
  *
  * A dealer on the roster with no Pro Hub account still gets a base view: the
@@ -31,9 +36,6 @@ import type { ProUser } from './auth'
 
 export const VIEW_AS_COOKIE = 'cs_pro_view_as'
 const VIEW_AS_SECONDS = 60 * 60
-
-export const VIEW_AS_READ_ONLY =
-  'You’re viewing this account as an admin, which is read-only. Nothing here can be changed in admin view.'
 
 /**
  * The account id in a base view. A uuid no row has, so lookups by account
@@ -161,12 +163,14 @@ async function contractorView(contractorId: string): Promise<{ user: ProUser; ha
     .eq('id', contractorId)
     .maybeSingle<ContractorForView>()
   if (!contractor) return null
+  // Its active owner's account (an owner who is only invited hasn't taken the company yet, as in
+  // hasActiveOwner): without one, the contractor's base view.
   const { data: owner } = await db
     .from('contractor_members')
     .select('pro_user_id')
     .eq('contractor_id', contractorId)
     .eq('role', 'owner')
-    .neq('status', 'disabled')
+    .eq('status', 'active')
     .order('created_at')
     .limit(1)
     .maybeSingle<{ pro_user_id: string }>()
@@ -250,8 +254,8 @@ async function logEnd(p: Payload) {
 }
 
 /**
- * Starts a read-only view of a dealer's Pro Hub for the signed-in admin: their
- * account, or for a roster dealer with no account, the base view.
+ * Starts a view of a dealer's Pro Hub for the signed-in admin: their account,
+ * or for a roster dealer with no account, the base view.
  */
 export async function startViewAs(admin: PortalAdmin, target: ViewAsTarget): Promise<ProUser | null> {
   let user: ProUser | null

@@ -33,7 +33,7 @@ export default async function AdminPortalAccountsPage() {
     <>
       <PageHeader
         title="Portal accounts"
-        description="Everyone who signs in to the Pro Portal (formerly Pro Hub): dealers and contractor teams. View as opens their portal, read-only. “Bring Pro Hub accounts over” links each account to its matching contractor; nothing is deleted."
+        description="Everyone who signs in to the Pro Portal (formerly Pro Hub): dealers and contractor teams. View as opens their portal, where you can work as them. “Bring Pro Hub accounts over” links each account to its matching contractor; nothing is deleted."
         actions={
           <span className="flex flex-wrap items-center gap-2">
             {canSync && <SyncProAccountsButton />}

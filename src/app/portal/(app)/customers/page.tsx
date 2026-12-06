@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: 'Customers' }
 /** Customers: everyone the contractor works for. Sales reps see only their own; operations can look but not edit. */
 export default async function CustomersPage() {
   const viewer = await requirePortal('customers.view')
-  const canEdit = !viewer.readOnly && can(viewer.role, 'customers.edit')
+  const canEdit = can(viewer.role, 'customers.edit')
   const [customers, team] = await Promise.all([listCustomers(viewer), canEdit ? listTeam(viewer.contractor.id) : Promise.resolve([])])
 
   return (

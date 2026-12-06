@@ -1,5 +1,6 @@
-// Fakes for the View as replays. State lives on globalThis.__vs:
+// Fakes for the View as and contractor portal replays. State lives on globalThis.__vs:
 //   jar       Map of cookie name -> value: the one browser in the model
+//   headers   the request's headers (optional)
 //   admin     who is signed in to the Crazy Seal Admin there ({ email, name, role, via }) or null
 //   sections  the admin sections their role can open
 
@@ -13,8 +14,9 @@ export async function cookies() {
   }
 }
 
+// The request's headers: globalThis.__vs.headers when a test sets them (a Headers object).
 export async function headers() {
-  return new Headers()
+  return globalThis.__vs?.headers ?? new Headers()
 }
 
 // src/lib/portal/admin/auth.ts
@@ -24,4 +26,18 @@ export async function getPortalAdmin() {
 
 export async function adminCan(section) {
   return Boolean(globalThis.__vs.admin) && globalThis.__vs.sections.includes(section)
+}
+
+// src/lib/supabase/server.ts, for replays that run the real src/lib/portal/admin/auth.ts
+// (register-view-as-portal.mjs): the staff login in this browser is globalThis.__vs.staffUserId
+// (a Supabase auth user id), or null when signed out.
+export async function createClient() {
+  return {
+    auth: {
+      getClaims: async () => ({ data: globalThis.__vs.staffUserId ? { claims: { sub: globalThis.__vs.staffUserId } } : null }),
+      signOut: async () => {
+        globalThis.__vs.staffUserId = null
+      },
+    },
+  }
 }

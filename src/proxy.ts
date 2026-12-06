@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { hasAuthSearch } from '@/lib/auth/recovery'
+import { isSameOriginRequest } from '@/lib/security/same-origin'
 
 // Admin-managed redirects (managed_redirects table), applied at request time
 // so redirects added in the admin's Redirects page work without a deploy. Rules are
@@ -71,8 +72,17 @@ async function refreshStaffSession(request: NextRequest): Promise<NextResponse> 
   return response
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
+  // The API routes that act on a signed-in staff member, contractor or pro (their cookies) refuse
+  // writes another site sends, subdomains included (isSameOriginRequest). Server-to-server calls
+  // send no browser headers and pass. Redirect rules never apply under /api.
+  if (pathname.startsWith('/api/')) {
+    if (!SAFE_METHODS.has(request.method) && !isSameOriginRequest(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    return NextResponse.next()
+  }
   if (normalize(pathname) === '/' && hasAuthSearch(search)) {
     const dest = request.nextUrl.clone()
     dest.pathname = '/portal/reset-password/'
@@ -102,5 +112,6 @@ export async function proxy(request: NextRequest) {
 export const config = {
   // Skip Next internals, API routes, and static files. The admin's Redirects
   // page refuses sources this skips (PROXY_SKIPS in lib/portal/admin/redirects.ts).
-  matcher: ['/((?!_next/|api/|admin|pro|.*\\.).*)'],
+  // The API routes that read sign-in cookies run here only for the cross-site check.
+  matcher: ['/((?!_next/|api/|admin|pro|.*\\.).*)', '/api/admin/:path*', '/api/portal/:path*', '/api/pro/:path*', '/api/quotes/:path*'],
 }

@@ -26,7 +26,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const detail = await getProjectDetail(viewer, id)
   if (!detail) notFound()
 
-  const edit = !viewer.readOnly && can(viewer.role, 'projects.edit')
+  const edit = can(viewer.role, 'projects.edit')
   const [customers, media] = await Promise.all([edit ? customerOptions(viewer) : Promise.resolve([]), listProjectMedia(viewer.contractor.id, detail.project.id)])
   const c = detail.customer
 
@@ -43,8 +43,9 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       people={peopleNames(detail.team)}
       perms={{
         edit,
-        quotesCreate: !viewer.readOnly && can(viewer.role, 'quotes.create'),
-        warrantiesEdit: !viewer.readOnly && can(viewer.role, 'warranties.edit'),
+        quotesCreate: can(viewer.role, 'quotes.create'),
+        quotesView: can(viewer.role, 'quotes.view'),
+        warrantiesEdit: can(viewer.role, 'warranties.edit'),
         canAddCustomer: can(viewer.role, 'customers.edit'),
         canAssign: can(viewer.role, 'sales.view_all'),
       }}

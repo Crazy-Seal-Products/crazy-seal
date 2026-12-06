@@ -29,7 +29,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     listActivity(viewer.contractor.id, { entity: 'customers', entityId: customer.id, limit: 50 }),
   ])
   const owner = customer.assigned_to ? team.find((m) => m.pro_user_id === customer.assigned_to) : undefined
-  const edit = !viewer.readOnly && can(viewer.role, 'customers.edit')
+  const edit = can(viewer.role, 'customers.edit')
 
   return (
     <CustomerDetailView
@@ -39,7 +39,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       people={peopleNames(team)}
       perms={{
         edit,
-        newProject: !viewer.readOnly && can(viewer.role, 'projects.edit'),
+        newProject: can(viewer.role, 'projects.edit'),
         canAssign: can(viewer.role, 'sales.view_all'),
       }}
       team={edit ? teamOptions(team, [customer.assigned_to]) : []}

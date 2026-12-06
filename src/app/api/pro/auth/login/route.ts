@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     }
 
     await touchLogin(user.id)
-    const sessionToken = await createSession(user.id)
+    const sessionToken = await createSession(user.id, 'password')
     const response = NextResponse.json({ success: true })
     return applySessionCookie(response, sessionToken)
   } catch (err) {

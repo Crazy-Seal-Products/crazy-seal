@@ -63,7 +63,7 @@ export function ResourcesView({ modules }: { modules: PortalModule[] }) {
                   onClick={() => setType(t)}
                   className={twMerge('relative rounded-full px-3 py-1.5 text-xs font-semibold transition-colors', type === t ? 'text-primary' : 'text-blue-100/70 hover:text-white')}
                 >
-                  {type === t && <motion.span layoutId="res-pill" className="absolute inset-0 rounded-full bg-white" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+                  {type === t && <motion.span layoutId="res-pill" className="absolute inset-0 rounded-full bg-[#fff] shadow-sm" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
                   <span className="relative">{t === 'all' ? 'All' : TYPE_META[t].label}</span>
                 </button>
               ))}

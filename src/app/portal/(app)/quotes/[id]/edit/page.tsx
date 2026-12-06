@@ -1,0 +1,111 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { ArrowLeft } from 'lucide-react'
+import { requirePortal } from '@/lib/contractor/guard'
+import { getContractorViewer } from '@/lib/contractor/viewer'
+import { clientPricing, loadPricing } from '@/lib/pricing/load'
+import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
+import { listQuoteEvents } from '@/lib/quotes/events'
+import { editLock, termsOrderRequested } from '@/lib/quotes/locks'
+import { contractorPriceLabel, getPortalQuote, projectNames, quotableProjects } from '@/lib/quotes/portal'
+import { PortalQuoteBuilder, type QuoteProjectOption } from '@/components/quotes/PortalQuoteBuilder'
+import { Panel, ViewHeader } from '@/components/portal/ui'
+
+type Params = Promise<{ id: string }>
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const viewer = await getContractorViewer()
+  const quote = viewer ? await getPortalQuote(viewer, (await params).id) : null
+  return { title: quote ? `Edit ${quote.number}` : 'Edit quote' }
+}
+
+/**
+ * "Edit quote": the quote builder opened on a saved quote, with its roof,
+ * ship-to, notes and project filled in. Saving makes the next revision at
+ * today's prices (updatePortalQuote). An ordered or closed quote, or one a
+ * contractor on terms already asked Crazy Seal to invoice, can't be changed
+ * (editLock): the page says why.
+ */
+export default async function EditPortalQuotePage({ params }: { params: Params }) {
+  const viewer = await requirePortal('quotes.create')
+  const quote = await getPortalQuote(viewer, (await params).id)
+  if (!quote) notFound()
+
+  const back = (
+    <Link href={`/portal/quotes/${quote.id}/`} className="group mb-4 inline-flex items-center gap-1.5 text-sm text-[var(--p-muted)] transition hover:text-[var(--p-ink)]">
+      <ArrowLeft className="h-4 w-4 transition group-hover:-translate-x-0.5" /> Quote {quote.number}
+    </Link>
+  )
+  const events = await listQuoteEvents(quote.id, 200)
+  const locked = editLock(quote, termsOrderRequested(events))
+  if (locked) {
+    return (
+      <>
+        {back}
+        <ViewHeader kicker={`Quote builder · ${quote.number}`} title="This quote can’t be changed" />
+        <Panel>
+          <p className="text-sm text-[var(--p-muted)]">{locked}</p>
+        </Panel>
+      </>
+    )
+  }
+
+  const [ctx, orderCount, quotable] = await Promise.all([
+    loadPricing().catch((err) => {
+      console.error('[portal quotes] pricing load failed', err)
+      return null
+    }),
+    contractorOrderCount(viewer.contractor).catch((err) => {
+      console.error('[portal quotes] order count failed', err)
+      return null
+    }),
+    quotableProjects(viewer),
+  ])
+  if (!ctx) {
+    return (
+      <>
+        {back}
+        <ViewHeader kicker={`Quote builder · ${quote.number}`} title="Change this quote" />
+        <Panel>
+          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
+        </Panel>
+      </>
+    )
+  }
+
+  // The project it's on stays in the list even when it's now complete or lost (the builder can keep it).
+  let projects: QuoteProjectOption[] = quotable
+  if (quote.project_id && !quotable.some((p) => p.id === quote.project_id)) {
+    const name = (await projectNames(viewer.contractor.id, [quote.project_id])).get(quote.project_id)
+    if (name) projects = [{ id: quote.project_id, name, stage: '', roof_type: null, sqft: null, seams: null, color: null, site: null }, ...quotable]
+  }
+
+  const c = viewer.contractor
+  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: c.pricing_tier_id, paymentTerms: c.payment_terms, orderCount })
+
+  return (
+    <PortalQuoteBuilder
+      key={`${quote.id}:${quote.revision}`}
+      pricing={pricing}
+      projects={projects}
+      initialProjectId={null}
+      tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount)}
+      terms={c.payment_terms === 'terms'}
+      contractorName={viewer.contractorName}
+      editing={{
+        id: quote.id,
+        number: quote.number,
+        revision: quote.revision,
+        total: quote.total,
+        expiresAt: quote.expires_at,
+        projectId: quote.project_id,
+        inputs: quote.inputs,
+        shipTo: quote.ship_to,
+        notes: quote.notes,
+        checkoutOpen: Boolean(quote.shopify_draft_order_id),
+      }}
+    />
+  )
+}

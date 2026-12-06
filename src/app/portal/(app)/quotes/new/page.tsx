@@ -68,28 +68,38 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: c.pricing_tier_id, paymentTerms: c.payment_terms, orderCount })
   const names = quotes.length ? await projectNames(c.id, quotes.map((q) => q.project_id ?? '')) : new Map<string, string>()
 
+  // A link to quote a project that's complete, lost or not this viewer's: say so rather than
+  // quietly making a quote with no project.
+  const droppedProject = Boolean(projectParam) && !projects.some((p) => p.id === projectParam)
+
   return (
-    <PortalQuoteBuilder
-      pricing={pricing}
-      projects={projects}
-      initialProjectId={projects.some((p) => p.id === projectParam) ? projectParam : null}
-      tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount)}
-      terms={c.payment_terms === 'terms'}
-      readOnly={viewer.readOnly}
-      contractorName={viewer.contractorName}
-      recent={
-        quotes.length > 0 ? (
-          <Panel className="overflow-hidden !p-0" delay={0.15}>
-            <div className="flex items-center justify-between gap-3 border-b border-[var(--p-line)] px-5 py-4">
-              <h2 className="text-base font-bold text-[var(--p-ink)] md:text-lg">Recent quotes</h2>
-              <Link href="/portal/quotes/" className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--p-primary)] hover:underline">
-                All quotes <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
-              </Link>
-            </div>
-            <PortalQuotesTable rows={quoteListRows(quotes, names, new Date().getTime())} />
-          </Panel>
-        ) : null
-      }
-    />
+    <>
+      {droppedProject && (
+        <p role="status" className="mb-4 rounded-xl bg-white/[0.04] px-4 py-3 text-sm text-[var(--p-muted)] ring-1 ring-white/[0.07]">
+          That project is complete, lost or not one of yours, so this quote won’t be on it. Pick another project below, or leave it without one.
+        </p>
+      )}
+      <PortalQuoteBuilder
+        pricing={pricing}
+        projects={projects}
+        initialProjectId={projects.some((p) => p.id === projectParam) ? projectParam : null}
+        tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount)}
+        terms={c.payment_terms === 'terms'}
+        contractorName={viewer.contractorName}
+        recent={
+          quotes.length > 0 ? (
+            <Panel className="overflow-hidden !p-0" delay={0.15}>
+              <div className="flex items-center justify-between gap-3 border-b border-[var(--p-line)] px-5 py-4">
+                <h2 className="text-base font-bold text-[var(--p-ink)] md:text-lg">Recent quotes</h2>
+                <Link href="/portal/quotes/" className="group inline-flex items-center gap-1 text-xs font-semibold text-[var(--p-primary)] hover:underline">
+                  All quotes <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" />
+                </Link>
+              </div>
+              <PortalQuotesTable rows={quoteListRows(quotes, names, new Date().getTime(), { canDelete: true })} />
+            </Panel>
+          ) : null
+        }
+      />
+    </>
   )
 }

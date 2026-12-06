@@ -1,17 +1,21 @@
 import type { Metadata } from 'next'
+import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowLeft, ArrowRight, BadgePercent, CircleAlert, Clock, FolderKanban, MapPin, Truck, Wallet, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BadgePercent, CircleAlert, Clock, FolderKanban, MapPin, Pencil, Truck, Wallet, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { requirePortal } from '@/lib/contractor/guard'
 import { can } from '@/lib/contractor/roles'
 import { getContractorViewer } from '@/lib/contractor/viewer'
 import { dateLong, dateTime } from '@/lib/portal/admin/format'
-import { roofSummary, round2, shippingCopy } from '@/lib/pricing/engine'
+import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import { discountLabel, MISSING_LABEL, stripCosts, usd } from '@/lib/pricing/types'
 import { listQuoteEvents } from '@/lib/quotes/events'
-import { getPortalQuote, projectNames } from '@/lib/quotes/portal'
+import { deleteLock, editLock, termsOrderRequested } from '@/lib/quotes/locks'
+import { getPortalQuote, projectNames, proposalPrefill } from '@/lib/quotes/portal'
+import { normalizeProposal } from '@/lib/quotes/proposal'
 import { isExpired, QUOTE_STATUS_LABEL } from '@/lib/quotes/types'
+import { DeleteQuoteButton } from '@/components/quotes/DeleteQuote'
 import { OfferCountdown } from '@/components/quotes/OfferCountdown'
 import { PortalQuoteActions } from '@/components/quotes/PortalQuoteActions'
 import { QuoteTimeline } from '@/components/quotes/PortalQuoteParts'
@@ -19,6 +23,7 @@ import { ProposalEditor } from '@/components/quotes/ProposalEditor'
 import { ProposalSheet, SheetNote } from '@/components/quotes/ProposalSheet'
 import { QUOTE_PILL } from '@/components/quotes/portal-quote-rows'
 import { Panel, PanelTitle, StatusPill, ViewHeader } from '@/components/portal/ui'
+import { portalGhostButton } from '@/components/portal/portal-styles'
 
 type Params = Promise<{ id: string }>
 
@@ -57,25 +62,37 @@ function Fact({ icon: Icon, label, children, warn = false }: { icon: LucideIcon;
  * contractor's proposal to their customer under it, and a side panel with
  * the status, price, shipping, what's missing, "Place order"
  * (orders.create) and the history. Roles that order but don't sell
- * (operations) can open it from the project to order.
+ * (operations) can open it from the project to order. Roles that make
+ * quotes (quotes.create) can reopen it in the builder ("Edit quote") or
+ * delete it, unless locks.ts says it's past that.
  */
 export default async function PortalQuotePage({ params }: { params: Params }) {
   const viewer = await requirePortal()
+  // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
+  // offers' checkouts after this response, at most once a minute per server.
+  sweepEndedCheckoutsSoon()
   if (!can(viewer.role, 'quotes.view') && !can(viewer.role, 'orders.create')) notFound()
   const quote = await getPortalQuote(viewer, (await params).id)
   if (!quote) notFound()
 
-  const [events, projects] = await Promise.all([listQuoteEvents(quote.id, 50), projectNames(viewer.contractor.id, quote.project_id ? [quote.project_id] : [])])
+  const seesQuotes = can(viewer.role, 'quotes.view')
+  const [events, projects, prefill] = await Promise.all([
+    listQuoteEvents(quote.id, 50),
+    projectNames(viewer.contractor.id, quote.project_id ? [quote.project_id] : []),
+    seesQuotes && !quote.proposal ? proposalPrefill(viewer, quote) : undefined,
+  ])
+  const proposal = normalizeProposal(quote.proposal, quote.inputs, prefill)
   const projectName = quote.project_id ? projects.get(quote.project_id) : null
   const now = new Date().getTime()
   const expired = isExpired(quote, now)
   const active = quote.status === 'open' || quote.status === 'checkout'
-  const canEdit = !viewer.readOnly && can(viewer.role, 'quotes.create')
-  const canOrder = !viewer.readOnly && can(viewer.role, 'orders.create')
-  const seesQuotes = can(viewer.role, 'quotes.view')
+  const canEdit = can(viewer.role, 'quotes.create')
+  const canOrder = can(viewer.role, 'orders.create')
   const terms = viewer.contractor.payment_terms === 'terms'
-  const merchandise = round2(quote.total - (quote.shipping_total ?? 0))
   const termsOrder = events.find((e) => e.kind === 'handoff' && (e.data as { request?: string } | null)?.request === 'terms_order')
+  const termsOrdered = termsOrderRequested(events)
+  const canChange = canEdit && !editLock(quote, termsOrdered)
+  const canDelete = canEdit && !deleteLock(quote, termsOrdered)
   const shipTo = quote.ship_to?.street ? [quote.ship_to.street, quote.ship_to.city, [quote.ship_to.state, quote.ship_to.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null
   const place = [quote.ship_to?.city, quote.ship_to?.state].filter(Boolean).join(', ')
   const pill = active && expired ? 'not_started' : QUOTE_PILL[quote.status]
@@ -100,7 +117,14 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
         <ArrowLeft className="h-4 w-4 transition group-hover:-translate-x-0.5" /> {projectName ?? 'All quotes'}
       </Link>
       <ViewHeader kicker={`Material quote · revision ${quote.revision}`} title={quote.number} description={roofSummary(quote.inputs)}>
-        <StatusPill status={pill} label={pillLabel} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <StatusPill status={pill} label={pillLabel} />
+          {canChange && (
+            <Link href={`/portal/quotes/${quote.id}/edit/`} className={portalGhostButton}>
+              <Pencil className="h-4 w-4" /> Edit quote
+            </Link>
+          )}
+        </div>
       </ViewHeader>
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(340px,0.9fr)]">
@@ -128,13 +152,6 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
               ) : null
             }
           />
-
-          {seesQuotes && (
-            <Panel delay={0.12}>
-              <PanelTitle>Proposal to your customer</PanelTitle>
-              <ProposalEditor quoteId={quote.id} merchandise={merchandise} shipping={quote.shipping_total ?? 0} proposal={quote.proposal} canEdit={canEdit} />
-            </Panel>
-          )}
         </div>
 
         <div className="grid min-w-0 content-start gap-5">
@@ -193,17 +210,21 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
                 canEdit={canEdit}
                 phone={quote.phone}
                 shipTo={quote.ship_to}
-                invoiceUrl={quote.draft_revision === quote.revision ? quote.invoice_url : null}
+                invoiceUrl={quote.draft_revision === quote.revision && !expired ? quote.invoice_url : null}
                 orderRequestedAt={termsOrder?.at ?? null}
               />
             </div>
-            {viewer.readOnly && <p className="relative mt-3 text-xs font-medium text-[var(--p-accent)]">Admin view is read-only.</p>}
+            {canDelete && (
+              <div className="relative mt-4 flex justify-center border-t border-[var(--p-line)] pt-3">
+                <DeleteQuoteButton quoteId={quote.id} number={quote.number} summary={roofSummary(quote.inputs)} total={quote.total} />
+              </div>
+            )}
           </Panel>
 
           {projectName && (
             <Panel delay={0.1} className="!p-0">
               <Link href={`/portal/projects/${quote.project_id}/`} className="group flex items-center gap-3 rounded-3xl px-5 py-4 transition hover:bg-white/[0.03]">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)]">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)]">
                   <FolderKanban className="h-4 w-4" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -225,6 +246,20 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
           </Panel>
         </div>
       </div>
+
+      {seesQuotes && (
+        <Panel delay={0.12} className="mt-5">
+          <PanelTitle>Proposal to your customer</PanelTitle>
+          <ProposalEditor
+            quoteId={quote.id}
+            lines={stripCosts(quote.lines)}
+            freight={quote.shipping_total ?? 0}
+            proposal={proposal}
+            saved={Boolean(quote.proposal)}
+            canEdit={canEdit}
+          />
+        </Panel>
+      )}
     </>
   )
 }

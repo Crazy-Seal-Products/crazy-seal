@@ -61,7 +61,7 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
           </span>
         }
         description={`Opened ${dateTime(ticket.created_at)}${ticket.screen_reasons?.length ? ` · flagged for: ${ticket.screen_reasons.join(', ')}` : ''}`}
-        actions={<StatusSelect value={ticket.status} options={TICKET_STATUSES} action={setTicketStatus.bind(null, ticket.id)} label="Status" />}
+        actions={<StatusSelect value={ticket.status} options={TICKET_STATUSES} action={setTicketStatus.bind(null, ticket.id, { status: ticket.status, lastReplyAt: ticket.last_reply_at })} label="Status" />}
       />
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_360px]">

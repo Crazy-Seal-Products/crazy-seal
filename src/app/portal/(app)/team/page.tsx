@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: 'Team' }
 export default async function TeamPage() {
   const viewer = await requirePortal('team.view')
   const team = await listTeam(viewer.contractor.id)
-  const canManage = can(viewer.role, 'team.manage') && !viewer.readOnly
+  const canManage = can(viewer.role, 'team.manage')
   const actor = { proUserId: viewer.proUserId, role: viewer.role }
 
   return (

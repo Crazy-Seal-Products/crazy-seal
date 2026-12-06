@@ -96,7 +96,8 @@ export function ProposalSheet({
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.7, ease: EASE_OUT_EXPO, delay: 0.08 }}
       className={twMerge(
-        'relative overflow-hidden rounded-3xl bg-white text-[#0F1A26] ring-1 ring-black/5',
+        // portal-own-colors: a white document on the portal's light look too (see globals.css).
+        'portal-own-colors relative overflow-hidden rounded-3xl bg-white text-[#0F1A26] ring-1 ring-black/5',
         'shadow-[0_50px_100px_-45px_rgba(0,0,0,0.95),0_24px_50px_-30px_rgba(0,0,0,0.7),0_0_0_1px_rgba(255,255,255,0.06)]',
         className,
       )}

@@ -129,6 +129,7 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
       if (input?.projectId) {
         const { data } = await db.from('contractor_projects').select('id, name, stage').eq('id', String(input.projectId)).eq('contractor_id', contractor.id).maybeSingle()
         if (!data) return { ok: false, error: 'That project isn’t this contractor’s.' }
+        if (data.stage === 'complete' || data.stage === 'lost') return { ok: false, error: `That project is ${data.stage === 'complete' ? 'complete' : 'marked lost'}. Reopen it to quote it again.` }
         project = { id: String(data.id), name: String(data.name), stage: String(data.stage) }
       }
       quote = await createQuote(

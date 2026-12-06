@@ -685,7 +685,8 @@ export function DeficiencyForm({
         {deficiency ? (
           <Field label="Status">
             <select name="status" defaultValue={deficiency.status} className={portalInput}>
-              {DEFICIENCY_STATUSES.map((s) => (
+              {/* "In an estimate" and "Scheduled" follow the roof's estimates, so they aren't offered by hand. */}
+              {DEFICIENCY_STATUSES.filter((s) => (s !== 'scoped' && s !== 'scheduled') || s === deficiency.status).map((s) => (
                 <option key={s} value={s} style={OPTION_STYLE}>
                   {DEFICIENCY_STATUS_LABEL[s]}
                 </option>

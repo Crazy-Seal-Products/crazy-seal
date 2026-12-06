@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { startViewAs } from '@/lib/pro/view-as'
 import { logContractorActivity } from '@/lib/contractor/activity'
+import { isSameOriginRequest } from '@/lib/security/same-origin'
 
 /**
- * Admin-only: open the contractor portal as a dealer (read-only). Posted from a "View
+ * Admin-only: open the contractor portal as a dealer. Posted from a "View
  * as" button in the admin, which opens it in a new tab. Takes a Pro Hub
  * account (pro_user_id) or a roster dealer's Shopify customer (customer_id),
  * which opens their account if they have one and the base view if not; or a
@@ -12,8 +13,7 @@ import { logContractorActivity } from '@/lib/contractor/activity'
  */
 export async function POST(request: NextRequest) {
   const url = new URL(request.url)
-  const origin = request.headers.get('origin')
-  if (origin && origin !== url.origin) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const admin = await getPortalAdmin()
   if (!admin) return NextResponse.redirect(new URL('/portal/login/', url), 303)

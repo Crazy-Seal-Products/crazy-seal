@@ -26,19 +26,15 @@ export default async function NewProjectPage({ searchParams }: { searchParams: S
       </Link>
       <ViewHeader kicker="Projects" title="New project" description="One project per roof. It starts as a lead; move it along as you quote, win, order and install." />
       <Panel>
-        {viewer.readOnly ? (
-          <p className="text-sm text-blue-100/70">You’re looking at this portal with View as, so nothing can be added.</p>
-        ) : (
-          <ProjectForm
-            mode="create"
-            customers={customers}
-            team={teamOptions(team)}
-            canAddCustomer={can(viewer.role, 'customers.edit')}
-            canAssign={can(viewer.role, 'sales.view_all')}
-            me={viewer.hasAccount ? viewer.proUserId : null}
-            defaultCustomerId={typeof sp.customer === 'string' ? sp.customer : undefined}
-          />
-        )}
+        <ProjectForm
+          mode="create"
+          customers={customers}
+          team={teamOptions(team)}
+          canAddCustomer={can(viewer.role, 'customers.edit')}
+          canAssign={can(viewer.role, 'sales.view_all')}
+          me={viewer.hasAccount ? viewer.proUserId : null}
+          defaultCustomerId={typeof sp.customer === 'string' ? sp.customer : undefined}
+        />
       </Panel>
     </div>
   )

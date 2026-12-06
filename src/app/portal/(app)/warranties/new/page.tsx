@@ -54,7 +54,6 @@ export default async function NewWarrantyPage({ searchParams }: { searchParams: 
         .map((o) => ({ name: o.name, hasWarranty: Boolean(registrationForOrder(o.name, registrations)) }))}
       prefill={type === 'registration' && projectAlreadyRegistered ? null : prefill}
       installer={{ name: account.name, phone: contractor?.phone ?? account.user.phone ?? '', email: account.email }}
-      readOnly={account.readOnly}
     />
   )
 }

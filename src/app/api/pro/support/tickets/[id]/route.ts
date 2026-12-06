@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getProUser } from '@/lib/pro/auth'
-import { isViewingAs, VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
+import { isViewingAs } from '@/lib/pro/view-as'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { addTicketReply, getTicket, getTicketMessages, kindLabel, statusLabel } from '@/lib/support/tickets'
 
@@ -22,8 +22,12 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
   if (found.error) return found.error
   const { ticket } = found
   const messages = await getTicketMessages(ticket.id, false)
+  // Staff looking in with View as leave it unread for the dealer.
+  // Only while nothing new has come in since this load: a staff reply landing meanwhile stays unread.
   if (ticket.pro_unread && !(await isViewingAs())) {
-    await createAdminClient().from('support_tickets').update({ pro_unread: false }).eq('id', ticket.id)
+    let clear = createAdminClient().from('support_tickets').update({ pro_unread: false }).eq('id', ticket.id).eq('updated_at', ticket.updated_at)
+    clear = ticket.last_reply_at ? clear.eq('last_reply_at', ticket.last_reply_at) : clear.is('last_reply_at', null)
+    await clear
   }
   return NextResponse.json({
     ticket: {
@@ -50,7 +54,6 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
 
 export async function POST(request: NextRequest, { params }: Ctx) {
   const { id } = await params
-  if (await isViewingAs()) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 })
   const found = await ownTicket(id)
   if (found.error) return found.error
   const body = (await request.json().catch(() => null)) as { body?: string } | null

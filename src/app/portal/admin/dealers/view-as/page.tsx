@@ -59,7 +59,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
     <>
       <PageHeader
         title="View as"
-        description="Open the Pro Portal as any dealer, read-only, in a new tab (a contractor’s company portal opens from their page under Contractors). Dealers who haven’t made an account open in the base view: the portal built from their Shopify record, as they’d see it after signing up."
+        description="Open the Pro Portal as any dealer in a new tab, and work in it as them (a contractor’s company portal opens from their page under Contractors). Dealers who haven’t made an account open in the base view: the portal built from their Shopify record, as they’d see it after signing up."
       >
         <StatGrid className="xl:grid-cols-4">
           <Stat label="Dealers you can view" value={num(targets.length)} sub="roster plus portal accounts" tone="dealers" />

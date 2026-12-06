@@ -16,6 +16,8 @@ export function MoveStageSelect({ projectId, projectName, stage, className }: { 
   return (
     <form ref={formRef} action={action} className={className}>
       <input type="hidden" name="id" value={projectId} />
+      {/* The stage this page shows: the move is refused if the project moved meanwhile. */}
+      <input type="hidden" name="from_stage" value={stage} />
       <div className="relative">
         <ChevronSelect
           key={stage}

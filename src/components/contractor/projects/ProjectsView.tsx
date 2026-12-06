@@ -206,7 +206,7 @@ function LostToggle({ on, href, onClick }: { on: boolean; href: string; onClick:
       )}
     >
       <span className={twMerge('flex h-5 w-9 items-center rounded-full p-0.5 transition-colors duration-300', on ? 'justify-end bg-[#FF7A6B]/70' : 'justify-start bg-white/[0.12]')}>
-        <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className="h-4 w-4 rounded-full bg-white shadow-[0_2px_6px_rgba(0,0,0,0.4)]" />
+        <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className="h-4 w-4 rounded-full bg-[#fff] shadow-[0_2px_6px_rgba(0,0,0,0.4)]" />
       </span>
       Show lost
     </Link>

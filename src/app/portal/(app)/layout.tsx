@@ -43,7 +43,6 @@ export default async function ContractorPortalLayout({ children }: { children: R
           slug: null,
           since: account.user.created_at ? `Pro account since ${new Date(account.user.created_at).getFullYear()}` : 'Pro account',
           theme,
-          readOnly: account.readOnly,
           viewAs: account.viewAs ? { adminName: account.viewAs.adminName } : null,
           introKey: intro.introKey,
         }}
@@ -54,8 +53,9 @@ export default async function ContractorPortalLayout({ children }: { children: R
   }
 
   const { viewer } = state
-  // Quote requests from the contractor's Crazy Seal page become customers and projects.
-  if (!viewer.readOnly && can(viewer.role, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)
+  // Quote requests from the contractor's Crazy Seal page become customers and projects. Not on a View as
+  // page load (opening a view changes nothing by itself); the contractor's next visit does it.
+  if (!viewer.viewAs && can(viewer.role, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)
 
   const intro = introFor(`${viewer.contractor.id}:${viewer.proUserId}${viewer.viewAs ? ':view' : ''}`)
   return (
@@ -71,7 +71,6 @@ export default async function ContractorPortalLayout({ children }: { children: R
         slug: viewer.contractor.is_listed ? viewer.contractor.slug : null,
         since: `Crazy Seal contractor since ${new Date(viewer.contractor.created_at).getFullYear()}`,
         theme,
-        readOnly: viewer.readOnly,
         viewAs: viewer.viewAs ? { adminName: viewer.viewAs.adminName } : null,
         introKey: intro.introKey,
       }}

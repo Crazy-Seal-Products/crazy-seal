@@ -702,3 +702,60 @@ h1, h2, h3 {
   background: linear-gradient(140deg, #ffe27a, #f5c542);
   border-color: #e3b42a;
 }
+
+/* ── Contractor portal: light pages ──
+   The light look (src/lib/contractor/theme.ts) keeps the navy sidebar and puts
+   the main column on white. The portal's screens are built for a dark ground,
+   so inside that column (PortalFrame marks it .portal-light) Tailwind's colors
+   are re-pointed: white text and white tints (text-white, bg-white/5,
+   ring-white/10) become navy, dark wells (bg-black/20) soft blue-grey, and the
+   pale status colors their deep shades. Solid white that must stay white uses
+   a hex (bg-[#fff]); white on a green fill uses --p-primary-ink. */
+.portal-light {
+  --color-white: #0b2240;
+  --color-black: #6f86a3;
+  --color-blue-50: #0b2240;
+  --color-blue-100: #3d5573;
+  --color-blue-200: #566a82;
+  --color-red-100: #7f1d1d;
+  --color-red-200: #991b1b;
+  --color-red-300: #b91c1c;
+  --color-amber-200: #92400e;
+  --color-amber-300: #b45309;
+  --color-sky-100: #075985;
+  --color-sky-200: #0369a1;
+  --color-sky-300: #0284c7;
+  --color-emerald-300: #047857;
+}
+/* The same pale warning and error tints, written as hex. */
+.portal-light .text-\[\#FFB877\],
+.portal-light .text-\[\#ff8a66\],
+.portal-light .text-\[\#ffb199\] { color: #c2410c; }
+.portal-light .text-\[\#FFC2B8\],
+.portal-light .text-\[\#FF9C8F\],
+.portal-light .text-\[\#FFB4A8\] { color: #b42318; }
+.portal-light .text-\[\#F5C542\] { color: #a16207; }
+/* The site's yellow as text (on white the tints and fills stay yellow). */
+.portal-light .text-highlight { color: #a16207; }
+/* Things drawn in their own colors whatever the look (.portal-own-colors):
+   photos and video, the white material proposal, and the customer-view mockup
+   of a contractor's own page. Every color is itself again (Tailwind's values). */
+.portal-light .portal-own-colors {
+  --color-white: #fff;
+  --color-black: #000;
+  --color-blue-50: #eff6ff;
+  --color-blue-100: #dbeafe;
+  --color-blue-200: #bedbff;
+  --color-red-100: #ffe2e2;
+  --color-red-200: #ffcaca;
+  --color-red-300: #ffa3a3;
+  --color-amber-200: #fee685;
+  --color-amber-300: #ffd236;
+  --color-sky-100: #dff2fe;
+  --color-sky-200: #b8e6fe;
+  --color-sky-300: #77d4ff;
+  --color-emerald-300: #5ee9b5;
+  --p-ink: #f4f8fc;
+  --p-muted: #9db0c6;
+}
+.portal-light .portal-own-colors .text-highlight { color: var(--cs-highlight); }

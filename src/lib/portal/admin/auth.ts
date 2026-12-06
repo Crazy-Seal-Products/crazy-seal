@@ -5,7 +5,6 @@ import { redirect } from 'next/navigation'
 import { verifyPassword } from '@/lib/pro/password'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createClient } from '@/lib/supabase/server'
-import { memo } from './cache'
 import { homeFor, sectionsForRole } from './permissions'
 import { normalizeRole, TOP_ROLE, type AdminRole, type AdminSection } from './sections'
 
@@ -182,8 +181,9 @@ async function getStaffAdmin(): Promise<PortalAdmin | null> {
   const { data } = await supabase.auth.getClaims().catch(() => ({ data: null }))
   const userId = data?.claims.sub
   if (!userId) return null
-  // Deactivating someone takes effect within a minute.
-  const staff = await memo(`staff:${userId}`, 60_000, () => activeStaff('auth_user_id', userId))
+  // Read fresh on every request (getPortalAdmin caches it for the request only), so deactivating
+  // someone or changing their role applies on their next page, on every server.
+  const staff = await activeStaff('auth_user_id', userId)
   return staff ? staffAdmin(staff) : null
 }
 

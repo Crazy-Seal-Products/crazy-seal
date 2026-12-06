@@ -11,10 +11,9 @@ const MAX = 4000
  * The round feedback button in the bottom-right corner of every contractor
  * portal page (the admin has the same one). It opens a short form whose
  * message goes to Crazy Seal's Support inbox as Feedback from this account,
- * with the page attached; replies show up under Support and by email. In
- * View as it's shown but can't send (read-only).
+ * with the page attached; replies show up under Support and by email.
  */
-export function PortalFeedbackButton({ firstName, readOnly }: { firstName: string; readOnly: boolean }) {
+export function PortalFeedbackButton({ firstName }: { firstName: string }) {
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
@@ -42,7 +41,7 @@ export function PortalFeedbackButton({ firstName, readOnly }: { firstName: strin
   }, [open])
 
   const submit = () => {
-    if (pending || !message.trim() || readOnly) return
+    if (pending || !message.trim()) return
     setError(null)
     start(async () => {
       try {
@@ -136,13 +135,12 @@ export function PortalFeedbackButton({ firstName, readOnly }: { firstName: strin
                 <p className="flex items-center gap-1 text-xs text-[var(--p-muted)]">
                   <MapPin className="h-3.5 w-3.5" /> {pathname}
                 </p>
-                {readOnly && <p className="rounded-lg bg-amber-400/10 px-3 py-2 text-xs text-amber-200">Read-only in admin view: feedback can’t be sent from here.</p>}
                 {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-300">{error}</p>}
                 <div className="flex justify-end gap-2 border-t border-white/10 pt-3">
                   <button type="button" onClick={close} className={portalGhostButton}>
                     Cancel
                   </button>
-                  <button type="submit" disabled={pending || !message.trim() || readOnly} className={portalButton}>
+                  <button type="submit" disabled={pending || !message.trim()} className={portalButton}>
                     {pending && <Loader2 className="h-4 w-4 animate-spin" />}
                     Send feedback
                   </button>

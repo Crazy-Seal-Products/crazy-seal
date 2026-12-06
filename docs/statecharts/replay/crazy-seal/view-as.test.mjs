@@ -51,7 +51,7 @@ const loadPage = async () => {
 }
 const log = (db, action) => db.tables.admin_view_as_log.filter((r) => r.action === action)
 
-test("NothingChangesWhileViewing: a Pro Hub page load during an account view leaves the dealer's account alone", async () => {
+test("LookingChangesNothing: a Pro Hub page load during an account view leaves the dealer's account alone", async () => {
   const db = setup()
   assert.equal((await press('pro_user_id', 'pro-1')).status, 303)
   const before = structuredClone(db.tables.pro_users[0])

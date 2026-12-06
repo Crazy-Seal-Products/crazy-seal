@@ -1,3 +1,4 @@
+import { after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { shopifyAdminGraphql } from '@/lib/shopify/admin'
 import { shipToComplete } from '@/lib/pricing/engine'
@@ -23,10 +24,13 @@ import { isActive, isExpired, type QuoteRow } from './types'
  * opening. The draft is saved only if nothing changed the quote meanwhile;
  * otherwise it is deleted again.
  *
- * A draft is closed (discardDraft: deleted in Shopify, its columns cleared,
- * and a quote_events line) whenever the quote it was made from stops being
- * what the buyer would pay for: a new revision, cancelled or lost, or new
- * buyer details. A draft that has already become an order is never deleted.
+ * A draft is closed (closeCheckoutFirst / retireDraft) before anything makes
+ * it out of date: a new revision, new buyer details, the quote closed or
+ * linked to an order by hand, or its offer ending (closeEndedCheckouts). Its
+ * invoice link stops being handed out first; the quote forgets the draft only
+ * once Shopify says it is deleted or gone. A draft that was paid makes the
+ * quote ordered instead, and one Shopify couldn't delete keeps the quote
+ * pointing at it (no second checkout, listed under Needs staff) until it is.
  */
 
 const DRAFT_ORDER_CREATE = /* GraphQL */ `
@@ -61,13 +65,14 @@ const DRAFT_ORDER_STATUS = /* GraphQL */ `
       order {
         id
         name
+        createdAt
       }
     }
   }
 `
 
 interface DraftOrderStatusResult {
-  draftOrder: { id: string; name: string; status: string; order: { id: string; name: string } | null } | null
+  draftOrder: { id: string; name: string; status: string; order: { id: string; name: string; createdAt?: string | null } | null } | null
 }
 
 const DRAFT_ORDER_DELETE = /* GraphQL */ `
@@ -88,52 +93,237 @@ interface DraftOrderDeleteResult {
 
 export type CheckoutResult = { ok: true; url: string; reused: boolean } | { ok: false; error: string; handedOff?: boolean; busy?: boolean }
 
-/** The quote columns that point at its draft order, emptied when the draft is closed. */
+/** The quote columns that point at its draft order, emptied once Shopify confirms the draft is closed. */
 export const NO_DRAFT = { shopify_draft_order_id: null, invoice_url: null, draft_revision: null } as const
 
+type ShopifyDraft = DraftOrderStatusResult['draftOrder']
+
+async function draftStatus(draftId: string): Promise<ShopifyDraft> {
+  return (await shopifyAdminGraphql<DraftOrderStatusResult>(DRAFT_ORDER_STATUS, { id: draftId })).draftOrder
+}
+
+async function deleteDraftInShopify(draftId: string): Promise<void> {
+  const result = await shopifyAdminGraphql<DraftOrderDeleteResult>(DRAFT_ORDER_DELETE, { input: { id: draftId } })
+  const errors = result.draftOrderDelete.userErrors
+  if (errors.length) throw new Error(errors.map((e) => e.message).join('; '))
+}
+
+const isPaid = (d: NonNullable<ShopifyDraft>) => Boolean(d.order) || d.status === 'COMPLETED'
+
+/** Links an order to the quote's project the way link_quote_order does: the order on the project, the project moved to Ordered. */
+export async function linkOrderToProject(projectId: string, shopifyOrderId: string, linkedBy: string): Promise<void> {
+  const db = createAdminClient()
+  await db.from('contractor_project_orders').upsert({ project_id: projectId, shopify_order_id: shopifyOrderId, linked_by: linkedBy }, { onConflict: 'project_id,shopify_order_id', ignoreDuplicates: true })
+  await db.from('contractor_projects').update({ stage: 'ordered', updated_at: new Date().toISOString() }).eq('id', projectId).in('stage', ['lead', 'quoted', 'won'])
+}
+
 /**
- * Deletes a quote's Shopify draft order once the quote no longer matches it
- * (best effort: a failure is logged and recorded for staff, never thrown) and
- * records a quote_events line. Callers clear the quote's draft columns
- * (NO_DRAFT) in the same update that changed the quote, then call this with
- * the quote as it was. A draft that has already become an order is kept.
+ * Shopify says the quote's draft was paid before its order reached the store
+ * copy: the quote is ordered now, with that order (link_quote_order then finds
+ * it already linked). If the quote already has another order, staff are told
+ * the buyer may have paid twice.
  */
-export async function discardDraft(
-  quote: Pick<QuoteRow, 'id' | 'number' | 'shopify_draft_order_id' | 'draft_revision'>,
-  opts: { actor: string; reason: string },
-): Promise<void> {
-  const draftId = quote.shopify_draft_order_id
-  if (!draftId) return
-  const data = { draft_order_id: draftId, revision: quote.draft_revision, reason: opts.reason }
-  try {
-    const found = await shopifyAdminGraphql<DraftOrderStatusResult>(DRAFT_ORDER_STATUS, { id: draftId })
-    const draft = found.draftOrder
-    if (!draft) {
-      await addQuoteEvent(quote.id, 'checkout', `Checkout closed (${opts.reason}). Its Shopify draft was already gone.`, { actor: opts.actor, data })
-      return
+async function recordPaidDraft(quote: QuoteRow, draft: NonNullable<ShopifyDraft>, opts: { actor: string; reason: string }): Promise<void> {
+  const db = createAdminClient()
+  const order = draft.order
+  if (!order) {
+    await addQuoteEvent(quote.id, 'checkout', `Shopify says draft ${draft.name} was paid (found while ${opts.reason}). Its order will link when it arrives.`, { actor: opts.actor, data: { draft_order_id: draft.id } })
+    return
+  }
+  const now = new Date().toISOString()
+  const { data } = await db
+    .from('quotes')
+    .update({ status: 'ordered', shopify_order_id: order.id, ordered_at: now, ...NO_DRAFT, updated_at: now })
+    .eq('id', quote.id)
+    .is('shopify_order_id', null)
+    .select('id, project_id')
+    .maybeSingle()
+  if (data) {
+    await addQuoteEvent(quote.id, 'ordered', `Ordered as ${order.name}: Shopify draft ${draft.name} was paid (found while ${opts.reason}).`, {
+      actor: 'Shopify',
+      data: { shopify_order_id: order.id, name: order.name, draft_order_id: draft.id },
+    })
+    // As link_quote_order does when the order reaches the store copy (which then finds it linked).
+    if (order.createdAt && quote.expires_at && Date.parse(order.createdAt) > Date.parse(quote.expires_at)) {
+      await addQuoteEvent(quote.id, 'checkout', `${order.name} was paid after the quote's offer ended. Check the price before it ships.`, {
+        actor: 'Shopify',
+        data: { shopify_order_id: order.id, expires_at: quote.expires_at, paid_after_offer: true },
+      })
     }
-    if (draft.order || draft.status === 'COMPLETED') {
+    if (data.project_id) await linkOrderToProject(String(data.project_id), order.id, 'quote')
+    return
+  }
+  const { data: current } = await db.from('quotes').select('shopify_order_id').eq('id', quote.id).maybeSingle()
+  if (current?.shopify_order_id !== order.id) {
+    await addQuoteEvent(quote.id, 'duplicate_order', `Shopify draft ${draft.name} was also paid, as ${order.name}. Check whether the buyer paid twice.`, {
+      actor: 'Shopify',
+      data: { shopify_order_id: order.id, name: order.name, draft_order_id: draft.id },
+    })
+  }
+  await db.from('quotes').update({ ...NO_DRAFT, updated_at: now }).eq('id', quote.id).eq('shopify_draft_order_id', draft.id)
+}
+
+export type RetireResult = { kind: 'closed' } | { kind: 'paid'; orderName: string } | { kind: 'failed'; error: string }
+
+/**
+ * Closes the quote's Shopify draft: paid already, the quote is marked ordered
+ * with its order; otherwise it is deleted in Shopify. Only once Shopify says
+ * the draft is gone are the quote's draft columns cleared (where they still
+ * point at it). Until then the quote keeps pointing at it, so nothing opens a
+ * second checkout beside a draft that might still be paid, and Admin > Quotes
+ * > Needs staff lists it. A failure is recorded and staff are emailed, never
+ * thrown.
+ */
+export async function retireDraft(quote: QuoteRow, opts: { actor: string; reason: string }): Promise<RetireResult> {
+  const draftId = quote.shopify_draft_order_id
+  if (!draftId) return { kind: 'closed' }
+  const data = { draft_order_id: draftId, revision: quote.draft_revision, reason: opts.reason }
+  let draft: ShopifyDraft = null
+  try {
+    draft = await draftStatus(draftId)
+    if (draft && isPaid(draft)) {
+      await recordPaidDraft(quote, draft, opts)
+      return { kind: 'paid', orderName: draft.order?.name ?? draft.name }
+    }
+    if (draft) await deleteDraftInShopify(draftId)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    // Another request may have closed it, or the buyer paid it, while this one asked.
+    const again = await draftStatus(draftId).catch(() => undefined)
+    if (again && isPaid(again)) {
+      await recordPaidDraft(quote, again, opts)
+      return { kind: 'paid', orderName: again.order?.name ?? again.name }
+    }
+    if (again !== null) {
+      console.error(`[quotes] closing draft ${draftId} for ${quote.number} failed`, message)
       await addQuoteEvent(
         quote.id,
         'checkout',
-        `Checkout closed (${opts.reason}), but Shopify draft ${draft.name} was already paid${draft.order ? ` as ${draft.order.name}` : ''}, so it was kept.`,
-        { actor: opts.actor, data: { ...data, order_id: draft.order?.id ?? null } },
+        `Checkout couldn’t be closed (${opts.reason}): ${message.slice(0, 300)}. Its invoice link is no longer handed out, but Shopify draft ${draftId} may still be payable: delete it in Shopify, then press Close old checkout.`,
+        { actor: opts.actor, data: { ...data, error: message.slice(0, 500), retire_failed: true } },
       )
-      return
+      await emailStaffOnce(quote, 'A quote’s old checkout couldn’t be closed', `Shopify draft ${draftId} (${opts.reason}) may still be payable. Delete it in Shopify, then press Close old checkout on the quote.`)
+      return { kind: 'failed', error: message }
     }
-    const result = await shopifyAdminGraphql<DraftOrderDeleteResult>(DRAFT_ORDER_DELETE, { input: { id: draftId } })
-    const errors = result.draftOrderDelete.userErrors
-    if (errors.length) throw new Error(errors.map((e) => e.message).join('; '))
-    await addQuoteEvent(quote.id, 'checkout', `Checkout closed (${opts.reason}): Shopify draft ${draft.name} deleted, so the old invoice link no longer works.`, { actor: opts.actor, data })
+    draft = null
+  }
+  await createAdminClient().from('quotes').update({ ...NO_DRAFT, updated_at: new Date().toISOString() }).eq('id', quote.id).eq('shopify_draft_order_id', draftId)
+  await addQuoteEvent(
+    quote.id,
+    'checkout',
+    draft ? `Checkout closed (${opts.reason}): Shopify draft ${draft.name} deleted, so its invoice link no longer works.` : `Checkout closed (${opts.reason}). Its Shopify draft was already gone.`,
+    { actor: opts.actor, data },
+  )
+  return { kind: 'closed' }
+}
+
+/** Staff get one email per quote per half hour about a checkout that couldn’t be closed. */
+async function emailStaffOnce(quote: QuoteRow, headline: string, detail: string): Promise<void> {
+  const since = new Date(Date.now() - 30 * 60_000).toISOString()
+  const { data } = await createAdminClient().from('quote_events').select('id, data').eq('quote_id', quote.id).eq('kind', 'checkout').gte('at', since)
+  const failures = (data ?? []).filter((e) => (e.data as { retire_failed?: boolean } | null)?.retire_failed)
+  if (failures.length > 1) return
+  await emailStaff(quote, headline, detail)
+}
+
+/** paid: the draft was just paid (the quote is ordered now). failed: Shopify couldn't close it (the quote still points at it). Neither: the quote changed meanwhile. */
+export type CloseFirst = { ok: true; quote: QuoteRow } | { ok: false; error: string; paid?: boolean; failed?: boolean }
+
+/**
+ * Before a change that makes the quote's draft out of date (a reprice, new
+ * buyer details, closing the quote, linking an order by hand, a new
+ * checkout): its invoice link stops being handed out, then the draft is
+ * closed in Shopify (retireDraft). Returns the quote as it now is, with no
+ * draft, or why the change can't go ahead: the draft was just paid (the
+ * quote is ordered now) or Shopify couldn't close it.
+ */
+export async function closeCheckoutFirst(quote: QuoteRow, opts: { actor: string; reason: string }): Promise<CloseFirst> {
+  if (!quote.shopify_draft_order_id) return { ok: true, quote }
+  let current = quote
+  if (current.invoice_url) {
+    const { data } = await createAdminClient()
+      .from('quotes')
+      .update({ invoice_url: null, ...(current.status === 'checkout' ? { status: 'open' } : {}), updated_at: new Date().toISOString() })
+      .eq('id', current.id)
+      .eq('shopify_draft_order_id', current.shopify_draft_order_id)
+      .eq('invoice_url', current.invoice_url)
+      .eq('revision', current.revision)
+      .eq('status', current.status)
+      .select('*')
+      .maybeSingle()
+    if (!data) return { ok: false, error: 'This quote changed while you were working. Reload and try again.' }
+    current = toQuote(data as Record<string, unknown>)
+  }
+  const result = await retireDraft(current, opts)
+  if (result.kind === 'paid') return { ok: false, paid: true, error: `This quote was just paid in Shopify (${result.orderName}), so it’s ordered now.` }
+  if (result.kind === 'failed') return { ok: false, failed: true, error: 'Its open checkout couldn’t be closed in Shopify just now, so nothing changed. Try again in a minute. Crazy Seal staff have been told.' }
+  const fresh = await getQuote(current.id)
+  if (!fresh || fresh.shopify_draft_order_id) return { ok: false, error: 'This quote changed while you were working. Reload and try again.' }
+  return { ok: true, quote: fresh }
+}
+
+/**
+ * The live offer is the only time a quote's price can be paid: a quote whose
+ * offer has ended has its checkout closed (closeCheckoutFirst). Shopify has no
+ * expiry on a draft's invoice, so this runs whenever the site is busy with
+ * quotes (sweepEndedCheckoutsSoon, at most once a minute per server) and from
+ * the daily follow-up cron, which needs no secret. Returns how many it closed.
+ */
+export async function closeEndedCheckouts(now = Date.now(), limit = 25): Promise<number> {
+  const { data, error } = await createAdminClient()
+    .from('quotes')
+    .select('*')
+    .in('status', ['open', 'checkout'])
+    .lte('expires_at', new Date(now).toISOString())
+    .not('shopify_draft_order_id', 'is', null)
+    .not('invoice_url', 'is', null)
+    .order('expires_at')
+    .limit(limit)
+  if (error) throw new Error(`quotes: ${error.message}`)
+  let closed = 0
+  for (const row of data ?? []) {
+    const quote = toQuote(row as Record<string, unknown>)
+    if (!isExpired(quote, now)) continue
+    const result = await closeCheckoutFirst(quote, { actor: 'Offer ended', reason: 'the offer ended' })
+    if (result.ok) closed++
+  }
+  return closed
+}
+
+let lastSweep = 0
+/** Closes ended offers' checkouts after this response, at most once a minute per server. */
+export function sweepEndedCheckoutsSoon(): void {
+  const now = Date.now()
+  if (now - lastSweep < 60_000) return
+  lastSweep = now
+  try {
+    after(async () => {
+      try {
+        await closeEndedCheckouts()
+      } catch (err) {
+        console.error('[quotes] closing ended checkouts failed', err)
+      }
+    })
+  } catch (err) {
+    // Outside a request (a script or a test): nothing to run after.
+    lastSweep = 0
+    console.error('[quotes] sweep not scheduled', err)
+  }
+}
+
+/** A draft that never reached the quote (nobody was given its link): deleted in Shopify, best effort. */
+async function dropUnsavedDraft(quote: Pick<QuoteRow, 'id' | 'number' | 'revision'>, draftId: string, opts: { actor: string; reason: string }): Promise<void> {
+  const data = { draft_order_id: draftId, revision: quote.revision, reason: opts.reason }
+  try {
+    await deleteDraftInShopify(draftId)
+    await addQuoteEvent(quote.id, 'checkout', `A new Shopify draft was deleted again (${opts.reason}).`, { actor: opts.actor, data })
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
-    console.error(`[quotes] deleting draft ${draftId} for ${quote.number} failed`, message)
-    await addQuoteEvent(
-      quote.id,
-      'checkout',
-      `Checkout closed (${opts.reason}), but its Shopify draft couldn’t be deleted (${message.slice(0, 300)}). Delete draft ${draftId} in Shopify so the old invoice can’t be paid.`,
-      { actor: opts.actor, data: { ...data, error: message.slice(0, 500) } },
-    )
+    console.error(`[quotes] deleting unsaved draft ${draftId} for ${quote.number} failed`, message)
+    await addQuoteEvent(quote.id, 'checkout', `A new Shopify draft couldn’t be deleted (${opts.reason}): ${message.slice(0, 300)}. Nobody was given its link; delete draft ${draftId} in Shopify.`, {
+      actor: opts.actor,
+      data: { ...data, error: message.slice(0, 500) },
+    })
   }
 }
 
@@ -184,7 +374,7 @@ export function checkoutBlocker(q: QuoteRow, opts: { staff?: boolean } = {}, now
 }
 
 /** How long an unfinished claim holds a quote before another checkout may take it over. */
-const CLAIM_MS = 2 * 60_000
+export const CLAIM_MS = 2 * 60_000
 /** A click that finds checkout already opening looks again this many times, this far apart. */
 const CLAIM_TRIES = 8
 const CLAIM_WAIT_MS = 750
@@ -199,22 +389,6 @@ function currentInvoice(q: QuoteRow): string | null {
 /** Another request is making this quote's draft right now (claimed, no draft yet, not stale). */
 function claimHeld(q: QuoteRow, now = Date.now()): boolean {
   return q.status === 'checkout' && !q.shopify_draft_order_id && Boolean(q.checkout_at) && Date.parse(q.checkout_at!) > now - CLAIM_MS
-}
-
-/** Closes a draft that can't be reused (an older revision's). Returns the quote without it, or null when the quote changed meanwhile. */
-async function closeOldDraft(q: QuoteRow, actor: string): Promise<QuoteRow | null> {
-  const { data } = await createAdminClient()
-    .from('quotes')
-    .update({ ...NO_DRAFT, status: 'open', updated_at: new Date().toISOString() })
-    .eq('id', q.id)
-    .eq('shopify_draft_order_id', q.shopify_draft_order_id!)
-    .in('status', ['open', 'checkout'])
-    .select('*')
-    .maybeSingle()
-  if (!data) return null
-  const reason = q.draft_revision !== q.revision ? `it was for revision ${q.draft_revision ?? '?'}; the quote is now revision ${q.revision}` : 'it had no invoice link'
-  await discardDraft(q, { actor, reason })
-  return toQuote(data as Record<string, unknown>)
 }
 
 /**
@@ -240,17 +414,37 @@ async function claimForCheckout(q: QuoteRow): Promise<QuoteRow | null> {
   return data ? toQuote(data as Record<string, unknown>) : null
 }
 
-/** Gives the claim back (checkout_at as it was before) when no draft came of it. */
+/** A handoff written by a failed checkout never replaces a buyer's request for a specialist. */
+const NOT_SPECIALIST = 'handoff.is.null,handoff.neq.specialist'
+
+/**
+ * Gives the claim back (checkout_at as it was before) when no draft came of it. With a handoff in
+ * `extra`, a quote whose buyer asked for a specialist meanwhile keeps that handoff.
+ */
 async function releaseClaim(claimed: QuoteRow, before: QuoteRow, extra: Record<string, unknown> = {}): Promise<QuoteRow | null> {
-  const { data } = await createAdminClient()
-    .from('quotes')
-    .update({ status: 'open', checkout_at: before.checkout_at, ...extra, updated_at: new Date().toISOString() })
-    .eq('id', claimed.id)
-    .eq('status', 'checkout')
-    .eq('checkout_at', claimed.checkout_at!)
-    .is('shopify_draft_order_id', null)
-    .select('*')
-    .maybeSingle()
+  const release = (patch: Record<string, unknown>, handoff: 'any' | 'not_specialist' | 'specialist') => {
+    let q = createAdminClient()
+      .from('quotes')
+      .update({ status: 'open', checkout_at: before.checkout_at, ...patch, updated_at: new Date().toISOString() })
+      .eq('id', claimed.id)
+      .eq('status', 'checkout')
+      .eq('checkout_at', claimed.checkout_at!)
+      .is('shopify_draft_order_id', null)
+    if (handoff === 'not_specialist') q = q.or(NOT_SPECIALIST)
+    if (handoff === 'specialist') q = q.eq('handoff', 'specialist')
+    return q.select('*').maybeSingle()
+  }
+  if (!('handoff' in extra)) {
+    const { data } = await release(extra, 'any')
+    return data ? toQuote(data as Record<string, unknown>) : null
+  }
+  let { data } = await release(extra, 'not_specialist')
+  // Only a quote whose buyer asked for a specialist meanwhile is given back without the handoff.
+  if (!data) {
+    const rest = { ...extra }
+    delete rest.handoff
+    ;({ data } = await release(rest, 'specialist'))
+  }
   return data ? toQuote(data as Record<string, unknown>) : null
 }
 
@@ -276,9 +470,15 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
       return { ok: true, url: invoice, reused: true }
     }
     if (current.shopify_draft_order_id) {
-      const closed = await closeOldDraft(current, opts.actor)
-      if (!closed) continue
-      current = closed
+      // A draft that can't be reused (an older revision's, or one being closed) is closed in Shopify first.
+      const reason = current.draft_revision !== current.revision ? `it was for revision ${current.draft_revision ?? '?'}; the quote is now revision ${current.revision}` : 'it was being closed'
+      const closed = await closeCheckoutFirst(current, { actor: opts.actor, reason })
+      if (!closed.ok) {
+        if (closed.paid) return { ok: false, error: 'This quote has already been paid.' }
+        if (!closed.failed) continue
+        return { ok: false, error: 'This quote’s previous checkout couldn’t be closed just now. Try again in a minute.' }
+      }
+      current = closed.quote
     }
     if (claimHeld(current)) continue
     try {
@@ -308,7 +508,7 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
   if (failure || !draft?.invoiceUrl) {
     console.error(`[quotes] checkout for ${claimed.number} failed`, failure)
     // A draft Shopify made without an invoice link isn't usable: don't leave it behind.
-    if (draft?.id) await discardDraft({ ...claimed, shopify_draft_order_id: draft.id, draft_revision: claimed.revision }, { actor: opts.actor, reason: 'Shopify gave it no invoice link' })
+    if (draft?.id) await dropUnsavedDraft(claimed, draft.id, { actor: opts.actor, reason: 'Shopify gave it no invoice link' })
     const released = await releaseClaim(claimed, before, { handoff: 'no_access' })
     let handed = released
     if (!handed) {
@@ -317,9 +517,10 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
         .update({ handoff: 'no_access', updated_at: new Date().toISOString() })
         .eq('id', claimed.id)
         .in('status', ['open', 'checkout'])
+        .or(NOT_SPECIALIST)
         .select('*')
         .maybeSingle()
-      handed = data ? toQuote(data as Record<string, unknown>) : { ...claimed, handoff: 'no_access' as const }
+      handed = data ? toQuote(data as Record<string, unknown>) : ((await getQuote(claimed.id)) ?? { ...claimed, handoff: 'no_access' as const })
     }
     await addQuoteEvent(claimed.id, 'handoff', `Checkout couldn’t be opened in Shopify, so the quote went to staff (${HANDOFF_LABEL.no_access}).`, {
       actor: opts.actor,
@@ -355,7 +556,7 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
     .select('id')
   if (error || !saved?.length) {
     if (error) console.error(`[quotes] saving draft ${draft.id} on ${claimed.number} failed`, error.message)
-    await discardDraft({ ...claimed, shopify_draft_order_id: draft.id, draft_revision: claimed.revision }, {
+    await dropUnsavedDraft(claimed, draft.id, {
       actor: opts.actor,
       reason: error ? 'it couldn’t be saved on the quote' : 'the quote changed while checkout was opening',
     })

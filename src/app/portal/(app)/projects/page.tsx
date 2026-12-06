@@ -31,7 +31,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Sea
       view={view}
       who={who}
       showLost={showLost}
-      canEdit={!viewer.readOnly && can(viewer.role, 'projects.edit')}
+      canEdit={can(viewer.role, 'projects.edit')}
       canViewAll={viewAll}
       initialQuery={q}
     />

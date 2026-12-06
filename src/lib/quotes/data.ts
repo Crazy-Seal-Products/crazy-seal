@@ -145,6 +145,19 @@ export interface AdminQuoteQuery {
   repId?: string | null
 }
 
+/**
+ * Needs staff: an open or checkout quote handed to staff with no invoice out
+ * for the buyer to pay (a checkout that failed part-way can leave it at
+ * checkout), one whose buyer asked for a specialist, and any quote still
+ * pointing at a Shopify draft that couldn't be closed (its invoice link is
+ * no longer handed out, but the draft may be payable until someone deletes it).
+ */
+const NEEDS_STAFF = [
+  'and(status.in.(open,checkout),handoff.not.is.null,invoice_url.is.null)',
+  'and(status.in.(open,checkout),handoff.eq.specialist)',
+  'and(status.neq.ordered,shopify_draft_order_id.not.is.null,invoice_url.is.null)',
+].join(',')
+
 type Filter = { op: 'eq'; col: string; val: string } | { op: 'in'; col: string; vals: string[] } | { op: 'not_null'; col: string } | { op: 'or'; filters: string }
 
 /** The list's filters as plain steps, applied the same way to the rows query and each count. */
@@ -154,11 +167,14 @@ function filtersFor(opts: Omit<AdminQuoteQuery, 'page'>, status: AdminStatusFilt
   if (opts.repId !== undefined) out.push({ op: 'eq', col: 'rep_id', val: opts.repId ?? '00000000-0000-0000-0000-000000000000' })
   if (opts.audience !== 'all') out.push({ op: 'eq', col: 'audience', val: opts.audience })
   if (status === 'active') out.push({ op: 'in', col: 'status', vals: ['open', 'checkout'] })
-  else if (status === 'needs_staff') out.push({ op: 'eq', col: 'status', val: 'open' }, { op: 'not_null', col: 'handoff' })
+  else if (status === 'needs_staff') out.push({ op: 'or', filters: NEEDS_STAFF })
   else if (status !== 'all') out.push({ op: 'eq', col: 'status', val: status })
   const term = opts.q?.replace(/[,()%*\\.:]/g, ' ').trim()
   if (term) out.push({ op: 'or', filters: ['number', 'name', 'email', 'company', 'phone'].map((c) => `${c}.ilike.%${term}%`).join(',') })
-  return out
+  // Two either-or filters become one, since a query takes its or= once: both must hold.
+  const ors = out.filter((f): f is Extract<Filter, { op: 'or' }> => f.op === 'or')
+  if (ors.length < 2) return out
+  return [...out.filter((f) => f.op !== 'or'), { op: 'or', filters: `and(${ors.map((f) => `or(${f.filters})`).join(',')})` }]
 }
 
 export async function listAdminQuotes(opts: AdminQuoteQuery) {

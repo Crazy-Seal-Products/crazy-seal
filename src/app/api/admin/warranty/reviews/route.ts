@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireStaff } from '@/lib/admin/require-staff'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { listContactMarketingReviews, updateContactMarketingReview, ZohoScopeError } from '@/lib/zoho/client'
+import { REVIEWS_FOR_MARKETING } from '@/lib/warranty/classification'
 import { MARKETING_REVIEW_VALUES } from '@/lib/warranty/marketing-reviews'
 
 export async function POST() {
@@ -17,10 +18,18 @@ export async function POST() {
     const unmatched: string[] = []
 
     for (const contact of contacts) {
-      const { data, error } = await supabase
+      // Any case, but otherwise exactly this email: `%` and `_` are escaped (an underscore in an
+      // address would match any character), and rows are checked for exact equality after.
+      const wanted = String(contact.email ?? '').trim().toLowerCase()
+      if (!wanted || wanted.includes('*')) {
+        unmatched.push(contact.email)
+        continue
+      }
+      const { data: found, error } = await supabase
         .from('warranty_registrations')
-        .select('id, reviews_for_marketing')
-        .ilike('email', contact.email)
+        .select('id, email, reviews_for_marketing')
+        .ilike('email', wanted.replace(/[\\%_]/g, '\\$&'))
+      const data = (found ?? []).filter((row) => String(row.email ?? '').trim().toLowerCase() === wanted)
 
       if (error) {
         console.error('[sync-reviews] lookup error:', error.message)
@@ -78,6 +87,10 @@ export async function PATCH(request: NextRequest) {
 
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 })
+    }
+    // The same classifications the Warranties page allows (classifyRegistration).
+    if (reviews_for_marketing && !(REVIEWS_FOR_MARKETING as readonly string[]).includes(reviews_for_marketing)) {
+      return NextResponse.json({ error: 'Unknown classification' }, { status: 400 })
     }
 
     const supabase = createAdminClient()

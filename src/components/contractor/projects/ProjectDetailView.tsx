@@ -48,7 +48,7 @@ export interface ProjectDetailProps {
   media: { items: MediaItem[]; hasClaim: boolean }
   activity: FeedItem[]
   people: Record<string, string>
-  perms: { edit: boolean; quotesCreate: boolean; warrantiesEdit: boolean; canAddCustomer: boolean; canAssign: boolean }
+  perms: { edit: boolean; quotesCreate: boolean; quotesView?: boolean; warrantiesEdit: boolean; canAddCustomer: boolean; canAssign: boolean }
   form: { customers: CustomerOption[]; team: TeamOption[]; me: string | null }
 }
 
@@ -173,14 +173,14 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                 <p className="mt-1 text-xs text-[var(--p-muted,#9DA3AB)]">Expected close {day(project.expected_close)}</p>
               )}
             </div>
-            {(perms.edit || perms.quotesCreate) && (
+            {(perms.edit || (perms.quotesCreate && project.stage !== 'complete' && project.stage !== 'lost')) && (
               <div className="flex flex-wrap gap-2 lg:justify-end">
                 {perms.edit && (
                   <button type="button" onClick={() => setEditing(true)} className={portalGhostButton}>
                     <Pencil className="h-4 w-4" /> Edit details
                   </button>
                 )}
-                {perms.quotesCreate && (
+                {perms.quotesCreate && project.stage !== 'complete' && project.stage !== 'lost' && (
                   <Link href={`/portal/quotes/new/?project=${project.id}`} className={portalButton}>
                     <Calculator className="h-4 w-4" /> New materials quote
                   </Link>
@@ -247,13 +247,13 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
 
           {quotes && (
             <Panel delay={0.15}>
-              <PanelTitle action={<MoreLink href="/portal/quotes/">All quotes</MoreLink>}>
+              <PanelTitle action={perms.quotesView !== false ? <MoreLink href="/portal/quotes/">All quotes</MoreLink> : undefined}>
                 <Titled icon={Calculator}>Materials quotes</Titled>
               </PanelTitle>
               {quotes.length === 0 ? (
                 <EmptyNote>
                   No quotes yet.
-                  {perms.quotesCreate && (
+                  {perms.quotesCreate && project.stage !== 'complete' && project.stage !== 'lost' && (
                     <>
                       {' '}
                       <Link href={`/portal/quotes/new/?project=${project.id}`} className="font-semibold text-[var(--p-accent,#F9EA1C)] hover:underline">

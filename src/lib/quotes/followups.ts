@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, usd } from '@/lib/pricing/types'
+import { closeEndedCheckouts } from './checkout'
 import { QuoteError, repriceQuote } from './create'
 import { toQuote } from './data'
 import { emailReminder, emailReoffer } from './emails'
@@ -21,7 +22,11 @@ import { addQuoteEvent } from './events'
  *     revision and a new offer_hours window) and emailed to the buyer once
  *     (reoffered_at). After that the buyer can still refresh it themselves.
  *
- * Contractor quotes get neither: contractors work their own pipeline and
+ * First, every quote whose offer has ended has its checkout closed
+ * (closeEndedCheckouts), so an ended offer's invoice can't be paid; pages
+ * and quote links also do this as they're used.
+ *
+ * Contractor quotes get no reminder or re-offer: contractors work their own pipeline and
  * refresh their quotes in the portal. Each quote is claimed (its timestamp
  * set where still empty) before anything is sent, so two runs at once can't
  * both email it.
@@ -31,6 +36,8 @@ const HOUR = 3_600_000
 export const REOFFER_WINDOW_DAYS = 7
 
 export interface FollowupRun {
+  /** Checkouts closed because their offer ended. */
+  closed: number
   reminders: number
   offers: number
   skipped: number
@@ -40,7 +47,13 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
   const db = createAdminClient()
   const settings = await getPricingSettings()
   const nowIso = new Date(now).toISOString()
-  const run: FollowupRun = { reminders: 0, offers: 0, skipped: 0 }
+  const run: FollowupRun = { closed: 0, reminders: 0, offers: 0, skipped: 0 }
+
+  try {
+    run.closed = await closeEndedCheckouts(now, 200)
+  } catch (err) {
+    console.error('[quote followups] closing ended checkouts failed', err)
+  }
 
   if (settings.reminder_hours > 0) {
     const { data: due, error } = await db

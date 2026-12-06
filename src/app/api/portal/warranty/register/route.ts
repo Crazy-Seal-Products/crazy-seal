@@ -15,9 +15,11 @@ import { certificateUrl } from '@/lib/warranty/certificate'
  * the roof or RV owner (the certificate goes to them). Filed for the
  * contractor and, when given, one of their projects: a project has at most
  * one registration (a unique index on warranty_registrations.project_id).
- * Same checks as the Pro Hub's form (/api/pro/warranty/register): before and
- * after photos, consent, and an order number that's one of the company's
- * orders when they have any on record. Refused in View as.
+ * Needs warranties.edit. Checks: before and after photos (https links),
+ * consent, a valid owner email, and an order number that's one of the
+ * company's orders when they have any on record. Staff in View as file it as the account they view. (The
+ * Pro Hub's old /api/pro/warranty/register, which skipped the portal's role
+ * check, was removed on 2026-12-05.)
  */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

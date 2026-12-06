@@ -92,7 +92,8 @@ const displayName = (c: Pick<ContractorRecord, 'company' | 'first_name' | 'goes_
 /**
  * The browser's pricing for this buyer (clientPricing: no costs), with the
  * price book's costs put back for roles that can open Pricing so the preview
- * can show cost and margin. Never for a sales rep.
+ * can show cost and margin. Sales reps don't have Pricing by default, so they
+ * see no costs unless a Developer ticks Pricing for them in the matrix.
  */
 export function adminClientPricing(ctx: PricingContext, buyer: Parameters<typeof clientPricing>[1], showCost: boolean): ClientPricing {
   const pricing = clientPricing(ctx, buyer)

@@ -21,15 +21,12 @@ export function BrandEditor({
   slug,
   listed,
   segment,
-  canEdit,
 }: {
   initial: BrandInput
   name: string
   slug: string
   listed: boolean
   segment: Segment
-  /** False in View as (read-only). */
-  canEdit: boolean
 }) {
   const router = useRouter()
   const [form, setForm] = useState<BrandInput>(initial)
@@ -75,7 +72,7 @@ export function BrandEditor({
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <Panel>
-          <fieldset disabled={!canEdit || pending} className="space-y-6">
+          <fieldset disabled={pending} className="space-y-6">
             <div>
               <p className="mb-2 text-xs font-semibold text-blue-100/60">Palette</p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -134,7 +131,7 @@ export function BrandEditor({
           </fieldset>
 
           <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-white/[0.06] pt-5">
-            <button type="button" onClick={save} disabled={!canEdit || pending || !dirty} className={portalButton}>
+            <button type="button" onClick={save} disabled={pending || !dirty} className={portalButton}>
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
               Save changes
             </button>
@@ -237,7 +234,7 @@ function LogoField({ value, onChange }: { value: string; onChange: (v: string) =
       <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Logo (PNG, JPEG or WebP, under 2 MB)</span>
       <div className="flex flex-wrap items-center gap-2">
         {value && (
-          <span className="grid h-12 w-20 shrink-0 place-items-center rounded-xl bg-white p-1.5">
+          <span className="grid h-12 w-20 shrink-0 place-items-center rounded-xl bg-[#fff] p-1.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={value} alt="Your logo" className="max-h-full max-w-full object-contain" />
           </span>

@@ -45,7 +45,8 @@ export function TeamPanel({
   actions?: React.ReactNode
 }) {
   const [adding, setAdding] = useState(members.length === 0)
-  const owners = members.filter((m) => m.role === 'owner' && m.status !== 'disabled').length
+  // "Has an owner" means an active owner, as everywhere (hasActiveOwner in link.ts).
+  const owners = members.filter((m) => m.role === 'owner' && m.status === 'active').length
 
   return (
     <Panel

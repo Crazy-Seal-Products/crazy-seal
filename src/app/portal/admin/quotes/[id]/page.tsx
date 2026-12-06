@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { notFound } from 'next/navigation'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { dateTime, money } from '@/lib/portal/admin/format'
@@ -41,6 +42,9 @@ const EVENT_TONE: Record<string, 'good' | 'warn' | 'bad' | 'neutral' | 'info' | 
  */
 export default async function AdminQuotePage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const admin = await requirePortalAdmin('quotes')
+  // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
+  // offers' checkouts after this response, at most once a minute per server.
+  sweepEndedCheckoutsSoon()
   const quote = await getQuote((await params).id)
   if (!quote) notFound()
   const roster = await getRepRoster()
@@ -205,7 +209,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
                 ...(quote.lost_reason ? ([['Lost because', quote.lost_reason]] as [string, string][]) : []),
               ]}
             />
-            <QuoteStaffActions id={quote.id} status={quote.status} hasOrder={Boolean(quote.shopify_order_id)} handoff={quote.handoff} />
+            <QuoteStaffActions id={quote.id} status={quote.status} hasOrder={Boolean(quote.shopify_order_id)} handoff={quote.handoff} stuckDraft={quote.status !== 'ordered' && quote.shopify_draft_order_id && !quote.invoice_url ? quote.shopify_draft_order_id : null} />
           </Panel>
         </div>
       </div>

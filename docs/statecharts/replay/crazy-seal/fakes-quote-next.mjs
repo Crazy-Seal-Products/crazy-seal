@@ -3,5 +3,5 @@
 export { NextRequest, NextResponse } from 'next/server.js'
 
 export function after(task) {
-  globalThis.__cs.after.push(task)
+  ;(globalThis.__cs.after ??= []).push(task)
 }

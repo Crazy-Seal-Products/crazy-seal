@@ -232,17 +232,23 @@ export async function addTicketReply(
   if (!internal) patch.last_reply_at = now
 
   if (reply.authorType === 'staff' && !internal) {
-    if (OPEN_STATUSES.includes(ticket.status)) patch.status = 'waiting'
     if (ticket.pro_user_id) patch.pro_unread = true
     await supabase.from('support_tickets').update(patch).eq('id', ticket.id)
+    // Waiting on them, only while it's still open as it is now: a resolve that landed meanwhile stays.
+    await supabase.from('support_tickets').update({ status: 'waiting' }).eq('id', ticket.id).in('status', OPEN_STATUSES)
     await emailRequester(ticket, reply.body, reply.name ?? 'Crazy Seal Support').catch((err) => console.error('[support] reply email failed', err))
     return
   }
 
   if (reply.authorType === 'customer' || reply.authorType === 'pro') {
-    if (ticket.status === 'waiting' || ticket.status === 'resolved') patch.status = 'in_progress'
-    if (ticket.status === 'resolved') patch.resolved_at = null
     await supabase.from('support_tickets').update(patch).eq('id', ticket.id)
+    // Their reply puts it back in front of staff: waiting, resolved and won't fix all reopen, as the
+    // ticket is when the reply lands (a resolve that landed meanwhile is reopened too).
+    await supabase
+      .from('support_tickets')
+      .update({ status: 'in_progress', resolved_at: null })
+      .eq('id', ticket.id)
+      .in('status', ['waiting', 'resolved', 'wont_fix'])
     const to = ticket.assignee_email ? [ticket.assignee_email] : await reviewerEmails()
     if (to.length) {
       await sendEmail({
@@ -282,10 +288,15 @@ async function emailRequester(ticket: Ticket, body: string, fromName: string) {
   }
 }
 
-/** Sets status, and the resolved time when it closes or reopens. */
-export function statusPatch(status: TicketStatus): Record<string, unknown> {
+/** Sets status, and the resolved time when it closes or reopens. A dealer's ticket that closes shows as unread in their portal. */
+export function statusPatch(status: TicketStatus, ticket?: Pick<Ticket, 'pro_user_id'>): Record<string, unknown> {
   const closed = status === 'resolved' || status === 'wont_fix'
-  return { status, updated_at: new Date().toISOString(), resolved_at: closed ? new Date().toISOString() : null }
+  return {
+    status,
+    updated_at: new Date().toISOString(),
+    resolved_at: closed ? new Date().toISOString() : null,
+    ...(closed && ticket?.pro_user_id ? { pro_unread: true } : {}),
+  }
 }
 
 /** Emails the dealer that their request was resolved (they see it in the Support tab too). */

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-24T06:00:11.338Z",
+  "generatedAt": "2026-12-06T01:21:22.001Z",
   "routes": [
     {
       "path": "/",
@@ -724,6 +724,11 @@
     {
       "path": "/portal/white-label/",
       "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/print/proposal/[id]/",
+      "dynamic": true,
       "admin": false
     },
     {

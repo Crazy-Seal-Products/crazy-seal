@@ -9,10 +9,13 @@ import { isActive, type QuoteRow } from './types'
  * quote to staff on their own (freight, terms, missing details, a material
  * the store couldn't price) are decideHandoff in src/lib/pricing/engine.ts;
  * a failed checkout is in ./checkout.ts. Here:
- *   specialist: the buyer pressed "Talk to a specialist". The quote is marked
- *     for staff (keeping its handoff reason, or 'incomplete' when it had none).
+ *   specialist: the buyer pressed "Talk to a specialist". The quote's handoff
+ *     becomes 'specialist', which only staff clear (their reprice, or
+ *     checkout they open): filling in details or the buyer's own refresh
+ *     keeps it with staff.
  *   terms_order: a contractor on payment terms asked to order. Crazy Seal
- *     invoices them, so staff build the order.
+ *     invoices them, so staff build the order (handoff 'terms' when it had
+ *     none).
  * Staff get one email per request (repeats within 30 minutes are only logged).
  */
 
@@ -31,8 +34,14 @@ export async function requestHandoff(quote: QuoteRow, kind: HandoffRequest, opts
   const repeat = (recent ?? []).some((e) => (e.data as { request?: string } | null)?.request === kind)
 
   let next = quote
-  if (!quote.handoff) {
-    const { data } = await db.from('quotes').update({ handoff: 'incomplete', updated_at: new Date().toISOString() }).eq('id', quote.id).is('handoff', null).select('*').maybeSingle()
+  if (kind === 'specialist' ? quote.handoff !== 'specialist' : !quote.handoff) {
+    let update = db
+      .from('quotes')
+      .update({ handoff: kind === 'specialist' ? 'specialist' : 'terms', updated_at: new Date().toISOString() })
+      .eq('id', quote.id)
+      .in('status', ['open', 'checkout'])
+    update = kind === 'specialist' ? update : update.is('handoff', null)
+    const { data } = await update.select('*').maybeSingle()
     if (data) next = toQuote(data as Record<string, unknown>)
   }
   const message = opts.message?.trim().slice(0, 2000) || null

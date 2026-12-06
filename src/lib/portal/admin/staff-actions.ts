@@ -58,6 +58,13 @@ function cantManage(actor: PortalAdmin, row: StaffRow): string | null {
   return null
 }
 
+/** The database refused a change that would leave no active Developer or no active staff (041_staff_keeps_a_developer.sql). */
+function keepsRefusal(error: { message?: string }): string | null {
+  if (error.message?.includes('last_developer')) return 'Keep at least one active Developer.'
+  if (error.message?.includes('last_active_staff')) return 'Keep at least one active admin.'
+  return null
+}
+
 async function activeTopRoleCount(): Promise<number> {
   const { count } = await createAdminClient()
     .from('staff')
@@ -131,7 +138,7 @@ export async function setStaffActive(id: string, active: boolean): Promise<Actio
   }
 
   const { error } = await createAdminClient().from('staff').update({ is_active: active }).eq('id', id)
-  if (error) return { ok: false, error: 'Could not save' }
+  if (error) return { ok: false, error: keepsRefusal(error) ?? 'Could not save' }
   await logAccess(admin, active ? 'access_on' : 'access_off', row.email.toLowerCase())
   return done(active ? 'Access turned on' : 'Access removed')
 }
@@ -151,7 +158,7 @@ export async function setStaffRole(id: string, next: string): Promise<ActionResu
   if (from === TOP_ROLE && row.is_active && (await activeTopRoleCount()) <= 1) return { ok: false, error: 'Keep at least one active Developer.' }
 
   const { error } = await createAdminClient().from('staff').update({ role: to }).eq('id', id)
-  if (error) return { ok: false, error: 'Could not save' }
+  if (error) return { ok: false, error: keepsRefusal(error) ?? 'Could not save' }
   await logAccess(admin, 'role_change', row.email.toLowerCase(), { from: roleLabel(from), to: roleLabel(to) })
   return done(`Now ${roleLabel(to)}`)
 }

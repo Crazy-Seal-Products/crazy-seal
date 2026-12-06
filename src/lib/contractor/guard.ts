@@ -1,7 +1,7 @@
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
-import { VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
 import { safePortalNext } from './next-path'
+import { PREVIEW_COMPANY_ID } from './provision'
 import { can, type Capability } from './roles'
 import { getViewerState, type AccountViewer, type ContractorViewer } from './viewer'
 
@@ -10,8 +10,8 @@ import { getViewerState, type AccountViewer, type ContractorViewer } from './vie
  * requirePortal(capability); pages every Pro Hub account has (dashboard,
  * orders, warranties, rewards, support, training) call requireAccount(). Every
  * write calls portalAction(capability), so what a role can do through the
- * server matches what its screen shows (src/lib/contractor/roles.ts). Writes
- * are refused in View as.
+ * server matches what its screen shows (src/lib/contractor/roles.ts). View as
+ * works like the account it shows: staff can make every change its role can.
  */
 
 export const PORTAL_SIGN_IN = '/pro/login/?next=/portal/'
@@ -58,7 +58,9 @@ export async function portalAction(capability: Capability): Promise<GuardResult>
   if (state.status === 'signed_out') return { ok: false, error: 'Your session ended. Sign in again.' }
   if (state.status === 'personal') return { ok: false, error: 'This account isn’t on a contractor team.' }
   const viewer = state.viewer
-  if (viewer.readOnly) return { ok: false, error: VIEW_AS_READ_ONLY }
+  if (viewer.contractor.id === PREVIEW_COMPANY_ID) {
+    return { ok: false, error: 'This account isn’t on a contractor team yet, so there’s no company to save this to. Link it to a contractor from the admin first.' }
+  }
   if (!can(viewer.role, capability)) return { ok: false, error: 'Your role can’t do that. Ask your company’s owner or admin.' }
   return { ok: true, viewer }
 }
@@ -68,14 +70,18 @@ export type AccountGuardResult = { ok: true; account: AccountViewer; viewer: Con
 /**
  * For writes every account can make (warranties on their own orders, support):
  * the account, and its contractor viewer when it has one, whose role must
- * allow `capability`. Refused in View as.
+ * allow `capability`. An account whose company turned its access off can't
+ * make a write that needs a capability.
  */
 export async function accountAction(capability?: Capability): Promise<AccountGuardResult> {
   const state = await getViewerState()
   if (state.status === 'signed_out') return { ok: false, error: 'Your session ended. Sign in again.' }
   const account = state.status === 'ok' ? state.viewer : state.account
-  if (account.readOnly) return { ok: false, error: VIEW_AS_READ_ONLY }
-  if (state.status === 'personal') return { ok: true, account, viewer: null }
+  // Someone whose company turned their access off doesn't get, as a personal account, what their
+  // role there couldn't do: no warranty filing until the company turns them back on.
+  if (state.status === 'personal' && state.disabled && capability) return { ok: false, error: 'Your company turned off your portal access. Ask its owner or admin.' }
+  // View as of an account with no company yet shows a stand-in company; its own things are personal.
+  if (state.status === 'personal' || state.viewer.contractor.id === PREVIEW_COMPANY_ID) return { ok: true, account, viewer: null }
   if (capability && !can(state.viewer.role, capability)) return { ok: false, error: 'Your role can’t do that. Ask your company’s owner or admin.' }
   return { ok: true, account, viewer: state.viewer }
 }

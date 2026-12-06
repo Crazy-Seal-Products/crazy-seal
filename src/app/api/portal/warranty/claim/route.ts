@@ -11,8 +11,9 @@ import { orderNumberVariants } from '@/lib/pro/status'
 /**
  * Contractor portal: file a warranty claim for a job, on behalf of its owner.
  * Filed for the contractor and, when given, one of their projects; it's tied
- * to that project's registration, or else to a registration with the same
- * order number (as the public claim form does). Refused in View as.
+ * to that project's registration, or else to the newest registration whose
+ * order number matches with or without its "#" (the public claim form only
+ * takes the exact order number). Staff in View as file it as the account they view.
  */
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

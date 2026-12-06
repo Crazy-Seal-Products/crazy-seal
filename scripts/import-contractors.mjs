@@ -146,10 +146,24 @@ function uniqueSlug(rec) {
   return slug
 }
 
-// The sheet's fields for a contractor, without the ones an admin has changed.
-function sheetFields(contractor, record) {
-  const edited = new Set(contractor.edited_fields ?? [])
-  return Object.fromEntries(Object.entries(record).filter(([field]) => !edited.has(field)))
+// Writes the sheet's fields into a contractor, without the ones an admin (or the contractor) has
+// changed. edited_fields is read again right before the write, and the write only lands while the
+// row is as it was read (updated_at unchanged; every admin and brand-studio save sets it). If one
+// lands in between, it reads and tries again, so an edit made while the import runs is kept.
+async function writeSheetFields(contractor, record, extra = {}) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const { data: row, error } = await supabase.from('contractors').select('edited_fields, updated_at').eq('id', contractor.id).maybeSingle()
+    if (error) throw new Error(`${contractor.slug}: ${error.message}`)
+    if (!row) throw new Error(`${contractor.slug}: no longer exists`)
+    const edited = new Set(row.edited_fields ?? [])
+    const fields = Object.fromEntries(Object.entries(record).filter(([field]) => !edited.has(field)))
+    let update = supabase.from('contractors').update({ ...fields, ...extra, updated_at: new Date().toISOString() }).eq('id', contractor.id)
+    update = row.updated_at ? update.eq('updated_at', row.updated_at) : update.is('updated_at', null)
+    const { data: wrote, error: writeError } = await update.select('id')
+    if (writeError) throw new Error(`${contractor.slug}: ${writeError.message}`)
+    if (wrote?.length) return
+  }
+  throw new Error(`${contractor.slug}: kept changing while the import ran; run it again`)
 }
 
 let inserted = 0
@@ -163,19 +177,19 @@ for (const { key, record } of rows) {
     continue
   }
   seen.add(key)
-  const now = new Date().toISOString()
   const found = byKey.get(key)
   if (found) {
-    const { error } = await supabase.from('contractors').update({ ...sheetFields(found, record), updated_at: now }).eq('id', found.id)
-    if (error) throw new Error(`${key}: ${error.message}`)
+    await writeSheetFields(found, record)
     updated++
     continue
   }
-  // Same person, no key of their own on this sheet: link this row to them.
-  const sameEmail = existing.find((c) => sameText(c.email, record.email) && !(c.import_key && sheetKeys.has(c.import_key)))
+  // Same person, no key of their own on this sheet: link this row to them. Never a Pro account's
+  // automatic company (import_key auto:...), which is that account's own workspace, not a dealer
+  // page: the account moves to the dealer's row on its next portal visit.
+  const isAuto = (c) => String(c.import_key ?? '').startsWith('auto:')
+  const sameEmail = existing.find((c) => !isAuto(c) && sameText(c.email, record.email) && !(c.import_key && sheetKeys.has(c.import_key)))
   if (sameEmail) {
-    const { error } = await supabase.from('contractors').update({ ...sheetFields(sameEmail, record), import_key: key, updated_at: now }).eq('id', sameEmail.id)
-    if (error) throw new Error(`${key}: ${error.message}`)
+    await writeSheetFields(sameEmail, record, { import_key: key })
     byKey.delete(sameEmail.import_key)
     sameEmail.import_key = key
     byKey.set(key, sameEmail)
@@ -185,7 +199,7 @@ for (const { key, record } of rows) {
   // The same company, or the same name in the same state, already has a page: another contact
   // there, or this dealer under a new email. An admin decides.
   const lookalike = existing.find(
-    (c) => sameText(c.company, record.company) || (sameText(c.first_name, record.first_name) && sameText(c.last_name, record.last_name) && sameText(c.state, record.state)),
+    (c) => !isAuto(c) && (sameText(c.company, record.company) || (sameText(c.first_name, record.first_name) && sameText(c.last_name, record.last_name) && sameText(c.state, record.state))),
   )
   if (lookalike) {
     held.push(`${key} (looks like /contractor/${lookalike.slug})`)

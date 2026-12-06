@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
 import { requirePortal } from '@/lib/contractor/guard'
@@ -20,10 +21,14 @@ export const metadata: Metadata = { title: 'Quotes' }
  */
 export default async function PortalQuotesPage() {
   const viewer = await requirePortal('quotes.view')
+  // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
+  // offers' checkouts after this response, at most once a minute per server.
+  sweepEndedCheckoutsSoon()
   const mine = !can(viewer.role, 'sales.view_all')
   const quotes = await listContractorQuotes(viewer.contractor.id, { createdBy: mine ? viewer.proUserId : null })
   const projects = await projectNames(viewer.contractor.id, quotes.map((q) => q.project_id ?? ''))
-  const canCreate = !viewer.readOnly && can(viewer.role, 'quotes.create')
+  // Staff in View as get the builder too and save quotes as the account they view.
+  const canCreate = can(viewer.role, 'quotes.create')
   const now = new Date().getTime()
 
   const live = quotes.filter((q) => (q.status === 'open' || q.status === 'checkout') && !isExpired(q, now))
@@ -52,7 +57,7 @@ export default async function PortalQuotesPage() {
           {quotes.length > 0 && <p className="text-xs text-[var(--p-muted)]">{quotes.length} total</p>}
         </div>
         <PortalQuotesTable
-          rows={quoteListRows(quotes, projects, now)}
+          rows={quoteListRows(quotes, projects, now, { canDelete: canCreate })}
           empty={
             <QuotesEmpty canCreate={canCreate}>
               {canCreate && (

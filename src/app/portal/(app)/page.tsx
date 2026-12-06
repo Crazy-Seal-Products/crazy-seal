@@ -52,7 +52,7 @@ export default async function PortalDashboardPage() {
 
   return (
     <div className="space-y-6">
-      {invitation && <InvitationBanner contractorName={invitation.contractorName} roleLabel={ROLE_INFO[invitation.role].label} readOnly={account.readOnly} />}
+      {invitation && <InvitationBanner contractorName={invitation.contractorName} roleLabel={ROLE_INFO[invitation.role].label} />}
       <DashboardView
         firstName={account.firstName}
         kicker={kicker}
@@ -63,12 +63,12 @@ export default async function PortalDashboardPage() {
         account={summary}
         months={orders ? lastTwelveMonths(orders.orders) : null}
         can={{
-          newQuote: Boolean(viewer && !viewer.readOnly && can(viewer.role, 'quotes.create')),
-          newProject: Boolean(viewer && !viewer.readOnly && can(viewer.role, 'projects.edit')),
+          newQuote: Boolean(viewer && can(viewer.role, 'quotes.create')),
+          newProject: Boolean(viewer && can(viewer.role, 'projects.edit')),
           projects: Boolean(viewer && can(viewer.role, 'projects.view')),
           activity: Boolean(viewer && can(viewer.role, 'activity.view')),
           training: !viewer || can(viewer.role, 'training.view'),
-          fileWarranty: !account.readOnly && (!viewer || can(viewer.role, 'warranties.edit')),
+          fileWarranty: !viewer || can(viewer.role, 'warranties.edit'),
           orders: showOrders,
         }}
       />

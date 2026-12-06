@@ -301,7 +301,7 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
                         <span
                           className={twMerge(
                             'relative grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-black transition-colors',
-                            done ? 'bg-accent text-white' : active ? 'bg-highlight text-primary' : 'bg-white/[0.08]'
+                            done ? 'bg-accent text-[#fff]' : active ? 'bg-highlight text-primary' : 'bg-white/[0.08]'
                           )}
                         >
                           <AnimatePresence mode="wait" initial={false}>
@@ -367,7 +367,7 @@ function Resources({ resources, big }: { resources: LessonResource[]; big: boole
                 big ? 'p-4' : 'p-3'
               )}
             >
-              <span className={twMerge('grid shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-white', big ? 'h-11 w-11' : 'h-9 w-9')}>
+              <span className={twMerge('grid shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-[#fff]', big ? 'h-11 w-11' : 'h-9 w-9')}>
                 <Icon className="h-4.5 w-4.5" />
               </span>
               <span className="min-w-0 flex-1">

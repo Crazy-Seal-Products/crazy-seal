@@ -278,6 +278,13 @@ export async function saveTier(id: string | null, input: TierInput): Promise<Act
   if (id && !before) return { ok: false, error: 'Unknown tier' }
 
   if (id && before) {
+    // A contractor tier stays a contractor tier while contractors are on it (031_pricing.sql): moved to
+    // the public audience it would drop out of their pricing without anyone seeing why.
+    if (before.audience === 'contractor' && audience === 'public') {
+      const { count, error: countError } = await db.from('contractors').select('id', { count: 'exact', head: true }).eq('pricing_tier_id', id)
+      if (countError) return { ok: false, error: 'Couldn’t check which contractors use this tier. Try again.' }
+      if (count) return { ok: false, error: `${count} contractor${count === 1 ? ' is' : 's are'} on this tier. Move them to another tier first.` }
+    }
     const { error } = await db.from('pricing_tiers').update(row).eq('id', id)
     if (error) return { ok: false, error: error.message }
     const changes = diff(before as unknown as Record<string, unknown>, { name, audience, discount_pct: pct, min_subtotal: min, active: row.active, sort })

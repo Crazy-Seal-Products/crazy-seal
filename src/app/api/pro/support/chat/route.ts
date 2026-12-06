@@ -1,6 +1,6 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { getProUser } from '@/lib/pro/auth'
-import { isViewingAs, VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
+import { NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
@@ -15,7 +15,10 @@ export const maxDuration = 120
 export async function POST(request: NextRequest) {
   const user = await getProUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (await isViewingAs()) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 })
+  // A base view (View as of someone with no account) has no account to keep the chat under.
+  if (user.id === NO_ACCOUNT_ID) {
+    return NextResponse.json({ error: `This portal has no account yet, so chats can’t be saved. Use “Ask the team”, or call ${SUPPORT_PHONE}.` }, { status: 400 })
+  }
   if (!assistantOpen('dealer')) {
     return NextResponse.json({ error: `The support agent isn’t switched on. Use “Ask the team”, or call ${SUPPORT_PHONE}.` }, { status: 403 })
   }

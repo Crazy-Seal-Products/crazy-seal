@@ -770,10 +770,10 @@ export async function documentForWrite(viewer: ContractorViewer, id: unknown): P
 /** The viewer's Roofs permissions. */
 export function roofPerms(viewer: ContractorViewer): RoofPerms {
   return {
-    edit: !viewer.readOnly && can(viewer.role, 'roofs.edit'),
+    edit: can(viewer.role, 'roofs.edit'),
     assign: can(viewer.role, 'sales.view_all'),
     addCustomer: can(viewer.role, 'customers.edit'),
-    quotes: !viewer.readOnly && can(viewer.role, 'quotes.create'),
+    quotes: can(viewer.role, 'quotes.create'),
     projects: can(viewer.role, 'projects.view'),
     warranties: can(viewer.role, 'warranties.view'),
     customers: can(viewer.role, 'customers.view'),

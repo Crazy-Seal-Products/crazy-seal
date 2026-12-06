@@ -72,3 +72,26 @@ export function contractorPriceLabel(
   })
   return d ? `${discountLabel(d.name, d.pct)} off` : 'full price'
 }
+
+/**
+ * Who a new proposal is for: the quote's project's customer (name, email,
+ * phone) and its job site, else the quote's ship-to. A saved proposal keeps
+ * what the contractor typed.
+ */
+export async function proposalPrefill(
+  viewer: ContractorViewer,
+  quote: Pick<QuoteRow, 'project_id' | 'ship_to'>,
+): Promise<{ customerName: string | null; customerEmail: string | null; customerPhone: string | null; siteAddress: string | null }> {
+  const line = (s: ShipTo | null | undefined) =>
+    s ? [s.street, s.city, [s.state, s.zip].filter(Boolean).join(' ')].map((x) => x?.trim()).filter(Boolean).join(', ') || null : null
+  const out = { customerName: null as string | null, customerEmail: null as string | null, customerPhone: null as string | null, siteAddress: line(quote.ship_to) }
+  if (!quote.project_id) return out
+  const db = createAdminClient()
+  const { data: project } = await db.from('contractor_projects').select('customer_id, site').eq('id', quote.project_id).eq('contractor_id', viewer.contractor.id).maybeSingle()
+  if (!project) return out
+  out.siteAddress = line(project.site as ShipTo | null) ?? out.siteAddress
+  if (!project.customer_id) return out
+  const { data: c } = await db.from('contractor_customers').select('name, contact_name, email, phone').eq('id', project.customer_id).eq('contractor_id', viewer.contractor.id).maybeSingle()
+  if (!c) return out
+  return { ...out, customerName: (c.contact_name as string | null) || (c.name as string | null), customerEmail: c.email as string | null, customerPhone: c.phone as string | null }
+}

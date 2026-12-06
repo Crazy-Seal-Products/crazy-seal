@@ -2,6 +2,7 @@
 // Plain module: safe to import from client components.
 
 import type { Handoff, MissingKey, QuoteLine, RoofInputs, ShipTo } from '@/lib/pricing/types'
+import type { Proposal } from './proposal'
 
 export const QUOTE_STATUSES = ['open', 'checkout', 'ordered', 'lost', 'cancelled'] as const
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number]
@@ -31,8 +32,9 @@ export interface PriceOverride {
   at: string
 }
 
-/** quotes.proposal: the contractor's proposal to their own customer. */
-export interface QuoteProposal {
+/** An older quotes.proposal: one labor figure for the job, and notes. */
+export interface LegacyProposal {
+  version?: undefined
   customerName?: string | null
   labor: number
   materialMarkupPct: number
@@ -40,6 +42,13 @@ export interface QuoteProposal {
   notes: string | null
   updatedAt: string
 }
+
+/**
+ * quotes.proposal: the contractor's proposal to their own customer, broken
+ * into the job's components (version 2, lib/quotes/proposal.ts), or an older
+ * one, which normalizeProposal carries over.
+ */
+export type StoredProposal = Proposal | LegacyProposal
 
 export interface QuoteRow {
   id: string
@@ -76,7 +85,7 @@ export interface QuoteRow {
   priced_at: string
   expires_at: string
   price_override: PriceOverride | null
-  proposal: QuoteProposal | null
+  proposal: StoredProposal | null
   notes: string | null
   status: QuoteStatus
   checkout_at: string | null

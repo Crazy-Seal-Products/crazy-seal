@@ -9,6 +9,7 @@ import {
   addQuoteNote,
   cancelQuote,
   clearQuoteOverride,
+  closeOldCheckout,
   createQuoteCheckout,
   linkQuoteOrder,
   markQuoteLost,
@@ -91,12 +92,38 @@ function ReasonAction({ label, placeholder, tone, action, required }: { label: s
   )
 }
 
-export function QuoteStaffActions({ id, status, hasOrder, handoff }: { id: string; status: QuoteStatus; hasOrder: boolean; handoff: string | null }) {
+export function QuoteStaffActions({
+  id,
+  status,
+  hasOrder,
+  handoff,
+  stuckDraft,
+}: {
+  id: string
+  status: QuoteStatus
+  hasOrder: boolean
+  handoff: string | null
+  /** A Shopify draft the quote still points at that couldn't be closed (it may still be payable). */
+  stuckDraft?: string | null
+}) {
   const active = status === 'open' || status === 'checkout'
   const [order, setOrder] = useState('')
   const { pending, result, run } = useRun()
   return (
     <div className="grid gap-3 p-3">
+      {stuckDraft && (
+        <div className="grid gap-2 rounded-lg bg-adm-gold/10 p-3 text-[13px] ring-1 ring-adm-gold/30">
+          <p>
+            An old Shopify checkout (draft {stuckDraft.replace(/^gid:\/\/shopify\/DraftOrder\//, '#')}) couldn’t be closed, so it may still be payable. Its link is no longer
+            handed out. Delete it in Shopify if this keeps failing, then close it here.
+          </p>
+          <div>
+            <ActionButton action={closeOldCheckout.bind(null, id)} tone="gold">
+              Close old checkout
+            </ActionButton>
+          </div>
+        </div>
+      )}
       {active && (
         <div className="flex flex-wrap gap-2">
           <ActionButton action={createQuoteCheckout.bind(null, id)} tone={handoff ? 'gold' : 'default'} confirm={handoff ? 'Open a Shopify checkout for this handed-off quote?' : undefined}>

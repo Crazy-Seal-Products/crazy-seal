@@ -6,7 +6,7 @@ import { acceptInvitation, declineInvitation } from '@/lib/contractor/invitation
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 
 /** "You're invited to join …": joining a team always takes the person's own yes. */
-export function InvitationBanner({ contractorName, roleLabel, readOnly }: { contractorName: string; roleLabel: string; readOnly: boolean }) {
+export function InvitationBanner({ contractorName, roleLabel }: { contractorName: string; roleLabel: string }) {
   const [pending, start] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   if (message === 'declined') return null
@@ -22,36 +22,34 @@ export function InvitationBanner({ contractorName, roleLabel, readOnly }: { cont
         </p>
         {message && message !== 'declined' && <p className="mt-2 text-sm text-red-300">{message}</p>}
       </div>
-      {!readOnly && (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={pending}
-            className={portalButton}
-            onClick={() =>
-              start(async () => {
-                const r = await acceptInvitation()
-                if (r && !r.ok) setMessage(r.error)
-              })
-            }
-          >
-            Accept
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            className={portalGhostButton}
-            onClick={() =>
-              start(async () => {
-                const r = await declineInvitation()
-                setMessage(r.ok ? 'declined' : r.error)
-              })
-            }
-          >
-            Decline
-          </button>
-        </div>
-      )}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          className={portalButton}
+          onClick={() =>
+            start(async () => {
+              const r = await acceptInvitation()
+              if (r && !r.ok) setMessage(r.error)
+            })
+          }
+        >
+          Accept
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          className={portalGhostButton}
+          onClick={() =>
+            start(async () => {
+              const r = await declineInvitation()
+              setMessage(r.ok ? 'declined' : r.error)
+            })
+          }
+        >
+          Decline
+        </button>
+      </div>
     </div>
   )
 }

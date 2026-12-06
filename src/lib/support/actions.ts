@@ -29,14 +29,27 @@ function done(message?: string): ActionResult {
   return { ok: true, message }
 }
 
-export async function setTicketStatus(id: string, status: string): Promise<ActionResult> {
+/**
+ * Changes a ticket's status from the admin's ticket page. `shown` is the status and last reply the
+ * page showed: a dealer's reply or another staff member's change since then refuses the change
+ * (Reload) instead of burying the reply, and only the change that actually lands emails the dealer.
+ */
+export async function setTicketStatus(id: string, shown: { status: string; lastReplyAt: string | null }, status: string): Promise<ActionResult> {
   await requirePortalAdmin('support')
   if (!TICKET_STATUSES.some((s) => s.key === status)) return { ok: false, error: 'Unknown status' }
   const ticket = await getTicket(id)
   if (!ticket) return { ok: false, error: 'Ticket not found' }
-  const { error } = await createAdminClient().from('support_tickets').update(statusPatch(status as TicketStatus)).eq('id', id)
+  const stale = 'This ticket changed since you opened it (a reply or another change came in). Reload and try again.'
+  const sameReply = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b))
+  if (ticket.status !== shown?.status || !sameReply(ticket.last_reply_at, shown?.lastReplyAt ?? null)) return { ok: false, error: stale }
+  if (ticket.status === status) return done()
+  // Only from the status read here, in case a reply or a change lands between this read and the write.
+  let update = createAdminClient().from('support_tickets').update(statusPatch(status as TicketStatus, ticket)).eq('id', id).eq('status', ticket.status)
+  update = ticket.last_reply_at ? update.eq('last_reply_at', ticket.last_reply_at) : update.is('last_reply_at', null)
+  const { data, error } = await update.select('id')
   if (error) return { ok: false, error: 'Could not save' }
-  if (status === 'resolved' && ticket.status !== 'resolved') await notifyResolved(ticket, ticket.resolution)
+  if (!data?.length) return { ok: false, error: stale }
+  if (status === 'resolved') await notifyResolved(ticket, ticket.resolution)
   return done()
 }
 

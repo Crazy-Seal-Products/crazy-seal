@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import type { ProUser } from '@/lib/pro/auth'
+import { emailProven, sessionTrusted, type ProUser } from '@/lib/pro/auth'
 import { logContractorActivity } from './activity'
 import { releaseAutoCompany } from './provision'
 import type { MemberRow } from './types'
@@ -8,7 +8,8 @@ import type { MemberRow } from './types'
  * Bringing Pro Hub accounts over to contractors. An account is linked to a
  * contractor as its owner only when the account's email is exactly the email
  * on exactly one contractor record, and that contractor has no owner yet. The
- * account proved it owns that email to sign in, so it is that contractor.
+ * account has opened a link sent to that email (emailProven), so it is that
+ * contractor.
  * Weaker matches (a shared Shopify customer, phone or company name) are never
  * enough to hand someone a company: staff add those people by hand. This only
  * ever adds a contractor_members row: it never changes or deletes an account,
@@ -17,7 +18,7 @@ import type { MemberRow } from './types'
 
 const MEMBER_COLS = 'pro_user_id, contractor_id, role, status, title, invited_by, created_at, updated_at'
 
-type Account = Pick<ProUser, 'id' | 'email' | 'display_name' | 'shopify_customer_id'>
+type Account = Pick<ProUser, 'id' | 'email' | 'display_name' | 'shopify_customer_id' | 'password_hash' | 'password_set_at' | 'session_via'>
 
 function personName(user: Pick<ProUser, 'display_name' | 'email'>): string {
   return user.display_name?.trim() || user.email || 'Team member'
@@ -52,31 +53,79 @@ export async function contractorsWithEmail(email: string | null | undefined): Pr
 
 /** Which contractor this account is, if any (see above). */
 export async function matchContractor(user: Account): Promise<MatchResult> {
-  const db = createAdminClient()
   const ids = await contractorsWithEmail(user.email)
   if (!ids.length) return { kind: 'none' }
   if (ids.length > 1) return { kind: 'several' }
-  const { count } = await db
-    .from('contractor_members')
-    .select('pro_user_id', { count: 'exact', head: true })
-    .eq('contractor_id', ids[0])
-    .eq('role', 'owner')
-    .neq('status', 'disabled')
-  return count ? { kind: 'has_owner', contractorId: ids[0] } : { kind: 'match', contractorId: ids[0] }
+  // Only an account that has proved it controls the email (opened a link sent to it) is that
+  // contractor, and only through a session (or, for staff's sync, a password) that came from such a
+  // proof: before 2026-11 sign-up could set a stranger's password on an email (sessionTrusted).
+  if (!(await emailProven(user.email)) || !sessionTrusted(user)) return { kind: 'none' }
+  if (await wasRemoved(ids[0], user.id)) return { kind: 'none' }
+  return (await hasActiveOwner(ids[0])) ? { kind: 'has_owner', contractorId: ids[0] } : { kind: 'match', contractorId: ids[0] }
 }
 
 /**
+ * "Has an owner", the one meaning used everywhere (claims, Forgot password
+ * activation, View as, the admin's lists): an owner who is active. An owner
+ * who is only invited hasn't taken the company yet, and one whose access is
+ * off doesn't run it.
+ */
+export async function hasActiveOwner(contractorId: string): Promise<boolean> {
+  const { count, error } = await createAdminClient()
+    .from('contractor_members')
+    .select('pro_user_id', { count: 'exact', head: true })
+    .eq('contractor_id', contractorId)
+    .eq('role', 'owner')
+    .eq('status', 'active')
+  if (error) throw new Error(`contractor_members: ${error.message}`)
+  return Boolean(count)
+}
+
+/** Whether this account was taken off this contractor's team (and not invited back since). */
+async function wasRemoved(contractorId: string, proUserId: string): Promise<boolean> {
+  const { count, error } = await createAdminClient()
+    .from('contractor_member_removals')
+    .select('pro_user_id', { count: 'exact', head: true })
+    .eq('contractor_id', contractorId)
+    .eq('pro_user_id', proUserId)
+  // Before migration 039 there's no record of removals.
+  if (error) return false
+  return Boolean(count)
+}
+
+const missingFunction = (e: { code?: string } | null) => e?.code === 'PGRST202' || e?.code === '42883'
+
+
+/**
  * Adds the account to the contractor as its owner. Returns the new row, or
- * null when the account is already on a team (someone linked it first).
+ * null when the account is already on a team (someone linked it first), the
+ * contractor got an active owner meanwhile, or the account was taken off
+ * this team.
  */
 export async function linkAsOwner(user: Account, contractorId: string, via: 'sign_in' | 'staff_sync', staff?: string): Promise<MemberRow | null> {
-  const { data, error } = await createAdminClient()
-    .from('contractor_members')
-    .insert({ pro_user_id: user.id, contractor_id: contractorId, role: 'owner', status: 'active' })
-    .select(MEMBER_COLS)
-    .maybeSingle<MemberRow>()
-  if (error) {
-    if (error.code !== '23505') console.error('[contractor-link] link failed', error.message)
+  const db = createAdminClient()
+  // One locked step in the database: no active owner, not taken off this team, then the row
+  // (claim_contractor_owner, migration 039), so a claim and staff adding an owner can't both land.
+  const { data: outcome, error: claimError } = await db.rpc('claim_contractor_owner', { p_user: user.id, p_contractor: contractorId })
+  let data: MemberRow | null = null
+  if (!claimError) {
+    if (outcome !== 'linked') return null
+    const { data: row } = await db.from('contractor_members').select(MEMBER_COLS).eq('pro_user_id', user.id).eq('contractor_id', contractorId).maybeSingle<MemberRow>()
+    data = row
+  } else if (missingFunction(claimError)) {
+    // Migration 039 isn't applied yet: the old insert.
+    const { data: row, error } = await db
+      .from('contractor_members')
+      .insert({ pro_user_id: user.id, contractor_id: contractorId, role: 'owner', status: 'active' })
+      .select(MEMBER_COLS)
+      .maybeSingle<MemberRow>()
+    if (error) {
+      if (error.code !== '23505') console.error('[contractor-link] link failed', error.message)
+      return null
+    }
+    data = row
+  } else {
+    console.error('[contractor-link] claim failed', claimError.message)
     return null
   }
   if (data) {
@@ -112,7 +161,7 @@ export interface SyncReport {
 export async function syncProAccounts(staff: string): Promise<SyncReport> {
   const db = createAdminClient()
   const report: SyncReport = { linked: [], alreadyOnTeam: 0, noMatch: 0, several: [], hasOwner: [] }
-  const { data: users, error } = await db.from('pro_users').select('id, email, display_name, shopify_customer_id').order('created_at')
+  const { data: users, error } = await db.from('pro_users').select('*').order('created_at')
   if (error) throw new Error(`pro_users: ${error.message}`)
   const { data: members } = await db.from('contractor_members').select('pro_user_id, contractor_id')
   const onTeam = new Set((members ?? []).map((m) => m.pro_user_id as string))

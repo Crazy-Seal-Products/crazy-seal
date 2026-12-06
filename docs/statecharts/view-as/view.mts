@@ -11,7 +11,7 @@ type Vars = {
   logOpen: number;
 };
 
-export const title = "View as: an admin opens a dealer's Pro Hub, read-only";
+export const title = "View as: an admin opens a dealer's Pro Hub and works in it as them";
 
 const TARGET: Record<string, string> = {
   mike: "Mike's account",

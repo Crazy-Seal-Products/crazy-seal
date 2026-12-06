@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { adminCan } from '@/lib/portal/admin/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requireStaff } from '@/lib/admin/require-staff'
 import { certificateUrl } from '@/lib/warranty/certificate'
@@ -102,6 +103,11 @@ export async function POST(request: NextRequest) {
     const body = await request.json() as { id?: string; gf_entry_id?: number; legacy_id?: string }
     if (!body.id && !body.gf_entry_id && !body.legacy_id) {
       return NextResponse.json({ error: 'id, gf_entry_id, or legacy_id is required' }, { status: 400 })
+    }
+    // A registration by its id is the Warranties section's (as resendWarrantyEmails requires); Form
+    // archive staff resend only the legacy entries the archive shows.
+    if (body.id && !(await adminCan('warranties'))) {
+      return NextResponse.json({ error: 'Resending a registration’s emails needs the Warranties section.' }, { status: 403 })
     }
 
     const resolved = await loadOrMapRegistration(body)

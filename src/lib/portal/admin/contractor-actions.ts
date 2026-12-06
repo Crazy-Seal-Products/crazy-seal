@@ -282,17 +282,35 @@ export async function linkContractorCustomer(contractorId: string, email: string
   const customer = (customers ?? [])[0] as { shopify_id: string } | undefined
   if (!customer) return { ok: false, error: 'No Shopify customer has that email.' }
   if (contractor.shopify_customer_ids.includes(customer.shopify_id)) return { ok: true, message: 'Already linked' }
-  const { data: other } = await db.from('contractors').select(LINK_COLUMNS).contains('shopify_customer_ids', [customer.shopify_id]).limit(1)
-  const owner = (other ?? [])[0] as LinkRow | undefined
-  if (owner) return { ok: false, error: `That customer is linked to ${contractorName(owner)}. Unlink them there first.` }
-  const { error } = await db
-    .from('contractors')
-    .update({
-      shopify_customer_ids: [...contractor.shopify_customer_ids, customer.shopify_id],
-      unlinked_customer_ids: contractor.unlinked_customer_ids.filter((id) => id !== customer.shopify_id),
-    })
-    .eq('id', contractorId)
-  if (error) return { ok: false, error: 'Could not link them. Try again.' }
+  const takenBy = async () => {
+    const { data: other } = await db.from('contractors').select(LINK_COLUMNS).contains('shopify_customer_ids', [customer.shopify_id]).neq('id', contractorId).limit(1)
+    const owner = (other ?? [])[0] as LinkRow | undefined
+    return owner ? `That customer is linked to ${contractorName(owner)}. Unlink them there first.` : null
+  }
+  // One update in the database (contractor_link_customer, migration 040), so another tab's or the
+  // sync's change made meanwhile isn't written over with the lists read here.
+  const { data: outcome, error } = await db.rpc('contractor_link_customer', { p_contractor: contractorId, p_customer: customer.shopify_id })
+  if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+    // Migration 040 isn't applied yet: the old read-and-write.
+    const taken = await takenBy()
+    if (taken) return { ok: false, error: taken }
+    const { error: oldError } = await db
+      .from('contractors')
+      .update({
+        shopify_customer_ids: [...contractor.shopify_customer_ids, customer.shopify_id],
+        unlinked_customer_ids: contractor.unlinked_customer_ids.filter((id) => id !== customer.shopify_id),
+      })
+      .eq('id', contractorId)
+    if (oldError) return { ok: false, error: 'Could not link them. Try again.' }
+  } else if (error) {
+    return { ok: false, error: 'Could not link them. Try again.' }
+  } else if (outcome === 'taken') {
+    return { ok: false, error: (await takenBy()) ?? 'That customer is linked to another contractor. Unlink them there first.' }
+  } else if (outcome === 'gone') {
+    return { ok: false, error: 'This contractor no longer exists.' }
+  } else if (outcome === 'already') {
+    return { ok: true, message: 'Already linked' }
+  }
   revalidatePath('/portal/admin/dealers/contractors', 'layout')
   return { ok: true, message: 'Linked' }
 }
@@ -301,16 +319,26 @@ export async function linkContractorCustomer(contractorId: string, email: string
 export async function unlinkContractorCustomer(contractorId: string, customerId: string): Promise<ActionResult> {
   await requirePortalAdmin('contractors')
   const db = createAdminClient()
-  const { data: contractor } = await db.from('contractors').select(LINK_COLUMNS).eq('id', contractorId).maybeSingle<LinkRow>()
-  if (!contractor) return { ok: false, error: 'This contractor no longer exists.' }
-  const { error } = await db
-    .from('contractors')
-    .update({
-      shopify_customer_ids: contractor.shopify_customer_ids.filter((id) => id !== customerId),
-      unlinked_customer_ids: [...new Set([...contractor.unlinked_customer_ids, customerId])],
-    })
-    .eq('id', contractorId)
-  if (error) return { ok: false, error: 'Could not unlink them. Try again.' }
+  // One update in the database (contractor_unlink_customer, migration 040): it can't write back a
+  // list another tab or the sync changed meanwhile, and the sync never links them here again.
+  const { data: done, error } = await db.rpc('contractor_unlink_customer', { p_contractor: contractorId, p_customer: String(customerId ?? '') })
+  if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+    // Migration 040 isn't applied yet: the old read-and-write.
+    const { data: contractor } = await db.from('contractors').select(LINK_COLUMNS).eq('id', contractorId).maybeSingle<LinkRow>()
+    if (!contractor) return { ok: false, error: 'This contractor no longer exists.' }
+    const { error: oldError } = await db
+      .from('contractors')
+      .update({
+        shopify_customer_ids: contractor.shopify_customer_ids.filter((id) => id !== customerId),
+        unlinked_customer_ids: [...new Set([...contractor.unlinked_customer_ids, customerId])],
+      })
+      .eq('id', contractorId)
+    if (oldError) return { ok: false, error: 'Could not unlink them. Try again.' }
+  } else if (error) {
+    return { ok: false, error: 'Could not unlink them. Try again.' }
+  } else if (!done) {
+    return { ok: false, error: 'This contractor no longer exists.' }
+  }
   revalidatePath('/portal/admin/dealers/contractors', 'layout')
   return { ok: true, message: 'Unlinked' }
 }

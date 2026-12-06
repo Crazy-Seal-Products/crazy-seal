@@ -76,7 +76,6 @@ export function OrdersView({
   projects,
   canLink,
   canRegister,
-  canReorder,
   shopifyError,
 }: {
   orders: OrderWithWarranty[]
@@ -86,8 +85,6 @@ export function OrdersView({
   canLink: boolean
   /** The viewer may register warranties. */
   canRegister: boolean
-  /** False in View as (read-only). */
-  canReorder: boolean
   shopifyError: string | null
 }) {
   const live = orders.filter((o) => !o.cancelled)
@@ -202,7 +199,7 @@ export function OrdersView({
               </thead>
               <tbody>
                 {orders.map((o, i) => (
-                  <OrderRow key={o.shopifyId} index={i} order={o} projects={projects} canLink={canLink} canRegister={canRegister} canReorder={canReorder} />
+                  <OrderRow key={o.shopifyId} index={i} order={o} projects={projects} canLink={canLink} canRegister={canRegister} />
                 ))}
               </tbody>
             </table>
@@ -210,7 +207,7 @@ export function OrdersView({
         ) : (
           <div className="relative overflow-hidden px-6 py-16 text-center">
             <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-6 h-40 w-40 -translate-x-1/2 rounded-full bg-[var(--p-primary)] opacity-20 blur-3xl" />
-            <span className="relative mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)]">
+            <span className="relative mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)]">
               <PackageCheck className="h-6 w-6" />
             </span>
             <p className="relative mt-4 text-base font-semibold text-[var(--p-ink)]">No orders yet</p>
@@ -250,14 +247,12 @@ function OrderRow({
   projects,
   canLink,
   canRegister,
-  canReorder,
 }: {
   order: OrderWithWarranty
   index: number
   projects: ProjectOption[]
   canLink: boolean
   canRegister: boolean
-  canReorder: boolean
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -393,7 +388,7 @@ function OrderRow({
               </Link>
             )
           )}
-          {canReorder && items.length > 0 && (
+          {items.length > 0 && (
             <button type="button" onClick={reorder} disabled={reordering} className={twMerge(PILL_BTN, PILL_GLASS)}>
               {reordering ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />} Reorder
             </button>

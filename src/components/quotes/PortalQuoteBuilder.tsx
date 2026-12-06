@@ -1,32 +1,47 @@
 'use client'
 
-import React, { useMemo, useState, useTransition } from 'react'
+import React, { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, BadgePercent, Caravan, Check, Clock, Hammer, House, Info, Loader2, MapPin, PackageX, Save, SquareStack, Truck, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, BadgePercent, Caravan, Check, Clock, Hammer, House, Info, MapPin, PackageX, SquareStack, Truck, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
-import { portalButton, portalInput } from '@/components/portal/portal-styles'
+import { portalInput } from '@/components/portal/portal-styles'
 import { roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
-import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type ShipTo } from '@/lib/pricing/types'
-import { createPortalQuote } from '@/lib/quotes/portal-actions'
+import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
+import { createPortalQuote, updatePortalQuote, type SavedQuote } from '@/lib/quotes/portal-actions'
+import { DeleteQuoteButton } from './DeleteQuote'
 import { ProposalSheet, SheetNote } from './ProposalSheet'
+import { QuoteSavePanel, type SaveState } from './QuoteSavePanel'
 import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
 
 /**
- * New materials quote in the contractor portal (/portal/quotes/new/), laid
- * out like Thermo's quote builder: the roof questions on the left (project,
+ * The contractor portal's quote builder, for a new materials quote
+ * (/portal/quotes/new/) or a saved one (/portal/quotes/<id>/edit/), laid out
+ * like Thermo's quote builder: the roof questions on the left (project,
  * application and install method as toggle cards, size and seams as sliders
  * with a number, color swatches, ship-to), and on the right the live
  * "Material proposal" (the full price less the contractor's best discount:
- * the live offer, their order-count level or their tier) with "Save quote",
- * which holds the price as a live offer for offer_hours. Pick a
- * project (or open it from one: ?project=<id>) to prefill the roof and
- * ship-to from it. The server prices the quote again when it's saved.
+ * the live offer, their order-count level or their tier) with the save box
+ * (QuoteSavePanel). "Save quote" saves it and stays here, now editing the
+ * saved quote; "Save changes" saves new answers as the next revision. Each
+ * save holds the price as a live offer for offer_hours. Pick a project (or
+ * open it from one: ?project=<id>) to prefill a new quote's roof and ship-to
+ * from it. The server prices the quote again whenever it's saved. Leaving
+ * with unsaved work asks first.
  */
+
+/** A saved quote the builder opens on ("Edit quote"). */
+export interface EditingQuote extends SavedQuote {
+  projectId: string | null
+  inputs: RoofInputs
+  shipTo: ShipTo | null
+  notes: string | null
+  /** It has a Shopify checkout open; saving changes closes it. */
+  checkoutOpen: boolean
+}
 
 export interface QuoteProjectOption {
   id: string
@@ -57,7 +72,32 @@ export function draftFromProject(p: QuoteProjectOption | null): RoofDraft {
   }
 }
 
+/** A saved quote's answers, as the builder's fields hold them. */
+export function draftFromInputs(i: RoofInputs): RoofDraft {
+  const rv = i.application === 'rv'
+  return {
+    application: i.application,
+    installMethod: i.installMethod,
+    sqft: !rv && i.sqft ? String(i.sqft) : '',
+    rvLengthFt: rv && i.rvLengthFt ? String(i.rvLengthFt) : '',
+    seamsFt: i.seamsFt ? String(i.seamsFt) : '',
+    color: i.color,
+    roofType: i.roofType ?? null,
+  }
+}
+
 const EMPTY_SHIP: ShipTo = { street: '', city: '', state: '', zip: '' }
+
+interface Form {
+  projectId: string
+  draft: RoofDraft
+  ship: ShipTo
+  notes: string
+}
+
+const snap = (f: Form) => JSON.stringify([f.projectId, f.draft, f.ship, f.notes])
+
+const LEAVE = 'Leave without saving? Your changes to this quote will be lost.'
 
 const APPLICATION_CARD: Record<Application, { icon: LucideIcon; sub: string }> = {
   rv: { icon: Caravan, sub: 'Motorhomes, campers and trailers' },
@@ -131,7 +171,7 @@ function ToggleCard({ on, onClick, icon: Icon, title, sub, stacked = false }: { 
         <span
           className={twMerge(
             'grid h-10 w-10 shrink-0 place-items-center rounded-xl ring-1 transition duration-300',
-            on ? 'bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-white shadow-[var(--p-glow)] ring-white/20' : 'bg-white/[0.05] text-[var(--p-accent)] ring-white/10 group-hover:scale-105',
+            on ? 'bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[var(--p-primary-ink)] shadow-[var(--p-glow)] ring-white/20' : 'bg-white/[0.05] text-[var(--p-accent)] ring-white/10 group-hover:scale-105',
           )}
         >
           <Icon className="h-[18px] w-[18px]" />
@@ -148,7 +188,7 @@ function ToggleCard({ on, onClick, icon: Icon, title, sub, stacked = false }: { 
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 500, damping: 28 }}
-            className="absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-[var(--p-primary)] text-white shadow-[0_0_12px_-2px_var(--p-primary)]"
+            className="absolute right-2.5 top-2.5 grid h-5 w-5 place-items-center rounded-full bg-[var(--p-primary)] text-[var(--p-primary-ink)] shadow-[0_0_12px_-2px_var(--p-primary)]"
           >
             <Check className="h-3 w-3" strokeWidth={3} />
           </motion.span>
@@ -237,29 +277,57 @@ export function PortalQuoteBuilder({
   initialProjectId,
   tierLabel,
   terms,
-  readOnly,
   contractorName,
   recent,
+  editing = null,
 }: {
   pricing: ClientPricing
   projects: QuoteProjectOption[]
   initialProjectId: string | null
   tierLabel: string
   terms: boolean
-  readOnly: boolean
   /** The contractor's name, the brand on the proposal. */
   contractorName: string
   /** The recent quotes panel under the builder. */
   recent?: React.ReactNode
+  /** Editing this saved quote rather than making a new one. */
+  editing?: EditingQuote | null
 }) {
-  const router = useRouter()
-  const initial = projects.find((p) => p.id === initialProjectId) ?? null
-  const [projectId, setProjectId] = useState<string>(initial?.id ?? '')
-  const [draft, setDraft] = useState<RoofDraft>(() => draftFromProject(initial))
-  const [ship, setShip] = useState<ShipTo>(() => ({ ...EMPTY_SHIP, ...(initial?.site ?? {}) }))
-  const [notes, setNotes] = useState('')
+  const [first] = useState<Form>(() => {
+    if (editing) return { projectId: editing.projectId ?? '', draft: draftFromInputs(editing.inputs), ship: { ...EMPTY_SHIP, ...(editing.shipTo ?? {}) }, notes: editing.notes ?? '' }
+    const p = projects.find((x) => x.id === initialProjectId) ?? null
+    return { projectId: p?.id ?? '', draft: draftFromProject(p), ship: { ...EMPTY_SHIP, ...(p?.site ?? {}) }, notes: '' }
+  })
+  const [projectId, setProjectId] = useState<string>(first.projectId)
+  const [draft, setDraft] = useState<RoofDraft>(first.draft)
+  const [ship, setShip] = useState<ShipTo>(first.ship)
+  const [notes, setNotes] = useState(first.notes)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
   const [pending, start] = useTransition()
+  // The quote as last saved (null until it is), and the answers it was saved with.
+  const [saved, setSaved] = useState<SavedQuote | null>(editing ? { id: editing.id, number: editing.number, revision: editing.revision, total: editing.total, expiresAt: editing.expiresAt } : null)
+  const [savedForm, setSavedForm] = useState<Form | null>(editing ? first : null)
+  const [checkoutOpen, setCheckoutOpen] = useState(Boolean(editing?.checkoutOpen))
+  const form: Form = { projectId, draft, ship, notes }
+  const changed = savedForm ? snap(form) !== snap(savedForm) : false
+  const saveState: SaveState = !saved ? 'new' : changed ? 'changed' : 'saved'
+  // Worth a warning before leaving: answers given on a new quote, or changes to a saved one.
+  const unsaved = saved ? changed : snap(form) !== snap(first)
+
+  useEffect(() => {
+    if (!unsaved) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [unsaved])
+
+  function confirmLeave(e: React.MouseEvent) {
+    if (unsaved && !window.confirm(LEAVE)) e.preventDefault()
+  }
 
   const buyer = useMemo(() => ({ phone: 'on file', shipTo: ship }), [ship])
   const { inputs, error: inputError, result } = usePricePreview(pricing, draft, buyer)
@@ -273,7 +341,8 @@ export function PortalQuoteBuilder({
   function pickProject(id: string) {
     setProjectId(id)
     const p = projects.find((x) => x.id === id) ?? null
-    if (p) {
+    // A new quote takes the project's roof and site; a saved one keeps its own answers.
+    if (p && !saved) {
       setDraft(draftFromProject(p))
       setShip({ ...EMPTY_SHIP, ...(p.site ?? {}) })
     }
@@ -282,11 +351,29 @@ export function PortalQuoteBuilder({
   function save() {
     if (!inputs) return setError(inputError ?? 'Answer the roof questions first.')
     setError(null)
+    setNotice(null)
+    const at = form
+    const answers = { inputs, projectId: projectId || null, shipTo: ship.street || ship.city || ship.zip ? ship : null, notes }
     start(async () => {
-      const r = await createPortalQuote({ inputs, projectId: projectId || null, shipTo: ship.street || ship.city || ship.zip ? ship : null, notes })
+      const r = saved ? await updatePortalQuote(saved.id, { ...answers, revision: saved.revision }) : await createPortalQuote(answers)
       if (!r.ok) return setError(r.error)
-      router.push(`/portal/quotes/${r.id}/`)
+      if (r.quote) setSaved(r.quote)
+      setSavedForm(at)
+      setCheckoutOpen(false)
+      setNotice(r.message ?? 'Saved')
+      // Now editing the saved quote: a reload (or Back from the quote) opens it again here.
+      if (!saved && r.quote) window.history.replaceState(null, '', `/portal/quotes/${r.quote.id}/edit/`)
     })
+  }
+
+  function discard() {
+    if (!savedForm) return
+    setProjectId(savedForm.projectId)
+    setDraft(savedForm.draft)
+    setShip(savedForm.ship)
+    setNotes(savedForm.notes)
+    setError(null)
+    setNotice(null)
   }
 
   const lines = result && inputs ? stripCosts(result.lines) : null
@@ -297,15 +384,20 @@ export function PortalQuoteBuilder({
   return (
     <>
       <Link
-        href={project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
+        href={saved ? `/portal/quotes/${saved.id}/` : project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
+        onClick={confirmLeave}
         className="group mb-4 inline-flex items-center gap-1.5 text-sm text-[var(--p-muted)] transition hover:text-[var(--p-ink)]"
       >
-        <ArrowLeft className="h-4 w-4 transition group-hover:-translate-x-0.5" /> {project ? project.name : 'All quotes'}
+        <ArrowLeft className="h-4 w-4 transition group-hover:-translate-x-0.5" /> {saved ? `Quote ${saved.number}` : project ? project.name : 'All quotes'}
       </Link>
       <ViewHeader
-        kicker="Quote builder"
-        title="Spec a roof in minutes"
-        description={`Every gallon and tube priced live: retail under ${(pricing.priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')} sq ft, project pricing by roof size above, at your price: ${tierLabel}.`}
+        kicker={saved ? `Quote builder · ${saved.number}` : 'Quote builder'}
+        title={saved ? 'Change this quote' : 'Spec a roof in minutes'}
+        description={
+          saved
+            ? `Change the roof, ship-to or project, then save. Each save prices it again at today’s prices, at your price: ${tierLabel}.`
+            : `Every gallon and tube priced live: retail under ${(pricing.priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')} sq ft, project pricing by roof size above, at your price: ${tierLabel}.`
+        }
       />
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
@@ -320,7 +412,9 @@ export function PortalQuoteBuilder({
                   </option>
                 ))}
               </select>
-              <p className="mt-2 text-[11px] leading-relaxed text-[var(--p-muted)]">Quoting a project in Lead moves it to Quoted. Its size, seams, color and site fill in below.</p>
+              <p className="mt-2 text-[11px] leading-relaxed text-[var(--p-muted)]">
+                {saved ? 'Quoting a project in Lead moves it to Quoted. Your answers below stay as they are.' : 'Quoting a project in Lead moves it to Quoted. Its size, seams, color and site fill in below.'}
+              </p>
             </Step>
 
             <Step n={2} title="The roof">
@@ -447,7 +541,7 @@ export function PortalQuoteBuilder({
 
             <p className="flex gap-2 rounded-xl bg-white/[0.04] p-3 text-[11px] leading-relaxed text-[var(--p-muted)] ring-1 ring-white/[0.06]">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--p-accent)]" />
-              Quantities use Crazy Seal’s coverage rates ({coats} coat{coats === 1 ? '' : 's'}). Crazy Seal prices the quote again when you save it and holds the price as a live offer for {pricing.settings.offer_hours} hours; after that you can refresh it at the day’s prices.
+              Quantities use Crazy Seal’s coverage rates ({coats} coat{coats === 1 ? '' : 's'}). Crazy Seal prices the quote again each time you save it and holds the price as a live offer for {pricing.settings.offer_hours} hours; after that you can refresh it at the day’s prices.
             </p>
           </div>
         </Panel>
@@ -482,26 +576,27 @@ export function PortalQuoteBuilder({
               ) : null
             }
             footer={
-              <>
-                <button type="button" className={twMerge(portalButton, 'w-full py-3.5 text-base')} disabled={pending || readOnly || !result?.lines.length} onClick={save}>
-                  {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} {pending ? 'Saving…' : 'Save quote'}
-                </button>
-                <AnimatePresence>
-                  {error && (
-                    <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 ring-1 ring-red-200">
-                      {error}
-                    </motion.p>
-                  )}
-                </AnimatePresence>
-                {readOnly && <p className="mt-3 text-center text-xs font-medium text-amber-700">Admin view is read-only: quotes can’t be saved here.</p>}
-                <div className="mt-3 text-center">
-                  <Link href="/portal/quotes/" className="text-xs font-semibold text-slate-400 transition hover:text-slate-700">
-                    Cancel
-                  </Link>
-                </div>
-              </>
+              <QuoteSavePanel
+                state={saveState}
+                saved={saved}
+                canSave={Boolean(result?.lines.length)}
+                pending={pending}
+                checkoutOpen={checkoutOpen}
+                offerHours={pricing.settings.offer_hours}
+                error={error}
+                notice={saveState === 'saved' ? notice : null}
+                cancelHref={project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
+                onSave={save}
+                onDiscard={discard}
+                onLeave={confirmLeave}
+              />
             }
           />
+          {saved && (
+            <div className="mt-3 flex justify-center">
+              <DeleteQuoteButton quoteId={saved.id} number={saved.number} summary={!changed && inputs ? roofSummary(inputs) : undefined} total={saved.total} />
+            </div>
+          )}
         </div>
       </div>
 

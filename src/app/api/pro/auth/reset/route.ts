@@ -5,6 +5,7 @@ import {
   createSession,
   endAllSessions,
   isMissingRelation,
+  revokeOpenLinks,
   setPasswordHash,
 } from '@/lib/pro/auth'
 import { hashPassword, passwordError } from '@/lib/pro/password'
@@ -26,10 +27,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'That link expired or was already used. Request a new one.' }, { status: 400 })
     }
 
-    // New password first, so the old one can't start new sessions, then sign out everywhere else.
-    await setPasswordHash(user.id, await hashPassword(password))
+    // New password first, so the old one can't start new sessions, then cancel every other link
+    // sent to this email (one someone else asked for can't sign them in later) and sign out
+    // everywhere else.
+    await setPasswordHash(user.id, await hashPassword(password), { proven: true })
+    await revokeOpenLinks(user.email)
     await endAllSessions(user.id)
-    const sessionToken = await createSession(user.id)
+    const sessionToken = await createSession(user.id, 'link')
     const response = NextResponse.json({ success: true })
     return applySessionCookie(response, sessionToken)
   } catch (err) {

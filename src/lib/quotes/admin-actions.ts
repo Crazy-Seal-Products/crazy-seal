@@ -6,7 +6,7 @@ import type { ActionResult } from '@/components/portal/admin/controls'
 import { requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { usd } from '@/lib/pricing/types'
-import { createCheckout, discardDraft, NO_DRAFT } from './checkout'
+import { closeCheckoutFirst, createCheckout, linkOrderToProject, retireDraft } from './checkout'
 import { QuoteError, repriceQuote } from './create'
 import { getQuote } from './data'
 import { emailQuoteToBuyer } from './emails'
@@ -77,17 +77,17 @@ export async function overrideQuotePrice(id: string, input: OverrideInput): Prom
   if (!reason) return { ok: false, error: 'Say why (the buyer won’t see it).' }
 
   const override: PriceOverride = { discountPct, freight, reason, by: admin.email, at: new Date().toISOString() }
-  const db = createAdminClient()
-  const { error } = await db.from('quotes').update({ price_override: override }).eq('id', id)
-  if (error) return { ok: false, error: error.message }
+  // The override is saved in the same conditional update as the price made with it, so two staff
+  // at once can't leave a price made with one override beside the other (or none) saved.
   try {
-    const next = await repriceQuote({ ...quote, price_override: override }, {
+    const next = await repriceQuote(quote, {
       actor: actorOf(admin),
+      staff: true,
+      override,
       reason: `Staff price${discountPct != null ? `: ${discountPct}% off` : ''}${freight != null ? `${discountPct != null ? ',' : ':'} freight ${usd(freight)}` : ''}. ${reason}`,
     })
     return done(id, `Repriced: ${usd(next.total)}`)
   } catch (err) {
-    await db.from('quotes').update({ price_override: quote.price_override }).eq('id', id)
     return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t reprice.' }
   }
 }
@@ -97,14 +97,10 @@ export async function clearQuoteOverride(id: string): Promise<ActionResult> {
   if (!f.ok) return f
   if (!f.quote.price_override) return { ok: true, message: 'No override' }
   if (!isActive(f.quote)) return { ok: false, error: `This quote is ${f.quote.status}.` }
-  const db = createAdminClient()
-  const { error } = await db.from('quotes').update({ price_override: null }).eq('id', id)
-  if (error) return { ok: false, error: error.message }
   try {
-    const next = await repriceQuote({ ...f.quote, price_override: null }, { actor: actorOf(f.admin), reason: 'Staff price removed.' })
+    const next = await repriceQuote(f.quote, { actor: actorOf(f.admin), staff: true, override: null, reason: 'Staff price removed.' })
     return done(id, `Back to list pricing: ${usd(next.total)}`)
   } catch (err) {
-    await db.from('quotes').update({ price_override: f.quote.price_override }).eq('id', id)
     return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t reprice.' }
   }
 }
@@ -113,7 +109,7 @@ export async function repriceQuoteAsStaff(id: string): Promise<ActionResult> {
   const f = await staffQuote(id)
   if (!f.ok) return f
   try {
-    const next = await repriceQuote(f.quote, { actor: actorOf(f.admin), reason: 'Repriced by staff.' })
+    const next = await repriceQuote(f.quote, { actor: actorOf(f.admin), staff: true, reason: 'Repriced by staff.' })
     return done(id, `Repriced: ${usd(next.total)}`)
   } catch (err) {
     return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t reprice.' }
@@ -126,20 +122,26 @@ async function close(id: string, status: 'lost' | 'cancelled', reason: string): 
   if (!isActive(f.quote)) return { ok: false, error: `This quote is already ${f.quote.status}.` }
   const why = reason.trim().slice(0, 500)
   if (status === 'lost' && !why) return { ok: false, error: 'Say why it was lost.' }
-  // Its checkout closes with it: the draft read here is cleared in the same update and deleted
-  // in Shopify, so the invoice link can't be paid; one made since then means the quote changed.
+  const actor = actorOf(f.admin)
+  // Its checkout closes first, so the invoice link can't be paid once the quote is closed. If the
+  // draft was just paid the quote is ordered now. If Shopify can't delete it the quote still closes,
+  // but keeps pointing at the draft (listed under Needs staff) until someone deletes it.
+  const ready = await closeCheckoutFirst(f.quote, { actor, reason: status === 'lost' ? 'marking it lost' : 'cancelling it' })
+  if (!ready.ok && !ready.failed) return { ok: false, error: ready.error }
+  const quote = ready.ok ? ready.quote : await getQuote(id)
+  if (!quote || !isActive(quote)) return { ok: false, error: 'This quote changed. Reload and try again.' }
   let update = createAdminClient()
     .from('quotes')
-    .update({ status, lost_reason: status === 'lost' ? why : f.quote.lost_reason, ...NO_DRAFT, updated_at: new Date().toISOString() })
+    .update({ status, lost_reason: status === 'lost' ? why : quote.lost_reason, invoice_url: null, updated_at: new Date().toISOString() })
     .eq('id', id)
     .in('status', ['open', 'checkout'])
-  update = f.quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', f.quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
+  update = quote.shopify_draft_order_id ? update.eq('shopify_draft_order_id', quote.shopify_draft_order_id) : update.is('shopify_draft_order_id', null)
   const { data, error } = await update.select('id')
   if (error) return { ok: false, error: error.message }
   if (!data?.length) return { ok: false, error: 'This quote changed. Reload and try again.' }
-  await addQuoteEvent(id, status, status === 'lost' ? `Marked lost: ${why}` : `Cancelled${why ? `: ${why}` : ''}`, { actor: actorOf(f.admin) })
-  await discardDraft(f.quote, { actor: actorOf(f.admin), reason: status === 'lost' ? 'marked lost' : 'cancelled' })
-  return done(id, status === 'lost' ? 'Marked lost' : 'Cancelled')
+  await addQuoteEvent(id, status, status === 'lost' ? `Marked lost: ${why}` : `Cancelled${why ? `: ${why}` : ''}`, { actor })
+  const label = status === 'lost' ? 'Marked lost' : 'Cancelled'
+  return done(id, quote.shopify_draft_order_id ? `${label}, but its Shopify checkout couldn’t be closed. Delete it in Shopify, then press Close old checkout.` : label)
 }
 
 export async function markQuoteLost(id: string, reason: string): Promise<ActionResult> {
@@ -154,8 +156,16 @@ export async function reopenQuote(id: string): Promise<ActionResult> {
   const f = await staffQuote(id)
   if (!f.ok) return f
   if (f.quote.status !== 'lost' && f.quote.status !== 'cancelled') return { ok: false, error: 'Only a lost or cancelled quote can be reopened.' }
-  const { error } = await createAdminClient().from('quotes').update({ status: 'open', updated_at: new Date().toISOString() }).eq('id', id)
+  // Only while it is still that status with no order: an order that arrived meanwhile keeps it ordered.
+  const { data, error } = await createAdminClient()
+    .from('quotes')
+    .update({ status: 'open', updated_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('status', f.quote.status)
+    .is('shopify_order_id', null)
+    .select('id')
   if (error) return { ok: false, error: error.message }
+  if (!data?.length) return { ok: false, error: 'This quote changed (an order may have arrived). Reload and try again.' }
   await addQuoteEvent(id, 'note', `Reopened (was ${f.quote.status})`, { actor: actorOf(f.admin) })
   return done(id, 'Reopened')
 }
@@ -173,8 +183,15 @@ export async function resendQuoteLink(id: string): Promise<ActionResult> {
 export async function createQuoteCheckout(id: string): Promise<ActionResult> {
   const f = await staffQuote(id)
   if (!f.ok) return f
+  const started = new Date().toISOString()
   const result = await createCheckout(f.quote, { actor: actorOf(f.admin), staff: true })
   if (!result.ok) return { ok: false, error: result.error }
+  // Staff have acted on the buyer's request for a specialist, unless the buyer asked again meanwhile.
+  const db = createAdminClient()
+  const { data: again } = await db.from('quote_events').select('id, data').eq('quote_id', id).eq('kind', 'handoff').gte('at', started)
+  if (!(again ?? []).some((e) => (e.data as { request?: string } | null)?.request === 'specialist')) {
+    await db.from('quotes').update({ handoff: null }).eq('id', id).eq('handoff', 'specialist')
+  }
   revalidatePath(`/portal/admin/quotes/${id}`)
   return { ok: true, message: result.reused ? 'Checkout already open for this revision' : 'Checkout created. Send the buyer the invoice link.' }
 }
@@ -208,12 +225,16 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
   if (!order) return { ok: false, error: `No Shopify order ${ref} in the store copy yet. Refresh orders and try again.` }
   const { data: other } = await db.from('quotes').select('number').eq('shopify_order_id', order.shopify_id).maybeSingle()
   if (other) return { ok: false, error: `Order ${order.name} is already linked to ${other.number}.` }
+  // Its checkout closes first, so the buyer can't also pay the quote's invoice.
+  const ready = await closeCheckoutFirst(quote, { actor: actorOf(admin), reason: `linking ${order.name} by hand` })
+  if (!ready.ok) return { ok: false, error: ready.paid ? `${ready.error} Check whether ${order.name} is a second payment.` : ready.error }
 
   const { data: updated, error } = await db
     .from('quotes')
     .update({ status: 'ordered', shopify_order_id: order.shopify_id, ordered_at: order.shopify_created_at ?? new Date().toISOString(), updated_at: new Date().toISOString() })
     .eq('id', id)
     .is('shopify_order_id', null)
+    .is('shopify_draft_order_id', null)
     .select('id')
   if (error) return { ok: false, error: error.message }
   if (!updated?.length) return { ok: false, error: 'This quote changed. Reload and try again.' }
@@ -221,9 +242,17 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
     actor: actorOf(admin),
     data: { shopify_order_id: order.shopify_id, name: order.name, total: order.total_price, manual: true },
   })
-  if (quote.project_id) {
-    await db.from('contractor_project_orders').upsert({ project_id: quote.project_id, shopify_order_id: order.shopify_id, linked_by: admin.email }, { onConflict: 'project_id,shopify_order_id', ignoreDuplicates: true })
-    await db.from('contractor_projects').update({ stage: 'ordered', updated_at: new Date().toISOString() }).eq('id', quote.project_id).in('stage', ['lead', 'quoted', 'won'])
-  }
+  if (quote.project_id) await linkOrderToProject(quote.project_id, order.shopify_id, admin.email)
   return done(id, `Linked to ${order.name}`)
+}
+
+/** Tries again to close a Shopify draft the quote still points at (one Shopify couldn't delete before). */
+export async function closeOldCheckout(id: string): Promise<ActionResult> {
+  const f = await staffQuote(id)
+  if (!f.ok) return f
+  if (!f.quote.shopify_draft_order_id) return { ok: true, message: 'No checkout to close' }
+  if (f.quote.invoice_url && f.quote.draft_revision === f.quote.revision && isActive(f.quote)) return { ok: false, error: 'This checkout is the current one. Reprice, mark lost or cancel the quote to close it.' }
+  const result = await retireDraft(f.quote, { actor: actorOf(f.admin), reason: 'closed by staff' })
+  if (result.kind === 'failed') return { ok: false, error: `Shopify still couldn’t delete it: ${result.error}` }
+  return done(id, result.kind === 'paid' ? `It was paid: ordered as ${result.orderName}` : 'Old checkout closed')
 }

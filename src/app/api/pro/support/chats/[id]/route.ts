@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getProUser } from '@/lib/pro/auth'
-import { isViewingAs, VIEW_AS_READ_ONLY } from '@/lib/pro/view-as'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getConversation, getMessages } from '@/lib/ai/store'
 
@@ -31,7 +30,6 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
 
 export async function DELETE(_request: NextRequest, { params }: Ctx) {
   const { id } = await params
-  if (await isViewingAs()) return NextResponse.json({ error: VIEW_AS_READ_ONLY }, { status: 403 })
   const found = await own(id)
   if (found.error) return found.error
   // A chat attached to a request stays for the team; it just leaves the dealer's list.

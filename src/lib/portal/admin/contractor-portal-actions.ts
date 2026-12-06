@@ -163,8 +163,11 @@ export interface AccountInput {
 /**
  * The contractor's account terms: their pricing tier (an active contractor
  * tier), the Crazy Seal sales rep who owns the account, and whether they pay
- * by card at checkout or on terms. A tier or rep that has since been turned
- * off can stay on the contractor it's already on.
+ * by card at checkout or on terms. A rep, or a tier, that has since been
+ * turned off can stay saved on the contractor it's already on, but a turned
+ * off tier gives no discount: the price engine only uses active contractor
+ * tiers (pickDiscount in src/lib/pricing/engine.ts), and the panel
+ * says "(turned off)".
  */
 export async function saveContractorAccount(contractorId: string, input: AccountInput): Promise<ActionResult> {
   await requirePortalAdmin('contractors')

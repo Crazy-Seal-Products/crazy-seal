@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { requireStaff } from '@/lib/admin/require-staff'
-import { createMagicLink, isMissingRelation, markInvited, requestOrigin, upsertProUser } from '@/lib/pro/auth'
+import { createMagicLink, isMissingRelation, markInvited, requestOrigin, emailLinkOrigin, upsertProUser } from '@/lib/pro/auth'
 import { sendProMagicLink } from '@/lib/email/gmail'
 import { PRO_STATUSES, type ProStatus } from '@/lib/pro/config'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     }
 
     await markInvited(email, staff.id || null)
-    const url = `${requestOrigin(request)}/api/pro/auth/callback/?token=${encodeURIComponent(token)}`
+    const url = `${emailLinkOrigin(requestOrigin(request))}/api/pro/auth/callback/?token=${encodeURIComponent(token)}`
     await sendProMagicLink(email, url)
 
     return NextResponse.json({ success: true, message: `Invite sent to ${email}.` })

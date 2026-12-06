@@ -14,7 +14,7 @@ export function AccountView({
   businessName,
   company,
   hasPassword,
-  readOnly,
+  passwordEditable = true,
   theme,
 }: {
   name: string
@@ -23,7 +23,7 @@ export function AccountView({
   businessName: string | null
   company: { name: string; role: string; summary: string } | null
   hasPassword: boolean
-  readOnly: boolean
+  passwordEditable?: boolean
   theme: PortalThemeKey
 }) {
   return (
@@ -45,16 +45,7 @@ export function AccountView({
             </p>
           )}
         </Panel>
-        {readOnly ? (
-          <Panel>
-            <PanelTitle>Password</PanelTitle>
-            <p className="text-sm text-white/70">
-              Hidden in admin view. {hasPassword ? 'This account has a password set.' : 'This account signs in with email links and has no password yet.'}
-            </p>
-          </Panel>
-        ) : (
-          <PasswordCard hasPassword={hasPassword} />
-        )}
+        {passwordEditable && <PasswordCard hasPassword={hasPassword} />}
         <ThemePicker current={theme} />
       </div>
     </div>

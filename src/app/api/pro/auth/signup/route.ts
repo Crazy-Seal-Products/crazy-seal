@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { passesTurnstile } from '@/lib/turnstile'
-import { createMagicLink, getProUserByEmail, isMissingRelation, requestOrigin } from '@/lib/pro/auth'
+import { createMagicLink, getProUserByEmail, isMissingRelation, requestOrigin, emailLinkOrigin } from '@/lib/pro/auth'
 import { sendProSignupLink } from '@/lib/email/gmail'
 import { clientIp, clientUserAgent, screenProEmailForm } from '@/lib/pro/signup-guard'
 import { recordSignup } from '@/lib/pro/signup-flags'
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     const { token } = await createMagicLink(email)
     if (!existing) await recordSignup(email, { ip: clientIp(request), userAgent: clientUserAgent(request) })
     if (token) {
-      const url = `${requestOrigin(request)}/pro/reset/?token=${encodeURIComponent(token)}&welcome=1`
+      const url = `${emailLinkOrigin(requestOrigin(request))}/pro/reset/?token=${encodeURIComponent(token)}&welcome=1`
       await sendProSignupLink(email, url)
     }
 

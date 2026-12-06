@@ -35,8 +35,13 @@ export type InviteResult =
   | { ok: true; proUserId: string; email: string; name: string; emailed: boolean; message: string }
   | { ok: false; error: string }
 
-/** This request's address (so invites sent from a preview or localhost link back to it). */
+/**
+ * Where an invite's link points: the live site in production, never a host
+ * taken from the request (emailLinkOrigin); this request's address in
+ * development, so invites sent from localhost link back to it.
+ */
 export async function requestSiteOrigin(): Promise<string> {
+  if (process.env.NODE_ENV === 'production') return siteOrigin()
   const h = await headers()
   const host = h.get('x-forwarded-host') ?? h.get('host')
   if (!host) return siteOrigin()
@@ -208,6 +213,8 @@ export async function inviteMember(input: {
       if (insertError.code === '23505') return { ok: false, error: 'That account was just added to a team. Refresh the page to see it.' }
       throw new Error(insertError.message)
     }
+    // Invited back: their email may link them again (see removeMember).
+    await db.from('contractor_member_removals').delete().eq('contractor_id', input.contractorId).eq('pro_user_id', user.id)
 
     const shown = personName(user.display_name ?? name, email)
     try {
@@ -285,7 +292,8 @@ export async function activateContractorOwner(rawEmail: string): Promise<boolean
     const matches = await contractorsByEmail(email)
     if (!matches.length) return false
 
-    // An owner whose access is off doesn't count (as in link.ts): the contractor can activate again.
+    // "Has an owner" means an active owner, as everywhere (hasActiveOwner in link.ts): one whose
+    // access is off, or who was only invited, doesn't stop the contractor activating its own email.
     const { data: owners, error: ownersError } = await db
       .from('contractor_members')
       .select('contractor_id')
@@ -294,7 +302,7 @@ export async function activateContractorOwner(rawEmail: string): Promise<boolean
         matches.map((c) => c.id),
       )
       .eq('role', 'owner')
-      .neq('status', 'disabled')
+      .eq('status', 'active')
     if (ownersError) throw new Error(ownersError.message)
     const owned = new Set((owners ?? []).map((o: { contractor_id: string }) => o.contractor_id))
     const open = matches.filter((c) => !owned.has(c.id))

@@ -19,7 +19,6 @@ export function NewWarrantyView({
   orders,
   prefill,
   installer,
-  readOnly,
 }: {
   type: 'registration' | 'claim'
   projectParam: string | null
@@ -30,7 +29,6 @@ export function NewWarrantyView({
   orders: OrderChoice[]
   prefill: WarrantyPrefill | null
   installer: { name: string; phone: string; email: string }
-  readOnly: boolean
 }) {
   const query = (t: 'registration' | 'claim') => {
     const params = new URLSearchParams()
@@ -103,9 +101,9 @@ export function NewWarrantyView({
           </div>
         </Panel>
       ) : type === 'claim' ? (
-        <ClaimForm key={projectParam ?? orderParam ?? 'none'} projects={projects} orders={orders} prefill={prefill} readOnly={readOnly} />
+        <ClaimForm key={projectParam ?? orderParam ?? 'none'} projects={projects} orders={orders} prefill={prefill} />
       ) : (
-        <RegisterWarrantyForm key={projectParam ?? orderParam ?? 'none'} projects={projects} orders={orders} prefill={prefill} installer={installer} readOnly={readOnly} />
+        <RegisterWarrantyForm key={projectParam ?? orderParam ?? 'none'} projects={projects} orders={orders} prefill={prefill} installer={installer} />
       )}
     </>
   )
