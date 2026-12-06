@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { adMoney, DAILY_TREND_DAYS, getGoogleReviews, getMarketingReport, getMetaAds } from '@/lib/portal/admin/marketing'
-import { compareLabel, parseDay, parseRange, periodLabel, RANGES } from '@/lib/portal/admin/sales'
+import { compareLabel, parsePick, parseRange, periodLabel, RANGES } from '@/lib/portal/admin/sales'
 import { dateLong, dateShort, dayKey, dayLabel, money0, num, pct, STORE_TZ } from '@/lib/portal/admin/format'
 import { RangePicker } from '@/components/portal/admin/RangePicker'
 import type { SearchParams } from '@/lib/portal/admin/params'
@@ -11,6 +11,8 @@ import {
   delta,
   Empty,
   ExternalButton,
+  HelpLabel,
+  InfoTip,
   KV,
   PageHeader,
   Panel,
@@ -61,8 +63,10 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
   const sp = await searchParams
   const range = parseRange(sp.range)
   const daily = range === 'day'
+  const custom = range === 'custom'
+  const when = parsePick(sp)
   const [r, reviews, canWarranties] = await Promise.all([
-    getMarketingReport(range, daily ? parseDay(sp.day) : undefined),
+    getMarketingReport(range, daily ? { day: when.day } : custom ? { from: when.from, to: when.to } : undefined),
     getGoogleReviews(),
     adminCan('warranties'),
   ])
@@ -75,8 +79,8 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
   const c = r.customers
   const w = r.warranty
   const rangeLabel = periodLabel(range, r.window)
-  // "Thu, Nov 12" keeps its capitals mid-sentence; "30 days" and "today" don't need them.
-  const rangeLower = daily && !/^(Today|Yesterday)$/.test(rangeLabel) ? rangeLabel : rangeLabel.toLowerCase()
+  // "Thu, Nov 12" and Custom's "Nov 3 – Dec 2" keep their capitals mid-sentence; "30 days" and "today" don't need them.
+  const rangeLower = (daily && !/^(Today|Yesterday)$/.test(rangeLabel)) || custom ? rangeLabel : rangeLabel.toLowerCase()
   const vs = p ? compareLabel(range, r.window) : undefined
   const tick = (key: string) => (r.bucket === 'day' ? dayLabel(key) : `Wk ${dayLabel(key)}`)
   const per = daily ? `${DAILY_TREND_DAYS} days to ${dayLabel(r.window.to)}` : r.bucket === 'day' ? 'Daily' : 'Weekly'
@@ -85,11 +89,23 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
     <>
       <PageHeader
         title="Marketing performance"
+        help={{
+          what: 'How people find our website, and how many of them become leads and sales. Change the dates at the top right.',
+          points: [
+            'A visit is one trip to our website. It ends after 30 minutes with no activity.',
+            'A lead is someone who might buy, from a quote, dealer or contact form. Spam is left out.',
+            'The small % arrows compare with the same number of days just before (the day before, on Daily).',
+            '“Custom” shows any dates you like: pick a From date and a To date, then press Apply.',
+            r.trackingSince
+              ? `We started counting visits on ${dateLong(r.trackingSince)}. There is no visit data before then.`
+              : 'Visit numbers start once our website has counted its first visit.',
+          ],
+        }}
         description={
           <>
             {daily
               ? `${/^(Today|Yesterday)$/.test(rangeLabel) ? `${rangeLabel} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
-              : `${rangeLabel} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`}
+              : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`}
             {r.trackingSince && <span className="text-adm-faint"> · site visit tracking since {dateLong(r.trackingSince)}</span>}
           </>
         }
@@ -98,6 +114,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             options={RANGES}
             value={range}
             day={r.window.from}
+            custom={r.window}
             today={dayKey(new Date())}
             min={r.trackingSince ? dayKey(r.trackingSince) : null}
             base={BASE}
@@ -108,10 +125,37 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
 
       {/* Eight tiles with Meta connected, so four to a row. */}
       <StatGrid className={adsOn ? 'md:grid-cols-4 xl:grid-cols-4' : undefined}>
-        <Stat hero label="Site visits" value={num(t.visits)} delta={p ? delta(t.visits, p.visits) : null} deltaLabel={vs} sub={daily ? rangeLabel : `${num(r.window.days)} days`} />
-        <Stat label="Visits from paid ads" value={num(t.paidVisits)} sub={`${pct(ratio(t.paidVisits, t.visits))} of visits`} />
-        <Stat label="Leads" value={num(t.leads)} delta={p ? delta(t.leads, p.leads) : null} deltaLabel={vs} sub={`${num(t.leadsTracked)} with a tracked visit`} />
-        <Stat label="Lead rate" value={pct(t.leadRate, 2)} delta={p ? delta(t.leadRate, p.leadRate) : null} deltaLabel={vs} sub="leads per visit" />
+        <Stat
+          hero
+          label="Site visits"
+          value={num(t.visits)}
+          delta={p ? delta(t.visits, p.visits) : null}
+          deltaLabel={vs}
+          sub={daily ? rangeLabel : `${num(r.window.days)} days`}
+          help="Visits to our website in the dates picked. One person can make many visits."
+        />
+        <Stat
+          label="Visits from paid ads"
+          value={num(t.paidVisits)}
+          sub={`${pct(ratio(t.paidVisits, t.visits))} of visits`}
+          help="Visits from ads we pay for: Meta (Facebook and Instagram), Google, Microsoft and other paid links. Below is their share of all visits."
+        />
+        <Stat
+          label="Leads"
+          value={num(t.leads)}
+          delta={p ? delta(t.leads, p.leads) : null}
+          deltaLabel={vs}
+          sub={`${num(t.leadsTracked)} with a tracked visit`}
+          help="New leads in the dates picked, from quote, dealer and contact forms. Spam is left out. “With a tracked visit”: we know which website visit sent the form."
+        />
+        <Stat
+          label="Lead rate"
+          value={pct(t.leadRate, 2)}
+          delta={p ? delta(t.leadRate, p.leadRate) : null}
+          deltaLabel={vs}
+          sub="leads per visit"
+          help="Leads divided by visits. For example, 2% means 2 leads for every 100 visits."
+        />
         {ads.status === 'ok' && (
           <>
             <Stat
@@ -119,26 +163,41 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
               value={spend0(ads.totals.spend)}
               sub={`${pct(ads.totals.ctr, 2)} CTR · ${spend2(ads.totals.cpc)} per click`}
               tone="dealers"
+              help="What we spent on Facebook and Instagram ads (Meta) in the dates picked. CTR (click rate) is clicks divided by the times an ad was shown."
             />
             <Stat
               label="Meta cost per lead"
               value={spend2(ads.totals.costPerLead)}
               sub={`${num(ads.totals.siteLeads)} site leads · Meta counts ${num(ads.totals.metaLeads)}`}
               tone="dealers"
+              help="Meta ad spend divided by the leads that came from Meta ad visits on our website. Meta also counts leads its own way, so its number can be different."
             />
           </>
         )}
-        <Stat label="Email subscribers" value={num(c.email_subscribed)} sub={`+${num(c.new_email_subscribers)} opted in · ${rangeLower}`} tone="info" />
+        <Stat
+          label="Email subscribers"
+          value={num(c.email_subscribed)}
+          sub={`+${num(c.new_email_subscribers)} opted in · ${rangeLower}`}
+          tone="info"
+          help="Shopify customers who agree to get our marketing emails, as of today. “Opted in” counts people who said yes in the dates picked."
+        />
         <Stat
           label="Google rating"
           value={reviews ? `${reviews.rating.toFixed(1)} ★` : '—'}
           sub={reviews ? `${num(reviews.count)} reviews` : 'Reviews feed unavailable'}
           tone="info"
+          help="Our average star rating on Google, from all our reviews. It doesn’t change with the dates picked."
         />
       </StatGrid>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-2">
-        <Panel title="Site visits" meta={`${per} · every tracked visit`} tone="sales" bodyClassName="pt-2">
+        <Panel
+          title="Site visits"
+          meta={`${per} · every tracked visit`}
+          tone="sales"
+          bodyClassName="pt-2"
+          help={`${daily ? `Visits per day, for the ${DAILY_TREND_DAYS} days up to the day picked.` : 'Visits per day, or per week when the dates cover more than 3 months.'} Point at a bar to see its leads too.`}
+        >
           <ColumnChart
             data={r.series.map((s) => ({ key: s.key, label: tick(s.key), value: s.visits, detail: `${num(s.leads)} lead${s.leads === 1 ? '' : 's'}` }))}
             valueLabel="Visits"
@@ -146,7 +205,13 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             color={SERIES.revenue}
           />
         </Panel>
-        <Panel title="Leads" meta={`${per} · quote, dealer and contact forms`} tone="dealers" bodyClassName="pt-2">
+        <Panel
+          title="Leads"
+          meta={`${per} · quote, dealer and contact forms`}
+          tone="dealers"
+          bodyClassName="pt-2"
+          help={`${daily ? `Leads per day, for the ${DAILY_TREND_DAYS} days up to the day picked.` : 'Leads per day, or per week when the dates cover more than 3 months.'} Spam is left out.`}
+        >
           <ColumnChart
             data={r.series.map((s) => ({ key: s.key, label: tick(s.key), value: s.leads, detail: `${num(s.visits)} visits` }))}
             valueLabel="Leads"
@@ -156,7 +221,20 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         </Panel>
       </div>
 
-      <Panel title="Channels" meta="where each visit came from · leads counted on the visit that sent the form" className="mt-2" tone="sales">
+      <Panel
+        title="Channels"
+        meta="where each visit came from · leads counted on the visit that sent the form"
+        className="mt-2"
+        tone="sales"
+        help={{
+          what: 'Where visits came from, like Google search, Facebook ads or email.',
+          points: [
+            '“Paid” marks ads we pay for.',
+            'A lead counts under the visit that sent the form. Leads we can’t trace to a visit are left out here.',
+            'Lead rate: leads divided by visits.',
+          ],
+        }}
+      >
         {r.channels.length ? (
           <Table>
             <THead>
@@ -203,6 +281,12 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
       <div className={adsOn ? 'mt-2 grid gap-2' : 'mt-2 grid gap-2 xl:grid-cols-2'}>
         <Panel
           title="Campaigns"
+          help={{
+            what: 'Visits from links tagged with a campaign name, mostly ads and emails. Up to 25 campaigns, most visits first.',
+            points: adsOn
+              ? ['Spend and the ad numbers come from Meta, for our Facebook and Instagram ads.', 'Meta campaigns that spent money but sent no tagged visits are listed too.']
+              : ['Facebook and Instagram ads are tagged with a number, not a name. Names and spend show when Meta is connected and working.'],
+          }}
           meta={
             ads.status === 'ok' ? (
               <>
@@ -227,16 +311,28 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                 {adsOn && (
                   <>
                     <Th align="right">Spend</Th>
-                    <Th align="right" className="hidden @2xl:table-cell">Impr.</Th>
+                    <Th align="right" className="hidden @2xl:table-cell" help="Impressions: how many times the ad was shown.">
+                      Impr.
+                    </Th>
                     <Th align="right" className="hidden @2xl:table-cell">Clicks</Th>
-                    <Th align="right" className="hidden @3xl:table-cell">CTR</Th>
-                    <Th align="right" className="hidden @3xl:table-cell">CPC</Th>
+                    <Th align="right" className="hidden @3xl:table-cell" help="Click rate: clicks divided by the times the ad was shown.">
+                      CTR
+                    </Th>
+                    <Th align="right" className="hidden @3xl:table-cell" help="Cost per click: spend divided by clicks.">
+                      CPC
+                    </Th>
                   </>
                 )}
                 <Th align="right" className={adsOn ? 'hidden @md:table-cell' : undefined}>Visits</Th>
                 <Th align="right">Leads</Th>
-                {adsOn && <Th align="right">Cost / lead</Th>}
-                <Th align="right" className={adsOn ? 'hidden @xl:table-cell' : 'hidden @sm:table-cell'}>Rate</Th>
+                {adsOn && (
+                  <Th align="right" help="Spend divided by the leads from this campaign’s visits on our website.">
+                    Cost / lead
+                  </Th>
+                )}
+                <Th align="right" className={adsOn ? 'hidden @xl:table-cell' : 'hidden @sm:table-cell'} help="Lead rate: leads divided by visits.">
+                  Rate
+                </Th>
               </THead>
               <TBody>
                 {ads.campaigns.map((cp) => {
@@ -294,7 +390,11 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           )}
         </Panel>
 
-        <Panel title="Landing pages" meta="first page of each visit">
+        <Panel
+          title="Landing pages"
+          meta="first page of each visit"
+          help="The first page people saw on each visit, with the leads those visits sent. The 20 most visited pages. Rate is leads divided by visits."
+        >
           {r.landing.length ? (
             <Table>
               <THead>
@@ -336,14 +436,18 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
       </div>
 
       <div className="mt-2 grid gap-2 lg:grid-cols-3">
-        <Panel title="Referring sites" meta="other sites and apps that sent visits">
+        <Panel
+          title="Referring sites"
+          meta="other sites and apps that sent visits"
+          help="Other websites and apps that sent people to us, including search engines and social media. The top 10."
+        >
           <BarList
             rows={r.referrers.map((h) => ({ key: h.host, label: h.host, value: h.visits, meta: `${num(h.leads)} leads` }))}
             format="int"
             limit={10}
           />
         </Panel>
-        <Panel title="Devices">
+        <Panel title="Devices" help="Visits from phones (mobile), tablets and computers (desktop), with the leads and the lead rate for each.">
           <BarList
             rows={r.devices.map((d) => ({
               key: d.device,
@@ -355,7 +459,18 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             color={SERIES.volume}
           />
         </Panel>
-        <Panel title="Lead types" meta={rangeLabel}>
+        <Panel
+          title="Lead types"
+          meta={rangeLabel}
+          help={{
+            what: 'Leads in the dates picked, by type. Click one to open Leads.',
+            points: [
+              'Purchase quotes: someone got a price for materials.',
+              'Dealer / partner: someone asking about becoming a dealer or partner.',
+              'Contact: other messages from our contact forms.',
+            ],
+          }}
+        >
           <BarList rows={r.leadTypes.map((l) => ({ key: l.key, label: l.label, value: l.leads, href: '/portal/admin/leads/' }))} format="int" color={SERIES.volume} />
         </Panel>
       </div>
@@ -365,6 +480,14 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         meta="by each person's first visit · their orders on or after the lead, matched by email, any channel"
         className="mt-2"
         tone="dealers"
+        help={{
+          what: 'Did people who sent a form go on to buy? Each person counts once, by email, under where they first found our website.',
+          points: [
+            'Bought: people with an order on or after their lead, matched by email. Any order counts, including ones staff made.',
+            'Sales: those orders’ totals after refunds, with tax and shipping. Orders after the dates picked count too. Test and cancelled orders are left out.',
+            'Close rate: Bought divided by People.',
+          ],
+        }}
       >
         {r.leadSales.length ? (
           <Table>
@@ -413,7 +536,17 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
       </Panel>
 
       <div className="mt-2 grid gap-2 lg:grid-cols-2">
-        <Panel title="Online orders by first source" meta={`${num(r.orders.tagged)} of ${num(r.orders.online)} online orders tracked`}>
+        <Panel
+          title="Online orders by first source"
+          meta={`${num(r.orders.tagged)} of ${num(r.orders.online)} online orders tracked`}
+          help={{
+            what: 'Orders in the dates picked that we can trace to a website visitor, by where that person first found our website.',
+            points: [
+              'Each bar is those orders’ totals after refunds, with tax and shipping. Test and cancelled orders are left out.',
+              'We can only trace orders that carry our visitor tag, added at checkout. The line at the top says how many did.',
+            ],
+          }}
+        >
           {r.orderSources.length ? (
             <BarList rows={r.orderSources.map((o) => ({ key: o.key, label: o.label, value: o.revenue, meta: `${num(o.orders)} orders` }))} />
           ) : (
@@ -425,7 +558,12 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
               <KV
                 rows={[
                   ['Online store orders', `${num(r.orders.online)} · ${money0(r.orders.online_revenue)}`],
-                  ['All orders, incl. draft orders', `${num(r.orders.total)} · ${money0(r.orders.revenue)}`],
+                  [
+                    <HelpLabel key="all" help="Every order in the dates picked, including draft orders (orders staff make by hand in Shopify).">
+                      All orders, incl. draft orders
+                    </HelpLabel>,
+                    `${num(r.orders.total)} · ${money0(r.orders.revenue)}`,
+                  ],
                 ]}
                 className="border-t border-adm-line"
               />
@@ -433,7 +571,14 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           )}
         </Panel>
 
-        <Panel title="Discount codes" meta={`orders placed with a code · ${rangeLower}`}>
+        <Panel
+          title="Discount codes"
+          meta={`orders placed with a code · ${rangeLower}`}
+          help={{
+            what: 'Discount codes used on orders in the dates picked. The 12 used most.',
+            points: ['Sales: those orders’ totals after refunds, with tax and shipping.', 'Discount: all money taken off those orders, not only by this code.'],
+          }}
+        >
           {r.codes.length ? (
             <Table>
               <THead>
@@ -464,7 +609,11 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
       </div>
 
       <div className="mt-2 grid gap-2 lg:grid-cols-2">
-        <Panel title="Email & SMS list" meta="Shopify customers">
+        <Panel
+          title="Email & SMS list"
+          meta="Shopify customers"
+          help="Our Shopify customers, and how many agree to get marketing emails or text messages (SMS). The first three rows are totals for today. The “New” rows are for the dates picked."
+        >
           <KV
             rows={[
               ['Customers', num(c.total)],
@@ -476,16 +625,31 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           />
         </Panel>
 
-        <Panel title="Reviews" actions={reviews?.writeUrl ? <ExternalButton href={reviews.writeUrl}>Google review link</ExternalButton> : undefined}>
+        <Panel
+          title="Reviews"
+          help="Our rating on Google, and the star ratings customers gave when they registered their warranty."
+          actions={
+            reviews?.writeUrl ? (
+              <>
+                <ExternalButton href={reviews.writeUrl}>Google review link</ExternalButton>
+                <InfoTip label="Google review link" help="Opens our Google page where people write a review. Share this link with happy customers." />
+              </>
+            ) : undefined
+          }
+        >
           <KV
             rows={[
               ['Google', reviews ? <><Stars value={reviews.rating} /> {reviews.rating.toFixed(1)} · {num(reviews.count)} reviews</> : 'Feed unavailable'],
               [
-                `Warranty ratings · ${rangeLower}`,
+                <HelpLabel key="wr" label="Warranty ratings" help="The average star rating from warranty registrations in the dates picked.">
+                  Warranty ratings · {rangeLower}
+                </HelpLabel>,
                 w.rated ? <><Stars value={w.avg_rating ?? 0} /> {Number(w.avg_rating ?? 0).toFixed(2)} · {num(w.rated)} rated</> : 'None yet',
               ],
               [
-                'Marketing-ready photo sets',
+                <HelpLabel key="mr" help="Warranty registrations marked OK to use for marketing or on our website. “In range” means in the dates picked.">
+                  Marketing-ready photo sets
+                </HelpLabel>,
                 canWarranties ? (
                   <Link href="/portal/admin/warranties/?review=marketing" className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
                     {num(w.marketing_ready)} in range · {num(r.marketingReadyAll)} total

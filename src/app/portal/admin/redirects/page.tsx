@@ -52,6 +52,15 @@ export default async function AdminRedirectsPage({ searchParams }: { searchParam
       <PageHeader
         title="Redirects"
         description="Redirects added here go live on crazyseal.com within a minute, no deploy needed. Turn one off to stop it without deleting it."
+        help={{
+          what: 'A redirect sends anyone who opens an old web address on to a new page. Use one when a page moves or goes away, so old links still work.',
+          points: [
+            'A redirect you add or change here works on crazyseal.com within a minute.',
+            'Turn one off to stop it without deleting it. You can turn it back on later.',
+            '301 (permanent) tells Google the page moved for good. 302 (temporary) means the old page may come back.',
+            'The redirects at the bottom are built into the website. Only a developer can change them.',
+          ],
+        }}
         actions={
           <Link href={hrefWith(BASE, params, { edit: 'new' })} scroll={false} className={BUTTON.gold}>
             <Plus className="h-3.5 w-3.5" /> Add redirect
@@ -59,9 +68,21 @@ export default async function AdminRedirectsPage({ searchParams }: { searchParam
         }
       >
         <StatGrid className="md:grid-cols-3 xl:grid-cols-3">
-          <Stat hero label="Live redirects" value={num(live)} sub={`of ${num(all.length)} managed here`} />
-          <Stat label="Turned off" value={num(all.length - live)} tone="info" />
-          <Stat label="In code" value={num(CODE_REDIRECTS.length)} sub="change with a deploy" tone="info" />
+          <Stat
+            hero
+            label="Live redirects"
+            value={num(live)}
+            sub={`of ${num(all.length)} managed here`}
+            help="Redirects on this page that are turned on and working now. The small line counts every redirect on this page, on or off."
+          />
+          <Stat label="Turned off" value={num(all.length - live)} tone="info" help="Redirects saved here but switched off. They do nothing until you turn them back on." />
+          <Stat
+            label="In code"
+            value={num(CODE_REDIRECTS.length)}
+            sub="change with a deploy"
+            tone="info"
+            help="Redirects built into the website itself. A developer must change them, and the change works after the next website update."
+          />
         </StatGrid>
         <Toolbar>
           <Segmented
@@ -80,6 +101,7 @@ export default async function AdminRedirectsPage({ searchParams }: { searchParam
           <Panel
             title={editing ? 'Edit redirect' : 'New redirect'}
             tone="dealers"
+            help="Type the old address, and where visitors should go instead. Saving makes it work on crazyseal.com within a minute."
             actions={
               <Link href={closeHref} scroll={false} aria-label="Close" className="grid h-6 w-6 place-items-center rounded-md text-adm-muted transition hover:bg-adm-ink/[0.06] hover:text-adm-ink">
                 <X className="h-3.5 w-3.5" />
@@ -100,7 +122,18 @@ export default async function AdminRedirectsPage({ searchParams }: { searchParam
           </Panel>
         )}
 
-        <Panel title="Managed redirects" meta={`${num(rows.length)} ${rows.length === 1 ? 'redirect' : 'redirects'}`} tone="sales">
+        <Panel
+          title="Managed redirects"
+          meta={`${num(rows.length)} ${rows.length === 1 ? 'redirect' : 'redirects'}`}
+          tone="sales"
+          help={{
+            what: 'The redirects you can change here. Each row shows the old address, an arrow, and the page it sends visitors to.',
+            points: [
+              'The switch turns a redirect on (Live) or off. The pencil edits it.',
+              'The bin deletes it for good. Old links to that address will stop working.',
+            ],
+          }}
+        >
           {rows.length ? (
             <ul className="divide-y divide-adm-line-soft">
               {rows.map((r) => (
@@ -139,6 +172,8 @@ export default async function AdminRedirectsPage({ searchParams }: { searchParam
             </>
           }
           meta={`${num(code.length)} · read-only`}
+          helpLabel="Code-defined redirects"
+          help="Redirects built into the website itself. You can only look at them here. They are checked before the ones above, and only a developer can change them."
         >
           <details className="group" open={!!q}>
             <summary className="cursor-pointer list-none px-3 py-1.5 text-[12px] text-adm-muted hover:text-adm-ink [&::-webkit-details-marker]:hidden">

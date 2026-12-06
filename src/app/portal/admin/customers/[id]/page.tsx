@@ -13,6 +13,8 @@ import {
   ExternalButton,
   FinancialBadge,
   FulfillmentBadge,
+  HelpLabel,
+  InfoTip,
   KV,
   PageHeader,
   Panel,
@@ -70,12 +72,35 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
           .filter(Boolean)
           .join(' · ')}
         actions={<ExternalButton href={shopifyAdminUrl('customers', c.shopify_id)}>Open in Shopify</ExternalButton>}
+        helpLabel="this customer"
+        help={{
+          what: 'One customer: what they bought, how to reach them, and what they did on our website.',
+          points: [
+            'Dealer: they have a Dealer, Pro or Professional tag (label) in Shopify. Commercial: a business tag, like Fleet.',
+            '“Has store account” means they made a login on our online store.',
+            'You can only look here. To change their details, click Open in Shopify (the system that runs our online store).',
+          ],
+        }}
       />
 
       <StatGrid className="xl:grid-cols-4">
-        <Stat label="Lifetime spend" value={money0(spent)} sub="all-time, per Shopify" />
-        <Stat label="Orders" value={num(c.number_of_orders)} sub={`${orders.length} in the order history here`} />
-        <Stat label="Average order" value={money0(c.number_of_orders ? spent / c.number_of_orders : 0)} />
+        <Stat
+          label="Lifetime spend"
+          value={money0(spent)}
+          sub="all-time, per Shopify"
+          help="Everything this customer has spent with us, all time, as Shopify counts it."
+        />
+        <Stat
+          label="Orders"
+          value={num(c.number_of_orders)}
+          sub={`${orders.length} in the order history here`}
+          help="How many orders they have placed, all time, as Shopify counts them. The small text says how many are in our own order history."
+        />
+        <Stat
+          label="Average order"
+          value={money0(c.number_of_orders ? spent / c.number_of_orders : 0)}
+          help="Lifetime spend divided by the number of orders."
+        />
         <Stat label="Last order" value={last ? dateShort(last) : '—'} sub={last ? ago(last) : 'no orders yet'} tone="info" />
       </StatGrid>
 
@@ -85,6 +110,13 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
             title="Orders"
             meta={orders.length ? `${money0(mirrored)} across ${orders.length} · ${dateShort(first)} – ${dateShort(orders[0]?.created)}` : undefined}
             tone="sales"
+            help={{
+              what: 'Their orders in our order history, newest first. Older orders are only in Shopify.',
+              points: [
+                'This also finds orders placed with the same email address.',
+                'Totals are after refunds, with tax and shipping. A cancelled order shows $0.',
+              ],
+            }}
           >
             {orders.length ? (
               <Table>
@@ -132,7 +164,11 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
             )}
           </Panel>
 
-          <Panel title="Products bought" meta="from orders in the history here">
+          <Panel
+            title="Products bought"
+            meta="from orders in the history here"
+            help="What they bought, product by product, from the orders above. Each bar is the price of those items, without shipping or tax."
+          >
             <BarList
               rows={products.map((p) => ({ key: p.title, label: p.title, value: p.sales, meta: `${num(p.units)} units` }))}
               color={SERIES.volume}
@@ -141,7 +177,11 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
           </Panel>
 
           {(leads.length > 0 || warranties.length > 0) && (
-            <Panel title="Site activity" meta="forms on crazyseal.com with this email">
+            <Panel
+              title="Site activity"
+              meta="forms on crazyseal.com with this email"
+              help="Forms sent on our website with this customer’s email: quote requests, dealer applications, and warranty sign-ups as the owner or the installer. Click one to open it."
+            >
               <ul className="divide-y divide-adm-line-soft text-[12.5px]">
                 {leads.map((l) => (
                   <li key={l.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
@@ -170,9 +210,24 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
               rows={[
                 ['Email', c.email ? <a key="e" href={`mailto:${c.email}`} className="hover:underline">{c.email}</a> : '—'],
                 ['Phone', c.phone ? <a key="p" href={`tel:${c.phone}`} className="hover:underline">{c.phone}</a> : '—'],
-                ['Email marketing', humanize(c.email_marketing_state)],
-                ['SMS marketing', humanize(c.sms_marketing_state)],
-                ['Tax exempt', c.tax_exempt ? 'Yes' : 'No'],
+                [
+                  <HelpLabel key="em" help="Did they agree to get our marketing emails? “Subscribed” means yes.">
+                    Email marketing
+                  </HelpLabel>,
+                  humanize(c.email_marketing_state),
+                ],
+                [
+                  <HelpLabel key="sms" help="Did they agree to get our marketing text messages? “Subscribed” means yes.">
+                    SMS marketing
+                  </HelpLabel>,
+                  humanize(c.sms_marketing_state),
+                ],
+                [
+                  <HelpLabel key="tx" help="“Yes” means Shopify does not charge them sales tax.">
+                    Tax exempt
+                  </HelpLabel>,
+                  c.tax_exempt ? 'Yes' : 'No',
+                ],
               ]}
             />
           </Panel>
@@ -193,7 +248,27 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
           <Panel
             title="Pro Hub"
             tone="dealers"
-            actions={proUser ? <ViewAsButton proUserId={proUser.id} name={proUser.email} /> : undefined}
+            help="The Pro Hub is the part of our website where dealers and contractors sign in. This shows their login there, if they have one."
+            actions={
+              proUser ? (
+                <>
+                  <ViewAsButton proUserId={proUser.id} name={proUser.email} />
+                  <InfoTip
+                    label="View as"
+                    className="-ml-1"
+                    help={{
+                      what: 'Opens the Pro Hub in a new tab, signed in as this person, so you see what they see.',
+                      points: [
+                        'Anything you do there is saved to their account, as if they did it.',
+                        'Just looking changes nothing.',
+                        'You can’t change their password there.',
+                        'We keep a record of every View as.',
+                      ],
+                    }}
+                  />
+                </>
+              ) : undefined
+            }
           >
             {proUser ? (
               <KV
@@ -201,14 +276,22 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                   ['Account', proUser.email],
                   ['Last sign-in', proUser.last_login_at ? `${dateShort(proUser.last_login_at)} · ${ago(proUser.last_login_at)}` : 'Never signed in'],
                   ['Joined', dateLong(proUser.created_at)],
-                  ['Password set', proUser.password_hash ? 'Yes' : 'No (email link only)'],
+                  [
+                    <HelpLabel key="pw" help="“No” means they sign in with a link we email them, not with a password.">
+                      Password set
+                    </HelpLabel>,
+                    proUser.password_hash ? 'Yes' : 'No (email link only)',
+                  ],
                 ]}
               />
             ) : (
               <Empty>No Pro Hub account.</Empty>
             )}
           </Panel>
-          <Panel title="Tags & notes">
+          <Panel
+            title="Tags & notes"
+            help="Labels and notes our staff added to this customer in Shopify. “Synced” is when we last copied this record from Shopify."
+          >
             <div className="flex flex-wrap gap-1 px-3 py-2">{c.tags.length ? c.tags.map((t) => <Tag key={t}>{t}</Tag>) : <span className="text-[12.5px] text-adm-faint">No tags</span>}</div>
             {c.note && <p className="border-t border-adm-line px-3 py-2 text-[12.5px] text-adm-text">{c.note}</p>}
             <p className="border-t border-adm-line px-3 py-1.5 text-[11px] text-adm-faint">Synced {ago(c.synced_at)}</p>

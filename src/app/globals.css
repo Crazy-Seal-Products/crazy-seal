@@ -545,10 +545,11 @@ h1, h2, h3 {
 }
 
 /* ─── Crazy Seal Admin (/portal/admin) ──────────────────────────────────────
-   "Brand Blue" glass theme, dark by default with a light "Clean White"
-   theme (data-theme="light"). Every admin colour goes through these
-   variables (bg-adm-*, text-adm-*, border-adm-*); the sidebar re-declares
-   the dark set so it keeps its blue glass look in both themes. */
+   "Brand Blue" glass theme: the light "Clean White" theme by default
+   (data-theme="light"), dark when picked. Every admin colour goes through
+   these variables (bg-adm-*, text-adm-*, border-adm-*); the sidebar
+   re-declares the dark set so it keeps its blue glass look in both themes,
+   and the activity rail (.adm-activity) its own dark green set. */
 @theme inline {
   --color-adm-bg: var(--adm-bg);
   --color-adm-ink: var(--adm-ink);
@@ -639,6 +640,35 @@ h1, h2, h3 {
 .cs-admin .adm-sidebar {
   color: #f2f6fb;
   color-scheme: dark;
+}
+
+/* The activity rail is on dark green glass in both themes, with its own text colours: mint
+   links, a lime "live" green, and the same gold for what's waiting. */
+.cs-admin .adm-activity {
+  --adm-ink: #f1f8f2;
+  --adm-text: #dcebdf;
+  --adm-soft: #bcd6c2;
+  --adm-muted: #95b79e;
+  --adm-faint: #82a38b;
+  --adm-line: rgb(150 214 165 / 0.2);
+  --adm-line-soft: rgb(150 214 165 / 0.1);
+  --adm-head: rgb(255 255 255 / 0.03);
+  --adm-input: rgb(4 20 12 / 0.6);
+  --adm-blue: #3f9a6a;
+  --adm-blue-bright: #9fe6b4;
+  --adm-gold: #f5c542;
+  --adm-gold-bright: #ffd95a;
+  --adm-gold-ink: #1c1505;
+  --adm-gold-text: #ffd95a;
+  --adm-green: #a3e37f;
+  --adm-red: #f7aaa3;
+  --adm-warn: #fde68a;
+  color: var(--adm-ink);
+  color-scheme: dark;
+  background:
+    radial-gradient(130% 28% at 88% 0%, rgb(126 214 140 / 0.24), transparent 72%),
+    linear-gradient(180deg, #1b5236 0%, #143f2a 45%, #0d2c1d 100%);
+  border-color: rgb(140 210 160 / 0.24);
 }
 
 /* Soft aurora light behind everything. */

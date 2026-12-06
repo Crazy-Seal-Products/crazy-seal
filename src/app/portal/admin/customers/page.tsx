@@ -13,6 +13,7 @@ import {
   Badge,
   CellLink,
   Empty,
+  InfoTip,
   PageHeader,
   Pagination,
   Panel,
@@ -44,14 +45,57 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
 
   return (
     <>
-      <PageHeader title="Customers" description="Every Shopify customer, with lifetime spend and order counts straight from Shopify.">
+      <PageHeader
+        title="Customers"
+        description="Every Shopify customer, with lifetime spend and order counts straight from Shopify."
+        help={{
+          what: 'Everyone on our customer list in Shopify (the system that runs our online store). Click a name to see their orders and details.',
+          points: [
+            'The list has people who bought from us, made a store account, or signed up for our emails.',
+            'Orders and spending come from Shopify and count all time, even before our own order history starts.',
+            'Use the tabs to see one group, and the sort buttons to change the order of the list.',
+          ],
+        }}
+      >
         <StatGrid>
-          <Stat label="Customers" value={num(insights.total)} sub={`${num(insights.subscribed)} email subscribers`} tone="info" />
-          <Stat label="Have purchased" value={num(insights.buyers)} sub={pct(insights.buyers / Math.max(1, insights.total)) + ' of all customers'} />
-          <Stat label="Repeat buyers" value={num(insights.repeat)} sub={`${pct(insights.repeatRate)} repeat rate`} />
-          <Stat label="Lifetime sales" value={money0(insights.lifetime)} sub="all-time, from Shopify" />
-          <Stat label="Avg. lifetime value" value={money0(insights.avgLtv)} sub="per purchasing customer" />
-          <Stat label="Dealers" value={num(insights.dealers)} sub="tagged in Shopify" tone="dealers" />
+          <Stat
+            label="Customers"
+            value={num(insights.total)}
+            sub={`${num(insights.subscribed)} email subscribers`}
+            tone="info"
+            help="Everyone on our customer list, including people who never bought. The small number counts those who agreed to get our marketing emails."
+          />
+          <Stat
+            label="Have purchased"
+            value={num(insights.buyers)}
+            sub={pct(insights.buyers / Math.max(1, insights.total)) + ' of all customers'}
+            help="Customers with at least one order, at any time."
+          />
+          <Stat
+            label="Repeat buyers"
+            value={num(insights.repeat)}
+            sub={`${pct(insights.repeatRate)} repeat rate`}
+            help="Customers with two or more orders. The repeat rate is how many of our buyers came back, as a %."
+          />
+          <Stat
+            label="Lifetime sales"
+            value={money0(insights.lifetime)}
+            sub="all-time, from Shopify"
+            help="Everything our customers have ever spent with us, added up from Shopify. It includes orders older than our own order history."
+          />
+          <Stat
+            label="Avg. lifetime value"
+            value={money0(insights.avgLtv)}
+            sub="per purchasing customer"
+            help="Lifetime sales divided by the number of customers who bought. It is what one buying customer has spent, on average."
+          />
+          <Stat
+            label="Dealers"
+            value={num(insights.dealers)}
+            sub="tagged in Shopify"
+            tone="dealers"
+            help="Customers with a Dealer, Pro or Professional tag (label) in Shopify."
+          />
         </StatGrid>
         <Toolbar>
           <Segmented
@@ -61,23 +105,59 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
             base={BASE}
             params={params}
           />
+          <InfoTip
+            label="the customer tabs"
+            className="-ml-1.5"
+            help={{
+              what: 'Each tab shows one group of customers. The number is how many are in it.',
+              points: [
+                'Purchased: at least one order. Repeat: two or more orders.',
+                'Dealers and Commercial: picked by the tags (labels) on the customer in Shopify.',
+                'Email subscribers: agreed to get our marketing emails.',
+                'New (30 days): became a customer in the last 30 days.',
+              ],
+            }}
+          />
           <Segmented options={CUSTOMER_SORTS} value={sort} param="sort" base={BASE} params={params} />
           <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, company, tag…" />
         </Toolbar>
       </PageHeader>
 
-      <Panel title={`${num(data.total)} customers`} meta={`${money0(data.spent)} lifetime spend`}>
+      <Panel
+        title={`${num(data.total)} customers`}
+        meta={`${money0(data.spent)} lifetime spend`}
+        helpLabel="the customer list"
+        help="The customers that match your tab and search. The amount next to the title adds up what they have spent, all time."
+      >
         {data.rows.length ? (
           <Table>
             <THead>
               <Th>Customer</Th>
               <Th className="hidden @2xl:table-cell">Location</Th>
               <Th align="right">Orders</Th>
-              <Th align="right">Spent</Th>
+              <Th align="right" help="Everything this customer has spent with us, all time, as Shopify counts it.">
+                Spent
+              </Th>
               <Th className="hidden @xl:table-cell">Last order</Th>
-              <Th className="hidden @3xl:table-cell">Type</Th>
-              <Th className="hidden @4xl:table-cell">Email</Th>
-              <Th className="hidden @4xl:table-cell">Since</Th>
+              <Th
+                className="hidden @3xl:table-cell"
+                help={{
+                  what: 'What kind of customer this is, from their tags (labels) in Shopify.',
+                  points: [
+                    'Dealer: tagged Dealer, Pro or Professional.',
+                    'Commercial: a business tag, like Commercial, Fleet or Facility.',
+                    'Retail: everyone else.',
+                  ],
+                }}
+              >
+                Type
+              </Th>
+              <Th className="hidden @4xl:table-cell" help="“Subscribed” means they agreed to get our marketing emails.">
+                Email
+              </Th>
+              <Th className="hidden @4xl:table-cell" help="When they first became a customer in Shopify.">
+                Since
+              </Th>
             </THead>
             <TBody>
               {data.rows.map((c) => (

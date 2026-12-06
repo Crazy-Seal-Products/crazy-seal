@@ -15,7 +15,7 @@ import {
   type RepReport,
   type RepStanding,
 } from '@/lib/portal/admin/reps'
-import { compareLabel, periodLabel, parseDay } from '@/lib/portal/admin/sales'
+import { compareLabel, parsePick, periodLabel } from '@/lib/portal/admin/sales'
 import { getRepContractors, type RepContractorRow } from '@/lib/portal/admin/dealers'
 import { ago, bucketLabel, dateLong, dateShort, dayKey, legacyId, money, money0, num, pct, shopifyAdminUrl, timeOfDay } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
@@ -26,6 +26,7 @@ import {
   Empty,
   FinancialBadge,
   FulfillmentBadge,
+  HelpLabel,
   KV,
   PageHeader,
   Pagination,
@@ -69,6 +70,16 @@ function Out({ href, external, children, className }: { href: string; external: 
   )
 }
 
+/** "vs prior 30 days" → "the 30 days before", for help notes. */
+function before(vs: string) {
+  if (vs === 'vs the day before') return 'the day before'
+  if (vs === 'vs same days last month') return 'the same days last month'
+  return vs.replace(/^vs prior (\d+) days$/, 'the $1 days before')
+}
+
+/** The bars in a sales chart, for its help note. */
+const BAR_WORD = { hour: 'hour', day: 'day', week: 'week (weeks start on Monday)', month: 'month' } as const
+
 /**
  * The contractors a rep owns (contractors.rep_id): how far along their portal
  * is, open quotes, last order, and New quote and Open portal (View as) for
@@ -94,17 +105,42 @@ function RepContractors({
       meta={rows.length ? `${num(rows.length)} assigned${noOwner ? ` · ${num(noOwner)} without an owner on the portal` : ''}` : 'none assigned yet'}
       tone="dealers"
       className="mt-2"
+      help="The contractors this rep looks after, the most recent buyers first. A contractor’s rep is set on the contractor’s own page."
     >
       {rows.length ? (
         <Table>
           <THead>
             <Th>Contractor</Th>
-            <Th>Portal</Th>
-            <Th align="right" className="hidden @md:table-cell">
+            <Th
+              help={{
+                what: 'Whether they use their contractor portal (their own area of our website).',
+                points: [
+                  'Owner linked: the owner has a login.',
+                  'No owner yet: people on their team have logins, but nobody is the owner.',
+                  'Invited: they were invited, but nobody has set a password yet.',
+                  'No account: nobody is on the portal yet.',
+                ],
+              }}
+            >
+              Portal
+            </Th>
+            <Th align="right" className="hidden @md:table-cell" help="Quotes (price offers) for this contractor that are still waiting: not yet ordered, lost or cancelled.">
               Open quotes
             </Th>
             <Th className="hidden @xl:table-cell">Last order</Th>
-            {(canViewAs || canQuote) && <Th align="right">Help</Th>}
+            {(canViewAs || canQuote) && (
+              <Th
+                align="right"
+                help={[
+                  canQuote ? 'New quote starts a new price quote for this contractor.' : '',
+                  canViewAs ? 'Open portal opens their contractor portal in a new tab. What you do there is done as them.' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                Help
+              </Th>
+            )}
           </THead>
           <TBody>
             {rows.map((c) => (
@@ -191,16 +227,26 @@ function Standings({
         <Th>Rep</Th>
         <Th align="right">Sales</Th>
         <Th align="right" className="hidden @md:table-cell">
-          <span title={vs}>Change</span>
+          <HelpLabel label="Change" help={`Their sales compared with ${before(vs)}. “new” means they sold nothing then.`}>
+            <span title={vs}>Change</span>
+          </HelpLabel>
         </Th>
         <Th align="right" className="hidden @lg:table-cell">Orders</Th>
         <Th align="right" className="hidden @3xl:table-cell">Avg order</Th>
-        <Th align="right" className="hidden @2xl:table-cell">Accounts</Th>
-        <Th align="right" className="hidden @4xl:table-cell">This month</Th>
-        <Th align="right" className="hidden @4xl:table-cell">
-          <span title="The month’s sales so far, at the same daily pace to the end of the month">Est. month-end</span>
+        <Th align="right" className="hidden @2xl:table-cell" help="How many different customers bought from the rep in the dates picked. “new” ones were first added to Shopify in those dates.">
+          Accounts
         </Th>
-        <Th className="hidden @5xl:table-cell">Goal</Th>
+        <Th align="right" className="hidden @4xl:table-cell" help="Their sales from the 1st of this month to today, whatever dates are picked.">
+          This month
+        </Th>
+        <Th align="right" className="hidden @4xl:table-cell">
+          <HelpLabel label="Est. month-end" help="An estimate: this month’s sales so far, kept at the same daily pace to the end of the month. It shows after the 3rd of the month.">
+            <span title="The month’s sales so far, at the same daily pace to the end of the month">Est. month-end</span>
+          </HelpLabel>
+        </Th>
+        <Th className="hidden @5xl:table-cell" help="How much of their monthly goal they have reached this month. The bar turns gold at 100%.">
+          Goal
+        </Th>
       </THead>
       <TBody>
         {rows.map((r) => {
@@ -276,24 +322,41 @@ function MonthPanel({ month, goal, sales, projected, title }: { month: RepReport
   const left = month.daysInMonth - Math.floor(month.elapsed)
   const need = goal && goal > sales && left > 0 ? (goal - sales) / left : null
   return (
-    <Panel title={title} meta={`${dateShort(`${month.from}T12:00:00Z`)} – day ${Math.min(month.daysInMonth, Math.ceil(month.elapsed))} of ${month.daysInMonth}`} tone="dealers">
+    <Panel
+      title={title}
+      meta={`${dateShort(`${month.from}T12:00:00Z`)} – day ${Math.min(month.daysInMonth, Math.ceil(month.elapsed))} of ${month.daysInMonth}`}
+      tone="dealers"
+      help="This rep’s sales from the 1st of this month to today, and their monthly goal. These numbers ignore the dates picked at the top."
+    >
       <KV
         rows={[
           ['Sales so far', <span key="s" className="font-semibold text-adm-ink">{money0(sales)}</span>],
           [
-            <span key="l" title="The month’s sales so far, at the same daily pace to the end of the month">
-              Estimated month-end
-            </span>,
+            <HelpLabel key="l" label="Estimated month-end" help="An estimate: this month’s sales so far, kept at the same daily pace to the end of the month. It shows after the 3rd.">
+              <span title="The month’s sales so far, at the same daily pace to the end of the month">Estimated month-end</span>
+            </HelpLabel>,
             month.paceShown && projected != null ? money0(projected) : 'After the 3rd',
           ],
-          ['Monthly goal', goal ? <GoalBar key="g" value={sales} goal={goal} /> : <span key="n" className="text-adm-faint">None set</span>],
+          [
+            <HelpLabel key="m" help="A sales target for each month. The bar shows how much of it is reached. Staff with access to Users & roles set goals at the bottom of this page.">
+              Monthly goal
+            </HelpLabel>,
+            goal ? <GoalBar key="g" value={sales} goal={goal} /> : <span key="n" className="text-adm-faint">None set</span>,
+          ],
           ...(goal
             ? ([
                 [
-                  'On pace?',
+                  <HelpLabel key="p" help="Whether they will reach the goal by the end of the month if they keep selling at the same daily pace.">
+                    On pace?
+                  </HelpLabel>,
                   !month.paceShown || projected == null ? '—' : projected >= goal ? <Badge key="y" tone="good">On pace for the goal</Badge> : <Badge key="n" tone="warn">{money0(goal - projected)} short at this pace</Badge>,
                 ],
-                ['Needed per day', need ? `${money0(need)} for ${left} more day${left === 1 ? '' : 's'}` : sales >= goal ? 'Goal reached' : '—'],
+                [
+                  <HelpLabel key="d" help="How much they need to sell each day, counting today, to reach the goal by the end of the month.">
+                    Needed per day
+                  </HelpLabel>,
+                  need ? `${money0(need)} for ${left} more day${left === 1 ? '' : 's'}` : sales >= goal ? 'Goal reached' : '—',
+                ],
               ] as [React.ReactNode, React.ReactNode][])
             : []),
         ]}
@@ -314,7 +377,10 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   const canManage = sections.includes('users')
 
   const range = pick(sp.range, REP_RANGES, 'mtd')
-  const day = range === 'day' ? parseDay(sp.day) : undefined
+  const when = parsePick(sp)
+  const day = range === 'day' ? when.day : undefined
+  const from = range === 'custom' ? when.from : undefined
+  const to = range === 'custom' ? when.to : undefined
   const type = pick(sp.type, ORDER_TYPES, 'all')
   const repParam = one(sp.rep)
   const asked = repParam && repParam !== 'all' ? roster.reps.find((r) => r.name.toLowerCase() === repParam.toLowerCase())?.name ?? null : null
@@ -323,7 +389,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   // The selected rep's contractors (contractors.rep_id): a rep's own, or the one an admin picked.
   const selectedRep = selected ? roster.reps.find((x) => x.name === selected) ?? null : null
   const [r, logins, repContractors] = await Promise.all([
-    getRepReport({ range, day, type, rep: selected, page: pageNum(sp.page) }),
+    getRepReport({ range, pick: { day, from, to }, type, rep: selected, page: pageNum(sp.page) }),
     canManage && roster.stored ? staffLogins() : Promise.resolve([]),
     selectedRep?.id ? getRepContractors(selectedRep.id) : Promise.resolve(null),
   ])
@@ -334,6 +400,8 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
     rep: locked ? undefined : selected ?? (me || repParam === 'all' ? 'all' : undefined),
     range: range === 'mtd' ? undefined : range,
     day,
+    from,
+    to,
     type: type === 'all' ? undefined : type,
   }
   const hrefFor = locked ? null : (name: string) => hrefWith(BASE, params, { rep: name, page: undefined })
@@ -344,7 +412,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   }
   const span = daily
     ? `${/^(Today|Yesterday)$/.test(label) ? `${label} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
-    : `${label} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`
+    : `${range === 'custom' ? 'Custom' : label} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`
   const typeLabel = ORDER_TYPES.find((t) => t.key === type)!.label
 
   return (
@@ -358,6 +426,18 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
             <span className="text-adm-faint"> · orders tagged with each rep’s name in Shopify</span>
           </>
         }
+        help={{
+          what: locked
+            ? 'Your own sales in the dates picked at the top, and how you rank against the other reps. Your sales are the orders in Shopify (our online store system) tagged with your name.'
+            : 'How much each sales rep has sold in the dates picked at the top. A rep’s sales are the orders in Shopify (our online store system) tagged with the rep’s name.',
+          points: [
+            ...(locked ? [] : ['Pick a rep’s name for their own numbers, customers and orders. “All reps” shows the whole team.']),
+            'Pick the dates with the buttons at the top. “Custom” lets you pick any From and To dates, then press Apply.',
+            'Sales are order totals after refunds, with tax and shipping. Cancelled and test orders are not counted.',
+            'Dealer, Commercial, Residential and Warranty show only orders with that tag. The small number is how many orders.',
+            'A % arrow compares with an earlier time of the same length. The words next to it say which.',
+          ],
+        }}
       >
         <Toolbar>
           {!locked && (
@@ -373,10 +453,11 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
             options={REP_RANGES}
             value={range}
             day={r.window.from}
+            custom={r.window}
             today={dayKey(new Date())}
             min={r.firstDay}
             base={BASE}
-            params={{ ...params, day: undefined }}
+            params={{ ...params, day: undefined, from: undefined, to: undefined }}
           />
           <Segmented options={ORDER_TYPES.map((t) => ({ ...t, count: r.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
         </Toolbar>
@@ -415,7 +496,12 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
       )}
 
       {canManage && (
-        <Panel title="Reps" meta="who counts as a rep, their admin login and monthly goal" className="mt-2">
+        <Panel
+          title="Reps"
+          meta="who counts as a rep, their admin login and monthly goal"
+          className="mt-2"
+          help="The list of sales reps. Change a row and click Save. Use the empty last row to add a new rep."
+        >
           {roster.stored ? (
             <>
               <RepEditor
@@ -446,25 +532,48 @@ function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string;
   return (
     <>
       <StatGrid>
-        <Stat hero label="Rep sales" value={money0(t.sales)} delta={t.prevSales != null ? delta(t.sales, t.prevSales) : null} deltaLabel={vs} sub={`${num(t.orders)} orders`} />
-        <Stat label="Orders" value={num(t.orders)} sub={label} />
-        <Stat label="Average order" value={t.orders ? money0(t.aov) : '—'} />
+        <Stat
+          hero
+          label="Rep sales"
+          value={money0(t.sales)}
+          delta={t.prevSales != null ? delta(t.sales, t.prevSales) : null}
+          deltaLabel={vs}
+          sub={`${num(t.orders)} orders`}
+          help="All orders tagged with any rep’s name in the dates picked, added up. An order tagged with two reps counts once here."
+        />
+        <Stat label="Orders" value={num(t.orders)} sub={label} help="How many orders tagged with a rep’s name were placed in the dates picked." />
+        <Stat label="Average order" value={t.orders ? money0(t.aov) : '—'} help="Rep sales divided by the number of orders." />
         <Stat
           label="This month"
           value={money0(t.month.sales)}
           sub={r.month.paceShown && t.month.projected != null ? `est. ${money0(t.month.projected)} by month-end` : 'estimate after the 3rd'}
           tone="dealers"
+          help="Sales by all reps from the 1st of this month to today, whatever dates are picked. Underneath: the month-end total if sales keep the same daily pace."
         />
         <Stat
           label="Leader"
           value={leader && leader.sales > 0 ? leader.name : '—'}
           sub={leader && leader.sales > 0 ? `${money0(leader.sales)} · ${pct(leader.share)} of rep sales` : 'no rep sales yet'}
           tone="dealers"
+          help="The rep with the most sales in the dates picked. Underneath: their sales and their share of all rep sales."
         />
-        <Stat label="Draft orders with no rep" value={num(t.untagged.orders)} sub={t.untagged.orders ? `${money0(t.untagged.sales)} no one gets credit for` : 'every one is tagged'} tone="info" upIsGood={false} />
+        <Stat
+          label="Draft orders with no rep"
+          value={num(t.untagged.orders)}
+          sub={t.untagged.orders ? `${money0(t.untagged.sales)} no one gets credit for` : 'every one is tagged'}
+          tone="info"
+          upIsGood={false}
+          help="Orders our staff made by hand in Shopify (draft orders) in the dates picked, with no rep’s name as a tag. No rep gets credit until their name is added as a tag."
+        />
       </StatGrid>
 
-      <Panel title="Standings" meta={`${label} · ranked by sales`} tone="dealers" className="mt-2">
+      <Panel
+        title="Standings"
+        meta={`${label} · ranked by sales`}
+        tone="dealers"
+        className="mt-2"
+        help={`Every rep, ranked by sales in the dates picked. A trophy marks first place.${locked ? '' : ' Click a name to see that rep’s numbers.'}`}
+      >
         <Standings rows={r.standings} selected={null} hrefFor={hrefFor} showPace={r.month.paceShown} vs={vs} />
         <p className="border-t border-adm-line-soft px-3 py-2 text-[12px] leading-snug text-adm-muted">
           Sales are order totals after refunds, including tax and shipping, for orders tagged with the rep’s name. Estimated month-end carries this
@@ -474,10 +583,21 @@ function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string;
       </Panel>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-3">
-        <Panel title="Rep sales" meta={`${{ hour: 'By hour', day: 'Daily', week: 'Weekly', month: 'Monthly' }[r.bucket]} · all reps`} tone="sales" className="xl:col-span-2" bodyClassName="pt-2">
+        <Panel
+          title="Rep sales"
+          meta={`${{ hour: 'By hour', day: 'Daily', week: 'Weekly', month: 'Monthly' }[r.bucket]} · all reps`}
+          tone="sales"
+          className="xl:col-span-2"
+          bodyClassName="pt-2"
+          help={`Sales by all reps in the dates picked, one bar for each ${BAR_WORD[r.bucket]}. Point at a bar to see its total and number of orders.`}
+        >
           <ColumnChart data={series} valueLabel="Sales" color={SERIES.revenue} height={230} />
         </Panel>
-        <Panel title="Top products" meta={`${label} · rep orders`}>
+        <Panel
+          title="Top products"
+          meta={`${label} · rep orders`}
+          help="The products that brought in the most money on rep orders in the dates picked. Tax, shipping and discounts on the whole order are not included."
+        >
           <BarList rows={t.products.map((p) => ({ key: p.key, label: p.label, value: p.sales, meta: `${num(p.units ?? 0)} units` }))} color={SERIES.volume} />
         </Panel>
       </div>
@@ -522,16 +642,61 @@ function RepView({
   return (
     <>
       <StatGrid>
-        <Stat hero label="Sales" value={money0(t.sales)} delta={p ? delta(t.sales, p.sales) : null} deltaLabel={vs} sub={`${num(t.orders)} orders`} />
-        <Stat label="Orders" value={num(t.orders)} delta={p ? delta(t.orders, p.orders) : null} deltaLabel={vs} sub={label} />
-        <Stat label="Average order" value={t.orders ? money0(t.aov) : '—'} delta={p && p.orders ? delta(t.aov, p.aov) : null} deltaLabel={vs} />
-        <Stat label="Accounts" value={num(t.accounts)} sub={t.newAccounts ? `${num(t.newAccounts)} new to Shopify` : 'customers with an order'} />
-        <Stat label="Awaiting payment" value={money0(t.unpaid)} sub={`${num(t.unpaidOrders)} order${t.unpaidOrders === 1 ? '' : 's'} · ${num(t.toShip)} to ship`} tone="info" />
-        <Stat label="Standing" value={s ? `#${s.rank} of ${r.standings.length}` : '—'} sub={standingSub} tone="dealers" />
+        <Stat
+          hero
+          label="Sales"
+          value={money0(t.sales)}
+          delta={p ? delta(t.sales, p.sales) : null}
+          deltaLabel={vs}
+          sub={`${num(t.orders)} orders`}
+          help="All orders tagged with this rep’s name in the dates picked, added up. After refunds, with tax and shipping."
+        />
+        <Stat
+          label="Orders"
+          value={num(t.orders)}
+          delta={p ? delta(t.orders, p.orders) : null}
+          deltaLabel={vs}
+          sub={label}
+          help="How many orders tagged with this rep’s name were placed in the dates picked."
+        />
+        <Stat
+          label="Average order"
+          value={t.orders ? money0(t.aov) : '—'}
+          delta={p && p.orders ? delta(t.aov, p.aov) : null}
+          deltaLabel={vs}
+          help="This rep’s sales divided by their number of orders."
+        />
+        <Stat
+          label="Accounts"
+          value={num(t.accounts)}
+          sub={t.newAccounts ? `${num(t.newAccounts)} new to Shopify` : 'customers with an order'}
+          help="How many different customers bought from this rep in the dates picked. “New to Shopify” ones were first added to Shopify in those dates."
+        />
+        <Stat
+          label="Awaiting payment"
+          value={money0(t.unpaid)}
+          sub={`${num(t.unpaidOrders)} order${t.unpaidOrders === 1 ? '' : 's'} · ${num(t.toShip)} to ship`}
+          tone="info"
+          help="The full total of this rep’s orders in the dates picked that are not fully paid yet. Underneath: how many orders that is, and how many of their orders have not fully shipped."
+        />
+        <Stat
+          label="Standing"
+          value={s ? `#${s.rank} of ${r.standings.length}` : '—'}
+          sub={standingSub}
+          tone="dealers"
+          help="This rep’s place when reps are ranked by sales in the dates picked. Underneath: how far behind the rep one place up, or how far ahead if they are first."
+        />
       </StatGrid>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-3">
-        <Panel title={`${rep.name}’s sales`} meta={`${{ hour: 'By hour', day: 'Daily', week: 'Weekly', month: 'Monthly' }[r.bucket]} · ${label}`} tone="sales" className="xl:col-span-2" bodyClassName="pt-2">
+        <Panel
+          title={`${rep.name}’s sales`}
+          meta={`${{ hour: 'By hour', day: 'Daily', week: 'Weekly', month: 'Monthly' }[r.bucket]} · ${label}`}
+          tone="sales"
+          className="xl:col-span-2"
+          bodyClassName="pt-2"
+          help={`This rep’s sales in the dates picked, one bar for each ${BAR_WORD[r.bucket]}. Point at a bar to see its total and number of orders.`}
+        >
           <ColumnChart data={series} valueLabel="Sales" color={SERIES.revenue} height={230} />
         </Panel>
         <MonthPanel title="This month" month={r.month} goal={s?.month.goal ?? null} sales={s?.month.sales ?? 0} projected={s?.month.projected ?? null} />
@@ -539,12 +704,31 @@ function RepView({
 
       {contractors}
 
-      <Panel title="Standings" meta={`${label} · ranked by sales`} tone="dealers" className="mt-2">
+      <Panel
+        title="Standings"
+        meta={`${label} · ranked by sales`}
+        tone="dealers"
+        className="mt-2"
+        help={`Every rep, ranked by sales in the dates picked. A trophy marks first place. ${
+          hrefFor ? 'This rep’s row is highlighted. Click another name to see their numbers.' : 'Your row is highlighted.'
+        }`}
+      >
         <Standings rows={r.standings} selected={rep.name} hrefFor={hrefFor} showPace={r.month.paceShown} vs={vs} />
       </Panel>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-3">
-        <Panel title="Accounts" meta={`${label} · ${num(rep.accounts.length)} with orders`} className="xl:col-span-2">
+        <Panel
+          title="Accounts"
+          meta={`${label} · ${num(rep.accounts.length)} with orders`}
+          className="xl:col-span-2"
+          help={{
+            what: 'The customers this rep sold to in the dates picked, biggest first. The 25 biggest show.',
+            points: [
+              'Dealer (gold): the customer is tagged Dealer, Pro or Professional in Shopify, or the order is tagged Dealer.',
+              'New (blue): the customer was first added to Shopify in these dates.',
+            ],
+          }}
+        >
           {rep.accounts.length ? (
             <Table>
               <THead>
@@ -605,10 +789,14 @@ function RepView({
           {rep.accounts.length > 25 && <p className="border-t border-adm-line-soft px-3 py-2 text-[12px] text-adm-muted">The 25 biggest of {num(rep.accounts.length)} accounts.</p>}
         </Panel>
         <div className="grid content-start gap-2">
-          <Panel title="Top products" meta={label}>
+          <Panel
+            title="Top products"
+            meta={label}
+            help="The products that brought in the most money on this rep’s orders in the dates picked. Tax, shipping and discounts on the whole order are not included."
+          >
             <BarList rows={rep.products.map((x) => ({ key: x.key, label: x.label, value: x.sales, meta: `${num(x.units ?? 0)} units` }))} color={SERIES.volume} limit={6} />
           </Panel>
-          <Panel title="Ship-to states" meta={label}>
+          <Panel title="Ship-to states" meta={label} help="This rep’s sales in the dates picked, by the state each order is shipped to.">
             <BarList rows={rep.states.map((x) => ({ key: x.key, label: x.label, value: x.sales, meta: `${x.orders} orders` }))} limit={6} />
           </Panel>
         </div>
@@ -619,6 +807,14 @@ function RepView({
         meta={`accounts ${rep.name} sold to with no order from anyone in ${FOLLOW_UP_DAYS}+ days${rep.followUpCount > rep.followUps.length ? ` · top ${rep.followUps.length} of ${num(rep.followUpCount)}` : ''}`}
         tone="dealers"
         className="mt-2"
+        help={{
+          what: `Customers ${rep.name} has sold to who have not ordered from anyone in ${FOLLOW_UP_DAYS} days or more. A good list of people to call.`,
+          points: [
+            `Sold through ${rep.name}: everything they bought through this rep in our order history. The small number is how many orders.`,
+            'Last order: their latest order with anyone, not just this rep.',
+            'The biggest buyers come first. This list ignores the dates and order type picked at the top.',
+          ],
+        }}
       >
         {rep.followUps.length ? (
           <Table>
@@ -674,7 +870,19 @@ function RepView({
         )}
       </Panel>
 
-      <Panel title="Orders" meta={`${label} · ${num(rep.orders.total)} orders`} className="mt-2">
+      <Panel
+        title="Orders"
+        meta={`${label} · ${num(rep.orders.total)} orders`}
+        className="mt-2"
+        help={{
+          what: 'Every order tagged with this rep’s name in the dates picked, newest first. Click an order number to open it.',
+          points: [
+            'Type: the kind-of-sale tags on the order.',
+            'Payment: whether it is paid. Fulfillment: whether it has shipped.',
+            'Total: what the order is worth now, after refunds, with tax and shipping.',
+          ],
+        }}
+      >
         {rep.orders.rows.length ? (
           <Table>
             <THead>

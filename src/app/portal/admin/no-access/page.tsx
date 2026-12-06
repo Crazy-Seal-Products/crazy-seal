@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { getAdminSections, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
-import { ADMIN_SECTIONS, roleLabel, TOP_ROLE } from '@/lib/portal/admin/sections'
+import { ADMIN_SECTIONS, isDeveloperOnly, roleLabel, TOP_ROLE } from '@/lib/portal/admin/sections'
 import { PageHeader, Panel } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'No access' }
@@ -14,12 +14,24 @@ export default async function AdminNoAccessPage({ searchParams }: { searchParams
   const section = one((await searchParams).section)
   const wanted = ADMIN_SECTIONS.find((s) => s.key === section)
   const open = ADMIN_SECTIONS.filter((s) => allowed.includes(s.key))
+  const top = roleLabel(TOP_ROLE)
 
   return (
     <>
       <PageHeader
         title={wanted ? `${wanted.label} isn’t open to you` : 'No admin sections yet'}
         description={`You’re signed in as ${roleLabel(admin.role)}. A ${roleLabel(TOP_ROLE)} can change what each role can open on the Users & roles page.`}
+        help={{
+          what: wanted
+            ? 'You see this page when you try to open a part of this admin your role can’t open. Your role decides what you can open.'
+            : 'Your role can’t open any part of this admin yet. Your role decides what you can open.',
+          points: [
+            wanted && isDeveloperOnly(wanted.key)
+              ? `${wanted.label} is in the ${wanted.group} part, which only ${top}s can open. It can’t be given to other roles.`
+              : `If you need it, ask a ${top}. They can let your role open it on the Users & roles page.`,
+            ...(open.length ? ['The links below are the parts you can open.'] : []),
+          ],
+        }}
       />
       <Panel title="Sections you can open">
         {open.length ? (

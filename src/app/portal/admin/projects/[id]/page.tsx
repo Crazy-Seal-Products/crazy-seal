@@ -37,6 +37,25 @@ export default async function AdminProjectPage({ params }: { params: Params }) {
           )
         }
         description={isNew ? 'Fill in the details, upload photos, then create.' : `Added ${dateLong(project!.created_at)}`}
+        helpLabel={isNew ? undefined : 'this project'}
+        help={
+          isNew
+            ? {
+                what: 'Make a new project story for our website. Fill in the details, add photos, then click “Create project”.',
+                points: [
+                  'Only the title and the web address (URL slug) are needed. The web address fills in by itself.',
+                  '“Published” is ticked at the start, so it goes on the website when you create it. Untick it to keep it hidden.',
+                ],
+              }
+            : {
+                what: 'One project story on our website. Change anything, then click “Save changes”.',
+                points: [
+                  'The badge shows if it’s Published (on the website) or Hidden.',
+                  'Changes show on the website a few seconds after you save.',
+                  '“Delete project” removes it for good. To take it off the website for now, untick “Published” and save.',
+                ],
+              }
+        }
       />
       <ProjectEditor key={project?.id ?? 'new'} project={project} nextNumber={next} categories={PROJECT_CATEGORIES} />
     </>

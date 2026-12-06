@@ -40,6 +40,15 @@ export default async function AdminAcceleratorPage() {
       <PageHeader
         title="Training"
         description="The program contractors work through under Training in their portal. Changes show there as soon as you save."
+        help={{
+          what: 'The training course contractors take under Training in their portal. You change its lessons here.',
+          points: [
+            'A module is a group of lessons on one topic, like marketing.',
+            'Drafts are hidden from contractors. Publish a module to show it.',
+            'Changes show in the portal as soon as you save.',
+            'Contractors’ progress is saved for each lesson, so editing a lesson keeps their progress.',
+          ],
+        }}
         actions={
           <>
             <a href="/business-accelerator-program/" target="_blank" rel="noopener noreferrer" className={BUTTON.default}>
@@ -50,15 +59,44 @@ export default async function AdminAcceleratorPage() {
         }
       >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Published modules" value={num(live.length)} sub={drafts ? `plus ${drafts} draft${drafts === 1 ? '' : 's'}` : 'no drafts'} tone="dealers" />
-          <Stat label="Lessons" value={num(lessons)} sub={`${num(videos)} videos`} />
-          <Stat label="Total time" value={`${(minutes / 60).toFixed(1)} hrs`} sub="every lesson, start to finish" tone="info" />
-          <Stat label="Last edit" value={lastEdit ? ago(lastEdit.at) : '—'} sub={lastEdit?.by ?? undefined} tone="info" />
+          <Stat
+            label="Published modules"
+            value={num(live.length)}
+            sub={drafts ? `plus ${drafts} draft${drafts === 1 ? '' : 's'}` : 'no drafts'}
+            tone="dealers"
+            help="Modules contractors can see now. Drafts are hidden until you publish them."
+          />
+          <Stat label="Lessons" value={num(lessons)} sub={`${num(videos)} videos`} help="Lessons in the published modules. Below: how many of them are videos." />
+          <Stat
+            label="Total time"
+            value={`${(minutes / 60).toFixed(1)} hrs`}
+            sub="every lesson, start to finish"
+            tone="info"
+            help="The minutes set on each lesson in the published modules, added up. It’s our estimate, not time anyone really spent."
+          />
+          <Stat
+            label="Last edit"
+            value={lastEdit ? ago(lastEdit.at) : '—'}
+            sub={lastEdit?.by ?? undefined}
+            tone="info"
+            help="When someone last saved a change to the training, and who."
+          />
         </StatGrid>
       </PageHeader>
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Panel title="Modules" meta="in the order contractors take them" tone="dealers">
+        <Panel
+          title="Modules"
+          meta="in the order contractors take them"
+          tone="dealers"
+          help={{
+            what: 'Every module, in the order contractors take them. Click a title or Edit to change its lessons.',
+            points: [
+              '“Live” modules show in the portal. “Draft” ones are hidden. Click the switch to change it.',
+              'Use the arrows to change the order. At least one module must stay live.',
+            ],
+          }}
+        >
           <ol className="divide-y divide-adm-line-soft">
             {rows.map(({ row, mod, minutes }, i) => {
               const Icon = MODULE_ICON_META[mod.icon].icon
@@ -100,7 +138,11 @@ export default async function AdminAcceleratorPage() {
           </ol>
         </Panel>
 
-        <Panel title="Program details" meta="top of the portal’s Training page">
+        <Panel
+          title="Program details"
+          meta="top of the portal’s Training page"
+          help="The name, headline and short intro that contractors see at the top of the Training page in their portal."
+        >
           <ProgramForm initial={{ name: program.name, title: program.title, description: program.description }} />
           {program.updated_at && (
             <p className="border-t border-adm-line px-3 py-1.5 text-[11px] text-adm-faint">

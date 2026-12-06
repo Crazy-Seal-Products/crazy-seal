@@ -45,14 +45,40 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
       <PageHeader
         title="Leads"
         description="Quote requests, dealer inquiries and contact messages from crazyseal.com. Each one is also sent to Zoho CRM when it arrives; the status here is the site's own follow-up flag."
+        help={{
+          what: 'People who filled in a form on our website: to get a price, to work with us as a business, or to ask something. Each one is a lead (someone who might buy).',
+          points: [
+            'Website leads are also sent to Zoho CRM, where our sales team keeps track of customers.',
+            'Quote requests from a contractor’s own page show here too. They go to that contractor, not to Zoho.',
+            'Change a lead’s Status as you follow up. It is saved here only: Zoho does not change, and nobody gets an email.',
+            '“Open” shows New, Contacted and Qualified leads. Closed and Spam leads are hidden.',
+          ],
+        }}
       >
         <StatGrid>
-          <Stat hero label="Never followed up" value={num(data.summary.untouched)} sub={`of ${num(data.summary.total)} leads · status New`} />
-          <Stat label="Last 30 days" value={num(data.summary.last30)} />
-          <Stat label="Purchase quotes" value={num(data.summary.quotes)} tone="info" />
-          <Stat label="Dealer / partner" value={num(data.summary.business)} tone="dealers" />
-          <Stat label="Sent to Zoho" value={num(data.summary.inZoho)} sub={pct(data.summary.total ? data.summary.inZoho / data.summary.total : 0)} tone="info" />
-          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" />
+          <Stat
+            hero
+            label="Never followed up"
+            value={num(data.summary.untouched)}
+            sub={`of ${num(data.summary.total)} leads · status New`}
+            help="All leads still marked New: nobody has changed their status yet. It counts every lead, not only the ones showing."
+          />
+          <Stat label="Last 30 days" value={num(data.summary.last30)} help="How many leads came in over the last 30 days, of any type or status." />
+          <Stat label="Purchase quotes" value={num(data.summary.quotes)} tone="info" help="All leads, of any status, from people who want a price or help choosing what to buy." />
+          <Stat
+            label="Dealer / partner"
+            value={num(data.summary.business)}
+            tone="dealers"
+            help="All leads, of any status, from businesses that want to work with us, such as dealers and contractors."
+          />
+          <Stat
+            label="Sent to Zoho"
+            value={num(data.summary.inZoho)}
+            sub={pct(data.summary.total ? data.summary.inZoho / data.summary.total : 0)}
+            tone="info"
+            help="How many leads reached Zoho CRM, and their share of all leads. Requests from a contractor’s page are never sent, so they lower the %."
+          />
+          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many leads match the tabs and search you picked." />
         </StatGrid>
         <Toolbar>
           <Segmented options={LEAD_TYPES.map((t) => ({ ...t, count: data.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
@@ -67,12 +93,21 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             <THead>
               <Th>Received</Th>
               <Th>Lead</Th>
-              <Th className="hidden @xl:table-cell">Type</Th>
+              <Th
+                className="hidden @xl:table-cell"
+                help="Quote (blue): wants a price or help to buy. Dealer (gold): a business that wants to work with us. Contact (grey): any other message."
+              >
+                Type
+              </Th>
               <Th className="hidden @3xl:table-cell">Interested in</Th>
               <Th className="hidden @4xl:table-cell">Location</Th>
-              <Th className="hidden @5xl:table-cell">From page</Th>
-              <Th className="hidden @2xl:table-cell">Zoho</Th>
-              <Th>Status</Th>
+              <Th className="hidden @5xl:table-cell" help="The page of our website where they filled in the form.">
+                From page
+              </Th>
+              <Th className="hidden @2xl:table-cell" help="“Synced” means this lead is in Zoho CRM, where our sales team keeps track of customers.">
+                Zoho
+              </Th>
+              <Th help="Where you are with this lead. Pick a new status and it saves right away. It changes nothing in Zoho and emails no one.">Status</Th>
             </THead>
             <TBody>
               {data.rows.map((r) => {

@@ -144,6 +144,15 @@ export function ModuleEditor({
             {published ? <Badge tone="good">Live · Module {number}</Badge> : <Badge tone="warn">Draft</Badge>}
           </span>
         }
+        helpLabel="this module"
+        help={{
+          what: 'One training module: its details on the left, and its lessons on the right. Click “Save changes” at the bottom to keep your edits.',
+          points: [
+            '“Publish” shows it to contractors under Training. “Move to drafts” hides it again. Save your changes first.',
+            '“Delete” removes the module and all its lessons for good.',
+            'Contractors’ progress is saved for each lesson, so editing a lesson keeps their progress.',
+          ],
+        }}
         description={
           published
             ? `${draft.lessons.length} lessons · ${minutes} min · contractors see this under Training in their portal`
@@ -174,7 +183,12 @@ export function ModuleEditor({
       />
 
       <div className="grid gap-2 xl:grid-cols-[360px_minmax(0,1fr)]">
-        <Panel title="Module details" tone="dealers" className="self-start">
+        <Panel
+          title="Module details"
+          tone="dealers"
+          className="self-start"
+          help="What contractors see about this module: its title, summary and picture, and what they can do after it."
+        >
           <div className="grid gap-2.5 p-3">
             <label className={labelCls}>
               <span>Title</span>
@@ -237,6 +251,13 @@ export function ModuleEditor({
           title="Lessons"
           meta={`${draft.lessons.length} · in order`}
           tone="dealers"
+          help={{
+            what: 'The lessons in this module, in the order contractors take them. Click a lesson to open it.',
+            points: [
+              'Each lesson is a video, a set of files (“Assets”), a checklist, or a one-question quiz (“Quick check”).',
+              'New, moved or removed lessons only change once you click “Save changes”.',
+            ],
+          }}
           actions={
             <button type="button" onClick={addLesson} className={twMerge(BUTTON.default, 'h-7 px-2 text-[11.5px]')}>
               <Plus className="h-3.5 w-3.5" />

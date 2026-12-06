@@ -10,6 +10,7 @@ import { IMAGE_TYPES, REVIEWS_FOR_MARKETING } from '@/lib/warranty/classificatio
 import { classifyRegistration, updateRegistrationPhotos } from '@/lib/portal/admin/warranty-actions'
 import { SaveState, type ActionResult } from './controls'
 import { BUTTON, inputCls, labelCls, textareaCls } from './styles'
+import { HelpLabel, InfoTip } from './ui'
 
 /**
  * Opens the site admin's full-screen photo review (keyboard shortcuts 1–6
@@ -93,7 +94,7 @@ export function ClassifyForm({
       }}
     >
       <label className={labelCls}>
-        <span>Image type</span>
+        <HelpLabel help="The kind of job in the photos, like RV, Commercial or Residential.">Image type</HelpLabel>
         <select className={inputCls} value={v.image_type ?? ''} onChange={(e) => set({ image_type: e.target.value || null })}>
           <option value="">Not set</option>
           {IMAGE_TYPES.map((t) => (
@@ -102,7 +103,19 @@ export function ClassifyForm({
         </select>
       </label>
       <label className={labelCls}>
-        <span>Reviews for marketing</span>
+        <HelpLabel
+          help={{
+            what: 'What we can use from this registration.',
+            points: [
+              'Use For Marketing/Website: great. Use it on our website, in ads and on social media.',
+              'Good Photos & Review, Good Photos, Good Review: keep the good parts.',
+              'Reviewed: we checked it, but won’t use it.',
+              'Repairs/Non Warranty: a repair, or not a warranty job. It doesn’t qualify.',
+            ],
+          }}
+        >
+          Reviews for marketing
+        </HelpLabel>
         <select className={inputCls} value={v.reviews_for_marketing ?? ''} onChange={(e) => set({ reviews_for_marketing: e.target.value || null })}>
           <option value="">Not reviewed</option>
           {REVIEWS_FOR_MARKETING.map((t) => (
@@ -111,7 +124,7 @@ export function ClassifyForm({
         </select>
       </label>
       <label className={labelCls}>
-        <span>Status</span>
+        <HelpLabel help="Submitted means it’s new. Approved means we checked it and it’s OK. Flagged means something is wrong with it.">Status</HelpLabel>
         <select className={inputCls} value={v.status} onChange={(e) => set({ status: e.target.value })}>
           {statuses.map((s) => (
             <option key={s.key} value={s.key}>
@@ -234,7 +247,7 @@ export function DetailsForm({ action, fields, className }: { action: FormAction;
   )
 }
 
-/** Status plus a notes field, for claims and transfers. */
+/** Status plus a notes field, for claims and transfers. `saveHelp` explains what Save does (who gets an email). */
 export function StatusNotesForm({
   action,
   status,
@@ -242,6 +255,7 @@ export function StatusNotesForm({
   notes,
   notesName,
   notesLabel,
+  saveHelp,
 }: {
   action: FormAction
   status: string
@@ -249,6 +263,7 @@ export function StatusNotesForm({
   notes: string | null
   notesName: string
   notesLabel: string
+  saveHelp?: string
 }) {
   const [state, formAction, pending] = useActionState(action, null)
   return (
@@ -272,6 +287,7 @@ export function StatusNotesForm({
           {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save
         </button>
+        {saveHelp && <InfoTip label="Save" help={saveHelp} size="xs" />}
         <Result state={state} />
       </div>
     </form>

@@ -9,6 +9,7 @@ import {
   CellLink,
   Empty,
   ExternalButton,
+  HelpLabel,
   KV,
   PageHeader,
   Panel,
@@ -51,6 +52,15 @@ export default async function AdminProductPage({ params }: { params: Params }) {
           </span>
         }
         description={`${p.vendor}${p.productType ? ` · ${p.productType}` : ''} · created ${dateLong(p.createdAt)} · updated ${dateLong(p.updatedAt)}`}
+        helpLabel="this product"
+        help={{
+          what: 'One product from our online store, and how it has sold.',
+          points: [
+            'Active (blue) means it is for sale. Draft and Archived (grey) mean it is hidden from customers.',
+            'Sales numbers come from our order history. Cancelled and test orders are not counted.',
+            'Store page opens it on our online store. Open in Shopify (the system that runs our store) opens it where you can change it.',
+          ],
+        }}
         actions={
           <>
             {p.onlineStoreUrl && <ExternalButton href={p.onlineStoreUrl}>Store page</ExternalButton>}
@@ -60,15 +70,26 @@ export default async function AdminProductPage({ params }: { params: Params }) {
       />
 
       <StatGrid className="xl:grid-cols-4">
-        <Stat label="Sales" value={money0(totals.sales)} sub="in the order history here" />
-        <Stat label="Units sold" value={num(totals.units)} />
-        <Stat label="Orders" value={num(totals.orders)} />
-        <Stat label="Price" value={money(Number(p.priceRangeV2.minVariantPrice.amount))} sub={p.variantsCount.count > 1 ? `from · ${p.variantsCount.count} variants` : undefined} tone="info" />
+        <Stat
+          label="Sales"
+          value={money0(totals.sales)}
+          sub="in the order history here"
+          help="What this product sold for in our whole order history, minus refunds. Tax, shipping and discounts on the whole order are not included."
+        />
+        <Stat label="Units sold" value={num(totals.units)} help="How many of this product we sold in our whole order history. Refunded items are taken off." />
+        <Stat label="Orders" value={num(totals.orders)} help="How many orders had this product in them. Cancelled orders are not counted." />
+        <Stat
+          label="Price"
+          value={money(Number(p.priceRangeV2.minVariantPrice.amount))}
+          sub={p.variantsCount.count > 1 ? `from · ${p.variantsCount.count} variants` : undefined}
+          tone="info"
+          help="The price in Shopify. If the product comes in several versions (variants), this is the lowest price."
+        />
       </StatGrid>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Sales by month" tone="sales" bodyClassName="pt-2">
+          <Panel title="Sales by month" tone="sales" bodyClassName="pt-2" help="What this product sold for in each month. Point at a bar to see how many were sold that month.">
             {monthly.length ? (
               <ColumnChart
                 data={monthly.map((m) => ({ key: m.key, label: monthLabel(m.key), value: Math.round(m.sales * 100) / 100, detail: `${m.units} units` }))}
@@ -81,11 +102,20 @@ export default async function AdminProductPage({ params }: { params: Params }) {
             )}
           </Panel>
 
-          <Panel title="Variants" meta={`${p.variantsCount.count}`}>
+          <Panel
+            title="Variants"
+            meta={`${p.variantsCount.count}`}
+            help={{
+              what: 'The versions this product comes in, like sizes or colours, and how much each has sold.',
+              points: ['A crossed-out price is the old price. It shows when the item is on sale.', 'Units sold and Sales cover our whole order history, minus refunds.'],
+            }}
+          >
             <Table>
               <THead>
                 <Th>Variant</Th>
-                <Th className="hidden @xl:table-cell">SKU</Th>
+                <Th className="hidden @xl:table-cell" help="SKU (stock code): the short code we use to tell each item apart.">
+                  SKU
+                </Th>
                 <Th align="right">Price</Th>
                 <Th align="right" className="hidden @2xl:table-cell">Inventory</Th>
                 <Th align="right">Units sold</Th>
@@ -120,7 +150,11 @@ export default async function AdminProductPage({ params }: { params: Params }) {
             </Table>
           </Panel>
 
-          <Panel title="Recent orders" meta={`latest ${recent.length}`}>
+          <Panel
+            title="Recent orders"
+            meta={`latest ${recent.length}`}
+            help="The latest orders with this product, up to 25, newest first. Units and Sales are for this product only, not the whole order."
+          >
             {recent.length ? (
               <Table>
                 <THead>
@@ -170,9 +204,19 @@ export default async function AdminProductPage({ params }: { params: Params }) {
           <Panel title="Details" tone="info">
             <KV
               rows={[
-                ['Handle', p.handle],
-                ['Inventory', p.tracksInventory ? num(p.totalInventory) : 'Not tracked'],
-                ['Tags', p.tags.length ? <span className="flex flex-wrap justify-end gap-1">{p.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span> : '—'],
+                [<HelpLabel key="h" help="The short name Shopify uses for this product in web links.">Handle</HelpLabel>, p.handle],
+                [
+                  <HelpLabel key="i" help="How many we have in stock, for all versions together. “Not tracked” means Shopify does not count stock for it.">
+                    Inventory
+                  </HelpLabel>,
+                  p.tracksInventory ? num(p.totalInventory) : 'Not tracked',
+                ],
+                [
+                  <HelpLabel key="t" help="Labels added in Shopify to sort and find products.">
+                    Tags
+                  </HelpLabel>,
+                  p.tags.length ? <span className="flex flex-wrap justify-end gap-1">{p.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span> : '—',
+                ],
               ]}
             />
             {p.description && <p className="border-t border-adm-line px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">{p.description}</p>}

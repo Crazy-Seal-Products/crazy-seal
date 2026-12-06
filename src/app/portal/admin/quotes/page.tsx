@@ -11,7 +11,26 @@ import { HANDOFF_LABEL } from '@/lib/pricing/types'
 import { ADMIN_AUDIENCE_FILTERS, ADMIN_STATUS_FILTERS, listAdminQuotes } from '@/lib/quotes/data'
 import { isExpired, QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
 import { BUTTON } from '@/components/portal/admin/styles'
-import { Badge, CellLink, Empty, PageHeader, Pagination, Panel, SearchBox, Segmented, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
+import {
+  Badge,
+  CellLink,
+  Empty,
+  InfoTip,
+  PageHeader,
+  Pagination,
+  Panel,
+  SearchBox,
+  Segmented,
+  Stat,
+  StatGrid,
+  Table,
+  TBody,
+  Td,
+  Th,
+  THead,
+  Toolbar,
+  Tr,
+} from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Quotes' }
 
@@ -44,6 +63,17 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
     <>
       <PageHeader
         title="Quotes"
+        help={{
+          what: 'Every price quote for roof materials, newest first. Click a quote to open it.',
+          points: [
+            'Quotes come from the quote builder on our website, from contractors in their portal, and from staff (New quote).',
+            'Each price is a “live offer” that holds for a set time. After that, it must be priced again at today’s prices.',
+            'The buyer pays through a checkout link from Shopify (the system that runs our online store). When that order is paid, the quote turns Ordered by itself.',
+            admin.role === 'sales_rep'
+              ? 'You only see the quotes where you are the sales rep.'
+              : 'The numbers at the top change with the Everyone / Public builder / Contractors choice and the search box.',
+          ],
+        }}
         description={
           admin.role === 'sales_rep'
             ? 'Quotes on your accounts. Prices come from the price book and tiers in Pricing.'
@@ -56,16 +86,38 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
         }
       >
         <StatGrid>
-          <Stat hero label="Needs staff" value={num(data.counts.needs_staff)} sub="open, handed to staff" />
-          <Stat label="Open" value={num(data.counts.active)} />
-          <Stat label="Ordered" value={num(data.counts.ordered)} tone="info" />
-          <Stat label="Lost" value={num(data.counts.lost)} tone="info" />
-          <Stat label="All" value={num(data.counts.all)} tone="info" />
-          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" />
+          <Stat
+            hero
+            label="Needs staff"
+            value={num(data.counts.needs_staff)}
+            sub="open, handed to staff"
+            help="Quotes waiting for one of us to act, usually before the buyer can pay. Reasons: freight shipping, a contractor we bill later, a failed checkout, missing details, a buyer who asked for a specialist, or an old checkout link we couldn’t close."
+          />
+          <Stat label="Open" value={num(data.counts.active)} help="Quotes the buyer can still order: “Open” and “At checkout”. Some of them may have an offer time that has ended." />
+          <Stat
+            label="Ordered"
+            value={num(data.counts.ordered)}
+            tone="info"
+            help="Quotes that became a paid order. This happens by itself when Shopify shows the order paid, or when staff link an order by hand."
+          />
+          <Stat label="Lost" value={num(data.counts.lost)} tone="info" help="Quotes staff closed as a lost sale, with a reason." />
+          <Stat label="All" value={num(data.counts.all)} tone="info" help="Every quote, including cancelled ones." />
+          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many quotes match the filters and search you picked. These are the quotes in the list below." />
         </StatGrid>
         <Toolbar>
           <Segmented options={ADMIN_STATUS_FILTERS.map((s) => ({ ...s, count: data.counts[s.key] }))} value={status} param="status" base={BASE} params={params} />
           <Segmented options={ADMIN_AUDIENCE_FILTERS} value={audience} param="audience" base={BASE} params={params} />
+          <InfoTip
+            label="these filters"
+            help={{
+              what: 'Pick which quotes to show.',
+              points: [
+                'Open: the buyer can still order. This includes quotes at checkout.',
+                'Needs staff: quotes waiting for one of us to act.',
+                'Public builder: quotes at our public prices, including ones staff made for a customer. Contractors: quotes at a contractor’s prices.',
+              ],
+            }}
+          />
           <SearchBox base={BASE} params={params} value={q} placeholder="Q-1001, name, email, company, phone…" />
         </Toolbar>
       </PageHeader>
@@ -76,12 +128,36 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
             <THead>
               <Th>Created</Th>
               <Th>Quote</Th>
-              <Th className="hidden @2xl:table-cell">From</Th>
-              <Th className="hidden @4xl:table-cell">Roof</Th>
-              <Th align="right">Total</Th>
-              <Th>Status</Th>
-              <Th className="hidden @3xl:table-cell">Rep</Th>
-              <Th className="hidden @5xl:table-cell">Viewed</Th>
+              <Th
+                className="hidden @2xl:table-cell"
+                help="Builder: a customer priced it on our website. Contractor: priced at a contractor’s discount, by them or by us. Staff: we made it for a customer."
+              >
+                From
+              </Th>
+              <Th className="hidden @4xl:table-cell" help="The roof size, what the coating goes over (the old roof or the bare deck), the colour, and feet of seams to patch.">
+                Roof
+              </Th>
+              <Th align="right" help="The price of the materials after the discount, plus shipping when we know it. Tax is not included.">
+                Total
+              </Th>
+              <Th
+                help={{
+                  what: 'Where each quote is now.',
+                  points: [
+                    'Open: waiting for the buyer. At checkout: the buyer has a link to pay.',
+                    'Ordered: paid. Lost and Cancelled: closed, but staff can reopen them.',
+                    'A yellow tag says why it needs staff. “Expired”: the offer time ran out, so the price must be refreshed before a new checkout.',
+                  ],
+                }}
+              >
+                Status
+              </Th>
+              <Th className="hidden @3xl:table-cell" help="The Crazy Seal sales rep this quote belongs to.">
+                Rep
+              </Th>
+              <Th className="hidden @5xl:table-cell" help="When the buyer first opened their quote page. Staff visits don’t count.">
+                Viewed
+              </Th>
             </THead>
             <TBody>
               {data.rows.map((r) => {

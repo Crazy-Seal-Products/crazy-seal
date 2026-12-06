@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import type { ReactNode } from 'react'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { notFound } from 'next/navigation'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
@@ -12,7 +13,7 @@ import { getQuote } from '@/lib/quotes/data'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { quoteUrl } from '@/lib/quotes/token'
 import { isExpired, QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
-import { BackLink, Badge, CellLink, ExternalButton, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
+import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { AdminQuoteLines } from '@/components/quotes/admin/AdminQuoteLines'
 import { OverrideForm, QuoteNoteForm, QuoteStaffActions } from '@/components/quotes/admin/QuoteAdminActions'
 
@@ -79,6 +80,16 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
             {active && expired && <Badge tone="neutral">Offer ended</Badge>}
           </span>
         }
+        helpLabel="this quote"
+        help={{
+          what: 'One quote: the materials and price, who it is for, and everything that happened to it.',
+          points: [
+            'The price holds until the “Live offer” time under Checkout. After that, press Reprice to get today’s prices.',
+            'Each new price makes a new revision (version) of the quote.',
+            'The buyer pays through a checkout link: a Shopify draft order (an order we prepare for them to pay). Once it is paid, the quote turns Ordered by itself.',
+            '“Buyer’s page” opens the page the buyer sees. Your visit there doesn’t count as theirs.',
+          ],
+        }}
         description={`${roofSummary(quote.inputs)} · revision ${quote.revision}, priced ${dateTime(quote.priced_at)}`}
         actions={<ExternalButton href={quoteUrl(quote.token)}>Buyer’s page</ExternalButton>}
       />
@@ -102,11 +113,29 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Materials" meta={`${quote.lines.length} lines · ${roofSqft(quote.inputs).toLocaleString('en-US')} sq ft`} tone="sales">
+          <Panel
+            title="Materials"
+            meta={`${quote.lines.length} lines · ${roofSqft(quote.inputs).toLocaleString('en-US')} sq ft`}
+            tone="sales"
+            help={`The products and amounts this roof needs, worked out from its size. List is the full price; Price is after the discount.${
+              showCost ? ' Cost and Margin are for staff only. Margin is the part of the price left after our cost.' : ''
+            }`}
+          >
             <AdminQuoteLines lines={quote.lines} totals={quote} showCost={showCost} />
           </Panel>
 
-          <Panel title="Price override" meta={quote.price_override ? `by ${quote.price_override.by}, ${dateTime(quote.price_override.at)}` : 'Replaces the tier; staff only'}>
+          <Panel
+            title="Price override"
+            meta={quote.price_override ? `by ${quote.price_override.by}, ${dateTime(quote.price_override.at)}` : 'Replaces the tier; staff only'}
+            help={{
+              what: 'Set your own discount, or a freight price, for this quote only. Freight means shipping by truck, for big orders.',
+              points: [
+                'Your discount replaces every other discount. It is not added on top.',
+                'Saving prices the quote again, with a new offer time. A checkout link already sent stops working.',
+                'Give a reason. Only staff see it. Sales reps can only take off up to the limit set in Pricing.',
+              ],
+            }}
+          >
             {quote.price_override && (
               <p className="border-b border-adm-line-soft px-3 py-2 text-[12.5px] text-adm-text">
                 {quote.price_override.discountPct != null && `${quote.price_override.discountPct}% off. `}
@@ -117,7 +146,17 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
             <OverrideForm id={quote.id} current={quote.price_override} disabled={!active} />
           </Panel>
 
-          <Panel title="History" meta={`${events.length}`}>
+          <Panel
+            title="History"
+            meta={`${events.length}`}
+            help={{
+              what: 'Everything that happened to this quote, newest first: prices, emails, checkouts, orders and notes.',
+              points: [
+                'Add a note for other staff here. The buyer never sees notes.',
+                'A red “duplicate order” line means the buyer may have paid twice. Check it in Shopify.',
+              ],
+            }}
+          >
             <QuoteNoteForm id={quote.id} />
             <ul className="divide-y divide-adm-line-soft">
               {events.map((e) => (
@@ -141,8 +180,18 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
                 ['Email', <a key="e" href={`mailto:${quote.email}`} className="text-adm-blue-bright hover:underline">{quote.email}</a>],
                 ['Phone', quote.phone ? <a key="p" href={`tel:${quote.phone}`} className="text-adm-blue-bright hover:underline">{quote.phone}</a> : '—'],
                 ['Company', quote.company || '—'],
-                ['Role', quote.buyer_role || '—'],
-                ['Timeline', quote.timeline || '—'],
+                [
+                  <HelpLabel key="r" help="What the buyer said they are, like homeowner, RV owner or contractor.">
+                    Role
+                  </HelpLabel>,
+                  quote.buyer_role || '—',
+                ],
+                [
+                  <HelpLabel key="t" help="When the buyer said they plan to buy.">
+                    Timeline
+                  </HelpLabel>,
+                  quote.timeline || '—',
+                ],
                 [
                   'Ship to',
                   quote.ship_to?.street ? [quote.ship_to.street, quote.ship_to.street2, quote.ship_to.city, [quote.ship_to.state, quote.ship_to.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : quote.zip || '—',
@@ -152,11 +201,16 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
             />
           </Panel>
 
-          <Panel title="Account" tone="dealers">
+          <Panel title="Account" tone="dealers" help="How this quote is priced, and who looks after it at Crazy Seal.">
             <KV
               rows={[
                 ['From', quote.source === 'admin' ? `Staff${quote.created_by_staff ? ` (${quote.created_by_staff})` : ''}` : quote.audience === 'contractor' ? 'Contractor portal' : 'Public builder'],
-                ['Priced as', quote.audience === 'contractor' ? 'Contractor' : 'Customer (public pricing)'],
+                [
+                  <HelpLabel key="pa" help="Contractor: their single best contractor discount. Customer: our public prices, with the live offer or a volume discount.">
+                    Priced as
+                  </HelpLabel>,
+                  quote.audience === 'contractor' ? 'Contractor' : 'Customer (public pricing)',
+                ],
                 [
                   'Contractor',
                   contractor ? (
@@ -167,24 +221,65 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
                     '—'
                   ),
                 ],
-                ...(contractor ? ([['Payment', contractor.payment_terms === 'terms' ? 'Terms (invoiced)' : 'Card at checkout']] as [string, string][]) : []),
-                ['Project', project ? `${project.name} (${String(project.stage).replace(/_/g, ' ')})` : '—'],
+                ...(contractor
+                  ? ([
+                      [
+                        <HelpLabel key="pt" help="Terms: we bill the contractor after they order, so staff make the order. Card: they pay by card at checkout.">
+                          Payment
+                        </HelpLabel>,
+                        contractor.payment_terms === 'terms' ? 'Terms (invoiced)' : 'Card at checkout',
+                      ],
+                    ] as [ReactNode, ReactNode][])
+                  : []),
+                [
+                  <HelpLabel key="pj" help="The contractor’s job this quote is for, from their portal. Its stage is in brackets.">
+                    Project
+                  </HelpLabel>,
+                  project ? `${project.name} (${String(project.stage).replace(/_/g, ' ')})` : '—',
+                ],
                 ['Sales rep', rep ?? '—'],
-                ['Lead', quote.lead_id ? <CellLink key="l" href={`/portal/admin/leads/${quote.lead_id}/`}>Open lead</CellLink> : '—'],
+                [
+                  <HelpLabel key="ld" help="A lead is someone who might buy. Quotes for customers also make a lead.">
+                    Lead
+                  </HelpLabel>,
+                  quote.lead_id ? <CellLink key="l" href={`/portal/admin/leads/${quote.lead_id}/`}>Open lead</CellLink> : '—',
+                ],
               ]}
             />
           </Panel>
 
-          <Panel title="Checkout" tone="sales">
+          <Panel title="Checkout" tone="sales" help="Where the quote stands on the way to a paid order, and the staff buttons that move it along.">
             <KV
               rows={[
-                ['Live offer', active ? `${expired ? 'ended ' : 'until '}${dateTime(quote.expires_at)}` : '—'],
-                ['Missing', quote.missing.length ? quote.missing.map((m) => MISSING_LABEL[m]).join(', ') : 'Nothing'],
-                ['Viewed', quote.viewed_at ? dateTime(quote.viewed_at) : 'Not yet'],
-                ['Reminder', quote.reminder_sent_at ? dateTime(quote.reminder_sent_at) : '—'],
-                ['Offered again', quote.reoffered_at ? dateTime(quote.reoffered_at) : '—'],
                 [
-                  'Checkout',
+                  <HelpLabel key="lo" help="The price holds until this time. After that, it must be repriced before a new checkout.">
+                    Live offer
+                  </HelpLabel>,
+                  active ? `${expired ? 'ended ' : 'until '}${dateTime(quote.expires_at)}` : '—',
+                ],
+                [
+                  <HelpLabel key="mi" help="Details the buyer must give before they can pay. Bigger quotes need a phone number, and the biggest need a ship-to address (amounts set in Pricing).">
+                    Missing
+                  </HelpLabel>,
+                  quote.missing.length ? quote.missing.map((m) => MISSING_LABEL[m]).join(', ') : 'Nothing',
+                ],
+                ['Viewed', quote.viewed_at ? dateTime(quote.viewed_at) : 'Not yet'],
+                [
+                  <HelpLabel key="rm" help="When we emailed the buyer that their offer ends soon. This is automatic, once, and only for customer quotes.">
+                    Reminder
+                  </HelpLabel>,
+                  quote.reminder_sent_at ? dateTime(quote.reminder_sent_at) : '—',
+                ],
+                [
+                  <HelpLabel key="oa" help="When we priced an ended offer again by ourselves and emailed it to the buyer. This happens once, for customer quotes, only if it is turned on in Pricing.">
+                    Offered again
+                  </HelpLabel>,
+                  quote.reoffered_at ? dateTime(quote.reoffered_at) : '—',
+                ],
+                [
+                  <HelpLabel key="co" help="The Shopify invoice link where the buyer pays. “Out of date” means the quote changed after the link was made.">
+                    Checkout
+                  </HelpLabel>,
                   quote.invoice_url ? (
                     <a key="i" href={quote.invoice_url} target="_blank" rel="noopener noreferrer" className="text-adm-blue-bright hover:underline">
                       Invoice (revision {quote.draft_revision}){quote.draft_revision !== quote.revision ? ', out of date' : ''}
@@ -194,7 +289,9 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
                   ),
                 ],
                 [
-                  'Order',
+                  <HelpLabel key="or" help="The paid Shopify order for this quote. “Syncing from Shopify” means we have its number but haven’t copied its details yet.">
+                    Order
+                  </HelpLabel>,
                   order ? (
                     <CellLink key="o" href={`/portal/admin/orders/${order.legacy_resource_id}/`}>
                       {order.name}

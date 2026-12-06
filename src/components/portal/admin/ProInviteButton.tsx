@@ -1,11 +1,12 @@
 'use client'
 
-import { useActionState, useState } from 'react'
+import { useActionState, useId, useState } from 'react'
 import { Loader2, Send, UserPlus } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { inviteToProHub } from '@/lib/portal/admin/pro-actions'
 import { Modal } from './modal'
 import { BUTTON, inputCls, labelCls } from './styles'
+import { HelpLabel } from './ui'
 
 const STATUSES = [
   { key: '', label: 'From their Shopify tags' },
@@ -35,6 +36,8 @@ export function ProInviteButton() {
 
 function InviteForm({ onDone }: { onDone: () => void }) {
   const [state, action, pending] = useActionState(inviteToProHub, null)
+  // The status label holds a "?" button, so it names its field with htmlFor rather than by wrapping it.
+  const statusId = useId()
   return (
     <form action={action} className="grid gap-2.5 p-4">
       <label className={labelCls}>
@@ -51,9 +54,11 @@ function InviteForm({ onDone }: { onDone: () => void }) {
           <input name="business_name" className={inputCls} />
         </label>
       </div>
-      <label className={labelCls}>
-        <span>Status on the Pro Hub</span>
-        <select name="status" defaultValue="" className={inputCls}>
+      <label className={labelCls} htmlFor={statusId}>
+        <HelpLabel help="Leave “From their Shopify tags” to work it out from their Shopify record. Pick another to give them that status as well.">
+          Status on the Pro Hub
+        </HelpLabel>
+        <select id={statusId} name="status" defaultValue="" className={inputCls}>
           {STATUSES.map((s) => (
             <option key={s.key} value={s.key}>
               {s.label}

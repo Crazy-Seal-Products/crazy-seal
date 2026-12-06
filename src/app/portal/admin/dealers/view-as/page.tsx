@@ -60,12 +60,39 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
       <PageHeader
         title="View as"
         description="Open the Pro Portal as any dealer in a new tab, and work in it as them (a contractor’s company portal opens from their page under Contractors). Dealers who haven’t made an account open in the base view: the portal built from their Shopify record, as they’d see it after signing up."
+        help={{
+          what: 'Open the portal (the contractor side of our website) as one of these people, to see what they see and help them.',
+          points: [
+            'It opens in a new tab, and anything you change there is saved as if they did it.',
+            'Just looking changes nothing, and you can never set or change their password there.',
+            'Every view is logged with your name, and it ends after 1 hour or when you click “Back to admin”.',
+            '“Base view” means they have no login yet, so you see what they would get after signing up.',
+          ],
+        }}
       >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Dealers you can view" value={num(targets.length)} sub="roster plus portal accounts" tone="dealers" />
-          <Stat label="With a portal account" value={num(withAccount)} sub="opens their account" />
-          <Stat label="No account yet" value={num(targets.length - withAccount)} sub="opens the base view" tone="info" />
-          <Stat label="Views · 30 days" value={num(log.last30)} sub="by all admins" tone="info" />
+          <Stat
+            label="Dealers you can view"
+            value={num(targets.length)}
+            sub="roster plus portal accounts"
+            tone="dealers"
+            help="Everyone in the list below: contractors with a login or an email on their Shopify record, plus logins that don’t belong to a contractor."
+          />
+          <Stat label="With a portal account" value={num(withAccount)} sub="opens their account" help="People who have a login. View as opens their real account." />
+          <Stat
+            label="No account yet"
+            value={num(targets.length - withAccount)}
+            sub="opens the base view"
+            tone="info"
+            help="People with no login yet. View as opens the base view: what they would see after signing up."
+          />
+          <Stat
+            label="Views · 30 days"
+            value={num(log.last30)}
+            sub="by all admins"
+            tone="info"
+            help="How many times anyone on our staff started View as in the last 30 days."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -80,10 +107,25 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
             <Table>
               <THead>
                 <Th>Dealer</Th>
-                <Th>Portal</Th>
-                <Th className="hidden @2xl:table-cell">Pro status</Th>
+                <Th help="“Active”: signed in within the last 30 days. “Idle 30d+”: last signed in more than 30 days ago. “Never signed in”: has a login but never used it. “No account”: no login yet.">
+                  Portal
+                </Th>
+                <Th
+                  className="hidden @2xl:table-cell"
+                  help={{
+                    what: 'A badge worked out from their Shopify record. Tags are labels on a customer in Shopify.',
+                    points: [
+                      'Pro: tagged Dealer, Pro or Professional. Commercial: a business tag, like Commercial or Fleet.',
+                      'High Volume: 5 or more orders. Member: none of these.',
+                    ],
+                  }}
+                >
+                  Pro status
+                </Th>
                 <Th className="hidden @xl:table-cell">Last sign-in</Th>
-                <Th align="right" className="hidden @3xl:table-cell">Lifetime</Th>
+                <Th align="right" className="hidden @3xl:table-cell" help="What they have spent with us since 2019, from Shopify.">
+                  Lifetime
+                </Th>
                 <Th align="right">
                   <span className="sr-only">View as</span>
                 </Th>
@@ -142,7 +184,12 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
         )}
       </Panel>
 
-      <Panel title="Recent views" meta="latest View as sessions" tone="info">
+      <Panel
+        title="Recent views"
+        meta="latest View as sessions"
+        tone="info"
+        help="The last times anyone on our staff started View as, newest first: who opened it, whose portal, and when. “Base view” means that person had no login."
+      >
         {log.recent.length ? (
           <Table>
             <THead>

@@ -8,6 +8,7 @@ import { savePriceList, type PriceListInput } from '@/lib/pricing/pricing-action
 import { bandLabel, PRODUCT_INFO, PRODUCT_KEYS, type JobDiscount, type PriceList, type ProductKey } from '@/lib/pricing/price-list-2027'
 import { usd } from '@/lib/pricing/types'
 import { BUTTON, inputCls } from '../styles'
+import { HelpLabel, type Help } from '../ui'
 
 /**
  * Admin > Pricing > Price list: the 2027 sheet as quotes use it
@@ -51,10 +52,10 @@ function Money({ label, value, onChange, unit, placeholder, hint }: { label: str
   )
 }
 
-const Section = ({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) => (
+const Section = ({ title, hint, help, children }: { title: string; hint?: string; help?: Help; children: React.ReactNode }) => (
   <div className="space-y-2">
     <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">
-      {title}
+      {help ? <HelpLabel help={help}>{title}</HelpLabel> : title}
       {hint && <span className="ml-2 font-normal normal-case tracking-normal text-adm-faint">{hint}</span>}
     </p>
     {children}
@@ -113,7 +114,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Retail" hint="RV roofs and roofs under the first band">
+        <Section
+          title="Retail"
+          hint="RV roofs and roofs under the first band"
+          help="The full price before any discount, for RV roofs and small roofs. Bigger roofs use the project prices instead."
+        >
           <div className="grid gap-2 sm:grid-cols-3">
             <Money label="Crazy Seal" unit="gal" value={v.retail.seal} onChange={(seal) => set((x) => ({ ...x, retail: { ...x.retail, seal } }))} hint="1, 3 and 5 gallon pails" />
             <Money label="Crazy Patch" unit="gal" value={v.retail.patch} onChange={(patch) => set((x) => ({ ...x, retail: { ...x.retail, patch } }))} />
@@ -123,7 +128,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
           </div>
         </Section>
 
-        <Section title="Project prices" hint="Caulk, Clean and Tape on project-priced quotes">
+        <Section
+          title="Project prices"
+          hint="Caulk, Clean and Tape on project-priced quotes"
+          help="Lower prices for Crazy Caulk, Clean and Tape on bigger roofs: roofs big enough for a project band."
+        >
           <div className="grid gap-2 sm:grid-cols-3">
             <Money label="Crazy Caulk" unit="tube" value={v.project.caulk} onChange={(caulk) => set((x) => ({ ...x, project: { ...x.project, caulk } }))} />
             <Money label="Crazy Clean" unit="gal" value={v.project.clean} onChange={(clean) => set((x) => ({ ...x, project: { ...x.project, clean } }))} />
@@ -131,7 +140,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
           </div>
         </Section>
 
-        <Section title="Project bands" hint="Crazy Seal and Crazy Patch per gallon, by roof size">
+        <Section
+          title="Project bands"
+          hint="Crazy Seal and Crazy Patch per gallon, by roof size"
+          help="Lower prices per gallon of Crazy Seal and Crazy Patch for bigger roofs, by roof size in square feet. A roof smaller than the first band pays retail. A size between two bands uses the lower one."
+        >
           <div className="space-y-1.5">
             {v.bands.map((b, i) => (
               <div key={i} className="flex flex-wrap items-center gap-1.5 text-[12px] text-adm-muted">
@@ -162,7 +175,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
           </div>
         </Section>
 
-        <Section title="Totes" hint="Whole totes once a job needs one; pails for the rest">
+        <Section
+          title="Totes"
+          hint="Whole totes once a job needs one; pails for the rest"
+          help="A tote is one very big container of Crazy Seal. When a job needs a full tote or more, we quote whole totes, and pails for the rest."
+        >
           <div className="grid gap-2 sm:grid-cols-3">
             <label className="block space-y-1 text-[11px] font-medium text-adm-muted">
               <span>Tote size</span>
@@ -175,7 +192,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
           </div>
         </Section>
 
-        <Section title="Crazy Seal’s cost" hint="Thermo’s price, per unit. Staff only">
+        <Section
+          title="Crazy Seal’s cost"
+          hint="Thermo’s price, per unit. Staff only"
+          help="What we pay for one unit of each product. It is used for margins, and for any fixed markup in the Price book. Buyers never see it."
+        >
           <div className="grid gap-2 sm:grid-cols-3">
             {PRODUCT_KEYS.map((k) => (
               <Money
@@ -190,7 +211,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
           </div>
         </Section>
 
-        <Section title="Contractor order discounts" hint="Replace the live offer (never stack); the best discount wins">
+        <Section
+          title="Contractor order discounts"
+          hint="Replace the live offer (never stack); the best discount wins"
+          help="Contractors get a bigger discount once they have placed enough orders with us. Each row is one level: how many orders, and the % off. Cancelled and test orders don’t count."
+        >
           <div className="space-y-1.5">
             {v.jobDiscounts.map((j, i) => (
               <div key={i} className="flex flex-wrap items-center gap-1.5 text-[12px] text-adm-muted">
@@ -211,7 +236,11 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
         </Section>
       </div>
 
-      <Section title="Margin preview" hint="Per unit, as you type: (price after discount − cost) ÷ price after discount">
+      <Section
+        title="Margin preview"
+        hint="Per unit, as you type: (price after discount − cost) ÷ price after discount"
+        help="How much of each price is left after our cost, at each discount. Red: we lose money. Yellow: under 30%. It changes as you type, before you save."
+      >
         <div className="overflow-x-auto rounded-md border border-adm-line">
           <table className="w-full border-collapse text-[12px] text-adm-text">
             <thead>

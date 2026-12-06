@@ -58,6 +58,7 @@ import type { Activity } from '@/lib/portal/admin/activity'
 import { ago } from '@/lib/portal/admin/format'
 import type { AdminSection } from '@/lib/portal/admin/sections'
 import { AccountMenu } from './AccountMenu'
+import { InfoTip, type Help } from './InfoTip'
 import { FeedbackButton } from './FeedbackButton'
 import { RowLinks } from './RowLinks'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
@@ -72,15 +73,19 @@ interface Item {
   icon: LucideIcon
   section: AdminSection
   badge?: 'openOrders' | 'newApplications' | 'newTickets'
+  /** One plain line on what the page is for, listed under its category's "?". */
+  help: string
 }
 
 /**
  * A sidebar category. Its heading opens and closes it (remembered in this
- * browser), and it opens on its own while you're on one of its pages.
+ * browser), wherever you are; only Sales starts open.
  */
 interface Group {
   id: Tone
   label: string
+  /** What the category is for, shown first in its "?" (then each page it holds, with its `help`). */
+  help: string
   items: Item[]
 }
 
@@ -94,75 +99,88 @@ const BADGE_WORDS: Record<NonNullable<Item['badge']>, string> = {
   newTickets: 'new tickets',
 }
 
-const OVERVIEW: Item = { href: '/portal/admin/', label: 'Overview', icon: LayoutDashboard, section: 'overview' }
+const OVERVIEW: Item = {
+  href: '/portal/admin/',
+  label: 'Overview',
+  icon: LayoutDashboard,
+  section: 'overview',
+  help: 'How sales are doing, and the orders that still need shipping.',
+}
 
 const GROUPS: Group[] = [
   {
     id: 'sales',
     label: 'Sales',
+    help: 'Money coming in: orders, customers, quotes and prices.',
     items: [
-      { href: '/portal/admin/orders/', label: 'Orders', icon: ShoppingBag, section: 'orders', badge: 'openOrders' },
-      { href: '/portal/admin/customers/', label: 'Customers', icon: Users, section: 'customers' },
-      { href: '/portal/admin/leads/', label: 'Leads', icon: Inbox, section: 'leads' },
-      { href: '/portal/admin/reps/', label: 'Sales reps', icon: Trophy, section: 'sales_reps' },
-      { href: '/portal/admin/products/', label: 'Products', icon: Package, section: 'products' },
-      { href: '/portal/admin/history/', label: 'Sales history', icon: ChartColumn, section: 'history' },
-      { href: '/portal/admin/discounts/', label: 'Discounts', icon: BadgePercent, section: 'discounts' },
-      { href: '/portal/admin/abandoned/', label: 'Abandoned carts', icon: ShoppingCart, section: 'abandoned' },
-      { href: '/portal/admin/quotes/', label: 'Quotes', icon: Calculator, section: 'quotes' },
-      { href: '/portal/admin/pricing/', label: 'Pricing', icon: Tags, section: 'pricing' },
+      { href: '/portal/admin/orders/', label: 'Orders', icon: ShoppingBag, section: 'orders', badge: 'openOrders', help: 'All orders, online or entered by staff. The number counts ones still to ship.' },
+      { href: '/portal/admin/customers/', label: 'Customers', icon: Users, section: 'customers', help: 'People who bought from us, made a store account, or joined our emails.' },
+      { href: '/portal/admin/leads/', label: 'Leads', icon: Inbox, section: 'leads', help: 'Website form requests from people who may buy or work with us.' },
+      { href: '/portal/admin/reps/', label: 'Sales reps', icon: Trophy, section: 'sales_reps', help: 'Our sales people and how much each one has sold.' },
+      { href: '/portal/admin/products/', label: 'Products', icon: Package, section: 'products', help: 'What we sell, and how much of each has sold.' },
+      { href: '/portal/admin/history/', label: 'Sales history', icon: ChartColumn, section: 'history', help: 'Sales by day, week or month, to compare one time with another.' },
+      { href: '/portal/admin/discounts/', label: 'Discounts', icon: BadgePercent, section: 'discounts', help: 'Our discount codes, and the orders and sales that used them.' },
+      { href: '/portal/admin/abandoned/', label: 'Abandoned carts', icon: ShoppingCart, section: 'abandoned', help: 'Shoppers who started paying for their cart but did not finish.' },
+      { href: '/portal/admin/quotes/', label: 'Quotes', icon: Calculator, section: 'quotes', help: 'Price quotes for roof materials, from first price to paid order.' },
+      { href: '/portal/admin/pricing/', label: 'Pricing', icon: Tags, section: 'pricing', help: 'The prices, costs and discounts that quotes are worked out from.' },
     ],
   },
   {
     id: 'marketing',
     label: 'Marketing',
-    items: [{ href: '/portal/admin/marketing/', label: 'Performance', icon: Megaphone, section: 'marketing' }],
+    help: 'How people find our website, and what turns them into leads and buyers.',
+    items: [{ href: '/portal/admin/marketing/', label: 'Performance', icon: Megaphone, section: 'marketing', help: 'How people find our website, and what brings in leads and sales.' }],
   },
   {
     id: 'dealers',
     label: 'Contractors',
+    help: 'The contractors and dealers who sell and install Crazy Seal.',
     items: [
-      { href: '/portal/admin/dealers/contractors/', label: 'Contractors', icon: MapPinned, section: 'contractors' },
-      { href: '/portal/admin/dealers/portal/', label: 'Portal accounts', icon: KeyRound, section: 'portal_accounts' },
-      { href: '/portal/admin/dealers/view-as/', label: 'View as', icon: Eye, section: 'view_as' },
-      { href: '/portal/admin/dealers/applications/', label: 'Applications', icon: UserRoundPlus, section: 'applications', badge: 'newApplications' },
-      { href: '/portal/admin/dealers/accelerator/', label: 'Training', icon: GraduationCap, section: 'accelerator' },
+      { href: '/portal/admin/dealers/contractors/', label: 'Contractors', icon: MapPinned, section: 'contractors', help: 'Every contractor who sells or installs Crazy Seal, with a map.' },
+      { href: '/portal/admin/dealers/portal/', label: 'Portal accounts', icon: KeyRound, section: 'portal_accounts', help: 'The logins contractors use for their own side of the website.' },
+      { href: '/portal/admin/dealers/view-as/', label: 'View as', icon: Eye, section: 'view_as', help: 'Work in a contractor’s portal as them, to help. Every view is logged.' },
+      { href: '/portal/admin/dealers/applications/', label: 'Applications', icon: UserRoundPlus, section: 'applications', badge: 'newApplications', help: 'Businesses asking to become dealers. The number counts ones still marked New.' },
+      { href: '/portal/admin/dealers/accelerator/', label: 'Training', icon: GraduationCap, section: 'accelerator', help: 'The training lessons contractors take in their portal. You edit them here.' },
     ],
   },
   {
     id: 'projects',
     label: 'Warranties & projects',
+    help: 'Warranties on finished jobs, and job stories for our website.',
     items: [
-      { href: '/portal/admin/warranties/', label: 'Warranties', icon: ShieldCheck, section: 'warranties' },
-      { href: '/portal/admin/projects/', label: 'Projects', icon: Images, section: 'projects' },
+      { href: '/portal/admin/warranties/', label: 'Warranties', icon: ShieldCheck, section: 'warranties', help: 'Warranty sign-ups to check and approve, plus claims and transfers.' },
+      { href: '/portal/admin/projects/', label: 'Projects', icon: Images, section: 'projects', help: 'Stories of finished jobs, with photos, for our website’s Projects page.' },
     ],
   },
   {
     // Developers only (see DEVELOPER_ONLY in lib/portal/admin/sections), so other roles never see it.
     id: 'site',
     label: 'Site',
+    help: 'Behind-the-scenes care of the website itself. Developers only.',
     items: [
-      { href: '/portal/admin/assets/', label: 'Site assets', icon: FolderOpen, section: 'assets' },
-      { href: '/portal/admin/redirects/', label: 'Redirects', icon: Shuffle, section: 'redirects' },
-      { href: '/portal/admin/sitemap/', label: 'Sitemap', icon: MapIcon, section: 'sitemap' },
-      { href: '/portal/admin/archive/', label: 'Form archive', icon: Archive, section: 'archive' },
-      { href: '/portal/admin/deliveries/', label: 'Deliveries', icon: MailWarning, section: 'deliveries' },
+      { href: '/portal/admin/assets/', label: 'Site assets', icon: FolderOpen, section: 'assets', help: 'The pictures, videos and files the website uses.' },
+      { href: '/portal/admin/redirects/', label: 'Redirects', icon: Shuffle, section: 'redirects', help: 'Old web addresses that send visitors on to the new page.' },
+      { href: '/portal/admin/sitemap/', label: 'Sitemap', icon: MapIcon, section: 'sitemap', help: 'Every page on the website, plus old addresses and where they go.' },
+      { href: '/portal/admin/archive/', label: 'Form archive', icon: Archive, section: 'archive', help: 'Forms people sent on our old website, kept to look up.' },
+      { href: '/portal/admin/deliveries/', label: 'Deliveries', icon: MailWarning, section: 'deliveries', help: 'Emails and updates that did not go out, plus website errors and checks.' },
     ],
   },
   {
     id: 'support',
     label: 'Support',
+    help: 'Help requests, the AI helpers, and the website’s timed tasks. Developers only.',
     items: [
-      { href: '/portal/admin/support/', label: 'Support inbox', icon: LifeBuoy, section: 'support', badge: 'newTickets' },
-      { href: '/portal/admin/ai/', label: 'AI review', icon: Sparkles, section: 'ai_review' },
-      { href: '/portal/admin/assistant/', label: 'Assistant', icon: Bot, section: 'assistant' },
-      { href: '/portal/admin/jobs/', label: 'Scheduled jobs', icon: CalendarClock, section: 'jobs' },
+      { href: '/portal/admin/support/', label: 'Support inbox', icon: LifeBuoy, section: 'support', badge: 'newTickets', help: 'Help requests from customers, dealers and staff. The number counts new ones.' },
+      { href: '/portal/admin/ai/', label: 'AI review', icon: Sparkles, section: 'ai_review', help: 'Chats with our AI helpers, to check and improve their answers.' },
+      { href: '/portal/admin/assistant/', label: 'Assistant', icon: Bot, section: 'assistant', help: 'An AI helper for questions about customers, orders, warranties and products.' },
+      { href: '/portal/admin/jobs/', label: 'Scheduled jobs', icon: CalendarClock, section: 'jobs', help: 'Tasks the website runs on its own on a timer, and how they went.' },
     ],
   },
   {
     id: 'access',
     label: 'Access',
-    items: [{ href: '/portal/admin/users/', label: 'Users & roles', icon: UserCog, section: 'users' }],
+    help: 'Who can use this admin.',
+    items: [{ href: '/portal/admin/users/', label: 'Users & roles', icon: UserCog, section: 'users', help: 'Everyone who can sign in, and what each staff role can open.' }],
   },
 ]
 
@@ -215,11 +233,11 @@ export interface AdminShellProps {
   badges: { openOrders: number; newApplications: number; newTickets: number }
   sync: { lastSyncedAt: string | null; error: string | null }
   activity: Activity
-  /** Activity rail shown on wide screens (remembered in a cookie). */
+  /** Activity rail shown on wide screens (remembered in a cookie). Its own button hides it; the top bar's shows it again. */
   railOpen: boolean
   /** Desktop sidebar collapsed to icons (remembered in a cookie). */
   navCollapsed: boolean
-  /** Colour theme for everything except the sidebar (remembered in a cookie). */
+  /** Colour theme for everything except the sidebar and the activity rail (remembered in a cookie; light unless dark was picked). */
   theme: AdminTheme
   children: React.ReactNode
 }
@@ -327,11 +345,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
         </div>
 
         {rail && hasActivity && (
-          <aside
-            aria-label="Activity"
-            className="sticky top-0 hidden h-screen w-[264px] shrink-0 border-l border-adm-line bg-adm-bg/55 backdrop-blur-xl min-[1440px]:block"
-          >
-            <ActivityRail activity={activity} sections={sections} />
+          <aside aria-label="Activity" className="adm-activity sticky top-0 hidden h-screen w-[264px] shrink-0 border-l min-[1440px]:block">
+            <ActivityRail activity={activity} sections={sections} close={{ label: 'Hide activity', icon: PanelRightClose, onClick: toggleRail }} />
           </aside>
         )}
 
@@ -347,9 +362,14 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
                 transition={{ type: 'spring', stiffness: 340, damping: 36 }}
-                className="absolute inset-y-0 right-0 w-[290px] max-w-[88vw] border-l border-adm-line bg-adm-bg shadow-2xl"
+                className="adm-activity absolute inset-y-0 right-0 w-[290px] max-w-[88vw] border-l shadow-2xl"
               >
-                <ActivityRail activity={activity} sections={sections} onClose={() => setActivityPath(null)} />
+                <ActivityRail
+                  activity={activity}
+                  sections={sections}
+                  close={{ label: 'Close activity', icon: X, onClick: () => setActivityPath(null) }}
+                  onNavigate={() => setActivityPath(null)}
+                />
               </motion.aside>
             </motion.div>
           )}
@@ -362,9 +382,9 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
 /**
  * Fits without scrolling on desktop: rows shrink from 34px towards 25px as
  * the window gets shorter (flex shrink outside a category, a vh-based height
- * inside one), and category headings shrink from 32px to 26px. Only below
- * that does the nav scroll (and in the mobile drawer). Each category folds
- * open and closed; only Sales starts open.
+ * inside one), and category headings shrink from 34px to 28px. Only below
+ * that does the nav scroll (and in the mobile drawer). Overview is the
+ * biggest link. Each category folds open and closed; only Sales starts open.
  */
 function Sidebar({
   pathname,
@@ -405,7 +425,7 @@ function Sidebar({
       </Link>
 
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
-        {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} />}
+        {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
 
         {groups.map((g) => {
           const links = g.items.map((item) => (
@@ -433,6 +453,7 @@ function Sidebar({
             <FoldingGroup
               key={g.id}
               label={g.label}
+              help={{ what: g.help, points: g.items.map((i) => `${i.label}: ${i.help}`) }}
               open={openGroups.ids.includes(g.id)}
               onToggle={(next) => openGroups.set(g.id, next)}
               hasActive={g.items.some((i) => norm(i.href) === active)}
@@ -486,8 +507,12 @@ function GroupDivider({ label }: { label: string }) {
   )
 }
 
-/** Remembers which sidebar categories are open in this browser, as a JSON list of group ids. */
-const OPEN_GROUPS_KEY = 'cs_admin_open_groups'
+/**
+ * Remembers which sidebar categories are open in this browser, as a JSON list of group ids. v2
+ * (2026-12-06): everyone started again with only Sales open, when categories stopped staying open
+ * on their own pages.
+ */
+const OPEN_GROUPS_KEY = 'cs_admin_open_groups_v2'
 const openGroupsListeners = new Set<() => void>()
 /** Stands in for localStorage when the browser blocks it, so folding still works on this page. */
 let openGroupsFallback: string | null = null
@@ -548,12 +573,14 @@ function useOpenGroups() {
 }
 
 /**
- * A sidebar category whose heading opens and closes it. Always open while
- * one of its pages is the current one; while closed, the heading shows the
- * total of any badges inside so nothing waiting gets hidden.
+ * A sidebar category whose heading opens and closes it, also while one of its
+ * pages is the current one (the heading is then white with a gold dot, so a
+ * closed category still shows where you are). While closed, the heading
+ * shows the total of any badges inside so nothing waiting gets hidden.
  */
 function FoldingGroup({
   label,
+  help,
   open: chosen,
   onToggle,
   hasActive,
@@ -561,6 +588,8 @@ function FoldingGroup({
   children,
 }: {
   label: string
+  /** What the category holds; its "?" sits beside the heading (a button can't hold another). */
+  help: Help
   open: boolean
   onToggle: (open: boolean) => void
   hasActive: boolean
@@ -571,29 +600,30 @@ function FoldingGroup({
   const reduceMotion = useReducedMotion()
   // Only animate folds the admin asks for, not the swap to the remembered state after loading.
   const [animated, setAnimated] = useState(false)
-  const open = hasActive || chosen
+  const open = chosen
   const toggle = () => {
-    if (hasActive) return
     setAnimated(true)
     onToggle(!open)
   }
   return (
     <div className={twMerge('mt-1.5 flex shrink-0 flex-col border-t pt-1.5', SIDE_LINE)}>
+      <div className="flex items-center">
       <button
         type="button"
         id={`${id}-heading`}
         onClick={toggle}
         aria-expanded={open}
         aria-controls={open ? `${id}-panel` : undefined}
-        aria-disabled={hasActive || undefined}
-        title={hasActive ? `${label} stays open while you're on one of its pages` : undefined}
         className={twMerge(
-          'group/fold flex h-[clamp(26px,3.4vh,32px)] w-full items-center gap-2 rounded-lg px-3 text-left text-[13px] font-semibold tracking-[0.01em] transition-colors',
+          'group/fold flex h-[clamp(28px,3.6vh,34px)] min-w-0 flex-1 items-center gap-2 rounded-lg pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] hover:text-white',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
-          hasActive ? 'cursor-default text-white' : 'text-[#c3d5ec] hover:bg-white/[0.07] hover:text-white',
+          hasActive ? 'text-white' : 'text-[#e2ecf8]',
         )}
       >
         <span className="min-w-0 flex-1 truncate">{label}</span>
+        {hasActive && !open && (
+          <span aria-hidden="true" title="You're on one of its pages" className="h-1.5 w-1.5 shrink-0 rounded-full bg-adm-gold shadow-[0_0_8px_rgb(245_197_66/0.9)]" />
+        )}
         {!open && waiting.count > 0 && (
           <span
             title={waiting.words}
@@ -612,10 +642,12 @@ function FoldingGroup({
           className={twMerge(
             'h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
             open ? 'rotate-0' : '-rotate-90',
-            hasActive ? 'text-[#9fb6d3] opacity-50' : 'text-[#9fb6d3] group-hover/fold:text-white',
+            'text-[#c9d9ec] group-hover/fold:text-white',
           )}
         />
       </button>
+      <InfoTip label={label} help={help} size="xs" tone="light" />
+      </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
@@ -646,12 +678,15 @@ function NavLink({
   collapsed,
   count = 0,
   countTone = 'blue',
+  big = false,
 }: {
   item: Item
   on: boolean
   collapsed: boolean
   count?: number
   countTone?: 'blue' | 'gold'
+  /** Overview: the biggest link in the sidebar. */
+  big?: boolean
 }) {
   const Icon = item.icon
   return (
@@ -662,10 +697,12 @@ function NavLink({
       title={collapsed ? item.label : undefined}
       className={twMerge(
         ROW,
+        big && 'min-h-[32px] basis-[42px] text-[18px] font-bold tracking-[-0.01em]',
         collapsed ? 'justify-center px-0' : 'gap-3 px-3',
         on
           ? 'bg-gradient-to-r from-[rgb(56_140_230/0.45)] to-[rgb(56_140_230/0.14)] font-semibold text-white shadow-[inset_0_0_0_1px_rgb(120_175_240/0.3)]'
-          : 'text-[#dbe6f3] hover:bg-white/[0.07] hover:text-white',
+          : 'text-[#e8f0fa] hover:bg-white/[0.07] hover:text-white',
+        big && 'font-bold',
       )}
     >
       {on && (
@@ -674,7 +711,7 @@ function NavLink({
           className={twMerge('absolute inset-y-1 w-[3px] rounded-r-full bg-adm-gold shadow-[0_0_12px_rgb(245_197_66/0.85)]', collapsed ? '-left-2' : '-left-3')}
         />
       )}
-      <Icon strokeWidth={1.9} className={twMerge('h-[18px] w-[18px] shrink-0 transition', on ? 'text-adm-gold-bright' : 'text-[#b9cde6] group-hover:text-white')} />
+      <Icon strokeWidth={big ? 2.1 : 1.9} className={twMerge('shrink-0 transition', big ? 'h-5 w-5' : 'h-[18px] w-[18px]', on ? 'text-adm-gold-bright' : 'text-[#cddcee] group-hover:text-white')} />
       {!collapsed && <span className="flex-1 truncate">{item.label}</span>}
       {count > 0 &&
         (collapsed ? (
@@ -753,6 +790,7 @@ function TopBar({
         <span className="hidden text-adm-muted sm:inline">{section} / </span>
         {page}
       </p>
+      <InfoTip label="This admin" help={adminHelp(sales, hasActivity)} className="-ml-1" />
 
       {!sales && <span className="ml-auto" />}
       {sales && (
@@ -776,15 +814,10 @@ function TopBar({
       >
         {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
       </button>
-      {hasActivity && (
-      <button
-        onClick={onToggleRail}
-        className={twMerge(iconBtn, 'hidden min-[1440px]:grid')}
-        aria-label={rail ? 'Hide activity' : 'Show activity'}
-        aria-pressed={rail}
-        title={rail ? 'Hide activity' : 'Show activity'}
-      >
-        {rail ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+      {/* Wide screens: the rail hides itself (its own button); this brings it back. */}
+      {hasActivity && !rail && (
+      <button onClick={onToggleRail} className={twMerge(iconBtn, 'hidden min-[1440px]:grid')} aria-label="Show activity" title="Show activity">
+        <PanelRightOpen className="h-4 w-4" />
       </button>
       )}
       {hasActivity && (
@@ -794,6 +827,26 @@ function TopBar({
       )}
     </header>
   )
+}
+
+/** The top bar's "?": how the admin is laid out, for someone opening it for the first time. */
+function adminHelp(sales: boolean, activity: boolean): Help {
+  return {
+    what: 'This is the Crazy Seal admin: the staff side of the website. It is where we look after orders, customers, contractors and the website itself.',
+    points: [
+      'The menu on the left lists every area. Click a heading, like Sales, to open or close it. Its ? says what is inside.',
+      'A number beside a menu item counts things waiting for someone, like orders to ship.',
+      ...(sales
+        ? [
+            'Search, at the top, finds orders and customers by order number, name, email, phone, company or product.',
+            'The Synced button copies the newest orders and customers from Shopify, the system that runs our online store. It also happens on its own.',
+          ]
+        : []),
+      ...(activity ? ['Activity, on the right, shows what is happening now: orders to ship and new dealer applications.'] : []),
+      'The sun or moon button switches between a light and a dark screen.',
+      'Anywhere you see a ?, point at it or tap it to read what that thing means.',
+    ],
+  }
 }
 
 function SyncButton({ sync }: { sync: AdminShellProps['sync'] }) {
@@ -828,34 +881,77 @@ function SyncButton({ sync }: { sync: AdminShellProps['sync'] }) {
   )
 }
 
-function RailSection({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
+function RailSection({ title, help, aside, children }: { title: string; help: Help; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
     <section className="border-b border-adm-line px-3 py-2.5">
-      <h3 className="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.12em] text-adm-muted">
+      <h3 className="mb-1.5 flex items-center gap-0.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-adm-muted">
         {title}
-        {aside}
+        <InfoTip label={title} help={help} size="xs" tone="light" className="-my-1" />
+        <span className="ml-auto">{aside}</span>
       </h3>
       {children}
     </section>
   )
 }
 
-function ActivityRail({ activity, sections, onClose }: { activity: Activity; sections: AdminSection[]; onClose?: () => void }) {
+/**
+ * What's happening now: orders to ship, the latest orders, dealer applications
+ * and the Shopify sync, on dark green glass in both themes (.adm-activity in
+ * globals.css). Its close button sits in its own header: Hide activity on wide
+ * screens, Close in the drawer (which also closes when a link is followed).
+ */
+function ActivityRail({
+  activity,
+  sections,
+  close,
+  onNavigate: onClose,
+}: {
+  activity: Activity
+  sections: AdminSection[]
+  close: { label: string; icon: LucideIcon; onClick: () => void }
+  onNavigate?: () => void
+}) {
   const { toShip, latest, applications, sync } = activity
   const orders = sections.includes('orders')
+  const CloseIcon = close.icon
   return (
     <div className="scrollbar-none flex h-full flex-col overflow-y-auto">
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-adm-line px-3">
-        <h2 className="text-[13px] font-semibold">Activity</h2>
-        <span className="inline-flex items-center gap-1 text-[11px] text-adm-green">
-          <span aria-hidden="true" className="h-1.5 w-1.5 animate-pulse rounded-full bg-adm-green" />
+        <h2 className="text-[15px] font-bold tracking-[-0.01em] text-adm-ink">Activity</h2>
+        {/* A solid lime pill with a beating dot, so "live" stands out on the green. */}
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#c4f58a] px-2 py-0.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-[#0b2a18] shadow-[0_0_14px_-2px_rgb(196_245_138/0.75)]">
+          <span aria-hidden="true" className="relative flex h-2 w-2">
+            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#16a34a] opacity-75 motion-reduce:animate-none" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#15803d]" />
+          </span>
           Live
         </span>
-        {onClose && (
-          <button onClick={onClose} className="ml-auto grid h-7 w-7 place-items-center rounded-md border border-adm-line text-adm-soft" aria-label="Close activity">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
+        <InfoTip
+          label="Activity"
+          tone="light"
+          help={{
+            what: 'What is happening right now, so you can see what needs doing without opening each page.',
+            points: [
+              ...(orders
+                ? [
+                    'The gold box counts orders not fully shipped yet. Cancelled orders are left out. Click it to see them.',
+                    'Latest orders are the five newest orders. Click one to open it.',
+                  ]
+                : []),
+              ...(sections.includes('applications') ? ['Dealer applications are businesses asking to sell or install Crazy Seal.'] : []),
+              'It updates each time you open a page.',
+            ],
+          }}
+        />
+        <button
+          type="button"
+          onClick={close.onClick}
+          className="ml-auto grid h-7 w-7 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:bg-white/10 hover:text-adm-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
+          aria-label={close.label}
+          title={close.label}
+        >
+          <CloseIcon className="h-3.5 w-3.5" />
+        </button>
       </div>
 
       {orders && (
@@ -881,6 +977,7 @@ function ActivityRail({ activity, sections, onClose }: { activity: Activity; sec
 
           <RailSection
             title="Latest orders"
+            help="The five newest orders, newest first, with who placed them, the total and how long ago. A cancelled order shows $0."
             aside={
               <Link href="/portal/admin/orders/" onClick={onClose} className="normal-case tracking-normal text-adm-blue-bright hover:underline">
                 All
@@ -917,6 +1014,10 @@ function ActivityRail({ activity, sections, onClose }: { activity: Activity; sec
       {sections.includes('applications') && (
         <RailSection
           title="Dealer applications"
+          help={{
+            what: 'Businesses that filled in the form on our website to become a dealer. The newest three are listed here.',
+            points: ['The gold number counts the ones still marked New.', 'Review applications opens the full list, where you can answer them.'],
+          }}
           aside={
             applications.count > 0 ? (
               <span className="rounded bg-adm-gold px-1.5 text-[10px] font-bold leading-4 tracking-normal text-adm-gold-ink">{applications.count}</span>
@@ -942,7 +1043,18 @@ function ActivityRail({ activity, sections, onClose }: { activity: Activity; sec
       )}
 
       {orders && (
-        <RailSection title="Sync status">
+        <RailSection
+          title="Sync status"
+          help={{
+            what: 'This admin keeps its own copy of our Shopify orders and customers, so pages load fast. Shopify is the system that runs our online store.',
+            points: [
+              'Connected means the last copy worked. Sync error means it failed, and the pages show the last good copy.',
+              'Last sync is how long ago new orders and customers were copied over.',
+              'Orders in history is how many orders this admin has copied so far.',
+              'To copy the newest ones now, click the Synced button at the top.',
+            ],
+          }}
+        >
           <dl className="space-y-1 text-[12px]">
             <div className="flex items-center justify-between gap-2">
               <dt className="flex items-center gap-1.5">

@@ -53,21 +53,69 @@ export default async function PricingPage() {
   }
   const overrides = rows.filter((r) => r.in_book && (r.material_cost != null || r.markup != null || !r.active)).length
   const list = settings.price_list
+  const firstJob = settings.job_discounts[0]
 
   return (
     <>
       <PageHeader
         title="Pricing"
+        help={{
+          what: 'Where quote prices come from. Change prices, discounts and rules here.',
+          points: [
+            `Each quote starts from the Price list. RV roofs and roofs under ${list.bands[0]?.minSqft.toLocaleString('en-US') ?? '1,500'} sq ft pay retail prices. Bigger roofs pay lower “project” prices, by size.`,
+            'Then the quote gets the single best discount it can. Discounts never add together.',
+            'Changes count for new quotes and quotes priced again. A saved quote keeps its price until it is repriced.',
+            'Every change is saved in the Change log, with who made it.',
+          ],
+        }}
         description={`Quotes price from the price list: retail for RV roofs and roofs under ${list.bands[0]?.minSqft.toLocaleString('en-US') ?? '1,500'} sq ft, project pricing by roof size above, less the single best discount (the live offer, a contractor’s order-count level or tier). Every change is logged.`}
         actions={<ExternalButton href="/quote/">Quote builder{settings.public_builder_live ? '' : ' (preview)'}</ExternalButton>}
       >
         <StatGrid>
-          <Stat hero label="Public builder" value={settings.public_builder_live ? 'Live' : 'Off'} sub={settings.public_builder_live ? 'anyone can quote at /quote/' : 'staff preview only'} />
-          <Stat label="Live offer" value={`${settings.offer_discount_pct}%`} sub={`held ${settings.offer_hours} h · ${settings.auto_reoffer ? 'auto re-offer on' : 'buyer refreshes'}`} tone="info" />
-          <Stat label="Retail Crazy Seal" value={`$${num(list.retail.seal)}/gal`} sub={`project $${list.bands.map((b) => num(b.perGallon)).join(' / ')}`} tone="info" />
-          <Stat label="Free shipping" value={`$${num(settings.free_shipping_over)}–$${num(settings.free_shipping_under)}`} sub="freight above" tone="info" />
-          <Stat label="Order discounts" value={settings.job_discounts.length ? settings.job_discounts.map((j) => `${j.pct}%`).join(' / ') : 'None'} sub={settings.job_discounts.map((j) => `${j.minOrders}+`).join(' / ') || undefined} tone="dealers" />
-          <Stat label="Active tiers" value={num(tiers.filter((t) => t.active).length)} sub={`${num(overrides)} price book override${overrides === 1 ? '' : 's'}`} tone="dealers" />
+          <Stat
+            hero
+            label="Public builder"
+            value={settings.public_builder_live ? 'Live' : 'Off'}
+            sub={settings.public_builder_live ? 'anyone can quote at /quote/' : 'staff preview only'}
+            help="Live: anyone can price a roof on our website at /quote/, and the online shop sends people there. Off: only signed-in staff can see it, as a preview. Switch it under Settings."
+          />
+          <Stat
+            label="Live offer"
+            value={`${settings.offer_discount_pct}%`}
+            sub={`held ${settings.offer_hours} h · ${settings.auto_reoffer ? 'auto re-offer on' : 'buyer refreshes'}`}
+            tone="info"
+            help="The discount every quote gets unless a bigger one applies, and how many hours (h) the price holds. “Auto re-offer on”: we price ended customer quotes again and email them, once."
+          />
+          <Stat
+            label="Retail Crazy Seal"
+            value={`$${num(list.retail.seal)}/gal`}
+            sub={`project $${list.bands.map((b) => num(b.perGallon)).join(' / ')}`}
+            tone="info"
+            help="The full price of one gallon of Crazy Seal for RVs and small roofs. The “project” numbers are the lower prices per gallon for bigger roofs, one for each size band."
+          />
+          <Stat
+            label="Free shipping"
+            value={`$${num(settings.free_shipping_over)}–$${num(settings.free_shipping_under)}`}
+            sub="freight above"
+            tone="info"
+            help="Orders between these two amounts (after the discount) ship free. Below the first, the buyer pays shipping at checkout. From the second, it ships by freight truck and staff add the price."
+          />
+          <Stat
+            label="Order discounts"
+            value={settings.job_discounts.length ? settings.job_discounts.map((j) => `${j.pct}%`).join(' / ') : 'None'}
+            sub={settings.job_discounts.map((j) => `${j.minOrders}+`).join(' / ') || undefined}
+            tone="dealers"
+            help={`Discounts contractors get for how many orders they have placed with us. ${
+              firstJob ? `“${firstJob.minOrders}+” means ${firstJob.minOrders} orders or more. ` : ''
+            }Cancelled and test orders don’t count.`}
+          />
+          <Stat
+            label="Active tiers"
+            value={num(tiers.filter((t) => t.active).length)}
+            sub={`${num(overrides)} price book override${overrides === 1 ? '' : 's'}`}
+            tone="dealers"
+            help="How many discount tiers are switched on (see Tiers). The line below counts product sizes in the Price book with their own cost, a fixed price, or turned off."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -76,6 +124,7 @@ export default async function PricingPage() {
           title="Price list"
           meta={settings.has_price_list ? 'pricing_settings.price_list and job_discounts' : 'Built-in 2027 sheet (migration 036 not applied)'}
           tone="sales"
+          help="The main prices and costs every quote uses. Change the boxes, check the margin table at the bottom, then press Save price list."
         >
           <PriceListEditor priceList={settings.price_list} jobDiscounts={settings.job_discounts} offerPct={settings.offer_discount_pct} saved={settings.has_price_list} />
         </Panel>
@@ -86,15 +135,45 @@ export default async function PricingPage() {
           title="Settings"
           meta={settings.updated_at ? `Last changed ${dateTime(settings.updated_at)}${settings.updated_by ? ` by ${settings.updated_by}` : ''}` : undefined}
           tone="sales"
+          help={{
+            what: 'Rules for how quotes are priced and followed up. Press Save settings when you are done.',
+            points: [
+              'Public quote builder is live: when on, the online shop on our website sends everyone to the quote builder instead.',
+              'Re-offer expired quotes: when on, once a day we price ended customer quotes again at today’s prices and email the buyer, once per quote.',
+              'Every change is saved in the Change log.',
+            ],
+          }}
         >
           <SettingsForm settings={settings} />
         </Panel>
 
         <div className="grid content-start gap-2">
-          <Panel title="Tiers" meta="Contractor: set on the contractor (e.g. Military 20%). Public: when the full subtotal reaches it. A quote gets the best discount." tone="dealers">
+          <Panel
+            title="Tiers"
+            meta="Contractor: set on the contractor (e.g. Military 20%). Public: when the full subtotal reaches it. A quote gets the best discount."
+            tone="dealers"
+            help={{
+              what: 'Named discounts, like “Military 20%”.',
+              points: [
+                'Contractor tiers are given to one contractor at a time, on that contractor’s page.',
+                'Public tiers go to anyone whose quote reaches the minimum, counted at full price (before any discount).',
+                'A quote gets only its single best discount. Tiers never add to other discounts.',
+              ],
+            }}
+          >
             <TiersEditor tiers={tiers} usage={usage} />
           </Panel>
-          <Panel title="Change log" meta={`${log.length} most recent`}>
+          <Panel
+            title="Change log"
+            meta={`${log.length} most recent`}
+            help={{
+              what: 'Every change to prices, costs, tiers and settings, newest first, with who made it and when.',
+              points: [
+                'cost: a product size in the Price book. tier: a tier. settings: the settings or the Price list.',
+                'contractor: one contractor’s tier, payment terms or sales rep.',
+              ],
+            }}
+          >
             {log.length ? (
               <ul className="max-h-[26rem] divide-y divide-adm-line-soft overflow-y-auto">
                 {log.map((l) => (
@@ -118,7 +197,19 @@ export default async function PricingPage() {
       </div>
 
       <div className="mt-2">
-        <Panel title="Price book" meta="Optional overrides per variant: off, its own cost, or a fixed price at cost × markup. Save each row." tone="sales">
+        <Panel
+          title="Price book"
+          meta="Optional overrides per variant: off, its own cost, or a fixed price at cost × markup. Save each row."
+          tone="sales"
+          help={{
+            what: 'Special rules for one product size, when the Price list isn’t enough. Most rows stay empty.',
+            points: [
+              'Cost override: our own cost for this size. It changes the margin, and the price if a markup is set.',
+              'Fixed markup: a number like 2. The price becomes our cost × that number on every quote, instead of the Price list.',
+              'Untick “Use” to stop quotes using this size. Press Save on each row you change.',
+            ],
+          }}
+        >
           {!catalog ? (
             <Empty>Shopify’s catalog couldn’t be read just now. Reload to try again.</Empty>
           ) : rows.length ? (

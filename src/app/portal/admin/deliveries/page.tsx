@@ -18,7 +18,9 @@ function DeliveryTable({ rows, failed }: { rows: DeliveryRow[]; failed: boolean 
         <Th>What</Th>
         <Th>For</Th>
         <Th className="hidden @md:table-cell">{failed ? 'Why it failed' : 'Last problem'}</Th>
-        <Th align="right">Tries</Th>
+        <Th align="right" help="How many times we tried to send it, out of the most we will try.">
+          Tries
+        </Th>
         <Th align="right">{failed ? 'Since' : 'Next try'}</Th>
         <Th />
       </THead>
@@ -70,12 +72,46 @@ export default async function AdminDeliveriesPage() {
       <PageHeader
         title="Deliveries"
         description="Emails, Zoho CRM pushes and Meta events the site sends after a form is submitted. Each is tried again automatically for about three days; the ones that still didn’t go are listed here, with the site’s recent errors and health checks."
+        help={{
+          what: 'When someone fills in a form, the website sends messages by itself. This page shows the ones that didn’t go out.',
+          points: [
+            'The messages are emails, new leads for Zoho CRM (where we track people who might buy), and notes to Meta (Facebook ads) that a lead came in.',
+            'If one fails, the website tries again by itself for about three days.',
+            'Ones that still fail are listed at the top. Fix the cause, then send them again.',
+            'Lower down are the website’s recent errors and its health checks.',
+          ],
+        }}
       >
         <StatGrid className="md:grid-cols-4 xl:grid-cols-4">
-          <Stat hero label="Need a person" value={outbox ? num(failed.length) : '—'} sub="gave up after every retry" tone={failed.length ? 'dealers' : 'info'} />
-          <Stat label="Waiting to retry" value={outbox ? num(waiting.length) : '—'} sub="will be tried again automatically" tone="info" />
-          <Stat label="Leads not in Zoho" value={missingLeads ? num(missingLeads.length) : '—'} sub={`site leads, last ${zohoDays} days`} tone="info" />
-          <Stat label="Errors, last 24 hours" value={errors ? num(errors.length) : '—'} sub="different errors the site threw" tone="info" />
+          <Stat
+            hero
+            label="Need a person"
+            value={outbox ? num(failed.length) : '—'}
+            sub="gave up after every retry"
+            tone={failed.length ? 'dealers' : 'info'}
+            help="Emails and updates that failed every try, so the website stopped trying. Someone needs to send them again or dismiss them."
+          />
+          <Stat
+            label="Waiting to retry"
+            value={outbox ? num(waiting.length) : '—'}
+            sub="will be tried again automatically"
+            tone="info"
+            help="Emails and updates that haven’t gone yet. The website will try them again by itself."
+          />
+          <Stat
+            label="Leads not in Zoho"
+            value={missingLeads ? num(missingLeads.length) : '—'}
+            sub={`site leads, last ${zohoDays} days`}
+            tone="info"
+            help={`People who filled in a form on our website in the last ${zohoDays} days but never reached Zoho CRM. Quote requests from contractor pages are left out.`}
+          />
+          <Stat
+            label="Errors, last 24 hours"
+            value={errors ? num(errors.length) : '—'}
+            sub="different errors the site threw"
+            tone="info"
+            help="How many different errors the website ran into in the last 24 hours. An error that happens many times in a day counts once."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -84,6 +120,14 @@ export default async function AdminDeliveriesPage() {
           title="Deliveries that gave up"
           meta={failed.length ? 'send again once the cause is fixed, or dismiss' : undefined}
           tone="dealers"
+          help={{
+            what: 'Emails and updates that failed every try. Fix the cause first, then send them again.',
+            points: [
+              '“Send again” tries one right now. “Send all again” tries up to 50 at once.',
+              '“Dismiss” means it is never tried again. Use it when it is no longer needed.',
+              'When the first column is a link, it opens the lead, warranty or quote it belongs to.',
+            ],
+          }}
           actions={failed.length > 1 ? <ActionButton action={retryAllFailed}>Send all again</ActionButton> : undefined}
         >
           {!outbox ? (
@@ -96,7 +140,12 @@ export default async function AdminDeliveriesPage() {
         </Panel>
 
         {waiting.length > 0 && (
-          <Panel title="Waiting to be tried again" meta="these retry automatically" tone="info">
+          <Panel
+            title="Waiting to be tried again"
+            meta="these retry automatically"
+            tone="info"
+            help="Emails and updates that didn’t go the first time. The website tries again by itself, and waits longer after each try. “Send now” tries one straight away."
+          >
             <DeliveryTable rows={waiting} failed={false} />
           </Panel>
         )}
@@ -105,6 +154,10 @@ export default async function AdminDeliveriesPage() {
           title="Leads not in Zoho CRM"
           meta={`site leads from the last ${zohoDays} days with no Zoho id`}
           tone="sales"
+          help={{
+            what: `People who filled in a form on our website in the last ${zohoDays} days, but who are not in Zoho CRM yet.`,
+            points: ['“Send to Zoho” adds one now. “Send all to Zoho” sends up to 25 at a time, oldest first.', 'It is safe to send the same lead twice.'],
+          }}
           actions={missingLeads && missingLeads.length > 1 ? <ActionButton action={sendMissingLeadsToZoho.bind(null, zohoDays)}>Send all to Zoho</ActionButton> : undefined}
         >
           {!missingLeads ? (
@@ -151,7 +204,15 @@ export default async function AdminDeliveriesPage() {
           )}
         </Panel>
 
-        <Panel title="Health checks" meta={health.status === 'ok' ? 'everything is working' : `${problems.length} to look at`} tone={health.ok ? 'info' : 'dealers'}>
+        <Panel
+          title="Health checks"
+          meta={health.status === 'ok' ? 'everything is working' : `${problems.length} to look at`}
+          tone={health.ok ? 'info' : 'dealers'}
+          help={{
+            what: 'Quick tests of the parts the website depends on, like our database and the timed tasks. They run each time you open this page.',
+            points: ['OK: it works.', 'Check: it works, but something needs a look.', 'Down: it is broken, and the website can’t do part of its job.'],
+          }}
+        >
           <ul className="divide-y divide-adm-line-soft text-[12.5px]">
             {health.checks.map((c) => (
               <li key={c.name} className="flex flex-wrap items-start gap-x-2.5 gap-y-1 px-3 py-2">
@@ -163,7 +224,12 @@ export default async function AdminDeliveriesPage() {
           </ul>
         </Panel>
 
-        <Panel title="Errors in the last 24 hours" meta="each different error once, with how often it happened" tone="info">
+        <Panel
+          title="Errors in the last 24 hours"
+          meta="each different error once, with how often it happened"
+          tone="info"
+          help="Problems the website ran into, on our server or in a visitor’s browser. If a visitor saw an error page, its reference code is shown here too, so you can match their report."
+        >
           {!errors ? (
             <Empty>Errors aren’t being kept yet (database migration 041_error_events.sql hasn’t been applied). They are still written to Vercel’s logs.</Empty>
           ) : errors.length ? (
@@ -171,7 +237,9 @@ export default async function AdminDeliveriesPage() {
               <THead>
                 <Th>Error</Th>
                 <Th className="hidden @md:table-cell">Where</Th>
-                <Th align="right">Times</Th>
+                <Th align="right" help="How many times this error happened on the day it was last seen.">
+                  Times
+                </Th>
                 <Th align="right">Last seen</Th>
               </THead>
               <TBody>

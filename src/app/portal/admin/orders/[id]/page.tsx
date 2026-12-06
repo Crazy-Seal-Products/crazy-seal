@@ -22,6 +22,7 @@ import {
   ExternalButton,
   FinancialBadge,
   FulfillmentBadge,
+  HelpLabel,
   KV,
   PageHeader,
   Panel,
@@ -88,17 +89,37 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
             <FulfillmentBadge status={o.fulfillment_status} cancelled={Boolean(o.cancelled_at)} />
           </span>
         }
+        helpLabel="this order"
+        help={{
+          what: 'One order: what was bought, what it cost, how it was paid and where it goes. You can only look here; make changes in Shopify.',
+          points: [
+            'The first badge shows payment, like Paid or Pending (waiting for money).',
+            'The second badge shows shipping. “Fulfilled” means shipped, “Unfulfilled” means not yet.',
+            'The line under the number shows when the order was placed and where it came from.',
+            'Open in Shopify (the system that runs our online store) opens this order there, where you can refund, ship or edit it.',
+          ],
+        }}
         description={`${dateTime(o.shopify_created_at)} · ${channelLabel(o.source_name)}${o.po_number ? ` · PO ${o.po_number}` : ''}`}
         actions={<ExternalButton href={shopifyAdminUrl('orders', o.shopify_id)}>Open in Shopify</ExternalButton>}
       />
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Items" meta={`${num(items.reduce((n, i) => n + Number(i.current_quantity ?? i.quantity ?? 0), 0))} units`} tone="sales">
+          <Panel
+            title="Items"
+            meta={`${num(items.reduce((n, i) => n + Number(i.current_quantity ?? i.quantity ?? 0), 0))} units`}
+            tone="sales"
+            help={{
+              what: 'What the customer bought, and how the order total adds up.',
+              points: ['Under Qty, red shows items refunded, and yellow shows items still to ship.', 'A crossed-out price is the price before a discount.'],
+            }}
+          >
             <Table>
               <THead>
                 <Th>Product</Th>
-                <Th className="hidden @xl:table-cell">SKU</Th>
+                <Th className="hidden @xl:table-cell" help="SKU (stock code): the short code we use to tell products apart.">
+                  SKU
+                </Th>
                 <Th align="right">Qty</Th>
                 <Th align="right">Unit</Th>
                 <Th align="right">Total</Th>
@@ -153,13 +174,28 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                 ['Tax', money(o.total_tax)],
                 [<span key="t" className="font-semibold text-adm-ink">Order total</span>, <span key="v" className="font-semibold text-adm-ink">{money(o.total_price)}</span>],
                 ...(Number(o.total_refunded ?? 0) > 0 ? ([['Refunded', `−${money(o.total_refunded)}`]] as [string, string][]) : []),
-                [<span key="n" className="font-semibold text-adm-gold-text">Net sales</span>, <span key="nv" className="font-semibold text-adm-gold-text">{money(net)}</span>],
-                ...(Number(o.total_outstanding ?? 0) > 0 ? ([['Balance due', money(o.total_outstanding)]] as [string, string][]) : []),
+                [
+                  <HelpLabel
+                    key="n"
+                    label="Net sales"
+                    help="What the order is worth now: the order total after refunds and changes. A cancelled order counts as $0. Our sales numbers add this up."
+                  >
+                    <span className="font-semibold text-adm-gold-text">Net sales</span>
+                  </HelpLabel>,
+                  <span key="nv" className="font-semibold text-adm-gold-text">{money(net)}</span>,
+                ],
+                ...(Number(o.total_outstanding ?? 0) > 0
+                  ? ([[<HelpLabel key="b" help="Money the customer still owes on this order.">Balance due</HelpLabel>, money(o.total_outstanding)]] as [ReactNode, string][])
+                  : []),
               ]}
             />
           </Panel>
 
-          <Panel title="Fulfillment" meta={`${fulfillments.length} shipment${fulfillments.length === 1 ? '' : 's'}`}>
+          <Panel
+            title="Fulfillment"
+            meta={`${fulfillments.length} shipment${fulfillments.length === 1 ? '' : 's'}`}
+            help="Each shipment sent for this order (“fulfillment” means shipping). Click a tracking number to follow the package."
+          >
             {fulfillments.length ? (
               <ul className="divide-y divide-adm-line-soft">
                 {fulfillments.map((f) => (
@@ -187,13 +223,35 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
             )}
           </Panel>
 
-          <Panel title="Payments" meta={(o.payment_gateway_names ?? []).map(humanize).join(', ') || undefined}>
+          <Panel
+            title="Payments"
+            meta={(o.payment_gateway_names ?? []).map(humanize).join(', ') || undefined}
+            help={{
+              what: 'Every time money moved on this order: payments we took and money we gave back.',
+              points: [
+                'A red amount is a refund (money we gave back).',
+                'Status: blue Success worked, red Failure or Error did not, and yellow is still waiting.',
+              ],
+            }}
+          >
             {transactions.length ? (
               <Table>
                 <THead>
                   <Th>When</Th>
-                  <Th>Kind</Th>
-                  <Th>Gateway</Th>
+                  <Th
+                    help={{
+                      what: 'What kind of money movement this was.',
+                      points: [
+                        'Sale: the card was charged right away.',
+                        'Authorization: the card was approved, but not charged yet.',
+                        'Capture: the approved money was collected.',
+                        'Refund: money we gave back.',
+                      ],
+                    }}
+                  >
+                    Kind
+                  </Th>
+                  <Th help="The company that handled the payment, like a card payment service.">Gateway</Th>
                   <Th>Status</Th>
                   <Th align="right">Amount</Th>
                 </THead>
@@ -229,7 +287,11 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
         </div>
 
         <div className="grid content-start gap-2">
-          <Panel title="Customer" tone="info">
+          <Panel
+            title="Customer"
+            tone="info"
+            help="Who placed this order. Orders and Lifetime spend count all of their orders, for all time, as Shopify counts them."
+          >
             {customer ? (
               <KV
                 rows={[
@@ -244,7 +306,18 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                   ['Orders', num(customer.number_of_orders)],
                   ['Lifetime spend', money(customer.amount_spent)],
                   ...(customer.tags.length
-                    ? ([['Tags', <span key="t" className="flex flex-wrap justify-end gap-1">{customer.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span>]] as [string, ReactNode][])
+                    ? ([
+                        [
+                          <HelpLabel key="tl" label="Customer tags" help="Labels our staff put on this customer in Shopify. A Dealer, Pro or Professional tag marks a dealer.">
+                            Tags
+                          </HelpLabel>,
+                          <span key="t" className="flex flex-wrap justify-end gap-1">
+                            {customer.tags.map((t) => (
+                              <Tag key={t}>{t}</Tag>
+                            ))}
+                          </span>,
+                        ],
+                      ] as [ReactNode, ReactNode][])
                     : []),
                 ]}
               />
@@ -261,14 +334,33 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
           <Panel title="Details">
             <KV
               rows={[
-                ['Channel', channelLabel(o.source_name)],
+                [
+                  <HelpLabel key="c" help="Where the order came from: our website (Online store), or an order our staff made for a customer (Draft orders).">
+                    Channel
+                  </HelpLabel>,
+                  channelLabel(o.source_name),
+                ],
                 ['Discounts', discounts.length ? discounts.map((d) => d.code ?? d.title).filter(Boolean).join(', ') : '—'],
-                ['Tags', o.tags.length ? <span className="flex flex-wrap justify-end gap-1">{o.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span> : '—'],
+                [
+                  <HelpLabel key="tg" label="Order tags" help="Labels on this order. Sales reps tag dealer orders “Dealer” and add their own name.">
+                    Tags
+                  </HelpLabel>,
+                  o.tags.length ? <span className="flex flex-wrap justify-end gap-1">{o.tags.map((t) => <Tag key={t}>{t}</Tag>)}</span> : '—',
+                ],
                 ['Return status', humanize(o.return_status)],
                 ...(o.cancelled_at ? ([['Cancelled', `${dateTime(o.cancelled_at)} · ${humanize(o.cancel_reason)}`]] as [string, string][]) : []),
-                ...(o.closed_at ? ([['Closed', dateTime(o.closed_at)]] as [string, string][]) : []),
+                ...(o.closed_at
+                  ? ([
+                      [
+                        <HelpLabel key="cl" help="When the order was closed (filed away as done) in Shopify. Closed orders still count in sales.">
+                          Closed
+                        </HelpLabel>,
+                        dateTime(o.closed_at),
+                      ],
+                    ] as [ReactNode, string][])
+                  : []),
                 ...attributes.map((a) => [a.key!, a.value!] as [string, string]),
-                ['Synced', ago(o.synced_at)],
+                [<HelpLabel key="s" help="When we last copied this order from Shopify into this admin.">Synced</HelpLabel>, ago(o.synced_at)],
               ]}
             />
             {o.note && <p className="border-t border-adm-line px-3 py-2 text-[12.5px] text-adm-text">{o.note}</p>}

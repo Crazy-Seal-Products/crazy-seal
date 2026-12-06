@@ -36,7 +36,20 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <PageHeader title={q ? `Results for “${q}”` : 'Search'} description="Orders and customers by number, name, email, phone, company or product.">
+      <PageHeader
+        title={q ? `Results for “${q}”` : 'Search'}
+        description="Orders and customers by number, name, email, phone, company or product."
+        helpLabel="Search"
+        help={{
+          what: 'Find orders and customers in one place. Type a few letters or numbers and press Enter.',
+          points: [
+            'Orders match on order number, customer name, email, city, state or product.',
+            'Customers match on name, email, phone, company, city, state or tag (label).',
+            'Each list shows the top 10. Click See all for the rest.',
+            'You only see the lists your login is allowed to open.',
+          ],
+        }}
+      >
         <SearchBox base="/portal/admin/search/" params={{}} value={q} placeholder="Search orders and customers…" className="sm:max-w-md" />
       </PageHeader>
 
@@ -47,6 +60,7 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
               title="Orders"
               meta={`${num(orders.total)} found`}
               tone="sales"
+              help="Orders that match your search, from all dates, newest first."
               actions={orders.total > 10 ? <CellLink href={`/portal/admin/orders/?q=${encodeURIComponent(q)}`} className="text-[11.5px] font-medium">See all</CellLink> : undefined}
             >
               {orders.rows.length ? (
@@ -89,6 +103,7 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
               title="Customers"
               meta={`${num(customers.total)} found`}
               tone="info"
+              help="Customers that match your search. The biggest spenders come first."
               actions={customers.total > 10 ? <CellLink href={`/portal/admin/customers/?q=${encodeURIComponent(q)}`} className="text-[11.5px] font-medium">See all</CellLink> : undefined}
             >
               {customers.rows.length ? (

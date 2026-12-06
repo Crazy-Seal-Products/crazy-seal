@@ -7,7 +7,7 @@ import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { answerUrls, entryAnswers, entryEmail, entryName, formTitle, getArchiveEntry, isImageUrl } from '@/lib/portal/admin/archive'
 import { isWarrantyRegistrationForm } from '@/lib/warranty/legacy'
 import { dateTime } from '@/lib/portal/admin/format'
-import { BackLink, Badge, CellLink, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
+import { BackLink, Badge, CellLink, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { ResendConfirmation } from '@/components/portal/admin/archive/ResendConfirmation'
 
@@ -50,11 +50,19 @@ export default async function AdminArchiveEntryPage({ params }: { params: Params
           </span>
         }
         description={`Gravity Forms entry #${e.gf_entry_id} · submitted ${e.submitted_at ? dateTime(e.submitted_at) : 'date unknown'} on the old WordPress site`}
+        helpLabel="this form"
+        help={{
+          what: 'One form someone sent on our old website. It shows every answer they gave, and any files they attached.',
+          points: [
+            'The tag after the name says which form it was.',
+            ...(warranty ? ['This was a warranty sign-up, so you can send its confirmation email again (on the right).'] : []),
+          ],
+        }}
       />
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Answers" meta={`${answers.length} fields`} tone="sales">
+          <Panel title="Answers" meta={`${answers.length} fields`} tone="sales" help="Everything the person typed into the form. The small heading above each answer is the question.">
             {answers.length ? (
               <dl className="grid gap-x-4 gap-y-2.5 p-3 @xl:grid-cols-2">
                 {answers.map(([k, v]) => {
@@ -112,7 +120,11 @@ export default async function AdminArchiveEntryPage({ params }: { params: Params
 
         <div className="grid content-start gap-2">
           {warranty && (
-            <Panel title="Confirmation emails" tone="dealers">
+            <Panel
+              title="Confirmation emails"
+              tone="dealers"
+              help="Use this when a customer says they never got their warranty email. The text below says who gets it. A sent email can’t be taken back."
+            >
               <div className="grid gap-2 px-3 py-2.5 text-[12.5px] text-adm-muted">
                 {email ? (
                   <p>
@@ -148,9 +160,9 @@ export default async function AdminArchiveEntryPage({ params }: { params: Params
             <KV
               rows={[
                 ['Form', formTitle(e)],
-                ['Entry #', `${e.gf_entry_id}`],
+                [<HelpLabel key="n" help="The number the old website gave this form when it was sent.">Entry #</HelpLabel>, `${e.gf_entry_id}`],
                 ['Submitted', e.submitted_at ? dateTime(e.submitted_at) : '—'],
-                ['Imported', dateTime(e.imported_at)],
+                [<HelpLabel key="i" help="When we copied this form from the old website into this admin.">Imported</HelpLabel>, dateTime(e.imported_at)],
                 ...(sourceUrl ? ([['From page', <span key="s" className="break-all">{String(sourceUrl)}</span>]] as [string, ReactNode][]) : []),
                 ['Files', files.length ? `${files.length}` : 'None'],
               ]}

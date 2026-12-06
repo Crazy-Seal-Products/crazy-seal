@@ -11,11 +11,11 @@ import { one, pick, type SearchParams } from '@/lib/portal/admin/params'
 import { ActionButton } from '@/components/portal/admin/controls'
 import { BarList } from '@/components/portal/admin/BarList'
 import { ContractorsBoard } from '@/components/portal/admin/ContractorsBoard'
-import { HelpTip } from '@/components/portal/admin/HelpTip'
 import { SERIES } from '@/components/portal/admin/series'
 import { BUTTON } from '@/components/portal/admin/styles'
 import {
   CellLink,
+  InfoTip,
   PageHeader,
   Panel,
   SearchBox,
@@ -136,14 +136,16 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
   return (
     <>
       <PageHeader
-        title={
-          <HelpTip id="contractors-help" title="Contractors">
-            Every Crazy Seal contractor in one list: the dealer list, contractors added here, and the Shopify dealer roster consolidated in (customers tagged
-            Dealer, Pro or Professional, or with an order tagged Dealer). Each one is linked to their Shopify customer records for their spending, and to their
-            Pro Hub account when they have one. Listed contractors have a white-label page at /contractor/&lt;their name&gt; with a quote request form, and a
-            pin on the public finder. Click a pin or a name to open one.
-          </HelpTip>
-        }
+        title="Contractors"
+        help={{
+          what: 'Every contractor who sells or installs Crazy Seal, in one list. Click a name to open one.',
+          points: [
+            'The list joins our dealer list, contractors added here, and Shopify customers marked Dealer, Pro or Professional. (Shopify is the system that runs our online store.)',
+            'Their spending comes from their orders in Shopify.',
+            '“Listed” contractors get their own page on our website, with a form for quote requests, and a pin on the public contractor map.',
+            'If a contractor has a Pro Hub login on our website, it is linked to them here.',
+          ],
+        }}
         actions={
           <>
             <a href="/contractor/" target="_blank" rel="noopener noreferrer" className={BUTTON.default}>
@@ -156,12 +158,47 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
         }
       >
         <StatGrid>
-          <Stat label="Contractors" value={num(s.count)} sub={`${num(s.listed)} listed publicly · ${num(s.fromShopify)} from Shopify`} tone="dealers" />
-          <Stat hero label="Contractor lifetime spend" value={money0(s.lifetime)} sub={`${pct(s.lifetimeShare)} of all customer sales since 2019`} />
-          <Stat label={`Contractor spend since ${since}`} value={money0(s.historySales)} sub={`${pct(s.historyShare)} of sales in the history`} tone="dealers" />
-          <Stat label={`Last ${recentDays} days`} value={money0(s.recentSales)} sub={`${num(s.orderedRecently)} contractors ordered · ${pct(s.recentShare)} of sales`} />
-          <Stat label="On the Pro Hub" value={num(s.onPortal)} sub={`${num(s.noAccount)} with no account`} tone="info" />
-          <Stat label="Linked to Shopify" value={num(s.withShopify)} sub={`${num(s.count - s.withShopify)} with no Shopify match`} tone="info" />
+          <Stat
+            label="Contractors"
+            value={num(s.count)}
+            sub={`${num(s.listed)} listed publicly · ${num(s.fromShopify)} from Shopify`}
+            tone="dealers"
+            help="Every contractor in the list, hidden ones too. Below: how many show on our public website, and how many were added from Shopify’s dealer list."
+          />
+          <Stat
+            hero
+            label="Contractor lifetime spend"
+            value={money0(s.lifetime)}
+            sub={`${pct(s.lifetimeShare)} of all customer sales since 2019`}
+            help="What contractors have spent with us since 2019. It adds up Shopify’s own total for each customer record linked to a contractor. The % is their share of what all customers spent."
+          />
+          <Stat
+            label={`Contractor spend since ${since}`}
+            value={money0(s.historySales)}
+            sub={`${pct(s.historyShare)} of sales in the history`}
+            tone="dealers"
+            help={`Contractors’ orders since ${since}, when our order history starts. Totals include tax and shipping, minus refunds. Cancelled and test orders are left out.`}
+          />
+          <Stat
+            label={`Last ${recentDays} days`}
+            value={money0(s.recentSales)}
+            sub={`${num(s.orderedRecently)} contractors ordered · ${pct(s.recentShare)} of sales`}
+            help={`Contractors’ orders in the last ${recentDays} days, added up the same way. Below: how many contractors ordered, and their share of all sales.`}
+          />
+          <Stat
+            label="On the Pro Hub"
+            value={num(s.onPortal)}
+            sub={`${num(s.noAccount)} with no account`}
+            tone="info"
+            help="Contractors who have a Pro Hub login: the account they sign in with on our website. It counts logins they have never used, too."
+          />
+          <Stat
+            label="Linked to Shopify"
+            value={num(s.withShopify)}
+            sub={`${num(s.count - s.withShopify)} with no Shopify match`}
+            tone="info"
+            help="Contractors with at least one Shopify customer record linked to them. We only see a contractor’s spending through these links."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -177,9 +214,22 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
               .join(' and ')}
             . New contractors come in hidden until you list them.
           </span>
-          <ActionButton action={syncContractorsFromShopify} tone="gold">
-            <RefreshCw className="h-3.5 w-3.5" /> Add and link
-          </ActionButton>
+          <span className="flex items-center gap-0.5">
+            <ActionButton action={syncContractorsFromShopify} tone="gold">
+              <RefreshCw className="h-3.5 w-3.5" /> Add and link
+            </ActionButton>
+            <InfoTip
+              label="Add and link"
+              help={{
+                what: 'Brings Shopify’s dealers into this list. Nobody gets an email.',
+                points: [
+                  'Dealers who aren’t contractors yet are added as new contractors, hidden from the public.',
+                  'Customer records are linked to a contractor only when the email matches and Shopify has checked that email.',
+                  'Weaker matches are listed below for you to link by hand. You can undo a link with Unlink on the contractor’s page.',
+                ],
+              }}
+            />
+          </span>
         </div>
       )}
 
@@ -187,6 +237,13 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
         <Panel
           title="Contractor spending vs. all sales"
           tone="dealers"
+          help={{
+            what: 'What contractors spent, next to what all customers spent, for four time spans. “Share” is the contractors’ part of all sales.',
+            points: [
+              'Order totals include tax and shipping, minus refunds. Cancelled and test orders are left out.',
+              'The “Dealer” row counts every order our sales team marked “Dealer”, from any customer, not only linked contractors.',
+            ],
+          }}
           actions={
             <Link href="/portal/admin/history/" className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
               Sales history <ArrowRight className="h-3 w-3" />
@@ -222,13 +279,24 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
             since then. A contractor’s spending counts every order from their linked customers, tagged “Dealer” or not.
           </p>
         </Panel>
-        <Panel title="Orders tagged “Dealer”, by sales rep" meta={`since ${since}`} tone="dealers">
+        <Panel
+          title="Orders tagged “Dealer”, by sales rep"
+          meta={`since ${since}`}
+          tone="dealers"
+          help={`Sales from orders our team marked “Dealer” in Shopify since ${since}, split by the sales rep named on each order. “No rep tag” means no rep was named. An order that names two reps counts for both.`}
+        >
           <BarList rows={reps.map((r) => ({ key: r.key, label: r.label, value: r.sales, meta: `${num(r.orders)} orders` }))} color={SERIES.volume} limit={6} empty="No orders tagged Dealer yet." />
         </Panel>
       </div>
 
       {pending.ambiguous.length > 0 && (
-        <Panel title="Shopify customers to link by hand" meta="the sync links by itself only on a verified email" tone="dealers" className="mb-2">
+        <Panel
+          title="Shopify customers to link by hand"
+          meta="the sync links by itself only on a verified email"
+          tone="dealers"
+          className="mb-2"
+          help="Shopify customer records that might belong to a contractor, but the match isn’t sure enough to link by itself. Open the right contractor’s page and link the customer there."
+        >
           <p className="border-b border-adm-line-soft px-3 py-2 text-[12px] leading-snug text-adm-muted">
             A link shows that customer’s orders in the contractor’s portal and counts them toward their discount, so these are yours to check: they match on
             a phone, a company name or a name (which a buyer or a contractor can set to anything), on an email Shopify hasn’t verified, or they match more
@@ -264,9 +332,29 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
             params={params}
           />
         )}
-        <Segmented options={FILTERS.map((f) => ({ ...f, count: searched.filter((d) => test(f.key, d)).length }))} value={filter} param="filter" base={BASE} params={params} />
+        <div className="flex min-w-0 max-w-full items-center gap-0.5">
+          <Segmented options={FILTERS.map((f) => ({ ...f, count: searched.filter((d) => test(f.key, d)).length }))} value={filter} param="filter" base={BASE} params={params} />
+          <InfoTip
+            label="Filter tabs"
+            help={{
+              what: 'Tabs that narrow the list. The number on each tab is how many contractors it has.',
+              points: [
+                '“On the Pro Hub”: they have a login to our website. “No account”: they don’t.',
+                `“Ordered in 90 days” and “No recent orders” look at orders from the last ${recentDays} days.`,
+                '“From Shopify”: added from Shopify’s dealer list. “No Shopify match”: no Shopify customer is linked, so we can’t see their spending.',
+                '“Hidden”: not shown to the public. “Not on the map”: their ZIP is missing, or we don’t know it.',
+              ],
+            }}
+          />
+        </div>
         <Segmented options={TYPES} value={type} param="type" base={BASE} params={params} />
-        <Segmented options={SORTS} value={sort} param="sort" base={BASE} params={params} />
+        <div className="flex min-w-0 max-w-full items-center gap-0.5">
+          <Segmented options={SORTS} value={sort} param="sort" base={BASE} params={params} />
+          <InfoTip
+            label="Sort order"
+            help={`How the list is ordered. “Lifetime spend” uses Shopify’s totals back to 2019. “Spend in history” counts orders since ${since}. “90 days” counts the last ${recentDays} days.`}
+          />
+        </div>
         <SearchBox base={BASE} params={params} value={one(sp.q)} placeholder="Contractor, city, state, ZIP, rep…" />
       </Toolbar>
 

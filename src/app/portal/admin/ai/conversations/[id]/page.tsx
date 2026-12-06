@@ -5,7 +5,7 @@ import { dateTime, num } from '@/lib/portal/admin/format'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getConversation, getMessages } from '@/lib/ai/store'
 import { kindLabel } from '@/lib/support/tickets'
-import { BackLink, Badge, CellLink, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
+import { BackLink, Badge, CellLink, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { Transcript } from '@/components/portal/admin/support/Transcript'
 
 type Params = Promise<{ id: string }>
@@ -33,28 +33,69 @@ export default async function AiConversationPage({ params }: { params: Params })
   return (
     <>
       <BackLink href="/portal/admin/ai/?tab=chats">Chats</BackLink>
-      <PageHeader title={conversation.title || 'Chat'} description={`Started ${dateTime(conversation.created_at)} · last message ${dateTime(conversation.last_message_at)}`} />
+      <PageHeader
+        title={conversation.title || 'Chat'}
+        description={`Started ${dateTime(conversation.created_at)} · last message ${dateTime(conversation.last_message_at)}`}
+        helpLabel="this chat"
+        help={{
+          what: 'One chat with our AI helpers, word for word. Read it to check the AI’s answers were right.',
+          points: [
+            '“Them” is the person. “Assistant” is the AI.',
+            'Under each answer: how long it took, and what it cost. Click “sources” to see what the AI read or looked up.',
+            'If the chat has a ticket (on the right), open it to note what went wrong and how it was fixed.',
+          ],
+        }}
+      />
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Panel title="Transcript" tone="sales" meta={hidePii ? 'emails and phones hidden' : undefined}>
+        <Panel
+          title="Transcript"
+          tone="sales"
+          meta={hidePii ? 'emails and phones hidden' : undefined}
+          help={
+            hidePii
+              ? 'Everything said in the chat. Emails and phone numbers are hidden to protect the customer, because they didn’t ask to talk to a person.'
+              : 'Everything said in the chat, oldest first.'
+          }
+        >
           <Transcript messages={messages} hidePii={hidePii} />
         </Panel>
         <div className="grid content-start gap-2">
           <Panel title="Chat" tone="info">
             <KV
               rows={[
-                ['Assistant', conversation.assistant],
+                [
+                  <HelpLabel key="al" help="Which AI helper: customer (the website chat), dealer (the Pro Hub helper) or staff (the admin Assistant).">
+                    Assistant
+                  </HelpLabel>,
+                  conversation.assistant,
+                ],
                 ['Who', pro ? pro.business_name || pro.display_name || pro.email : conversation.staff_email || 'Site visitor'],
                 ['Model', conversation.model ?? '—'],
-                ['Prompt', conversation.prompt_version ?? '—'],
+                [
+                  <HelpLabel key="pl" help="Which version of the AI’s written instructions was used. It changes when we change how the AI should behave.">
+                    Prompt
+                  </HelpLabel>,
+                  conversation.prompt_version ?? '—',
+                ],
                 ['Answers', `${num(answers.length)} (${num(answers.filter((m) => m.error).length)} failed)`],
                 ['Cost', `$${cost.toFixed(4)}`],
                 ['Started on', conversation.page_url || '—'],
-                ['Screen', conversation.screen ? `${conversation.screen.kind}${conversation.screen.reasons.length ? `: ${conversation.screen.reasons.join(', ')}` : ''}` : '—'],
-                ['Sampled', conversation.sampled ? 'Yes' : 'No'],
+                [
+                  <HelpLabel key="sl" help="What our AI checker decided: “support_issue” means something seems to have gone wrong, “inquiry” means a normal question.">
+                    Screen
+                  </HelpLabel>,
+                  conversation.screen ? `${conversation.screen.kind}${conversation.screen.reasons.length ? `: ${conversation.screen.reasons.join(', ')}` : ''}` : '—',
+                ],
+                [
+                  <HelpLabel key="ml" help="Yes means this chat was picked at random for a person to check, even if nothing looked wrong.">
+                    Sampled
+                  </HelpLabel>,
+                  conversation.sampled ? 'Yes' : 'No',
+                ],
               ]}
             />
           </Panel>
-          <Panel title="Tickets">
+          <Panel title="Tickets" help="Support inbox tickets made from this chat. Click a number to open one.">
             {tickets.length ? (
               <ul className="divide-y divide-adm-line-soft">
                 {tickets.map((t) => (

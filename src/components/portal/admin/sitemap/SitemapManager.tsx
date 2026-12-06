@@ -5,7 +5,7 @@ import { Activity, ArrowRight, ExternalLink, Loader2, RefreshCw, Search } from '
 import { twMerge } from 'tailwind-merge'
 import type { SitemapEntry, SitemapSource, SitemapStatus } from '@/lib/sitemap-data'
 import { num } from '@/lib/portal/admin/format'
-import { Badge, Empty, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
+import { Badge, Empty, InfoTip, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
 import { BUTTON, inputCls } from '@/components/portal/admin/styles'
 
 /**
@@ -164,14 +164,32 @@ export function SitemapManager() {
   return (
     <div className="grid gap-2">
       <StatGrid className="md:grid-cols-4 xl:grid-cols-4">
-        <Stat hero label="Total URLs" value={value(entries.length)} sub={has ? `${num(counts.legacy)} from WordPress` : undefined} />
-        <Stat label="Live" value={value(counts.live)} sub="on the new site" />
-        <Stat label="Redirected" value={value(counts.redirected)} sub="old URLs that redirect" tone="info" />
+        <Stat
+          hero
+          label="Total URLs"
+          value={value(entries.length)}
+          sub={has ? `${num(counts.legacy)} from WordPress` : undefined}
+          help="Every address in the list: our website’s pages, project pages, store products, and old addresses from the WordPress website. The small line counts the old ones."
+        />
+        <Stat
+          label="Live"
+          value={value(counts.live)}
+          sub="on the new site"
+          help="Addresses that are pages on our website now. This includes project pages, store products and admin pages."
+        />
+        <Stat
+          label="Redirected"
+          value={value(counts.redirected)}
+          sub="old URLs that redirect"
+          tone="info"
+          help="Old WordPress addresses that send visitors on to a working page."
+        />
         <Stat
           label="Missing"
           value={<span className={counts.missing > 0 ? 'text-adm-red' : undefined}>{value(counts.missing)}</span>}
           sub={!has ? undefined : counts.missing > 0 ? 'old URLs that go nowhere' : 'every old URL resolves'}
           tone="dealers"
+          help="Old WordPress addresses that don’t lead to a page on our website. Add a redirect for each one on the Redirects page."
         />
       </StatGrid>
 
@@ -224,6 +242,15 @@ export function SitemapManager() {
 
       <Panel
         title={`${num(shown.length)} of ${num(entries.length)} URLs`}
+        helpLabel="this list"
+        help={{
+          what: 'The addresses that match your search and filters. The arrow shows where an old address sends visitors.',
+          points: [
+            'The Source tag says where an address comes from: a page, a project, a store product, an admin page, or the old WordPress website. “WP” means it was on the old website too.',
+            'Health shows the health check’s result. 200 means the page works. Other numbers, like 404 (not found), mean a problem. ERR means the check couldn’t reach it.',
+            '“(redirect)” means the address sent the check on to another page first.',
+          ],
+        }}
         meta={
           // Narrow panels drop this so the title isn't cut; the Health filter shows the same counts.
           checking || checked.length ? (
@@ -240,6 +267,10 @@ export function SitemapManager() {
               <RefreshCw className={twMerge('h-3.5 w-3.5', loading && 'animate-spin')} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
+            <InfoTip
+              label="Run health check"
+              help="Opens each address in the list now, except admin pages, and shows if it works. A long list takes a few minutes. It changes nothing on the website."
+            />
             <button
               type="button"
               onClick={runHealthCheck}

@@ -6,6 +6,7 @@ import { Check, Loader2, Plus } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { saveRep, type RepInput } from '@/lib/portal/admin/rep-actions'
 import { BUTTON, inputCls } from './styles'
+import { HelpLabel } from './ui'
 
 export interface RepEditorRow {
   id: string
@@ -111,10 +112,20 @@ export function RepEditor({ reps, logins }: { reps: RepEditorRow[]; logins: Logi
       <table className="w-full text-left text-[12.5px]">
         <thead>
           <tr className="text-[10.5px] font-semibold uppercase tracking-wider text-adm-muted">
-            <th className={cell}>Order tag</th>
-            <th className={cell}>Admin login</th>
-            <th className={twMerge(cell, 'text-right')}>Monthly goal</th>
-            <th className={twMerge(cell, 'text-center')}>Active</th>
+            <th className={cell}>
+              <HelpLabel help="The rep’s name, spelled the same as the tag on their orders in Shopify. Only orders with this tag count for the rep. Capital letters don’t matter.">
+                Order tag
+              </HelpLabel>
+            </th>
+            <th className={cell}>
+              <HelpLabel help="The staff login that belongs to this rep. When that person signs in, this page opens on their own numbers.">Admin login</HelpLabel>
+            </th>
+            <th className={twMerge(cell, 'text-right')}>
+              <HelpLabel help="A sales target in dollars for each calendar month. Leave it empty for no goal.">Monthly goal</HelpLabel>
+            </th>
+            <th className={twMerge(cell, 'text-center')}>
+              <HelpLabel help="Untick this when a rep leaves. They then drop out of the standings, unless they sold something in the dates picked.">Active</HelpLabel>
+            </th>
             <th className={cell}>
               <span className="sr-only">Save</span>
             </th>

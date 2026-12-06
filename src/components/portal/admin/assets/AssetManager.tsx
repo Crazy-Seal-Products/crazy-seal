@@ -22,7 +22,7 @@ import {
 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { dateTime } from '@/lib/portal/admin/format'
-import { Badge, Empty, Panel } from '../ui'
+import { Badge, Empty, InfoTip, Panel } from '../ui'
 import { BUTTON, inputCls } from '../styles'
 import {
   createFolder,
@@ -661,6 +661,18 @@ export function AssetManager() {
 
         <Panel
           title={atRoot ? 'All categories' : segments[segments.length - 1]}
+          helpLabel={atRoot ? 'All categories' : 'this folder'}
+          help={
+            atRoot
+              ? 'The main folders that hold the website’s files. Click one to open it.'
+              : {
+                  what: 'The folders and files inside this folder. Click a picture to see it bigger.',
+                  points: [
+                    '“Process video” makes copies of a video that play well on the web, plus a still picture (thumbnail). They appear in a “processed” folder here in 2 to 5 minutes.',
+                    'On a processed video, each small tag (like 720p) copies the link to that size.',
+                  ],
+                }
+          }
           meta={summary}
           actions={
             <>
@@ -741,7 +753,18 @@ export function AssetManager() {
               {selected.length > 0 && (
                 <>
                   <span className="hidden text-[11.5px] text-adm-faint @3xl:inline">Drag onto a folder to move</span>
-                  <span className="ml-auto flex flex-wrap gap-1.5">
+                  <span className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <InfoTip
+                      label="Copy, Move and Delete"
+                      help={{
+                        what: 'These act on every file you ticked.',
+                        points: [
+                          'Copy links copies each file’s web address, one per line.',
+                          'Move puts the files in another folder. Pages that use their old address will break.',
+                          'Delete removes them from the website for good. It can’t be undone.',
+                        ],
+                      }}
+                    />
                     <button type="button" onClick={() => void copySelected()} className={smallBtn()}>
                       <Copy className="h-3.5 w-3.5" /> Copy {plural(selected.length, 'link')}
                     </button>
@@ -907,6 +930,13 @@ function JobsPanel({ jobs, onOpen }: { jobs: VideoJob[]; onOpen: (segments: stri
   return (
     <Panel
       title="Video processing"
+      help={{
+        what: 'Videos you asked to process. Each one gets copies that play well on the web: a still picture (thumbnail), the full video, and 1080p and 720p sizes (720p is smaller and loads faster).',
+        points: [
+          'It takes 2 to 5 minutes. When it says Complete, click “Open processed” to see the copies.',
+          'This list is kept only in this web browser.',
+        ],
+      }}
       meta={<span className="hidden @xl:inline">AWS MediaConvert · status updates every few seconds</span>}
       tone="dealers"
       actions={

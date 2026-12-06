@@ -44,7 +44,20 @@ export function AccountPanel({
   }
 
   return (
-    <Panel title="Pricing & account" meta="what their quotes and checkout use" tone="dealers" className="mb-2">
+    <Panel
+      title="Pricing & account"
+      meta="what their quotes and checkout use"
+      tone="dealers"
+      className="mb-2"
+      help={{
+        what: 'What this contractor pays, and who looks after them. Their quotes and checkout use these settings.',
+        points: [
+          'Pricing tier: a standing discount for them. You set up the tiers on the Pricing page.',
+          'Sales rep: the Crazy Seal person who looks after them. It puts them in that rep’s “My contractors” list.',
+          'Payment: card at checkout, or “on terms”, which means we bill them later. Every change here is logged with your name.',
+        ],
+      }}
+    >
       <form
         onSubmit={(e) => {
           e.preventDefault()

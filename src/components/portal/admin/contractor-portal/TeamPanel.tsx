@@ -54,6 +54,14 @@ export function TeamPanel({
       meta={members.length ? `${members.length} on the team${owners ? '' : ' · no owner yet'}` : 'nobody on the team yet'}
       tone="dealers"
       className="mb-2"
+      help={{
+        what: 'Their own side of our website, where their team handles quotes, projects, orders and warranties. These are the people who can sign in to it.',
+        points: [
+          `“Add person” emails them a link to set a password. The link works for ${MAGIC_LINK_MINUTES} minutes; “Resend invite” sends a new one.`,
+          '“Turn off” stops them opening this portal until it’s turned back on. “Remove” takes them off the team, but their login stays.',
+          'You can’t remove, turn off or demote their only active owner. Your changes show in their activity log as Crazy Seal.',
+        ],
+      }}
       actions={
         <>
           {actions}
@@ -69,8 +77,21 @@ export function TeamPanel({
         <Table>
           <THead>
             <Th>Person</Th>
-            <Th>Role</Th>
-            <Th>Status</Th>
+            <Th
+              help={{
+                what: 'What they can see and do in the portal. A change here saves right away.',
+                points: [
+                  'Owner: runs the company. Admin: the same, but can’t make or change owners.',
+                  'Sales manager: the whole sales team’s work. Sales rep: only their own customers and quotes.',
+                  'Operations: installs, orders and warranties.',
+                ],
+              }}
+            >
+              Role
+            </Th>
+            <Th help="“Active”: can use the portal. “Invited”: hasn’t joined yet. “Access off”: can’t open this company’s portal until it’s turned back on.">
+              Status
+            </Th>
             <Th className="hidden @2xl:table-cell">Last sign-in</Th>
             <Th className="hidden @3xl:table-cell">Password</Th>
             <Th align="right"> </Th>

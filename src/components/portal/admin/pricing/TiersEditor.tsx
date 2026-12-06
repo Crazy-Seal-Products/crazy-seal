@@ -7,6 +7,7 @@ import { twMerge } from 'tailwind-merge'
 import { deleteTier, saveTier, type TierInput } from '@/lib/pricing/pricing-actions'
 import { TIER_AUDIENCES, type PricingTier } from '@/lib/pricing/types'
 import { BUTTON, inputCls } from '../styles'
+import { HelpLabel } from '../ui'
 
 /**
  * Pricing tiers: public volume tiers (the best active one whose minimum the
@@ -118,10 +119,16 @@ export function TiersEditor({ tiers, usage }: { tiers: PricingTier[]; usage: Rec
         <thead>
           <tr className="border-b border-adm-line bg-adm-head text-[10.5px] uppercase tracking-[0.08em] text-adm-muted">
             <th className="px-2 py-1.5 font-semibold">Name</th>
-            <th className="px-2 py-1.5 font-semibold">Audience</th>
+            <th className="px-2 py-1.5 font-semibold">
+              <HelpLabel help="Public volume: anyone whose quote is big enough. Contractor: only contractors given this tier.">Audience</HelpLabel>
+            </th>
             <th className="px-2 py-1.5 font-semibold">Discount %</th>
-            <th className="px-2 py-1.5 font-semibold">Min full subtotal</th>
-            <th className="px-2 py-1.5 font-semibold">Sort</th>
+            <th className="px-2 py-1.5 font-semibold">
+              <HelpLabel help="Public tiers only: the quote’s full price, before any discount, must reach this amount.">Min full subtotal</HelpLabel>
+            </th>
+            <th className="px-2 py-1.5 font-semibold">
+              <HelpLabel help="A lower number shows higher in this list. It also breaks a tie: when two public tiers give the same %, the lower number is used.">Sort</HelpLabel>
+            </th>
             <th className="px-2 py-1.5 text-center font-semibold">Active</th>
             <th className="px-2 py-1.5" />
           </tr>

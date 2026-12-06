@@ -51,12 +51,40 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
 
   return (
     <>
-      <PageHeader title="Products" description={`Live catalog from Shopify · sales from orders since ${dateLong(coverage.first)}`}>
+      <PageHeader
+        title="Products"
+        description={`Live catalog from Shopify · sales from orders since ${dateLong(coverage.first)}`}
+        help={{
+          what: 'Everything we sell in our online store, and how much of each has sold. Click a product to see more about it.',
+          points: [
+            'The product list comes straight from Shopify (the system that runs our online store). To change a product, change it in Shopify.',
+            `Sales come from our order history, which starts on ${dateLong(coverage.first)}. Cancelled and test orders are not counted.`,
+            'Product sales are what the items sold for, minus refunds. Tax, shipping and discounts on the whole order are not included.',
+            'Active (blue) means it is for sale. Draft and Archived (grey) products are hidden from customers.',
+          ],
+        }}
+      >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Active products" value={num(all.filter((p) => p.status === 'ACTIVE').length)} sub={`${num(all.length)} in the catalog`} tone="info" />
-          <Stat label="Product sales · 30 days" value={money0(sales30)} sub="line items, before order-level discounts" />
-          <Stat label="Units sold · 30 days" value={num(units30)} />
-          <Stat label="Top seller · 30 days" value={<span className="text-[15px]">{top?.stats.sales30 ? top.title : '—'}</span>} sub={top?.stats.sales30 ? money0(top.stats.sales30) : undefined} />
+          <Stat
+            label="Active products"
+            value={num(all.filter((p) => p.status === 'ACTIVE').length)}
+            sub={`${num(all.length)} in the catalog`}
+            tone="info"
+            help="Products that are switched on for sale in Shopify. Underneath: all products, including drafts and archived ones."
+          />
+          <Stat
+            label="Product sales · 30 days"
+            value={money0(sales30)}
+            sub="line items, before order-level discounts"
+            help="What all items sold for in the last 30 days, counting today, minus refunds. Tax, shipping and discounts on the whole order are not included."
+          />
+          <Stat label="Units sold · 30 days" value={num(units30)} help="How many items we sold in the last 30 days, counting today. Refunded items are taken off." />
+          <Stat
+            label="Top seller · 30 days"
+            value={<span className="text-[15px]">{top?.stats.sales30 ? top.title : '—'}</span>}
+            sub={top?.stats.sales30 ? money0(top.stats.sales30) : undefined}
+            help="The product that brought in the most money in the last 30 days. Underneath: how much."
+          />
         </StatGrid>
         <Toolbar>
           <Segmented
@@ -72,15 +100,26 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
         </Toolbar>
       </PageHeader>
 
-      <Panel title={`${products.length} products`} meta={`${money0(salesAll)} product sales in the order history`}>
+      <Panel
+        title={`${products.length} products`}
+        meta={`${money0(salesAll)} product sales in the order history`}
+        help={{
+          what: 'The products in the tab you picked. The ones that have sold the most, in our whole order history, come first.',
+          points: ['“30d” means the last 30 days, counting today. “All” means our whole order history.', 'Last sold is the date of the latest order with the product.'],
+        }}
+      >
         {products.length ? (
           <Table>
             <THead>
               <Th>Product</Th>
               <Th className="hidden @2xl:table-cell">Status</Th>
               <Th align="right" className="hidden @xl:table-cell">Price</Th>
-              <Th align="right" className="hidden @5xl:table-cell">Variants</Th>
-              <Th align="right" className="hidden @6xl:table-cell">Inventory</Th>
+              <Th align="right" className="hidden @5xl:table-cell" help="How many versions the product comes in, like different sizes or colours.">
+                Variants
+              </Th>
+              <Th align="right" className="hidden @6xl:table-cell" help="How many we have in stock, as Shopify counts it. “Not tracked” means Shopify does not count stock for it.">
+                Inventory
+              </Th>
               <Th align="right">Units 30d</Th>
               <Th align="right">Sales 30d</Th>
               <Th align="right" className="hidden @2xl:table-cell">Units all</Th>

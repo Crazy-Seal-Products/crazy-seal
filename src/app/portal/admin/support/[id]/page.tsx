@@ -16,7 +16,7 @@ import {
   setTicketStatus,
 } from '@/lib/support/actions'
 import { FIX_TYPES, getTicket, getTicketMessages, kindLabel, PRIORITIES, TICKET_CAUSES, TICKET_STATUSES } from '@/lib/support/tickets'
-import { BackLink, Badge, CellLink, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
+import { BackLink, Badge, CellLink, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { StatusSelect } from '@/components/portal/admin/controls'
 import { EvalCaseForm, KnowledgeNoteForm, ReplyBox, ResolutionBox } from '@/components/portal/admin/support/forms'
 import { Transcript } from '@/components/portal/admin/support/Transcript'
@@ -61,12 +61,38 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
           </span>
         }
         description={`Opened ${dateTime(ticket.created_at)}${ticket.screen_reasons?.length ? ` · flagged for: ${ticket.screen_reasons.join(', ')}` : ''}`}
+        helpLabel="this ticket"
+        help={{
+          what: 'One request that needs a person. Read what was said, reply, and note what fixed it.',
+          points: [
+            'The menu at the top right is the status. It saves as soon as you pick.',
+            ...(ticket.pro_user_id ? ['Picking “Resolved” emails the dealer that it is done.'] : []),
+            ticket.pro_user_id
+              ? 'When you reply, the status changes to “Waiting on them”. When the dealer answers, it goes back to “In progress”.'
+              : 'When you reply, the status changes to “Waiting on them”.',
+          ],
+        }}
         actions={<StatusSelect value={ticket.status} options={TICKET_STATUSES} action={setTicketStatus.bind(null, ticket.id, { status: ticket.status, lastReplyAt: ticket.last_reply_at })} label="Status" />}
       />
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Conversation" tone="sales" meta={`${thread.filter((m) => !m.internal).length} messages · ${thread.filter((m) => m.internal).length} notes`}>
+          <Panel
+            title="Conversation"
+            tone="sales"
+            meta={`${thread.filter((m) => !m.internal).length} messages · ${thread.filter((m) => m.internal).length} notes`}
+            help={{
+              what: 'Every message on this ticket, oldest first.',
+              points: [
+                ticket.pro_user_id
+                  ? 'Reply: the dealer sees it in the Pro Hub and gets it by email.'
+                  : canReply
+                    ? 'Reply: we email it to them. If they answer that email, it goes to info@crazyseal.com, not to this ticket.'
+                    : 'There is no email for this person, so you can only add internal notes.',
+                'Internal note: only staff see it. Notes have a gold background.',
+              ],
+            }}
+          >
             <ol className="divide-y divide-adm-line-soft">
               {thread.map((m) => (
                 <li key={m.id} className={twMerge('px-3 py-2.5', m.internal && 'bg-adm-gold/[0.06]')}>
@@ -93,6 +119,14 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
           {conversation && (
             <Panel
               title={conversation.assistant === 'customer' ? 'Chat with the site assistant' : conversation.assistant === 'dealer' ? 'Chat with the Pro Hub agent' : 'Chat with the staff assistant'}
+              helpLabel="this chat"
+              help={{
+                what: 'The chat with our AI helper that this ticket came from. “Them” is the person, and “Assistant” is the AI.',
+                points: [
+                  'Under each answer you can see how long it took and what it cost. Click “sources” to see what the AI read.',
+                  ...(hidePii ? ['Emails and phone numbers are hidden, to protect the customer’s privacy.'] : []),
+                ],
+              }}
               meta={`${conversation.model ?? ''} · prompt ${conversation.prompt_version ?? '—'}${hidePii ? ' · emails and phones hidden' : ''}`}
               actions={<CellLink href={`/portal/admin/ai/conversations/${conversation.id}/`}>Full view</CellLink>}
             >
@@ -102,13 +136,28 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
         </div>
 
         <div className="grid content-start gap-2">
-          <Panel title="Details" tone="info">
+          <Panel title="Details" tone="info" help="Who handles this ticket, and why it happened. Each menu saves as soon as you pick.">
             <KV
               rows={[
-                ['Owner', <StatusSelect key="a" value={ticket.assignee_email ?? ''} options={[{ key: '', label: 'Unassigned' }, ...reviewers.map((r) => ({ key: r.email, label: r.name }))]} action={assignTicket.bind(null, ticket.id)} label="Owner" />],
+                [
+                  <HelpLabel key="al" help="The staff member handling this ticket. If nobody owns it, you become the owner when you reply or add a note.">
+                    Owner
+                  </HelpLabel>,
+                  <StatusSelect key="a" value={ticket.assignee_email ?? ''} options={[{ key: '', label: 'Unassigned' }, ...reviewers.map((r) => ({ key: r.email, label: r.name }))]} action={assignTicket.bind(null, ticket.id)} label="Owner" />,
+                ],
                 ['Priority', <StatusSelect key="p" value={ticket.priority} options={PRIORITIES} action={setTicketField.bind(null, ticket.id, 'priority')} label="Priority" />],
-                ['Cause', <StatusSelect key="c" value={ticket.cause ?? ''} options={TICKET_CAUSES} action={setTicketField.bind(null, ticket.id, 'cause')} label="Cause" />],
-                ['Fix', <StatusSelect key="f" value={ticket.fix_type ?? ''} options={FIX_TYPES} action={setTicketField.bind(null, ticket.id, 'fix_type')} label="Fix" />],
+                [
+                  <HelpLabel key="cl" help="Why the problem happened, like missing facts or a wrong AI answer. The AI review page counts these.">
+                    Cause
+                  </HelpLabel>,
+                  <StatusSelect key="c" value={ticket.cause ?? ''} options={TICKET_CAUSES} action={setTicketField.bind(null, ticket.id, 'cause')} label="Cause" />,
+                ],
+                [
+                  <HelpLabel key="fl" help="What we changed to fix it, if anything.">
+                    Fix
+                  </HelpLabel>,
+                  <StatusSelect key="f" value={ticket.fix_type ?? ''} options={FIX_TYPES} action={setTicketField.bind(null, ticket.id, 'fix_type')} label="Fix" />,
+                ],
               ]}
             />
           </Panel>
@@ -134,15 +183,32 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
             />
           </Panel>
 
-          <Panel title="Resolution" meta="shown to dealers when resolved">
+          <Panel
+            title="Resolution"
+            meta="shown to dealers when resolved"
+            help="A short note on what was wrong and what fixed it. If a dealer sent this ticket, they see it once it is resolved."
+          >
             <ResolutionBox initial={ticket.resolution ?? ''} action={saveResolution.bind(null, ticket.id)} />
           </Panel>
 
-          <Panel title="Fix it: add knowledge" meta="the assistants use it from the next question">
+          <Panel
+            title="Fix it: add knowledge"
+            meta="the assistants use it from the next question"
+            helpLabel="Add knowledge"
+            help={{
+              what: 'Teach our AI helpers a fact they got wrong or didn’t know. They use it from the next question.',
+              points: ['“Everyone” lets all the helpers use it. “Dealers & staff only” keeps it from the website chat for customers.'],
+            }}
+          >
             <KnowledgeNoteForm action={addKnowledgeNote.bind(null, ticket.id)} />
           </Panel>
 
-          <Panel title="Keep it fixed: save a test case" meta="rerun before prompt or model changes">
+          <Panel
+            title="Keep it fixed: save a test case"
+            meta="rerun before prompt or model changes"
+            helpLabel="Save a test case"
+            help="Save the question, and the facts a good answer must include. Before the AI helpers are changed, these tests are run again to check old problems stay fixed."
+          >
             <EvalCaseForm action={saveEvalCase.bind(null, ticket.id)} defaults={{ assistant, question: firstQuestion }} />
           </Panel>
         </div>

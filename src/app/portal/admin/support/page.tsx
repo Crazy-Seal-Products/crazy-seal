@@ -8,6 +8,7 @@ import {
   Badge,
   CellLink,
   Empty,
+  InfoTip,
   PageHeader,
   Pagination,
   Panel,
@@ -55,18 +56,49 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
       <PageHeader
         title="Support inbox"
         description={`Customer hand-offs from the site chat, flagged and sampled AI chats, dealer requests from the Pro Hub, and feedback. Owners: ${reviewers.map((r) => r.name).join(', ') || 'none set'}.`}
+        help={{
+          what: 'Everything that needs a person to look at it. Each request is called a ticket.',
+          points: [
+            'Tickets come from customers who asked the website chat for a person, AI chats to check, dealers, and staff feedback.',
+            'Click a subject to open the ticket, read it and reply.',
+            '“Open” means not finished yet. Finished tickets are Resolved or Won’t fix.',
+            'The owners named above get an email when a customer, dealer or staff member sends a new one.',
+          ],
+        }}
       >
         <StatGrid>
-          <Stat hero label="Open" value={num(counts.all)} sub="all queues" />
-          <Stat label="Customers" value={num(counts.customers)} tone="info" />
-          <Stat label="Dealers" value={num(counts.dealers)} tone="dealers" />
-          <Stat label="AI review" value={num(counts.ai)} tone="info" />
-          <Stat label="Feedback & requests" value={num(counts.feedback)} tone="info" />
-          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" />
+          <Stat hero label="Open" value={num(counts.all)} sub="all queues" help="Tickets of every kind that are not finished yet: New, Triaged, In progress or Waiting on them." />
+          <Stat label="Customers" value={num(counts.customers)} tone="info" help="Open tickets from website visitors who asked the chat to talk to a person." />
+          <Stat
+            label="Dealers"
+            value={num(counts.dealers)}
+            tone="dealers"
+            help="Open support requests from dealers, sent from the Pro Hub (the dealers’ part of our website)."
+          />
+          <Stat
+            label="AI review"
+            value={num(counts.ai)}
+            tone="info"
+            help="Open tickets for customer chats with the AI helper. Some were flagged because something looked wrong. Others were picked at random to check."
+          />
+          <Stat label="Feedback & requests" value={num(counts.feedback)} tone="info" help="Open feedback and ideas for new features, from staff and dealers." />
+          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many tickets match the tabs and search you picked below." />
         </StatGrid>
         <Toolbar>
           <Segmented options={QUEUES.map((o) => ({ ...o, count: o.key === 'all' ? counts.all : counts[o.key] }))} value={queue} param="queue" base={BASE} params={params} />
-          <Segmented options={STATUS_FILTERS} value={status} param="status" base={BASE} params={params} />
+          <span className="flex min-w-0 max-w-full items-center gap-0.5">
+            <Segmented options={STATUS_FILTERS} value={status} param="status" base={BASE} params={params} />
+            <InfoTip
+              label="Status filter"
+              help={{
+                what: 'Which tickets to show.',
+                points: [
+                  'Open: not finished yet. New: nobody has worked on it yet.',
+                  'Assigned to me: open tickets you own. Closed: Resolved or Won’t fix.',
+                ],
+              }}
+            />
+          </span>
           <SearchBox base={BASE} params={params} value={q} placeholder="Subject or #number…" />
         </Toolbar>
       </PageHeader>
@@ -84,10 +116,21 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
               <THead>
                 <Th>#</Th>
                 <Th>Subject</Th>
-                <Th>Type</Th>
+                <Th
+                  help={{
+                    what: 'Where the ticket came from.',
+                    points: [
+                      'Hand-off: a customer asked the website chat for a person.',
+                      'Auto-flag: our AI checker thinks a customer chat shows a problem. Sample: a chat picked at random to check.',
+                      'Dealer: a dealer asked for help. Feedback and Feature: comments and ideas.',
+                    ],
+                  }}
+                >
+                  Type
+                </Th>
                 <Th>From</Th>
                 <Th>Status</Th>
-                <Th>Owner</Th>
+                <Th help="The staff member handling the ticket.">Owner</Th>
                 <Th align="right">Updated</Th>
               </THead>
               <TBody>

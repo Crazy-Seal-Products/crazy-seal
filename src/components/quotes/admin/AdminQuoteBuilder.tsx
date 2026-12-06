@@ -287,6 +287,15 @@ export function AdminQuoteBuilder({
       <BackLink href="/portal/admin/quotes/">Quotes</BackLink>
       <PageHeader
         title="New quote"
+        help={{
+          what: 'Make a price quote for a customer or a contractor. Answer the roof questions, and the price is worked out for you.',
+          points: [
+            `Saving holds the price for ${publicPricing.settings.offer_hours} hours (the live offer). The buyer sees the quote, and pays, from their own link.`,
+            'Tick “Email the quote link” to send it now, or send it later from the quote’s page.',
+            'A customer quote also makes a lead (someone who might buy), like quotes from our website do.',
+            'If you are a sales rep, the quote is yours. If not, a contractor quote goes to their own rep.',
+          ],
+        }}
         description={`Price a roof for a customer or a contractor. Saving holds the price as a live offer for ${publicPricing.settings.offer_hours} hours; the buyer gets a link to view and order it.`}
       />
       {blocked && (
@@ -297,7 +306,18 @@ export function AdminQuoteBuilder({
 
       <div className="grid items-start gap-2 xl:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Who it’s for" tone="dealers">
+          <Panel
+            title="Who it’s for"
+            tone="dealers"
+            help={{
+              what: 'Who the quote is for. This decides the prices.',
+              points: [
+                'A customer: our public prices, with the live offer or a volume discount.',
+                'A contractor: their single best discount. That is the live offer, a discount for how many orders they’ve placed, or their own tier.',
+                'Pick a project to fill in the roof and address from one of the contractor’s jobs. “Payment terms” means we bill them later.',
+              ],
+            }}
+          >
             <div className="grid gap-3 p-3">
               <div className="grid grid-cols-2 gap-2">
                 {audienceBtn('public', 'A customer', 'Public pricing: the live offer or a public tier')}
@@ -359,14 +379,19 @@ export function AdminQuoteBuilder({
             </div>
           </Panel>
 
-          <Panel title="Roof" tone="sales">
+          <Panel title="Roof" tone="sales" help="Questions about the roof. We use its size and seams to work out how much material it needs.">
             <div className="p-3">
               <RoofQuestions theme="admin" draft={draft} onChange={setDraft} className="gap-4" />
               {preview.error && draft.application && <p className="mt-2 text-[12px] text-adm-warn">{preview.error}</p>}
             </div>
           </Panel>
 
-          <Panel title="Ship to" meta={needsAddress ? 'required for a quote this size' : isCustomer ? `needed from ${money(settings.capture_address_at)}` : 'optional'} tone="info">
+          <Panel
+            title="Ship to"
+            meta={needsAddress ? 'required for a quote this size' : isCustomer ? `needed from ${money(settings.capture_address_at)}` : 'optional'}
+            tone="info"
+            help="Where we ship the materials. Bigger customer quotes need a full address, like on our website. Notes are for staff only."
+          >
             <div className="grid gap-2 p-3">
               <div className="grid grid-cols-6 gap-2">
                 <input className={twMerge(inputCls, 'col-span-6')} aria-label="Street address" placeholder="Street address" required={needsAddress} value={ship.street ?? ''} onChange={(e) => setShip({ ...ship, street: e.target.value })} />
@@ -394,6 +419,14 @@ export function AdminQuoteBuilder({
             title="Live price"
             meta={result && preview.inputs ? `${result.basis.label}${showCost ? ' · cost and margin for Pricing roles' : ''}` : undefined}
             tone="sales"
+            help={{
+              what: 'The price as the buyer will see it. It changes as you answer the questions.',
+              points: [
+                'List is the full price. Price is after the discount.',
+                'The words next to the title say if it uses retail prices (RVs and small roofs) or lower project prices (bigger roofs).',
+                ...(showCost ? ['Cost and margin show only to staff who can open Pricing. Buyers never see them.'] : []),
+              ],
+            }}
           >
             {!pricing ? (
               <Empty>Pick a contractor to price it at their discount.</Empty>

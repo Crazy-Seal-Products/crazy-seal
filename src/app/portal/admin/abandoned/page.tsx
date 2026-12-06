@@ -14,12 +14,45 @@ export default async function AdminAbandonedPage() {
 
   return (
     <>
-      <PageHeader title="Abandoned carts" description="Checkouts started on buy.crazyseal.com that never became an order. Live from Shopify.">
+      <PageHeader
+        title="Abandoned carts"
+        description="Checkouts started on buy.crazyseal.com that never became an order. Live from Shopify."
+        help={{
+          what: 'Shoppers who started to pay on our online store but did not finish. They might still buy if we reach out.',
+          points: [
+            'This list comes straight from Shopify (the system that runs our online store). It shows the newest 100.',
+            'Click a name to open that customer. “Guest” means we have no customer record for them.',
+            'Open cart opens their checkout in a new tab, with their items still in it.',
+          ],
+        }}
+      >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Abandoned checkouts" value={num(count)} sub="Shopify keeps recent ones" tone="info" />
-          <Stat label="Value of listed carts" value={money0(value)} sub={`${rows.length} shown`} />
-          <Stat label="Last 30 days" value={num(last30.length)} sub={money0(last30.reduce((n, r) => n + Number(r.totalPriceSet.shopMoney.amount), 0))} />
-          <Stat label="With a known customer" value={num(known.length)} sub="can be followed up" tone="dealers" />
+          <Stat
+            label="Abandoned checkouts"
+            value={num(count)}
+            sub="Shopify keeps recent ones"
+            tone="info"
+            help="How many unfinished checkouts (payment pages) Shopify has on record. Shopify only keeps recent ones."
+          />
+          <Stat
+            label="Value of listed carts"
+            value={money0(value)}
+            sub={`${rows.length} shown`}
+            help="The cart totals of the checkouts listed below, added up. The list shows the newest 100 at most."
+          />
+          <Stat
+            label="Last 30 days"
+            value={num(last30.length)}
+            sub={money0(last30.reduce((n, r) => n + Number(r.totalPriceSet.shopMoney.amount), 0))}
+            help="How many of the listed checkouts were started in the last 30 days. The small number is their total value."
+          />
+          <Stat
+            label="With a known customer"
+            value={num(known.length)}
+            sub="can be followed up"
+            tone="dealers"
+            help="Listed checkouts from a customer whose email we have, so we can contact them."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -32,7 +65,12 @@ export default async function AdminAbandonedPage() {
               <Th className="hidden @2xl:table-cell">Location</Th>
               <Th className="hidden @3xl:table-cell">Cart</Th>
               <Th align="right">Value</Th>
-              <Th className="hidden @xl:table-cell">Recovery link</Th>
+              <Th
+                className="hidden @xl:table-cell"
+                help="A link back to the shopper’s checkout, with their cart still in it. You can send it to them so they can finish paying."
+              >
+                Recovery link
+              </Th>
             </THead>
             <TBody>
               {rows.map((r) => {

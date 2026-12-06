@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { compareLabel, getSalesOverview, parseDay, parseRange, periodLabel, RANGES, type Totals } from '@/lib/portal/admin/sales'
+import { compareLabel, getSalesOverview, parsePick, parseRange, periodLabel, RANGES, type Totals } from '@/lib/portal/admin/sales'
 import { countNewApplications, getContractorList, getPortalAccounts } from '@/lib/portal/admin/dealers'
 import { bucketLabel, dateLong, dateShort, dayKey, legacyId, money, money0, num, pct, timeOfDay } from '@/lib/portal/admin/format'
 import {
@@ -38,9 +38,10 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
   await requirePortalAdmin('overview')
   const sp = await searchParams
   const range = parseRange(sp.range)
-  const day = range === 'day' ? parseDay(sp.day) : undefined
+  const when = parsePick(sp)
+  const day = range === 'day' ? when.day : undefined
   const [o, contractors, portal, newApps] = await Promise.all([
-    getSalesOverview(range, day),
+    getSalesOverview(range, range === 'custom' ? { from: when.from, to: when.to } : { day }),
     getContractorList(),
     getPortalAccounts(),
     countNewApplications(),
@@ -48,10 +49,17 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
   const t = o.totals
   const p = o.previous
   const daily = range === 'day'
+  const custom = range === 'custom'
+  // Daily and Custom list their own orders below; the other ranges the newest ones.
+  const listed = daily || custom
   const rangeLabel = periodLabel(range, o.window)
   const vs = p ? compareLabel(range, o.window) : undefined
   const d = (k: keyof Totals) => (p ? delta(t[k], p[k]) : null)
-  const ordersHref = daily ? `/portal/admin/orders/?range=day${day ? `&day=${day}` : ''}` : '/portal/admin/orders/'
+  const ordersHref = daily
+    ? `/portal/admin/orders/?range=day${day ? `&day=${day}` : ''}`
+    : custom
+      ? `/portal/admin/orders/?range=custom&from=${o.window.from}&to=${o.window.to}`
+      : '/portal/admin/orders/'
 
   const series = o.series.map((s) => ({
     key: s.key,
@@ -64,11 +72,23 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
     <>
       <PageHeader
         title="Overview"
+        help={{
+          what: 'A quick look at how sales are going. Pick the dates with the buttons at the top.',
+          points: [
+            '“Daily” shows one day, hour by hour. Use the arrows or the date box to pick another day.',
+            '“Custom” shows any dates you like: pick a From date and a To date, then press Apply.',
+            'The numbers come from our saved copy of the orders in Shopify (the system that runs our online store). That copy starts on the date shown under the title.',
+            'Cancelled orders and test orders are left out of every number.',
+            daily
+              ? 'The small % shows the change from the day before. Red means it got worse.'
+              : 'The small % shows the change from the same number of days just before. Red means it got worse.',
+          ],
+        }}
         description={
           <>
             {daily
               ? `${rangeLabel === 'Today' || rangeLabel === 'Yesterday' ? `${rangeLabel} · ` : ''}${dateLong(`${o.window.from}T12:00:00Z`)} · by hour`
-              : `${rangeLabel} · ${dateLong(`${o.window.from}T12:00:00Z`)} – ${dateLong(`${o.window.to}T12:00:00Z`)}`}
+              : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${o.window.from}T12:00:00Z`)} – ${dateLong(`${o.window.to}T12:00:00Z`)}`}
             {o.coverage.first && <span className="text-adm-faint"> · order history since {dateLong(o.coverage.first)}</span>}
           </>
         }
@@ -77,6 +97,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             options={RANGES}
             value={range}
             day={o.window.from}
+            custom={o.window}
             today={dayKey(new Date())}
             min={o.coverage.first ? dayKey(o.coverage.first) : null}
             base="/portal/admin/"
@@ -86,12 +107,55 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
       />
 
       <StatGrid>
-        <Stat hero label="Sales" value={money0(t.sales)} delta={d('sales')} deltaLabel={vs} sub={`${num(t.orders)} orders`} />
-        <Stat label="Orders" value={num(t.orders)} delta={d('orders')} deltaLabel={vs} sub={`${num(t.buyers)} customers`} />
-        <Stat label="Average order" value={money0(t.aov)} delta={d('aov')} deltaLabel={vs} />
-        <Stat label="Units sold" value={num(t.units)} delta={d('units')} deltaLabel={vs} />
-        <Stat label="Discounts given" value={money0(t.discounts)} delta={d('discounts')} deltaLabel={vs} upIsGood={false} tone="info" />
-        <Stat label="Refunded" value={money0(t.refunds)} delta={d('refunds')} deltaLabel={vs} upIsGood={false} tone="info" />
+        <Stat
+          hero
+          label="Sales"
+          value={money0(t.sales)}
+          delta={d('sales')}
+          deltaLabel={vs}
+          sub={`${num(t.orders)} orders`}
+          help="All the money from orders placed in the dates picked, with tax and shipping. Refunds are already taken off."
+        />
+        <Stat
+          label="Orders"
+          value={num(t.orders)}
+          delta={d('orders')}
+          deltaLabel={vs}
+          sub={`${num(t.buyers)} customers`}
+          help="How many orders were placed in the dates picked. The small number counts the different customers who bought."
+        />
+        <Stat
+          label="Average order"
+          value={money0(t.aov)}
+          delta={d('aov')}
+          deltaLabel={vs}
+          help="Sales divided by the number of orders. It is what one order brings in, on average."
+        />
+        <Stat
+          label="Units sold"
+          value={num(t.units)}
+          delta={d('units')}
+          deltaLabel={vs}
+          help="How many items were bought on those orders, counting each piece. Items that were refunded or taken off an order are not counted."
+        />
+        <Stat
+          label="Discounts given"
+          value={money0(t.discounts)}
+          delta={d('discounts')}
+          deltaLabel={vs}
+          upIsGood={false}
+          tone="info"
+          help="Money taken off the price of those orders by discounts and discount codes. Here, a rise shows in red."
+        />
+        <Stat
+          label="Refunded"
+          value={money0(t.refunds)}
+          delta={d('refunds')}
+          deltaLabel={vs}
+          upIsGood={false}
+          tone="info"
+          help="Money we gave back on orders placed in the dates picked. It counts on the day of the order, not the day of the refund."
+        />
       </StatGrid>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-3">
@@ -101,12 +165,30 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           tone="sales"
           className="xl:col-span-2"
           bodyClassName="pt-2"
+          help={{
+            what: `Sales over the dates picked. Each bar is one ${{ hour: 'hour', day: 'day', week: 'week (starting Monday)', month: 'month' }[o.bucket]}.`,
+            points: [
+              'Point at or tap a bar to see its sales and number of orders.',
+              'Click “Show data table” under the chart to see the numbers as a list.',
+            ],
+          }}
         >
           <ColumnChart data={series} valueLabel="Sales" color={SERIES.revenue} height={250} />
         </Panel>
 
         <div className="grid gap-2">
-          <Panel title="Sales by channel" meta={rangeLabel}>
+          <Panel
+            title="Sales by channel"
+            meta={rangeLabel}
+            help={{
+              what: 'Where the sales came from, in the dates picked.',
+              points: [
+                'Online store: the customer bought on our website.',
+                'Draft orders: our staff made the order for the customer, for example on the phone.',
+                'Point of sale: sold in person.',
+              ],
+            }}
+          >
             <BarList
               rows={o.channels.map((c) => ({ key: c.key, label: c.label, value: c.sales, meta: `${c.orders} orders` }))}
               limit={4}
@@ -116,6 +198,13 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             title="Needs fulfillment"
             meta={`${o.openCount} open`}
             tone="dealers"
+            help={{
+              what: 'Orders we still need to ship (“fulfill” means ship). This counts orders from every date, not just the dates picked.',
+              points: [
+                'Unfulfilled: nothing sent yet. Partially fulfilled: some items sent.',
+                'Only the newest 6 are listed. Click View all to see every one.',
+              ],
+            }}
             actions={
               <Link href="/portal/admin/orders/?tab=open" className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
                 View all
@@ -144,6 +233,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         <Panel
           title="Top products"
           meta={rangeLabel}
+          help="The products that brought in the most money in the dates picked. The money is for the items only, without shipping or tax. Refunded items are taken off."
           actions={
             <Link href="/portal/admin/products/" className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
               All products
@@ -158,11 +248,19 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         </Panel>
 
         <Panel
-          title={daily ? `Orders · ${rangeLabel}` : 'Recent orders'}
-          meta={daily ? `${num(o.recentCount)} placed` : undefined}
+          title={listed ? `Orders · ${rangeLabel}` : 'Recent orders'}
+          meta={listed ? `${num(o.recentCount)} placed` : undefined}
+          helpLabel={daily ? 'Orders on this day' : custom ? 'Orders in these dates' : undefined}
+          help={
+            daily
+              ? 'Orders placed on this day, newest first. Only the newest 8 are listed. Click View all for the rest.'
+              : custom
+                ? 'Orders placed in the dates picked, newest first. Only the newest 8 are listed. Click View all for the rest.'
+                : 'The 8 newest orders, from any date. Click an order number to open it.'
+          }
           actions={
             <Link href={ordersHref} className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
-              {daily ? 'View all' : 'All orders'}
+              {listed ? 'View all' : 'All orders'}
             </Link>
           }
         >
@@ -197,16 +295,30 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
               </TBody>
             </Table>
           ) : (
-            <Empty>{daily ? 'No orders on this day.' : 'No orders yet.'}</Empty>
+            <Empty>{daily ? 'No orders on this day.' : custom ? 'No orders in these dates.' : 'No orders yet.'}</Empty>
           )}
         </Panel>
       </div>
 
       <div className="mt-2 grid gap-2 lg:grid-cols-3">
-        <Panel title="Top states" meta={`${rangeLabel} · ship-to`}>
+        <Panel
+          title="Top states"
+          meta={`${rangeLabel} · ship-to`}
+          help="Sales in the dates picked, by the state the order was shipped to. “—” means the order had no shipping address."
+        >
           <BarList rows={o.states.map((s) => ({ key: s.key, label: s.label, value: s.sales, meta: `${s.orders} orders` }))} limit={6} />
         </Panel>
-        <Panel title="Discount codes used" meta={rangeLabel}>
+        <Panel
+          title="Discount codes used"
+          meta={rangeLabel}
+          help={{
+            what: 'Discount codes used on orders in the dates picked.',
+            points: [
+              'Each bar is the full total of those orders, not the money the code took off.',
+              'If an order used more than one code, it counts only under the first one.',
+            ],
+          }}
+        >
           <BarList
             rows={o.discountCodes.map((c) => ({ key: c.key, label: c.label, value: c.sales, meta: `${c.orders} orders` }))}
             limit={6}
@@ -216,6 +328,14 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         <Panel
           title="Contractors"
           tone="dealers"
+          help={{
+            what: 'Our contractors and dealers at a glance. These numbers do not follow the dates picked at the top.',
+            points: [
+              'Each % shows that amount as a share of all our sales over the same time.',
+              '“Orders tagged Dealer” are orders our sales reps marked “Dealer”. Top rep is the rep with the most sales on those orders.',
+              'Pro Hub is where contractors sign in on our website. “Active” means they signed in in the last 30 days.',
+            ],
+          }}
           actions={
             <Link href="/portal/admin/dealers/contractors/" className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
               Contractors <ArrowRight className="h-3 w-3" />

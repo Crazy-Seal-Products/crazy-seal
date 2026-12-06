@@ -17,7 +17,7 @@ function subscribeTheme(onChange: () => void) {
   return () => observer.disconnect()
 }
 
-const themeNow = () => (document.querySelector<HTMLElement>(SHELL)?.dataset.theme === 'light' ? 'light' : 'dark')
+const themeNow = () => (document.querySelector<HTMLElement>(SHELL)?.dataset.theme === 'dark' ? 'dark' : 'light')
 
 /**
  * Renders into <body> (glass panels use backdrop-filter, which would trap a
@@ -25,7 +25,7 @@ const themeNow = () => (document.querySelector<HTMLElement>(SHELL)?.dataset.them
  * adm-* colour tokens are scoped to .cs-admin.
  */
 export function AdminPortal({ children }: { children: React.ReactNode }) {
-  const theme = useSyncExternalStore(subscribeTheme, themeNow, () => 'dark')
+  const theme = useSyncExternalStore(subscribeTheme, themeNow, () => 'light')
   return createPortal(
     <div data-adm-portal="" data-theme={theme} className="cs-admin text-adm-ink">
       {children}

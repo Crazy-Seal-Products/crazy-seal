@@ -5,6 +5,7 @@ import { Loader2, UserPlus } from 'lucide-react'
 import { addStaff, type AddStaffState } from '@/lib/portal/admin/staff-actions'
 import { Modal } from './modal'
 import { BUTTON, inputCls, labelCls } from './styles'
+import { HelpLabel, InfoTip } from './ui'
 
 /** "Add staff": the form below in a pop-up, for the Users & roles header. */
 export function AddStaffButton({ roles, defaultRole }: { roles: { key: string; label: string }[]; defaultRole: string }) {
@@ -59,7 +60,7 @@ export function AddStaffForm({
       )}
       {roles.length > 1 ? (
         <label className={labelCls}>
-          <span>Role</span>
+          <HelpLabel help="Decides which parts of this admin they can open. You only see the roles you’re allowed to give.">Role</HelpLabel>
           <select name="role" defaultValue={defaultRole} className={inputCls}>
             {roles.map((r) => (
               <option key={r.key} value={r.key}>
@@ -76,6 +77,18 @@ export function AddStaffForm({
           {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserPlus className="h-3.5 w-3.5" />}
           {submitLabel}
         </button>
+        <InfoTip
+          label={submitLabel}
+          help={{
+            what: 'Puts them on the staff list with the role you picked.',
+            points: [
+              'Most people get a temporary password, shown here once. We don’t email it, so give it to them yourself.',
+              'If their email already has a login that isn’t on the staff list, its password is replaced with the temporary one.',
+              'Someone who was on the staff list before keeps their old password.',
+            ],
+          }}
+          size="xs"
+        />
         {state && !state.ok && <span className="text-[11.5px] text-adm-red">{state.error}</span>}
       </div>
       {state?.ok && (

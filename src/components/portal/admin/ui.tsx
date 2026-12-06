@@ -3,13 +3,33 @@ import Link from 'next/link'
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, ExternalLink, Search } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { humanize } from '@/lib/portal/admin/format'
+import { InfoTip, type Help } from './InfoTip'
+
+export { InfoTip, type Help }
 
 /**
  * Crazy Seal Admin building blocks. Dense on purpose: tight padding, 12–13px
  * body text, and a hairline border on every glass surface so sections read
  * as separate blocks. Colours come from the adm-* tokens in globals.css:
  * blue leads, gold marks what matters most.
+ *
+ * Page headers, panels, stat tiles and table headings take a `help` note: a
+ * "?" beside the title that explains it in plain words (see InfoTip).
  */
+
+/** A label with a "?" after it, for form fields, key/value rows and anywhere else a short name needs explaining. */
+export function HelpLabel({ children, help, label, className }: { children: React.ReactNode; help: Help; label?: string; className?: string }) {
+  return (
+    <span className={twMerge('inline-flex items-center gap-0.5', className)}>
+      {children}
+      <InfoTip label={label ?? (typeof children === 'string' ? children : 'this')} help={help} size="xs" className="-my-1" />
+    </span>
+  )
+}
+
+function textOf(node: React.ReactNode, fallback: string): string {
+  return typeof node === 'string' || typeof node === 'number' ? String(node) : fallback
+}
 
 export const BORDER = 'border-adm-line'
 export const DIVIDE = 'divide-adm-line-soft'
@@ -22,6 +42,8 @@ export function Panel({
   className,
   bodyClassName,
   tone,
+  help,
+  helpLabel,
 }: {
   title?: React.ReactNode
   meta?: React.ReactNode
@@ -30,6 +52,10 @@ export function Panel({
   className?: string
   bodyClassName?: string
   tone?: 'sales' | 'dealers' | 'info'
+  /** Plain-language note behind a "?" after the title. */
+  help?: Help
+  /** What the "?" is about when the title isn't plain text. */
+  helpLabel?: string
 }) {
   return (
     <section
@@ -44,9 +70,10 @@ export function Panel({
       {(title || actions) && (
         <header className={twMerge('flex min-h-9 items-center gap-2 border-b px-3 py-1.5', BORDER)}>
           {title && (
-            <h2 className="flex items-center gap-2 truncate text-[13px] font-semibold text-adm-ink">
+            <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-adm-ink">
               <span aria-hidden="true" className={twMerge('h-3 w-[3px] shrink-0 rounded-full', TONE_TICK[tone ?? 'info'])} />
-              {title}
+              <span className="truncate">{title}</span>
+              {help && <InfoTip label={helpLabel ?? textOf(title, 'this panel')} help={help} className="-my-1 -ml-1.5" />}
             </h2>
           )}
           {meta && <span className="truncate text-[11.5px] text-adm-muted">{meta}</span>}
@@ -75,17 +102,26 @@ export function PageHeader({
   description,
   actions,
   children,
+  help,
+  helpLabel,
 }: {
   title: React.ReactNode
   description?: React.ReactNode
   actions?: React.ReactNode
   children?: React.ReactNode
+  /** What this page is for, behind a "?" after the title. Every admin page has one. */
+  help?: Help
+  /** What the "?" is about when the title isn't plain text. */
+  helpLabel?: string
 }) {
   return (
     <div className="mb-3 space-y-2.5">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h1 className="text-lg font-semibold leading-tight tracking-tight text-adm-ink sm:text-xl">{title}</h1>
+          <h1 className="flex items-center gap-1 text-lg font-semibold leading-tight tracking-tight text-adm-ink sm:text-xl">
+            <span className="min-w-0">{title}</span>
+            {help && <InfoTip label={helpLabel ?? textOf(title, 'this page')} help={help} size="md" className="-my-1" />}
+          </h1>
           {description && <p className="mt-0.5 text-[12.5px] leading-snug text-adm-muted">{description}</p>}
         </div>
         {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
@@ -119,6 +155,7 @@ export function Stat({
   tone = 'sales',
   upIsGood = true,
   hero = false,
+  help,
 }: {
   label: string
   value: React.ReactNode
@@ -130,6 +167,8 @@ export function Stat({
   upIsGood?: boolean
   /** The page's headline number: deeper blue tile, gold value. */
   hero?: boolean
+  /** How this number is worked out, in plain words, behind a "?" after the label. */
+  help?: Help
 }) {
   const hasDelta = delta != null && Number.isFinite(delta)
   const up = hasDelta && delta! >= 0
@@ -137,7 +176,10 @@ export function Stat({
   return (
     <div className={twMerge('adm-glass relative overflow-hidden rounded-[10px] px-3 py-2.5', hero && 'adm-hero')}>
       <span aria-hidden="true" className={twMerge('absolute inset-x-0 top-0 h-px', hero ? TONE_RULE.dealers : TONE_RULE[tone])} />
-      <p className={twMerge('truncate text-[11px] font-medium', hero ? 'text-adm-hero-text' : 'text-adm-muted')}>{label}</p>
+      <div className="flex items-center gap-0.5">
+        <p className={twMerge('min-w-0 truncate text-[11px] font-medium', hero ? 'text-adm-hero-text' : 'text-adm-muted')}>{label}</p>
+        {help && <InfoTip label={label} help={help} size="xs" className={twMerge('-my-1', hero && 'text-adm-hero-soft')} />}
+      </div>
       <p className={twMerge('mt-1 truncate text-[20px] font-semibold leading-none tracking-tight tabular-nums', hero ? 'text-adm-hero-ink' : 'text-adm-ink')}>
         {value}
       </p>
@@ -186,13 +228,31 @@ export function THead({ children }: { children: React.ReactNode }) {
   )
 }
 
-export function Th({ children, className, align }: { children?: React.ReactNode; className?: string; align?: 'right' | 'center' }) {
+export function Th({
+  children,
+  className,
+  align,
+  help,
+}: {
+  children?: React.ReactNode
+  className?: string
+  align?: 'right' | 'center'
+  /** What the column means, behind a "?" after its heading. For headings a newcomer wouldn't know. */
+  help?: Help
+}) {
   return (
     <th
       scope="col"
       className={twMerge('whitespace-nowrap px-3 py-1.5 font-semibold', align === 'right' && 'text-right', align === 'center' && 'text-center', className)}
     >
-      {children}
+      {help ? (
+        <span className="inline-flex items-center gap-0.5">
+          {children}
+          <InfoTip label={textOf(children, 'this column')} help={help} size="xs" className="-my-1" />
+        </span>
+      ) : (
+        children
+      )}
     </th>
   )
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getPortalAccounts } from '@/lib/portal/admin/dealers'
+import { MAGIC_LINK_MINUTES } from '@/lib/pro/config'
 import { ago, dateShort, money0, num } from '@/lib/portal/admin/format'
 import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
 import { ProInviteButton } from '@/components/portal/admin/ProInviteButton'
@@ -10,6 +11,7 @@ import {
   Badge,
   CellLink,
   Empty,
+  InfoTip,
   PageHeader,
   Panel,
   Stat,
@@ -23,6 +25,18 @@ import {
 } from '@/components/portal/admin/ui'
 import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 
+const PORTAL_STATE_HELP =
+  '“Active”: signed in within the last 30 days. “Idle 30d+”: last signed in more than 30 days ago. “Never signed in”: the login has never been used.'
+
+const PRO_STATUS_HELP = {
+  what: 'A badge worked out from their Shopify record. Tags are labels on a customer in Shopify.',
+  points: [
+    'Pro: tagged Dealer, Pro or Professional. Commercial: a business tag, like Commercial or Fleet.',
+    'High Volume: 5 or more orders. Member: none of these.',
+    'Staff can also give someone a status when they invite them.',
+  ],
+}
+
 export const metadata: Metadata = { title: 'Portal accounts' }
 
 export default async function AdminPortalAccountsPage() {
@@ -34,34 +48,101 @@ export default async function AdminPortalAccountsPage() {
       <PageHeader
         title="Portal accounts"
         description="Everyone who signs in to the Pro Portal (formerly Pro Hub): dealers and contractor teams. View as opens their portal, where you can work as them. “Bring Pro Hub accounts over” links each account to its matching contractor; nothing is deleted."
+        help={{
+          what: 'Every login for the contractor side of our website (the Pro Hub). Dealers and contractor teams sign in with these.',
+          points: [
+            'We match each login to its customer record in Shopify (our online store), to show their orders and spending.',
+            '“Flagged sign-ups” appears when a new login looks like a robot made it.',
+            '“View as” opens the website as that person, so you can see what they see and help them.',
+            '“Invite dealer” emails someone a sign-in link.',
+          ],
+        }}
         actions={
           <span className="flex flex-wrap items-center gap-2">
-            {canSync && <SyncProAccountsButton />}
-            <ProInviteButton />
+            {canSync && (
+              <span className="flex items-center gap-0.5">
+                <SyncProAccountsButton />
+                <InfoTip
+                  label="Bring Pro Hub accounts over"
+                  help={{
+                    what: 'Makes logins the owner of their contractor’s portal team. Nobody gets an email.',
+                    points: [
+                      'A login is linked only when its email is the exact email on one contractor, and that contractor has no owner yet.',
+                      'The person must have opened a link we emailed to that address, so we know it’s theirs.',
+                      'It only adds people to teams. No login, order or warranty is changed or deleted.',
+                    ],
+                  }}
+                />
+              </span>
+            )}
+            <span className="flex items-center gap-0.5">
+              <ProInviteButton />
+              <InfoTip
+                label="Invite dealer"
+                help={{
+                  what: 'Emails someone a link to sign in to the Pro Hub. If they have no login yet, we make one for them.',
+                  points: [`The link works for ${MAGIC_LINK_MINUTES} minutes. Once inside, they can set a password.`, 'You can also give them a status, like Pro (dealer) or Commercial.'],
+                }}
+              />
+            </span>
           </span>
         }
       >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Pro Hub accounts" value={num(summary.total)} sub={`${num(summary.linked)} linked to Shopify`} tone="dealers" />
-          <Stat label="Active · 30 days" value={num(summary.active30)} sub={`${num(summary.active7)} this week`} />
-          <Stat label="Never signed in" value={num(summary.neverSignedIn)} sub="invited or started" tone="info" />
-          <Stat label="Warranties filed" value={num(summary.warranties)} sub="by these accounts" tone="info" />
+          <Stat
+            label="Pro Hub accounts"
+            value={num(summary.total)}
+            sub={`${num(summary.linked)} linked to Shopify`}
+            tone="dealers"
+            help="How many logins there are. Below: how many we matched to a customer record in Shopify."
+          />
+          <Stat
+            label="Active · 30 days"
+            value={num(summary.active30)}
+            sub={`${num(summary.active7)} this week`}
+            help="Logins used to sign in during the last 30 days. Below: how many signed in during the last 7 days."
+          />
+          <Stat
+            label="Never signed in"
+            value={num(summary.neverSignedIn)}
+            sub="invited or started"
+            tone="info"
+            help="Logins that have never been used to sign in. For example, someone we invited who hasn’t opened the email yet."
+          />
+          <Stat
+            label="Warranties filed"
+            value={num(summary.warranties)}
+            sub="by these accounts"
+            tone="info"
+            help="Warranty registrations (signing up a finished job for its warranty) tied to these logins. One counts if the login filed it, or if it names the login’s email as the installer."
+          />
         </StatGrid>
       </PageHeader>
 
       <FlaggedSignups accounts={rows} />
 
-      <Panel title="Pro Hub accounts" meta="sorted by last sign-in" tone="dealers">
+      <Panel
+        title="Pro Hub accounts"
+        meta="sorted by last sign-in"
+        tone="dealers"
+        help="Every login, most recent sign-in first. Click a name to open their customer page here in the admin, when we found one."
+      >
         {rows.length ? (
           <Table>
             <THead>
               <Th>Account</Th>
-              <Th>Status</Th>
-              <Th className="hidden @2xl:table-cell">Pro status</Th>
+              <Th help={PORTAL_STATE_HELP}>Status</Th>
+              <Th className="hidden @2xl:table-cell" help={PRO_STATUS_HELP}>
+                Pro status
+              </Th>
               <Th>Last sign-in</Th>
               <Th align="right" className="hidden @xl:table-cell">Orders</Th>
-              <Th align="right" className="hidden @xl:table-cell">Lifetime</Th>
-              <Th className="hidden @6xl:table-cell">Sign-in</Th>
+              <Th align="right" className="hidden @xl:table-cell" help="What their customer record in Shopify has spent with us, back to 2019.">
+                Lifetime
+              </Th>
+              <Th className="hidden @6xl:table-cell" help="How they sign in: with a password they set, or with a link we email them.">
+                Sign-in
+              </Th>
               <Th className="hidden @6xl:table-cell">Joined</Th>
               {canViewAs && (
                 <Th align="right">

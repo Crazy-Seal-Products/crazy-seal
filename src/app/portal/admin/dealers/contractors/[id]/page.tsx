@@ -18,7 +18,7 @@ import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
 import { ContractorPortalPanels } from '@/components/portal/admin/contractor-portal/ContractorPortalPanels'
-import { BackLink, Badge, CellLink, Empty, PageHeader, Panel, Stat, StatGrid, Table, Tag, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { BackLink, Badge, CellLink, Empty, InfoTip, PageHeader, Panel, Stat, StatGrid, Table, Tag, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Contractor' }
 
@@ -48,6 +48,15 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
       <PageHeader
         title={c.name}
         description={[SEGMENT_LABEL[c.segment], placeLabel(c), c.contact, ORIGIN[c.origin]].filter(Boolean).join(' · ')}
+        help={{
+          what: 'One contractor: what they spend, who on their team can sign in, and what their public page shows.',
+          points: [
+            'Their spending comes from the Shopify customer records linked to them. (Shopify runs our online store.)',
+            '“Contractor portal” is their own side of our website. You can add their people, or open it as them.',
+            '“White label” and “Details” set what their public page shows. Click “Save changes” to update it.',
+            '“Quote requests” are messages people sent from the form on their public page.',
+          ],
+        }}
         actions={
           <>
             {canQuote && (
@@ -55,7 +64,24 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
                 <Plus className="h-3.5 w-3.5" /> New quote
               </Link>
             )}
-            {(c.proUserId || c.primaryCustomerEmail) && <ViewAsButton proUserId={c.proUserId} customerId={c.primaryCustomerId} name={c.name} className="h-8" />}
+            {(c.proUserId || c.primaryCustomerEmail) && (
+              <span className="flex items-center gap-0.5">
+                <ViewAsButton proUserId={c.proUserId} customerId={c.primaryCustomerId} name={c.name} className="h-8" />
+                <InfoTip
+                  label="View as"
+                  help={{
+                    what: c.proUserId
+                      ? `Opens our website in a new tab as ${c.name}’s Pro Hub login, so you see what they see.`
+                      : `Opens our website in a new tab as ${c.name} would see it after signing up. They have no Pro Hub login yet.`,
+                    points: [
+                      'Anything you change there is saved as if they did it. Just looking changes nothing.',
+                      'You can’t set or change their password there.',
+                      'Each view is logged with your name. It ends after 1 hour, or when you click “Back to admin”.',
+                    ],
+                  }}
+                />
+              </span>
+            )}
             {c.isListed && (
               <a href={`/contractor/${c.slug}/`} target="_blank" rel="noopener noreferrer" className={BUTTON.default}>
                 Open their page <ArrowUpRight className="h-3.5 w-3.5 opacity-70" />
@@ -65,16 +91,46 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
         }
       >
         <StatGrid>
-          <Stat hero label="Lifetime spend" value={money0(c.lifetime)} sub={`${num(c.lifetimeOrders)} orders since 2019, from Shopify`} />
-          <Stat label={`Since ${since}`} value={money0(c.historySales)} sub={`${num(c.historyOrders)} orders in the history`} tone="dealers" />
-          <Stat label={`Last ${recentDays} days`} value={money0(c.recentSales)} sub={`${num(c.recentOrders)} orders`} tone="dealers" />
-          <Stat label="Orders tagged Dealer" value={money0(c.dealerSales)} sub={c.reps.length ? `${num(c.dealerOrders)} · ${c.reps.join(', ')}` : `${num(c.dealerOrders)} orders`} />
-          <Stat label="Last order" value={c.lastOrderAt ? dateShort(c.lastOrderAt) : '—'} sub={c.lastOrderAt ? ago(c.lastOrderAt) : 'none on record'} tone="info" />
+          <Stat
+            hero
+            label="Lifetime spend"
+            value={money0(c.lifetime)}
+            sub={`${num(c.lifetimeOrders)} orders since 2019, from Shopify`}
+            help="What they have spent with us since 2019. It adds up Shopify’s own total for each customer record linked to them."
+          />
+          <Stat
+            label={`Since ${since}`}
+            value={money0(c.historySales)}
+            sub={`${num(c.historyOrders)} orders in the history`}
+            tone="dealers"
+            help={`Their orders since ${since}, when our order history starts. Totals include tax and shipping, minus refunds. Cancelled and test orders are left out.`}
+          />
+          <Stat
+            label={`Last ${recentDays} days`}
+            value={money0(c.recentSales)}
+            sub={`${num(c.recentOrders)} orders`}
+            tone="dealers"
+            help={`Their orders in the last ${recentDays} days, added up the same way.`}
+          />
+          <Stat
+            label="Orders tagged Dealer"
+            value={money0(c.dealerSales)}
+            sub={c.reps.length ? `${num(c.dealerOrders)} · ${c.reps.join(', ')}` : `${num(c.dealerOrders)} orders`}
+            help={`Their orders since ${since} that our sales team marked “Dealer” in Shopify. Below: how many, and the sales reps named on them.`}
+          />
+          <Stat
+            label="Last order"
+            value={c.lastOrderAt ? dateShort(c.lastOrderAt) : '—'}
+            sub={c.lastOrderAt ? ago(c.lastOrderAt) : 'none on record'}
+            tone="info"
+            help="The date of their newest order, from any of their linked customer records."
+          />
           <Stat
             label="Pro Hub"
             value={PORTAL_BADGE[c.portal].label}
             sub={c.lastLoginAt ? `Last sign-in ${dateShort(c.lastLoginAt)}` : c.proUserId ? 'Invited, never signed in' : 'View as shows the base view'}
             tone="info"
+            help="Their Pro Hub login: the account they sign in with on our website. “Active” means a sign-in in the last 30 days. With no login, View as shows what they would get after signing up."
           />
         </StatGrid>
       </PageHeader>
@@ -87,7 +143,20 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
 
       <ContractorPortalPanels contractorId={c.id} name={c.name} />
 
-      <Panel title="Shopify customers" meta={customers.length ? `${customers.length} linked · their orders are this contractor’s spending` : 'none linked'} tone="dealers" className="mb-2">
+      <Panel
+        title="Shopify customers"
+        meta={customers.length ? `${customers.length} linked · their orders are this contractor’s spending` : 'none linked'}
+        tone="dealers"
+        className="mb-2"
+        help={{
+          what: 'The customer records in Shopify (our online store) that belong to this contractor. Their orders count as this contractor’s spending.',
+          points: [
+            'Linked customers’ orders also show in the contractor’s portal, and count toward their discount.',
+            '“Link” adds a customer by the email on their Shopify record.',
+            '“Unlink” stops that customer’s orders counting here. Our automatic matching won’t link them to this contractor again.',
+          ],
+        }}
+      >
         {customers.length ? (
           <Table>
             <THead>
@@ -96,7 +165,9 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
               <Th align="right" className="hidden @lg:table-cell">
                 Orders
               </Th>
-              <Th align="right">Lifetime</Th>
+              <Th align="right" help="Shopify’s own total of what this customer has spent, back to 2019.">
+                Lifetime
+              </Th>
               <Th className="hidden @3xl:table-cell">Last order</Th>
               <Th align="right"> </Th>
             </THead>
@@ -140,14 +211,22 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
         <ContractorLinkForm action={linkContractorCustomer.bind(null, c.id)} />
       </Panel>
 
-      <Panel title="Orders" meta={`since ${since} · ${num(placed.length)} placed`} tone="dealers" className="mb-2">
+      <Panel
+        title="Orders"
+        meta={`since ${since} · ${num(placed.length)} placed`}
+        tone="dealers"
+        className="mb-2"
+        help={`Orders from their linked Shopify customers since ${since}, newest first. Cancelled orders are left out. Totals include tax and shipping, minus refunds.`}
+      >
         {placed.length ? (
           <Table>
             <THead>
               <Th>Order</Th>
               <Th className="hidden @xl:table-cell">Date</Th>
               {customers.length > 1 && <Th className="hidden @2xl:table-cell">Customer</Th>}
-              <Th className="hidden @lg:table-cell">Tags</Th>
+              <Th className="hidden @lg:table-cell" help="Labels our team puts on orders in Shopify, like “Dealer” or a sales rep’s name.">
+                Tags
+              </Th>
               <Th align="right">Total</Th>
             </THead>
             <TBody>
@@ -189,14 +268,31 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
 
       <ContractorEditor key={c.updatedAt} contractor={c} />
 
-      <Panel title="Quote requests" meta="from the form on their page" tone="dealers" className="mt-2">
+      <Panel
+        title="Quote requests"
+        meta="from the form on their page"
+        tone="dealers"
+        className="mt-2"
+        help="Messages people sent from the quote form on this contractor’s public page. We email each one to the contractor, and a copy to our team. Click a name to open it under Leads."
+      >
         {leads.length ? (
           <Table>
             <THead>
               <Th>Customer</Th>
               <Th className="hidden @lg:table-cell">ZIP</Th>
               <Th className="hidden @2xl:table-cell">{c.segment === 'commercial' ? 'Roof sq ft' : 'RV length'}</Th>
-              <Th>Sent to them</Th>
+              <Th
+                help={{
+                  what: 'Whether the request reached the contractor.',
+                  points: [
+                    '“Emailed”: the contractor got it by email.',
+                    '“Team told to pass it on”: the email to the contractor didn’t go, or they have no email. Our team got a copy to pass on.',
+                    '“Not sent”: no email went out. “Send again” emails the contractor and our team now.',
+                  ],
+                }}
+              >
+                Sent to them
+              </Th>
               <Th>Received</Th>
             </THead>
             <TBody>

@@ -6,7 +6,7 @@ import { ago, dateTime } from '@/lib/portal/admin/format'
 import { TOP_ROLE } from '@/lib/portal/admin/sections'
 import { cronMode } from '@/lib/security/cron-auth'
 import { RunJobButton } from '@/components/portal/admin/RunJobButton'
-import { Badge, Empty, PageHeader, Panel, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { Badge, Empty, InfoTip, PageHeader, Panel, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Scheduled jobs' }
 export const dynamic = 'force-dynamic'
@@ -54,11 +54,25 @@ export default async function AdminJobsPage() {
       <PageHeader
         title="Scheduled jobs"
         description="Work the site does on a timer, started by Vercel. Each row shows the job’s last run and when the next one is due. Run now starts a job straight away; it never runs twice at the same time."
+        help={{
+          what: 'Tasks the website does by itself on a timer, like sending emails that failed before. Vercel (the service that runs our website) starts each one.',
+          points: [
+            'Each row shows what a job does, how its last run went, and when it runs next.',
+            'Most run once a day. Deliveries runs every 3 hours, and Shopify catch-up every 4 hours.',
+            'Run now starts a job straight away. A job never runs twice at the same time.',
+          ],
+        }}
       />
 
       <div className="grid gap-2">
         {open && (
-          <Panel title="CRON_SECRET is not set" meta="the jobs are running in open mode" tone="dealers">
+          <Panel
+            title="CRON_SECRET is not set"
+            meta="the jobs are running in open mode"
+            tone="dealers"
+            helpLabel="this warning"
+            help="A secret password setting is missing. It proves a job was really started by Vercel (the service that hosts our website). The jobs still run, but a developer should add it."
+          >
             <p className="px-3 py-3 text-[12.5px] leading-relaxed text-adm-text">
               Without it the site can’t tell Vercel’s scheduled call from anyone else’s, so it accepts any call but runs each job only in the hour of each scheduled time (and up to 75 minutes after it,
               since Vercel can start a job late), once each time: any other call does nothing. Set CRON_SECRET in Vercel (Settings → Environment Variables) and redeploy to make the jobs answer to Vercel only.
@@ -66,7 +80,13 @@ export default async function AdminJobsPage() {
           </Panel>
         )}
         {!recorded && (
-          <Panel title="Runs are not being recorded yet" meta="database migration 046_scheduled_jobs.sql hasn’t been applied" tone="dealers">
+          <Panel
+            title="Runs are not being recorded yet"
+            meta="database migration 046_scheduled_jobs.sql hasn’t been applied"
+            tone="dealers"
+            helpLabel="this warning"
+            help="Our database isn’t ready to keep a record of each run yet. The jobs still run, but this page can’t show how they went. A developer needs to fix it."
+          >
             <p className="px-3 py-3 text-[12.5px] leading-relaxed text-adm-text">
               The jobs still run, and Run now works, but this page can’t show their last run until the migration is applied
               {open ? ', and each job is kept to one run at a time by each server on its own rather than in the database' : ''}.
@@ -74,14 +94,33 @@ export default async function AdminJobsPage() {
           </Panel>
         )}
 
-        <Panel title="Jobs" meta="times are shown in the store’s time zone" tone="info">
+        <Panel
+          title="Jobs"
+          meta="times are shown in the store’s time zone"
+          tone="info"
+          help={{
+            what: 'Each job, what it does, and its last run.',
+            points: [
+              'Worked: the last run went fine. Failed: it hit a problem. Running: it is working now. No run recorded: it hasn’t run since we started keeping records.',
+              '“On schedule” means the timer started it. “By hand” means someone clicked Run now.',
+              'The small line under the status shows what the last run did, like how many emails it sent.',
+            ],
+          }}
+        >
           {jobs.length ? (
             <Table>
               <THead>
                 <Th>Job</Th>
                 <Th>Last run</Th>
                 <Th>Next scheduled</Th>
-                <Th />
+                <Th align="right">
+                  <InfoTip
+                    label="Run now"
+                    size="xs"
+                    className="-my-1"
+                    help="Starts the job straight away, without waiting for its time. It does real work, like sending emails, and that can’t be undone."
+                  />
+                </Th>
               </THead>
               <TBody>
                 {jobs.map((job) => (

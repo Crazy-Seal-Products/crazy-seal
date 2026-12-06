@@ -1,10 +1,11 @@
 'use client'
 
-import React, { useState, useTransition } from 'react'
+import React, { useId, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { saveRedirect, type RedirectInput } from '@/lib/portal/admin/redirect-actions'
+import { HelpLabel } from '../ui'
 import { BUTTON, inputCls, labelCls } from '../styles'
 
 /** Add / edit form for one managed redirect. Saves through a server action, then closes. */
@@ -13,6 +14,8 @@ export function RedirectForm({ id, initial, closeHref }: { id: string | null; in
   const [v, setV] = useState<RedirectInput>(initial)
   const [error, setError] = useState<string | null>(null)
   const [pending, start] = useTransition()
+  // The labels below hold a "?" button, so each names its field with htmlFor rather than by wrapping it.
+  const ids = { source: useId(), type: useId() }
   const set = (patch: Partial<RedirectInput>) => {
     setV((x) => ({ ...x, ...patch }))
     setError(null)
@@ -32,9 +35,12 @@ export function RedirectForm({ id, initial, closeHref }: { id: string | null; in
       }}
     >
       <div className="grid gap-2.5 @xl:grid-cols-2">
-        <label className={labelCls}>
-          <span>Source path</span>
+        <label className={labelCls} htmlFor={ids.source}>
+          <HelpLabel help="The old address that should send people on. Type only the part after crazyseal.com, starting with /. For example /old-page.">
+            Source path
+          </HelpLabel>
           <input
+            id={ids.source}
             className={inputCls}
             value={v.source}
             onChange={(e) => set({ source: e.target.value })}
@@ -63,9 +69,19 @@ export function RedirectForm({ id, initial, closeHref }: { id: string | null; in
           <span>Notes (optional)</span>
           <input className={inputCls} value={v.notes} onChange={(e) => set({ notes: e.target.value })} placeholder="Why this redirect exists" />
         </label>
-        <label className={labelCls}>
-          <span>Type</span>
-          <select className={inputCls} value={v.permanent ? '301' : '302'} onChange={(e) => set({ permanent: e.target.value === '301' })}>
+        <label className={labelCls} htmlFor={ids.type}>
+          <HelpLabel
+            help={{
+              what: 'How long the move lasts.',
+              points: [
+                'Permanent (301): the page has moved for good. Google and browsers remember the new address.',
+                'Temporary (302): the old page may come back. Use it for a short-term change.',
+              ],
+            }}
+          >
+            Type
+          </HelpLabel>
+          <select id={ids.type} className={inputCls} value={v.permanent ? '301' : '302'} onChange={(e) => set({ permanent: e.target.value === '301' })}>
             <option value="301">Permanent (301)</option>
             <option value="302">Temporary (302)</option>
           </select>

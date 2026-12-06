@@ -30,7 +30,7 @@ export default async function NewAdminQuotePage({ searchParams }: { searchParams
     return (
       <>
         <BackLink href="/portal/admin/quotes/">Quotes</BackLink>
-        <PageHeader title="New quote" />
+        <PageHeader title="New quote" help="Make a price quote for a customer or a contractor. Prices couldn’t load just now, so try again in a minute." />
         <Panel>
           <Empty>Prices aren’t available right now (the price book or the Shopify catalog couldn’t be read). Try again in a minute.</Empty>
         </Panel>

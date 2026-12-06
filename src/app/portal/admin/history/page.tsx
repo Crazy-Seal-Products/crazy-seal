@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { bucketKey, customerName, getCoverage, getCustomerInsights, getHistory, type HistoryBucket } from '@/lib/portal/admin/sales'
-import { dateShort, dayKey, dayLabel, legacyId, money0, monthLabel, num, pct, weekdayLabel } from '@/lib/portal/admin/format'
+import { bucketKey, customerName, datesLabel, getCoverage, getCustomerInsights, getHistory, parsePick, shiftDay, windowFor, type HistoryBucket } from '@/lib/portal/admin/sales'
+import { dateLong, dayKey, dayLabel, legacyId, money0, monthLabel, num, pct, weekdayLabel } from '@/lib/portal/admin/format'
 import { pick, type SearchParams } from '@/lib/portal/admin/params'
+import { RangePicker } from '@/components/portal/admin/RangePicker'
 import {
   Badge,
   CellLink,
@@ -33,8 +34,19 @@ const VIEWS = [
   { key: 'month', label: 'Monthly' },
 ] as const
 
-/** Daily shows this many days; weeks and months go back to the start of the history. */
+/** The dates the history covers: all of it (the default), a recent span, or Custom dates. */
+const RANGES = [
+  { key: '30d', label: '30 days' },
+  { key: '90d', label: '90 days' },
+  { key: 'ytd', label: 'Year to date' },
+  { key: 'all', label: 'All history' },
+  { key: 'custom', label: 'Custom' },
+] as const
+
+/** With All history, Daily shows this many days; weeks and months go back to the start of the history. */
 const DAILY_DAYS = 90
+/** With picked dates, Daily shows at most this many days (the latest ones). */
+const MAX_DAILY_DAYS = 366
 
 const NOUN: Record<HistoryBucket, { one: string; title: string }> = {
   day: { one: 'day', title: 'Daily' },
@@ -44,16 +56,40 @@ const NOUN: Record<HistoryBucket, { one: string; title: string }> = {
 
 export default async function AdminHistoryPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('history')
-  const view: HistoryBucket = pick((await searchParams).view, VIEWS, 'month')
-  const [all, insights, coverage] = await Promise.all([getHistory(view), getCustomerInsights(), getCoverage()])
-  const periods = view === 'day' ? all.slice(-DAILY_DAYS) : all
+  const sp = await searchParams
+  const view: HistoryBucket = pick(sp.view, VIEWS, 'month')
+  const range = pick(sp.range, RANGES, 'all')
+  const when = parsePick(sp)
+  const coverage = await getCoverage()
   const firstDay = coverage.first ? dayKey(coverage.first) : null
+  // Picked dates (anything but All history), never before the history starts.
+  const picked = range === 'all' ? null : windowFor(range, firstDay, { from: when.from, to: when.to })
+  const within = picked && firstDay && picked.from < firstDay ? { ...picked, from: firstDay > picked.to ? picked.to : firstDay } : picked
+  const [all, insights] = await Promise.all([getHistory(view, within), getCustomerInsights()])
+  const dailyDays = within ? MAX_DAILY_DAYS : DAILY_DAYS
+  const periods = view === 'day' ? all.slice(-dailyDays) : all
   const today = dayKey(new Date())
-  const current = view === 'month' ? today.slice(0, 7) : bucketKey(today, view)
-  const first = firstDay ? (view === 'month' ? firstDay.slice(0, 7) : bucketKey(firstDay, view)) : null
-  const startsMidway = firstDay != null && (view === 'month' ? !firstDay.endsWith('-01') : view === 'week' && first !== firstDay)
+  const keyOf = (day: string) => (view === 'month' ? day.slice(0, 7) : bucketKey(day, view))
+  const current = keyOf(today)
+  const startDay = within?.from ?? firstDay
+  const first = startDay ? keyOf(startDay) : null
+  const startsMidway = startDay != null && (view === 'month' ? !startDay.endsWith('-01') : view === 'week' && first !== startDay)
+  // The last week or month of picked dates that end before it does.
+  const endsMidway = within != null && within.to < today && view !== 'day' && keyOf(shiftDay(within.to, 1)) === keyOf(within.to)
   const partial = (key: string) =>
-    key === current ? (view === 'day' ? 'so far' : 'to date') : key === first && startsMidway ? `from ${dateShort(coverage.first)}` : null
+    key === current && (!within || within.to >= today)
+      ? view === 'day'
+        ? 'so far'
+        : 'to date'
+      : key === first && startsMidway
+        ? `from ${dayLabel(startDay!)}`
+        : within && endsMidway && key === keyOf(within.to)
+          ? `to ${dayLabel(within.to)}`
+          : null
+  const dates = within ? datesLabel(within.from, within.to) : null
+  const capped = view === 'day' && all.length > periods.length
+  const params = { view: view === 'month' ? undefined : view }
+  const rangeParams = { range: range === 'all' ? undefined : range, from: range === 'custom' ? when.from : undefined, to: range === 'custom' ? when.to : undefined }
   const label = (key: string) => (view === 'day' ? weekdayLabel(key) : view === 'week' ? `Week of ${dayLabel(key)}` : monthLabel(key))
   const tick = (key: string) => (view === 'day' ? dayLabel(key) : view === 'week' ? `Wk ${dayLabel(key)}` : monthLabel(key))
   const best = [...all].sort((a, b) => b.sales - a.sales)[0]
@@ -61,30 +97,98 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
   const orders = all.reduce((n, m) => n + m.orders, 0)
   const months = new Set(all.map((m) => m.key.slice(0, 7))).size
   const noun = NOUN[view]
+  const since = dateLong(coverage.first)
+  const chartMeta = view === 'day' ? (within ? `${dates}${capped ? `, latest ${MAX_DAILY_DAYS} days` : ''}` : `last ${DAILY_DAYS} days`) : within ? dates! : 'orders in the history here'
 
   return (
     <>
       <PageHeader
         title="Sales history"
-        description="Orders by day, week or month from the history kept here, plus all-time customer value straight from Shopify (back to 2019)."
-        actions={<Segmented options={VIEWS} value={view} param="view" base={BASE} params={{}} />}
+        description={
+          within
+            ? `${dates} · orders by ${noun.one}, plus all-time customer value straight from Shopify (back to 2019).`
+            : 'Orders by day, week or month from the history kept here, plus all-time customer value straight from Shopify (back to 2019).'
+        }
+        help={{
+          what: 'Our sales over time, by day, week or month, so you can compare one time with another.',
+          points: [
+            'Pick Daily, Weekly or Monthly at the top right. With All history, Daily shows the last 90 days.',
+            'Pick the dates next to it: 30 days, 90 days, Year to date, All history, or Custom. Custom lets you pick any From and To dates, then press Apply.',
+            'The dates change the order numbers, the sales chart and the breakdown table. The customer numbers stay all-time.',
+            'Sales are order totals after refunds, with tax and shipping. Cancelled and test orders are not counted.',
+            `Order numbers come from our order history, which starts on ${since}.`,
+            'Customer numbers come straight from Shopify (the system that runs our online store), so they go back further.',
+          ],
+        }}
+        actions={
+          <>
+            <Segmented options={VIEWS} value={view} param="view" base={BASE} params={rangeParams} />
+            <RangePicker
+              options={RANGES}
+              value={range}
+              day={today}
+              custom={within ?? undefined}
+              today={today}
+              min={firstDay}
+              base={BASE}
+              params={params}
+            />
+          </>
+        }
       >
         <StatGrid>
-          <Stat label="All-time customer sales" value={money0(insights.lifetime)} sub={`${num(insights.buyers)} purchasing customers`} />
-          <Stat label="Avg. lifetime value" value={money0(insights.avgLtv)} sub="per purchasing customer" />
-          <Stat label="Repeat rate" value={pct(insights.repeatRate)} sub={`${num(insights.repeat)} repeat buyers`} />
-          <Stat label="Orders in history" value={num(orders)} sub={`${money0(sales)} · ${months} months`} tone="info" />
-          <Stat label={`Best ${noun.one}`} value={best?.sales ? label(best.key) : '—'} sub={best?.sales ? money0(best.sales) : undefined} tone="info" />
-          <Stat label="Avg. order (history)" value={money0(orders ? sales / orders : 0)} tone="info" />
+          <Stat
+            label="All-time customer sales"
+            value={money0(insights.lifetime)}
+            sub={`${num(insights.buyers)} purchasing customers`}
+            help="Everything our customers have ever spent with us, as Shopify counts it. It goes back further than our order history."
+          />
+          <Stat
+            label="Avg. lifetime value"
+            value={money0(insights.avgLtv)}
+            sub="per purchasing customer"
+            help="What one customer spends with us in total, on average. All-time customer sales divided by the customers who have bought."
+          />
+          <Stat
+            label="Repeat rate"
+            value={pct(insights.repeatRate)}
+            sub={`${num(insights.repeat)} repeat buyers`}
+            help="Of the customers who have bought from us, the share who ordered more than once."
+          />
+          <Stat
+            label={within ? 'Orders in these dates' : 'Orders in history'}
+            value={num(orders)}
+            sub={`${money0(sales)} · ${months} month${months === 1 ? '' : 's'}`}
+            tone="info"
+            help={
+              within
+                ? `All orders placed from ${dateLong(`${within.from}T12:00:00Z`)} to ${dateLong(`${within.to}T12:00:00Z`)}. Cancelled and test orders are not counted. Underneath: their total sales and how many months they touch.`
+                : `All orders in our order history, since ${since}. Cancelled and test orders are not counted. Underneath: their total sales and how many months they cover.`
+            }
+          />
+          <Stat
+            label={`Best ${noun.one}`}
+            value={best?.sales ? label(best.key) : '—'}
+            sub={best?.sales ? money0(best.sales) : undefined}
+            tone="info"
+            help={`The ${noun.one} with the highest sales ${within ? 'in the dates picked' : 'in our whole order history'}. Underneath: its sales.`}
+          />
+          <Stat
+            label={within ? 'Avg. order (these dates)' : 'Avg. order (history)'}
+            value={money0(orders ? sales / orders : 0)}
+            tone="info"
+            help={`The average order: total sales divided by the number of orders, ${within ? 'in the dates picked' : 'in our whole order history'}.`}
+          />
         </StatGrid>
       </PageHeader>
 
       <div className="grid gap-2 xl:grid-cols-2">
         <Panel
           title={`Sales by ${noun.one}`}
-          meta={view === 'day' ? `last ${DAILY_DAYS} days` : 'orders in the history here'}
+          meta={chartMeta}
           tone="sales"
           bodyClassName="pt-2"
+          help={`Our sales for each ${noun.one}${view === 'day' && !within ? ` of the last ${DAILY_DAYS} days` : ''}${within ? ' in the dates picked' : ''}${view === 'week' ? ' (weeks start on Monday)' : ''}. Point at a bar to see its total and number of orders.`}
         >
           {periods.length ? (
             <ColumnChart
@@ -93,10 +197,16 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
               color={SERIES.revenue}
             />
           ) : (
-            <Empty>No orders yet.</Empty>
+            <Empty>{within ? 'No orders in these dates.' : 'No orders yet.'}</Empty>
           )}
         </Panel>
-        <Panel title="New customers by month" meta="last 24 months · all Shopify customers" tone="info" bodyClassName="pt-2">
+        <Panel
+          title="New customers by month"
+          meta="last 24 months · all Shopify customers"
+          tone="info"
+          bodyClassName="pt-2"
+          help="How many new customers were added to Shopify each month, for the last 24 months. Point at a bar to see how many of them have bought something."
+        >
           <ColumnChart
             data={insights.acquisition.map((m) => ({ key: m.key, label: monthLabel(m.key), value: m.customers, detail: `${m.buyers} have purchased` }))}
             valueLabel="New customers"
@@ -106,17 +216,45 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         </Panel>
       </div>
 
-      <Panel title={`${noun.title} breakdown`} meta={view === 'day' ? `last ${DAILY_DAYS} days, newest first` : undefined} className="mt-2">
+      <Panel
+        title={`${noun.title} breakdown`}
+        meta={view === 'day' ? `${chartMeta}, newest first` : within ? dates! : undefined}
+        className="mt-2"
+        help={{
+          what: `One row for each ${noun.one}, newest first.${view === 'week' ? ' Weeks start on Monday.' : ''}`,
+          points: [
+            `The current ${noun.one} says “${view === 'day' ? 'so far' : 'to date'}”, because it is not over yet.`,
+            ...(view === 'day'
+              ? []
+              : [
+                  within
+                    ? `The first and last ${noun.one} may say “from” or “to” a date, because the dates picked start or end partway through it. Only the orders inside the dates count.`
+                    : `The first ${noun.one} may say “from” a date, because our order history starts partway through it.`,
+                ]),
+            'Customers: how many different customers ordered. Units: how many items were sold, minus refunded ones.',
+          ],
+        }}
+      >
         <Table>
           <THead>
             <Th>{view === 'day' ? 'Day' : view === 'week' ? 'Week' : 'Month'}</Th>
             <Th align="right">Orders</Th>
             <Th align="right">Sales</Th>
-            <Th align="right">Avg. order</Th>
+            <Th align="right" help="The average order: sales divided by the number of orders.">
+              Avg. order
+            </Th>
             <Th align="right" className="hidden @xl:table-cell">Units</Th>
             <Th align="right" className="hidden @2xl:table-cell">Customers</Th>
-            <Th align="right" className="hidden @3xl:table-cell">Discounts</Th>
-            <Th align="right" className="hidden @3xl:table-cell">Refunds</Th>
+            <Th align="right" className="hidden @3xl:table-cell" help="Money taken off the price of these orders by discounts. It is already taken off Sales.">
+              Discounts
+            </Th>
+            <Th
+              align="right"
+              className="hidden @3xl:table-cell"
+              help="Money we gave back on orders placed in this period. It counts on the order’s date, not the refund’s date, and is already taken off Sales."
+            >
+              Refunds
+            </Th>
           </THead>
           <TBody>
             {[...periods].reverse().map((m) => (
@@ -149,7 +287,14 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
       </Panel>
 
       <div className="mt-2 grid gap-2 lg:grid-cols-3">
-        <Panel title="Customers by year joined" meta="lifetime spend of each cohort">
+        <Panel
+          title="Customers by year joined"
+          meta="lifetime spend of each cohort"
+          help={{
+            what: 'Customers grouped by the year they were added to Shopify.',
+            points: ['Bought: how many of them have ordered at least once.', 'Lifetime spend: everything that group has spent with us, all time.'],
+          }}
+        >
           <Table>
             <THead>
               <Th>Year</Th>
@@ -173,15 +318,34 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             </TBody>
           </Table>
         </Panel>
-        <Panel title="Lifetime value spread" meta="purchasing customers">
+        <Panel
+          title="Lifetime value spread"
+          meta="purchasing customers"
+          help="Customers who have bought, grouped by how much each one has spent with us in total. The number on the right is how many customers. The small dollar amount is what they spent together."
+        >
           <BarList rows={insights.ltv.map((b) => ({ key: b.key, label: b.label, value: b.customers, meta: money0(b.spent) }))} format="int" color={SERIES.volume} />
         </Panel>
-        <Panel title="Top states" meta="by customer lifetime spend">
+        <Panel
+          title="Top states"
+          meta="by customer lifetime spend"
+          help="The states in our customers’ addresses, ranked by how much those customers have spent with us in total. Only customers who have bought are counted."
+        >
           <BarList rows={insights.states.map((s) => ({ key: s.key, label: s.label, value: s.spent, meta: `${num(s.customers)} customers` }))} limit={8} />
         </Panel>
       </div>
 
-      <Panel title="Top customers of all time" className="mt-2" tone="dealers">
+      <Panel
+        title="Top customers of all time"
+        className="mt-2"
+        tone="dealers"
+        help={{
+          what: 'The 10 customers who have spent the most with us, all time, as Shopify counts it. Click a name to open the customer.',
+          points: [
+            'Dealer (gold): the customer is tagged Dealer, Pro or Professional in Shopify.',
+            'Commercial: the customer has a tag with commercial, fleet, facility or shop in it. Everyone else is Retail.',
+          ],
+        }}
+      >
         <Table>
           <THead>
             <Th>Customer</Th>

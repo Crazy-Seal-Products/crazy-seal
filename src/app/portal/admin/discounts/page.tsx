@@ -40,12 +40,37 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
   const used = all.filter((d) => d.orders > 0)
   return (
     <>
-      <PageHeader title="Discounts" description="Live from Shopify. Order counts and sales come from orders in the history here that used each code.">
+      <PageHeader
+        title="Discounts"
+        description="Live from Shopify. Order counts and sales come from orders in the history here that used each code."
+        help={{
+          what: 'Our discount codes and automatic discounts, straight from Shopify (the system that runs our online store). To make or change a discount, use Shopify.',
+          points: [
+            'Orders and Sales count orders in our order history that used the code. Cancelled orders are left out.',
+            'Sales is the full total of those orders, not the money the code took off.',
+            'Automatic discounts apply by themselves, with no code, so their Orders and Sales show 0.',
+          ],
+        }}
+      >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Active discounts" value={num(all.filter((d) => d.status === 'ACTIVE').length)} sub={`${num(all.length)} total`} tone="info" />
-          <Stat label="Codes used in history" value={num(used.length)} />
-          <Stat label="Orders with a code" value={num(used.reduce((n, d) => n + d.orders, 0))} />
-          <Stat label="Sales from those orders" value={money0(used.reduce((n, d) => n + d.sales, 0))} />
+          <Stat
+            label="Active discounts"
+            value={num(all.filter((d) => d.status === 'ACTIVE').length)}
+            sub={`${num(all.length)} total`}
+            tone="info"
+            help="Discounts customers can use right now. The small number counts all of them, including ended and future ones."
+          />
+          <Stat label="Codes used in history" value={num(used.length)} help="How many of these discounts had their code used on at least one order in our order history." />
+          <Stat
+            label="Orders with a code"
+            value={num(used.reduce((n, d) => n + d.orders, 0))}
+            help="Orders in our order history that used one of these codes. An order with two codes counts once for each code."
+          />
+          <Stat
+            label="Sales from those orders"
+            value={money0(used.reduce((n, d) => n + d.sales, 0))}
+            help="The full totals of those orders, with tax and shipping, after refunds. It is not the money the codes took off."
+          />
         </StatGrid>
         <Toolbar>
           <Segmented options={TABS.map((t) => ({ ...t, count: all.filter((d) => match(d.status, t.key)).length }))} value={tab} param="tab" base={BASE} params={{}} />
@@ -57,13 +82,30 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
           <Table>
             <THead>
               <Th>Discount</Th>
-              <Th className="hidden @2xl:table-cell">Type</Th>
+              <Th
+                className="hidden @2xl:table-cell"
+                help={{
+                  what: 'The kind of deal.',
+                  points: [
+                    'Amount off: money or a percent off the price.',
+                    'Buy X get Y: buy some items, get others free or cheaper.',
+                    'Free shipping: no shipping cost.',
+                    'App: made by an add-on app in Shopify.',
+                  ],
+                }}
+              >
+                Type
+              </Th>
               <Th>Status</Th>
               <Th className="hidden @3xl:table-cell">What it does</Th>
               <Th className="hidden @xl:table-cell">Runs</Th>
-              <Th align="right">Uses</Th>
+              <Th align="right" help="How many times the discount was used, all time, as Shopify counts it.">
+                Uses
+              </Th>
               <Th align="right">Orders</Th>
-              <Th align="right">Sales</Th>
+              <Th align="right" help="The full totals of orders in our order history that used this code, after refunds. Not the money the code took off.">
+                Sales
+              </Th>
             </THead>
             <TBody>
               {rows.map((d) => (

@@ -6,6 +6,7 @@ import { twMerge } from 'tailwind-merge'
 import { savePricingSettings } from '@/lib/pricing/pricing-actions'
 import type { PricingSettings } from '@/lib/pricing/types'
 import { BUTTON, inputCls, labelCls } from '../styles'
+import { HelpLabel } from '../ui'
 
 /** Admin > Pricing settings: the live offer, shipping and capture thresholds, follow-ups, coverage rates, the public builder switch. */
 
@@ -44,14 +45,39 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
         <Toggle name="auto_reoffer" label="Re-offer expired quotes on their own" hint="On: once a public quote’s offer ends, the daily run refreshes it at today’s prices and emails the new offer (once). Off: the buyer refreshes it." checked={settings.auto_reoffer} />
       </div>
 
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">The live offer</p>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">
+        <HelpLabel
+          help={{
+            what: 'The live offer is a discount every quote gets for a limited time, unless a bigger discount applies.',
+            points: [
+              'Offer good for: how many hours a quote’s price holds. After that, it must be priced again.',
+              'Reminder: customer quotes get one email this many hours before the offer ends. 0 turns it off.',
+            ],
+          }}
+        >
+          The live offer
+        </HelpLabel>
+      </p>
       <div className="grid gap-2 sm:grid-cols-3">
         <Field name="offer_discount_pct" label="Standard offer" value={settings.offer_discount_pct} suffix="% off" hint="Off the full price, for everyone. Contractor order discounts and tiers replace it when bigger." />
         <Field name="offer_hours" label="Offer good for" value={settings.offer_hours} suffix="hours" step="1" hint="Every quote’s price holds this long; then it can be refreshed." />
         <Field name="reminder_hours" label="Reminder before it ends" value={settings.reminder_hours} suffix="hours" step="1" hint="Public quotes, once. 0: no reminder." />
       </div>
 
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">Shipping and details</p>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">
+        <HelpLabel
+          help={{
+            what: 'When shipping is free, when it goes by freight truck, and when we need a phone or address. Amounts are in dollars, after the discount.',
+            points: [
+              'Free shipping from: at or over this amount, the order ships free. Below it, the buyer pays shipping at checkout.',
+              'Freight from: at or over this amount, it ships by freight truck. Staff must add the freight price before the buyer can pay.',
+              'Ask for a phone / address from: at or over these quote totals, the buyer must give a phone number or a full ship-to address before they can pay.',
+            ],
+          }}
+        >
+          Shipping and details
+        </HelpLabel>
+      </p>
       <div className="grid gap-2 sm:grid-cols-3">
         <Field name="free_shipping_over" label="Free shipping from" value={settings.free_shipping_over} suffix="$" hint={settings.has_price_list ? 'Below it the buyer pays shipping at checkout. Match Shopify’s free-shipping rate.' : 'Needs migration 036 to change.'} />
         <Field name="free_shipping_under" label="Freight from" value={settings.free_shipping_under} suffix="$" hint="At or over this total, staff quote freight." />
@@ -59,7 +85,17 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
         <Field name="capture_address_at" label="Ask for a ship-to address from" value={settings.capture_address_at} suffix="$" />
       </div>
 
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">Coverage (how the builder turns a roof into materials)</p>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">
+        <HelpLabel
+          label="Coverage"
+          help={{
+            what: 'How much roof one unit of each product covers. We use these numbers to work out how many gallons and tubes a roof needs.',
+            points: ['Example: 1,000 sq ft over an existing roof, at 100 sq ft per gallon per coat and 2 coats, needs 20 gallons of Crazy Seal.'],
+          }}
+        >
+          Coverage (how the builder turns a roof into materials)
+        </HelpLabel>
+      </p>
       <div className="grid gap-2 sm:grid-cols-3">
         <Field name="coats" label="Coats of Crazy Seal" value={c.coats} step="1" />
         <Field name="seal_over_existing" label="Seal over an existing roof" value={c.sealSqftPerGallonPerCoat['over-existing']} suffix="sq ft / gal / coat" />
@@ -69,7 +105,21 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
         <Field name="cleanSqftPerGallon" label="Crazy Clean" value={c.cleanSqftPerGallon} suffix="sq ft / gal" />
       </div>
 
-      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">Rules{settings.has_rules ? '' : ' (need migration 043 to change)'}</p>
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">
+        <HelpLabel
+          label="Rules"
+          help={{
+            what: 'Limits on what staff can do, and when checkout links stop working.',
+            points: [
+              'Most a sales rep can discount: the biggest % off a sales rep can give in Price override on their own quotes. Other staff have no limit.',
+              '“Tier and terms: Admins only”: when on, only Admins and Developers can change a contractor’s discount tier, or whether they pay by card or are billed later.',
+              'Close invoices when the offer ends: when on, an unpaid checkout link stops working soon after its offer ends, so nobody pays an old price.',
+            ],
+          }}
+        >
+          Rules{settings.has_rules ? '' : ' (need migration 043 to change)'}
+        </HelpLabel>
+      </p>
       <div className="grid gap-2 sm:grid-cols-3">
         <Field name="rep_max_discount_pct" label="Most a sales rep can discount" value={settings.rep_max_discount_pct} suffix="% off" hint="On their own quotes, with a reason. 99.99: no real limit. Admins aren’t limited." />
         <Toggle name="account_terms_admin_only" label="Tier and terms: Admins only" hint="On: only Admins and Developers can change a contractor’s pricing tier or card-vs-terms. Off: any staff role that can open Contractors. Every change is logged below either way." checked={settings.account_terms_admin_only} />

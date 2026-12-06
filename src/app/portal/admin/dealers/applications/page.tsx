@@ -20,12 +20,32 @@ export default async function AdminApplicationsPage() {
       <PageHeader
         title="Dealer applications"
         description={<>“Become a dealer” submissions from crazyseal.com. They also appear under <CellLink href="/portal/admin/leads/?type=business">Leads</CellLink> with the rest of the site&apos;s inquiries.</>}
+        help={{
+          what: '“Become a dealer” forms sent from our website. Each one is a business asking to sell or install Crazy Seal.',
+          points: [
+            'Click a name to open the whole form and their contact details.',
+            'Set the Status as you work on each one. It saves right away.',
+            'The number next to Applications in the menu counts the ones still marked New.',
+          ],
+        }}
       >
         <StatGrid className="xl:grid-cols-4">
-          <Stat label="Applications" value={num(summary.total)} tone="dealers" />
-          <Stat label="Last 30 days" value={num(summary.last30)} />
-          <Stat label="Waiting for review" value={num(summary.open)} sub="status: new" tone="dealers" />
-          <Stat label="Most common type" value={<span className="text-[15px]">{types[0]?.label ?? '—'}</span>} sub={types[0] ? `${types[0].count} applicants` : undefined} tone="info" />
+          <Stat label="Applications" value={num(summary.total)} tone="dealers" help="All the “Become a dealer” forms in the list below." />
+          <Stat label="Last 30 days" value={num(summary.last30)} help="Forms we received in the last 30 days." />
+          <Stat
+            label="Waiting for review"
+            value={num(summary.open)}
+            sub="status: new"
+            tone="dealers"
+            help="Forms still marked New, so nobody has changed their status yet."
+          />
+          <Stat
+            label="Most common type"
+            value={<span className="text-[15px]">{types[0]?.label ?? '—'}</span>}
+            sub={types[0] ? `${types[0].count} applicants` : undefined}
+            tone="info"
+            help="The kind of business picked most often on the form. “By business type” shows them all."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -37,9 +57,14 @@ export default async function AdminApplicationsPage() {
                 <Th>Applicant</Th>
                 <Th className="hidden @2xl:table-cell">Business type</Th>
                 <Th className="hidden @3xl:table-cell">Location</Th>
-                <Th className="hidden @4xl:table-cell">Heard via</Th>
+                <Th
+                  className="hidden @4xl:table-cell"
+                  help="How they said they heard about us. If they didn’t say, the website or ad that first brought them to us, when we know it."
+                >
+                  Heard via
+                </Th>
                 <Th className="hidden @3xl:table-cell">Message</Th>
-                <Th>Status</Th>
+                <Th help="Where you are with this business: New, Contacted, Qualified (a good fit), Closed or Spam. A change saves right away.">Status</Th>
                 <Th>Received</Th>
               </THead>
               <TBody>

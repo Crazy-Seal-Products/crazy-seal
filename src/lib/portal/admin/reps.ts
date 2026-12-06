@@ -23,6 +23,7 @@ import {
   type CustomerLite,
   type OrderLite,
   type PeriodKey,
+  type PeriodPick,
 } from './sales'
 
 /**
@@ -118,6 +119,7 @@ export const REP_RANGES = [
   { key: '90d', label: '90 days' },
   { key: 'ytd', label: 'Year to date' },
   { key: 'all', label: 'All history' },
+  { key: 'custom', label: 'Custom' },
 ] as const satisfies readonly { key: PeriodKey; label: string }[]
 
 /** The order tags reps use for the kind of sale. */
@@ -213,7 +215,7 @@ export interface FollowUp {
   lastOrderAt: string
 }
 
-export async function getRepReport(opts: { range: PeriodKey; day?: string; type: OrderType; rep: string | null; page: number }) {
+export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; type: OrderType; rep: string | null; page: number }) {
   const [orders, items, customers, roster] = await Promise.all([allOrders(), allLineItems(), allCustomers(), getRepRoster()])
   const itemsByOrder = groupItems(items)
   const customerById = new Map(customers.map((c) => [c.shopify_id, c]))
@@ -221,7 +223,7 @@ export async function getRepReport(opts: { range: PeriodKey; day?: string; type:
   const repsOf = new Map(orders.map((o) => [o.shopify_id, repsOnTags(o.tags, names)]))
 
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
-  const w = windowFor(opts.range, firstDay, opts.day)
+  const w = windowFor(opts.range, firstDay, opts.pick)
   const prevW = previousWindow(opts.range, w)
   const comparable = opts.range !== 'all' && firstDay != null && firstDay <= prevW.from
   const monthW = windowFor('mtd', firstDay)

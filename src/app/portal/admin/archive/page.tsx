@@ -35,6 +35,14 @@ export default async function AdminArchivePage({ searchParams }: { searchParams:
     <>
       <PageHeader
         title="Form archive"
+        help={{
+          what: 'Forms people sent on our old website, before this one. We keep them so you can look them up. New forms go to Leads and Warranties instead.',
+          points: [
+            'Pick one kind of form in the menu, or search by name, email, phone or order number.',
+            'Click a name to see everything they wrote and any files they sent.',
+            'Gold tags are warranty sign-ups. You can send their confirmation email again.',
+          ],
+        }}
         description={
           <>
             Gravity Forms submissions from the old WordPress site, kept for reference. New submissions are under{' '}
@@ -50,10 +58,34 @@ export default async function AdminArchivePage({ searchParams }: { searchParams:
         }
       >
         <StatGrid className="xl:grid-cols-4">
-          <Stat hero label="Archived entries" value={num(overview.total)} sub={`from ${num(overview.forms.length)} forms`} />
-          <Stat label="Warranty registrations" value={num(overview.warranty)} sub="can resend confirmations" tone="dealers" />
-          <Stat label="Other forms" value={num(overview.total - overview.warranty)} sub="contact, quotes, dealers, VIP…" tone="info" />
-          <Stat label="Submitted" value={`${year(overview.oldest)}–${year(overview.newest)}`} sub={overview.newest ? `last on ${dateLong(overview.newest)}` : undefined} tone="info" />
+          <Stat
+            hero
+            label="Archived entries"
+            value={num(overview.total)}
+            sub={`from ${num(overview.forms.length)} forms`}
+            help="Every form saved from the old website, of every kind. The small line counts how many different forms there were."
+          />
+          <Stat
+            label="Warranty registrations"
+            value={num(overview.warranty)}
+            sub="can resend confirmations"
+            tone="dealers"
+            help="How many of the saved forms were warranty sign-ups. For these you can send the confirmation email again."
+          />
+          <Stat
+            label="Other forms"
+            value={num(overview.total - overview.warranty)}
+            sub="contact, quotes, dealers, VIP…"
+            tone="info"
+            help="All the other saved forms, like contact forms, quote requests and dealer sign-ups."
+          />
+          <Stat
+            label="Submitted"
+            value={`${year(overview.oldest)}–${year(overview.newest)}`}
+            sub={overview.newest ? `last on ${dateLong(overview.newest)}` : undefined}
+            tone="info"
+            help="The years of the first and the last saved form."
+          />
         </StatGrid>
         <Toolbar>
           <FormPicker forms={overview.forms} value={form?.id ?? null} total={overview.total} base={BASE} params={params} />

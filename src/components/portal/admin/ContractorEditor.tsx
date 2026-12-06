@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useTransition } from 'react'
+import { useId, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Check, ExternalLink, ImageUp, Phone, RotateCcw, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
@@ -12,7 +12,7 @@ import { slugify } from '@/lib/contractors/slug'
 import { createContractor, saveContractor, type ContractorInput } from '@/lib/portal/admin/contractor-actions'
 import { SaveState } from './controls'
 import { BUTTON, inputCls, labelCls, textareaCls } from './styles'
-import { Panel } from './ui'
+import { HelpLabel, Panel } from './ui'
 
 /**
  * Add a contractor, or edit one: their white-label brand (with a live
@@ -81,6 +81,8 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
   const [pending, start] = useTransition()
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The page address label holds a "?" button, so it names its field with htmlFor rather than by wrapping it.
+  const slugId = useId()
   const set = <K extends keyof ContractorInput>(key: K, value: ContractorInput[K]) => {
     setForm((f) => {
       const next = { ...f, [key]: value }
@@ -113,7 +115,19 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
   return (
     <div className="grid items-start gap-2 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="space-y-2">
-        <Panel title="White label" meta="colors, logo and tagline on their page" tone="dealers" bodyClassName="space-y-4 p-3">
+        <Panel
+          title="White label"
+          meta="colors, logo and tagline on their page"
+          tone="dealers"
+          bodyClassName="space-y-4 p-3"
+          help={{
+            what: '“White label” means their page on our website shows their own brand: their colors, logo and tagline.',
+            points: [
+              'Pick a palette, or set your own main and accent colors. The Preview shows the top of their page.',
+              'The contractor can also change these, and their phone, from “Your page” in their portal.',
+            ],
+          }}
+        >
           <div>
             <p className="mb-1.5 text-[11px] font-medium text-adm-muted">Palette</p>
             <div className="grid grid-cols-2 gap-1.5 xl:grid-cols-4">
@@ -158,16 +172,24 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
           </label>
         </Panel>
 
-        <Panel title="Details" meta="the public page shows name, phone, email, city and state" bodyClassName="grid gap-3 p-3 sm:grid-cols-2">
+        <Panel
+          title="Details"
+          meta="the public page shows name, phone, email, city and state"
+          bodyClassName="grid gap-3 p-3 sm:grid-cols-2"
+          help="Their name, how to reach them, and where they work. Fields marked “admin only” never show to the public. What you change here is kept when our dealer list is loaded in again."
+        >
           <label className={twMerge(labelCls, 'sm:col-span-2')}>
             <span>Company (the brand name on their page)</span>
             <input className={inputCls} value={form.company} autoFocus={!contractor} onChange={(e) => set('company', e.target.value)} />
           </label>
-          <label className={twMerge(labelCls, 'sm:col-span-2')}>
-            <span>Page address</span>
+          <label className={twMerge(labelCls, 'sm:col-span-2')} htmlFor={slugId}>
+            <HelpLabel help="The end of the link to their public page: crazyseal.com/contractor/ and then this. Use lowercase letters, numbers and dashes. For a new contractor, it is made from the name until you type your own.">
+              Page address
+            </HelpLabel>
             <span className="flex items-center overflow-hidden rounded-md border border-adm-line bg-adm-input focus-within:border-adm-blue-bright focus-within:ring-2 focus-within:ring-adm-blue-bright/25">
               <span className="pl-2.5 text-[12.5px] text-adm-faint">crazyseal.com/contractor/</span>
               <input
+                id={slugId}
                 className="h-8 min-w-0 flex-1 bg-transparent pr-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:outline-none"
                 value={form.slug}
                 placeholder={contractor ? '' : 'made from the company name'}

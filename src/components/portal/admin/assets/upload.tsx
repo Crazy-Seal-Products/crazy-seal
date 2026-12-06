@@ -97,6 +97,13 @@ export function UploadPanel({
   return (
     <Panel
       title="Upload files"
+      help={{
+        what: 'Add files from your computer to the website’s files. Type the folder they go into, choose the files, then click Upload.',
+        points: [
+          'A file with the same name in that folder is replaced. This can’t be undone.',
+          'Big files, like videos, are fine.',
+        ],
+      }}
       meta={dest ? `to ${PREFIX}${dest}/` : 'choose a destination folder'}
       tone="sales"
       actions={

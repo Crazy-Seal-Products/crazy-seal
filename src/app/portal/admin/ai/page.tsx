@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { ago, dateTime, dayKey, dayStartIso, num, pct } from '@/lib/portal/admin/format'
 import { pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
-import { parseDay, periodLabel, shiftDay } from '@/lib/portal/admin/sales'
+import { datesLabel, parsePick, periodLabel, shiftDay, windowFor } from '@/lib/portal/admin/sales'
 import { RangePicker } from '@/components/portal/admin/RangePicker'
 import { ASSISTANT_SWITCHED_ON, assistantSettings } from '@/lib/ai/config'
 import { isAssistantConfigured } from '@/lib/ai/chat'
@@ -15,6 +15,7 @@ import {
   Badge,
   CellLink,
   Empty,
+  InfoTip,
   KV,
   PageHeader,
   Pagination,
@@ -39,6 +40,7 @@ const PERIODS = [
   { key: '7', label: '7 days' },
   { key: '30', label: '30 days' },
   { key: '90', label: '90 days' },
+  { key: 'custom', label: 'Custom' },
 ] as const
 const TABS = [
   { key: 'overview', label: 'Overview' },
@@ -62,29 +64,63 @@ export default async function AiReviewPage({ searchParams }: { searchParams: Sea
   const sp = await searchParams
   const tab = pick(sp.tab, TABS, 'overview')
   const period = pick(sp.days, PERIODS, '30')
-  const day = period === '1' ? parseDay(sp.day) ?? dayKey(new Date()) : dayKey(new Date())
+  const when = parsePick(sp)
+  const day = period === '1' ? when.day ?? dayKey(new Date()) : dayKey(new Date())
+  // Custom: the From and To dates picked (store-time days, both included; the last 30 days until picked).
+  const custom = period === 'custom' ? windowFor('custom', null, { from: when.from, to: when.to }) : null
   const assistant = pick(sp.assistant, ASSISTANTS, 'all')
   const page = pageNum(sp.page)
-  const params = { tab: tab === 'overview' ? undefined : tab, days: period === '30' ? undefined : period, assistant: assistant === 'all' ? undefined : assistant }
+  const params = {
+    tab: tab === 'overview' ? undefined : tab,
+    days: period === '30' ? undefined : period,
+    from: custom && when.from ? custom.from : undefined,
+    to: custom && when.to ? custom.to : undefined,
+    assistant: assistant === 'all' ? undefined : assistant,
+  }
 
   return (
     <>
       <PageHeader
         title="AI review"
         description="How the assistants are doing, what they answer from, and the test cases that keep fixed problems fixed."
+        help={{
+          what: 'How our three AI helpers are doing: the chat on the website, the Pro Hub helper for dealers, and the staff Assistant.',
+          points: [
+            'Overview: numbers for the dates you pick.',
+            'Knowledge: the facts the helpers answer from. You can add your own.',
+            'Test cases: saved questions that check old problems stay fixed.',
+            'Chats: every recent chat. Click one to read it.',
+          ],
+        }}
       >
         <Toolbar>
           <Segmented options={TABS} value={tab} param="tab" base={BASE} params={params} />
           {tab === 'overview' && (
-            <RangePicker options={PERIODS} value={period} param="days" dailyKey="1" day={day} today={dayKey(new Date())} base={BASE} params={params} />
+            <RangePicker
+              options={PERIODS}
+              value={period}
+              param="days"
+              dailyKey="1"
+              day={day}
+              custom={custom ?? undefined}
+              today={dayKey(new Date())}
+              base={BASE}
+              params={{ ...params, from: undefined, to: undefined }}
+            />
           )}
           {tab === 'chats' && <Segmented options={ASSISTANTS} value={assistant} param="assistant" base={BASE} params={params} />}
         </Toolbar>
       </PageHeader>
       {tab === 'overview' && (
         <Overview
-          span={period === '1' ? { since: dayStartIso(day), until: dayStartIso(shiftDay(day, 1)) } : lastDays(Number(period))}
-          label={period === '1' ? periodLabel('day', { from: day }) : `last ${period} days`}
+          span={
+            period === '1'
+              ? { since: dayStartIso(day), until: dayStartIso(shiftDay(day, 1)) }
+              : custom
+                ? { since: dayStartIso(custom.from), until: dayStartIso(shiftDay(custom.to, 1)) }
+                : lastDays(Number(period))
+          }
+          label={period === '1' ? periodLabel('day', { from: day }) : custom ? datesLabel(custom.from, custom.to) : `last ${period} days`}
         />
       )}
       {tab === 'knowledge' && <Knowledge />}
@@ -107,25 +143,78 @@ async function Overview({ span, label }: { span: Span; label: string }) {
   return (
     <div className="grid gap-2">
       <StatGrid>
-        <Stat hero label="Customer chats" value={num(m.per.customer.conversations)} sub={label} />
-        <Stat label="Flag rate" value={m.flagRate == null ? '—' : pct(m.flagRate, 1)} sub={`${num(m.autoFlags)} auto-flagged`} tone="dealers" upIsGood={false} />
-        <Stat label="Hand-off rate" value={m.handoffRate == null ? '—' : pct(m.handoffRate, 1)} sub={`${num(m.handoffs)} asked for a person`} tone="dealers" upIsGood={false} />
-        <Stat label="Open tickets" value={num(open)} sub="all queues" tone="info" />
-        <Stat label="Time to resolve" value={m.medianResolveHours == null ? '—' : `${m.medianResolveHours.toFixed(1)}h`} sub={`median of ${num(m.resolvedCount)}`} tone="info" />
-        <Stat label="Dealer requests" value={num(m.dealerRequests)} sub={`${num(m.feedback)} feedback / features`} tone="info" />
+        <Stat
+          hero
+          label="Customer chats"
+          value={num(m.per.customer.conversations)}
+          sub={label}
+          help="How many chats website visitors started with the AI helper in the dates picked."
+        />
+        <Stat
+          label="Flag rate"
+          value={m.flagRate == null ? '—' : pct(m.flagRate, 1)}
+          sub={`${num(m.autoFlags)} auto-flagged`}
+          tone="dealers"
+          upIsGood={false}
+          help="Out of the customer chats in these dates, the share our AI checker flagged as a problem. Lower is better."
+        />
+        <Stat
+          label="Hand-off rate"
+          value={m.handoffRate == null ? '—' : pct(m.handoffRate, 1)}
+          sub={`${num(m.handoffs)} asked for a person`}
+          tone="dealers"
+          upIsGood={false}
+          help="Out of the customer chats in these dates, the share where the customer asked to talk to a person."
+        />
+        <Stat
+          label="Open tickets"
+          value={num(open)}
+          sub="all queues"
+          tone="info"
+          help="Support inbox tickets not finished yet, of every kind. This counts right now, not the dates picked."
+        />
+        <Stat
+          label="Time to resolve"
+          value={m.medianResolveHours == null ? '—' : `${m.medianResolveHours.toFixed(1)}h`}
+          sub={`median of ${num(m.resolvedCount)}`}
+          tone="info"
+          help="The usual time from a ticket opening to being resolved, in hours. Half took less, half took more. It counts tickets resolved in these dates."
+        />
+        <Stat
+          label="Dealer requests"
+          value={num(m.dealerRequests)}
+          sub={`${num(m.feedback)} feedback / features`}
+          tone="info"
+          help="Support requests dealers sent in these dates. The small line counts feedback and feature ideas from dealers and staff."
+        />
       </StatGrid>
 
-      <Panel title="By assistant" tone="sales">
+      <Panel title="By assistant" tone="sales" help="Numbers for each AI helper, for chats and answers in the dates picked.">
         <Table>
           <THead>
             <Th>Assistant</Th>
-            <Th>Model</Th>
+            <Th
+              help={{
+                what: 'The AI it runs on, and how hard it thinks before answering (effort).',
+                points: ['“No API key”: it can’t answer, because a setting is missing.', '“Switched off”: people can’t use it right now.'],
+              }}
+            >
+              Model
+            </Th>
             <Th align="right">Chats</Th>
             <Th align="right">Answers</Th>
-            <Th align="right">Failed</Th>
-            <Th align="right">First word p50</Th>
-            <Th align="right">p90</Th>
-            <Th align="right">Cost</Th>
+            <Th align="right" help="Replies that ended with an error.">
+              Failed
+            </Th>
+            <Th align="right" help="How long people waited for the first word of a reply. Half of the replies started faster than this.">
+              First word p50
+            </Th>
+            <Th align="right" help="9 out of 10 replies started faster than this.">
+              p90
+            </Th>
+            <Th align="right" help="About what we pay the AI company for these replies, in US dollars.">
+              Cost
+            </Th>
             <Th align="right">Per chat</Th>
           </THead>
           <TBody>
@@ -157,7 +246,11 @@ async function Overview({ span, label }: { span: Span; label: string }) {
       </Panel>
 
       <div className="grid gap-2 lg:grid-cols-2">
-        <Panel title="Why things went wrong" meta={`tickets with a cause · ${label}`}>
+        <Panel
+          title="Why things went wrong"
+          meta={`tickets with a cause · ${label}`}
+          help="Tickets opened in these dates, counted by the Cause someone set on them. Tickets with no cause set are left out."
+        >
           {causes.length ? (
             <KV rows={causes.map((c) => [causeLabel(c.cause), num(c.count)] as [string, string])} />
           ) : (
@@ -186,14 +279,32 @@ async function Knowledge() {
           title="Website pages"
           tone="sales"
           meta={k.refreshedAt ? `${num(k.pageCount)} pages · ${num(k.pageChunks)} chunks · read ${ago(k.refreshedAt)}` : 'not read yet'}
-          actions={<ActionButton action={refreshKnowledge} tone="gold">Re-read the website</ActionButton>}
+          help="The website pages the AI helpers answer from. Each page is cut into small pieces (chunks), so the helpers can find the right part."
+          actions={
+            <>
+              <InfoTip
+                label="Re-read the website"
+                help="Reads these pages on crazyseal.com again, so the helpers know what changed. Do it after you change what a page says."
+              />
+              <ActionButton action={refreshKnowledge} tone="gold">
+                Re-read the website
+              </ActionButton>
+            </>
+          }
         >
           <p className="px-3 py-2.5 text-[12.5px] leading-relaxed text-adm-text">
             The assistants answer from the live crazyseal.com pages (FAQ, warranty, products, installation, shipping, returns, the dealer resources and more) plus the staff notes on this page. Re-read the website after changing page content. Pages under Resources and Professional tools only go to the dealer and staff assistants.
           </p>
         </Panel>
 
-        <Panel title="Staff notes" meta={`${k.notes.filter((n) => n.active).length} on · ${k.notes.filter((n) => !n.active).length} off`}>
+        <Panel
+          title="Staff notes"
+          meta={`${k.notes.filter((n) => n.active).length} on · ${k.notes.filter((n) => !n.active).length} off`}
+          help={{
+            what: 'Facts staff wrote for the AI helpers, for things the website doesn’t say.',
+            points: ['Click a note to edit it.', '“Switch off” stops the helpers from using it, without deleting it.', '“Dealers & staff” notes are never used in the website chat for customers.'],
+          }}
+        >
           {k.notes.length === 0 ? (
             <Empty>No notes yet. Add one when a review finds something the website doesn’t say.</Empty>
           ) : (
@@ -220,7 +331,11 @@ async function Knowledge() {
           )}
         </Panel>
       </div>
-      <Panel title="Add a note" tone="dealers">
+      <Panel
+        title="Add a note"
+        tone="dealers"
+        help="Write a fact the AI helpers should know. They use it from the next question. Pick “Dealers & staff only” for facts customers shouldn’t see."
+      >
         <KnowledgeNoteForm action={addKnowledgeNote.bind(null, null)} />
       </Panel>
     </div>
@@ -235,6 +350,10 @@ async function Tests() {
         title="Test cases"
         tone="sales"
         meta={`${cases.filter((c) => c.active).length} active`}
+        help={{
+          what: 'Saved questions, each with what a good answer must do. Before the AI helpers are changed, these tests are run again to check old problems stay fixed.',
+          points: ['“Retire” stops a test from being used. “Restore” brings it back.', '“Download JSON” saves the active tests as a file for developers.'],
+        }}
         actions={<CellLink href="/api/admin/ai/eval-cases/">Download JSON</CellLink>}
       >
         {cases.length === 0 ? (
@@ -244,8 +363,10 @@ async function Tests() {
             <THead>
               <Th>Question</Th>
               <Th>Assistant</Th>
-              <Th>Should</Th>
-              <Th align="right">Facts</Th>
+              <Th help="What the helper should do: answer, decline (say it doesn’t know), hand off to a person, or look something up.">Should</Th>
+              <Th align="right" help="How many facts a correct answer must include.">
+                Facts
+              </Th>
               <Th>From</Th>
               <Th align="right"> </Th>
             </THead>
@@ -268,7 +389,7 @@ async function Tests() {
           </Table>
         )}
       </Panel>
-      <Panel title="Add a test case" tone="dealers">
+      <Panel title="Add a test case" tone="dealers" help="Type a question, what the helper should do, and the facts a good answer must include.">
         <EvalCaseForm action={saveEvalCase.bind(null, null)} defaults={{ assistant: 'customer', question: '' }} />
       </Panel>
     </div>
@@ -278,7 +399,7 @@ async function Tests() {
 async function Chats({ assistant, page, params }: { assistant: string; page: number; params: Record<string, string | undefined> }) {
   const data = await recentConversations({ assistant, page })
   return (
-    <Panel title="Recent chats" meta={`${num(data.total)} total`} tone="sales">
+    <Panel title="Recent chats" meta={`${num(data.total)} total`} tone="sales" help="Chats with our AI helpers, newest first. Click a chat to read all of it.">
       {data.rows.length === 0 ? (
         <Empty>No chats yet.</Empty>
       ) : (
@@ -287,7 +408,14 @@ async function Chats({ assistant, page, params }: { assistant: string; page: num
             <Th>Chat</Th>
             <Th>Assistant</Th>
             <Th align="right">Messages</Th>
-            <Th>Screen</Th>
+            <Th
+              help={{
+                what: 'What our AI checker decided about a customer chat.',
+                points: ['Support issue: something seems to have gone wrong.', 'Inquiry: a normal question.', 'Sampled: picked at random for a person to check.'],
+              }}
+            >
+              Screen
+            </Th>
             <Th align="right">Last message</Th>
           </THead>
           <TBody>

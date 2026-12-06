@@ -7,6 +7,7 @@ import { twMerge } from 'tailwind-merge'
 import type { Project } from '@/lib/projects'
 import { deleteProject, saveProject, type ProjectInput } from '@/lib/portal/admin/project-actions'
 import { BUTTON, inputCls, labelCls, textareaCls } from './styles'
+import { HelpLabel, InfoTip } from './ui'
 
 const MAX_EDGE = 2400
 
@@ -134,7 +135,7 @@ export function ProjectEditor({
         <section className="adm-glass rounded-[10px] p-3">
           <div className="grid gap-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
             <label className={labelCls}>
-              <span>Project #</span>
+              <HelpLabel help="Our own number for this project. A new project gets the next number.">Project #</HelpLabel>
               <input
                 className={inputCls}
                 type="number"
@@ -150,7 +151,12 @@ export function ProjectEditor({
           </div>
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <label className={labelCls}>
-              <span>URL slug *</span>
+              <HelpLabel
+                label="URL slug"
+                help="The end of the page’s web address, shown under the box. Use small letters, numbers and dashes. If you change it, links to the old address stop working."
+              >
+                URL slug *
+              </HelpLabel>
               <input
                 className={inputCls}
                 required
@@ -163,7 +169,9 @@ export function ProjectEditor({
               <span className="block text-[10.5px] font-normal text-adm-faint">crazyseal.com/project/{p.slug || '…'}</span>
             </label>
             <label className={labelCls}>
-              <span>Category</span>
+              <HelpLabel help="The group it shows under on the Projects page. Product pages on our website can show projects from their own category.">
+                Category
+              </HelpLabel>
               <select className={inputCls} value={p.category ?? ''} onChange={(e) => set({ category: e.target.value || null })}>
                 {categories.map((c) => (
                   <option key={c.slug} value={c.slug}>
@@ -181,7 +189,22 @@ export function ProjectEditor({
 
         <section className="adm-glass rounded-[10px] p-3">
           <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-[13px] font-semibold">Story</h2>
+            <h2 className="flex items-center gap-0.5 text-[13px] font-semibold">
+              Story
+              <InfoTip
+                label="Story"
+                help={{
+                  what: 'The write-up on the project’s page.',
+                  points: [
+                    '“Spotlight title” is the headline above it.',
+                    'Each section has a short heading and some text. The arrows change the order.',
+                    '“Customer quote” shows in a big box on the page. Projects with a quote and a cover photo are shown first on product pages.',
+                  ],
+                }}
+                size="xs"
+                className="-my-1"
+              />
+            </h2>
             <button type="button" className={BUTTON.default} onClick={() => set({ story: [...p.story, { heading: '', body: '' }] })}>
               <Plus className="h-3.5 w-3.5" /> Add section
             </button>
@@ -226,8 +249,23 @@ export function ProjectEditor({
 
         <section className="adm-glass rounded-[10px] p-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-semibold">
-              Photos <span className="font-normal text-adm-muted">· {p.photo_urls.length} · the starred one is the cover</span>
+            <h2 className="flex items-center gap-0.5 text-[13px] font-semibold">
+              <span>
+                Photos <span className="font-normal text-adm-muted">· {p.photo_urls.length} · the starred one is the cover</span>
+              </span>
+              <InfoTip
+                label="Photos"
+                help={{
+                  what: 'The photos on the project’s page, in this order.',
+                  points: [
+                    'The star picks the cover: the big photo at the top of its page, and on its card in lists.',
+                    'The arrows move a photo. The bin takes it out.',
+                    'Nothing changes on the website until you save.',
+                  ],
+                }}
+                size="xs"
+                className="-my-1"
+              />
             </h2>
             <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => upload(e.target.files)} />
             <button type="button" className={BUTTON.default} disabled={uploading > 0} onClick={() => fileRef.current?.click()}>
@@ -277,6 +315,12 @@ export function ProjectEditor({
           <label className="flex items-center gap-2 text-[12.5px]">
             <input type="checkbox" checked={p.published} onChange={(e) => set({ published: e.target.checked })} className="h-4 w-4 accent-[#2f80d8]" />
             Published on crazyseal.com/projects
+            <InfoTip
+              label="Published"
+              help="Ticked: it shows on our website after you save. Not ticked: it’s hidden, but kept here."
+              size="xs"
+              className="-my-1 -ml-1.5"
+            />
           </label>
           <button type="submit" disabled={saving || uploading > 0} className={twMerge(BUTTON.gold, 'justify-center')}>
             {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
@@ -289,22 +333,29 @@ export function ProjectEditor({
             </a>
           )}
           {!isNew && (
-            <button
-              type="button"
-              disabled={deleting}
-              className={twMerge(BUTTON.danger, 'justify-center')}
-              onClick={() => {
-                if (!window.confirm(`Delete project #${project.project_number} "${project.title}"? This can't be undone.`)) return
-                startDelete(async () => {
-                  const r = await deleteProject(project.id)
-                  if (r.ok) router.replace('/portal/admin/projects/')
-                  else setMessage({ ok: false, text: r.error })
-                })
-              }}
-            >
-              {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-              Delete project
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                disabled={deleting}
+                className={twMerge(BUTTON.danger, 'flex-1 justify-center')}
+                onClick={() => {
+                  if (!window.confirm(`Delete project #${project.project_number} "${project.title}"? This can't be undone.`)) return
+                  startDelete(async () => {
+                    const r = await deleteProject(project.id)
+                    if (r.ok) router.replace('/portal/admin/projects/')
+                    else setMessage({ ok: false, text: r.error })
+                  })
+                }}
+              >
+                {deleting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Delete project
+              </button>
+              <InfoTip
+                label="Delete project"
+                help="Removes this project for good, here and on the website. It can’t be undone. To take it off the website for now, untick “Published” and save."
+                size="xs"
+              />
+            </div>
           )}
         </section>
       </aside>

@@ -33,7 +33,9 @@ import {
   Badge,
   CellLink,
   Empty,
+  HelpLabel,
   hrefWith,
+  InfoTip,
   KV,
   PageHeader,
   Pagination,
@@ -49,6 +51,7 @@ import {
   THead,
   Toolbar,
   Tr,
+  type Help,
 } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Users & roles' }
@@ -109,13 +112,51 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: S
         title="Users & roles"
         description="Everyone who can sign in: admin staff, backup logins and Pro Hub dealers. A staff member’s role decides which admin sections they can open."
         actions={addable.length > 0 && <AddStaffButton roles={addable} defaultRole={addable.some((r) => r.key === 'admin') ? 'admin' : addable[0].key} />}
+        help={{
+          what: 'Everyone who can sign in: staff who use this admin, and dealers and contractors who use the Pro Hub (their area on our website). Click a name to see more.',
+          points: [
+            'A staff member’s role decides which parts of this admin they can open.',
+            '“Roles & permissions” shows what each role can open.',
+            'Developer is the top role. It always opens everything. Only Developers can change what the other roles open.',
+            '“Add staff” gives a new person a login. Developers can add any role. Admins can add Staff and Sales reps.',
+          ],
+        }}
       >
         <StatGrid className="xl:grid-cols-5">
-          <Stat label="Admin staff" value={num(staff.filter((s) => s.status !== 'off').length)} sub={`${num(staff.length)} on the list`} tone="info" />
-          <Stat label="Developers" value={num(roleCounts.developer)} sub={`${num(roleCounts.admin)} admins · ${num(roleCounts.staff)} staff · ${num(roleCounts.sales_rep)} sales reps`} tone="dealers" />
-          <Stat label="Pro Hub dealers" value={num(dealers.length)} sub={`${num(dealers.filter((d) => d.status === 'active').length)} active · 30 days`} tone="dealers" />
-          <Stat label="Signed in · 7 days" value={num(signedInWithin(users, 7))} sub="all account types" />
-          <Stat label="Never signed in" value={num(users.filter((u) => u.status === 'never').length)} sub="invited or added" tone="info" />
+          <Stat
+            label="Admin staff"
+            value={num(staff.filter((s) => s.status !== 'off').length)}
+            sub={`${num(staff.length)} on the list`}
+            tone="info"
+            help="Staff who can open this admin now. The small line counts everyone on the staff list, including people whose access is off."
+          />
+          <Stat
+            label="Developers"
+            value={num(roleCounts.developer)}
+            sub={`${num(roleCounts.admin)} admins · ${num(roleCounts.staff)} staff · ${num(roleCounts.sales_rep)} sales reps`}
+            tone="dealers"
+            help="People with the Developer role who can sign in now, backup logins included. The small line counts the other roles the same way."
+          />
+          <Stat
+            label="Pro Hub dealers"
+            value={num(dealers.length)}
+            sub={`${num(dealers.filter((d) => d.status === 'active').length)} active · 30 days`}
+            tone="dealers"
+            help="Every Pro Hub login for a dealer or contractor. “Active” counts the ones who signed in during the last 30 days."
+          />
+          <Stat
+            label="Signed in · 7 days"
+            value={num(signedInWithin(users, 7))}
+            sub="all account types"
+            help="Accounts of every kind, staff and dealers, that signed in during the last 7 days."
+          />
+          <Stat
+            label="Never signed in"
+            value={num(users.filter((u) => u.status === 'never').length)}
+            sub="invited or added"
+            tone="info"
+            help="Accounts that can sign in but never have, like staff who were just added or dealers who were invited."
+          />
         </StatGrid>
       </PageHeader>
 
@@ -177,14 +218,44 @@ async function UsersTab({
             )}
           </Toolbar>
 
-          <Panel title="Accounts" meta="staff first, then by last sign-in" tone="info">
+          <Panel
+            title="Accounts"
+            meta="staff first, then by last sign-in"
+            tone="info"
+            help="Every account that matches your filters. Click a name to open its details on the side."
+          >
             {shown.length ? (
               <Table>
                 <THead>
                   <Th>Name</Th>
-                  <Th className="hidden @lg:table-cell">Type</Th>
-                  <Th>Role</Th>
-                  <Th className="hidden @md:table-cell">Status</Th>
+                  <Th
+                    className="hidden @lg:table-cell"
+                    help={{
+                      what: 'What kind of account it is.',
+                      points: [
+                        'Admin staff: a person on our staff list for this admin.',
+                        'Backup login: an emergency login kept in our server settings. It always has the Developer role.',
+                        'Login only: a login that isn’t on the staff list, so it can’t open this admin.',
+                        'Pro Hub dealer: a dealer’s or contractor’s login for the Pro Hub.',
+                      ],
+                    }}
+                  >
+                    Type
+                  </Th>
+                  <Th help="Which parts of this admin they can open. Only staff and backup logins have a role. “+ backup” means they also have a backup login.">Role</Th>
+                  <Th
+                    className="hidden @md:table-cell"
+                    help={{
+                      what: 'When they last signed in.',
+                      points: [
+                        'Active: in the last 30 days. Idle 30d+: not for more than 30 days.',
+                        'Never signed in: they can sign in, but haven’t yet.',
+                        'No access: they can’t open this admin, for example because their access was turned off.',
+                      ],
+                    }}
+                  >
+                    Status
+                  </Th>
                   <Th>Last sign-in</Th>
                   <Th className="hidden @3xl:table-cell">Created</Th>
                 </THead>
@@ -257,20 +328,49 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
 
   const facts: [React.ReactNode, React.ReactNode][] = [
     ['Account', ACCOUNT_TYPE_LABEL[row.type]],
-    ['Sign-in', row.signIn],
+    [<HelpLabel key="si" help="How they sign in: with a password, a backup login, or a sign-in link we email them.">Sign-in</HelpLabel>, row.signIn],
     ['Last sign-in', row.lastSignInAt ? `${dateTime(row.lastSignInAt)} · ${ago(row.lastSignInAt)}` : 'Never'],
     ['Created', row.createdAt ? dateShort(row.createdAt) : '—'],
   ]
   if (detail.auth) {
-    facts.push(['Email confirmed', detail.auth.confirmedAt ? dateShort(detail.auth.confirmedAt) : 'No'])
-    facts.push(['Two-step sign-in', detail.auth.factors ? `${detail.auth.factors} factor${detail.auth.factors === 1 ? '' : 's'}` : 'Off'])
-    if (detail.auth.bannedUntil) facts.push(['Blocked until', dateShort(detail.auth.bannedUntil)])
+    facts.push([
+      <HelpLabel key="ec" help="The day their email address was confirmed as theirs. “No” means it never was.">
+        Email confirmed
+      </HelpLabel>,
+      detail.auth.confirmedAt ? dateShort(detail.auth.confirmedAt) : 'No',
+    ])
+    facts.push([
+      <HelpLabel key="ts" help="An extra check when they sign in, like a code from an app on their phone. “Off” means they sign in with just a password.">
+        Two-step sign-in
+      </HelpLabel>,
+      detail.auth.factors ? `${detail.auth.factors} factor${detail.auth.factors === 1 ? '' : 's'}` : 'Off',
+    ])
+    if (detail.auth.bannedUntil)
+      facts.push([<HelpLabel key="bu" help="Their login is blocked until this day, so they can’t sign in.">Blocked until</HelpLabel>, dateShort(detail.auth.bannedUntil)])
   }
   if (dealer) {
     if (dealer.business_name) facts.push(['Business', dealer.business_name])
-    facts.push(['Pro status', dealer.statuses.join(', ') || '—'])
-    facts.push(['Orders', `${num(dealer.orders)} · ${money0(dealer.spent)}`])
-    facts.push(['Warranties filed', num(dealer.warranties)])
+    facts.push([
+      <HelpLabel
+        key="ps"
+        help="Their level in the Pro Hub. It comes from labels on their customer record in Shopify (our online store) and their order count: 5 or more orders is High Volume. Member means none apply."
+      >
+        Pro status
+      </HelpLabel>,
+      dealer.statuses.join(', ') || '—',
+    ])
+    facts.push([
+      <HelpLabel key="or" help="How many online orders their Shopify customer record has, and the total Shopify says they spent.">
+        Orders
+      </HelpLabel>,
+      `${num(dealer.orders)} · ${money0(dealer.spent)}`,
+    ])
+    facts.push([
+      <HelpLabel key="wf" help="Warranty sign-ups they filed from their account, plus ones that give their email as the installer’s.">
+        Warranties filed
+      </HelpLabel>,
+      num(dealer.warranties),
+    ])
   }
 
   return (
@@ -278,6 +378,8 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       title={row.name}
       meta={row.email}
       tone={row.type === 'dealer' ? 'dealers' : 'info'}
+      helpLabel="this account"
+      help="One account: how they sign in, when they last did, and what they can do. The badges show their status and role."
       actions={
         <Link href={closeHref} scroll={false} aria-label="Close" className="grid h-7 w-7 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:text-adm-ink">
           <X className="h-3.5 w-3.5" />
@@ -302,7 +404,18 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       <KV rows={facts} className="mt-1.5" />
 
       {row.type === 'staff' && row.staffId && (
-        <Section title="Access">
+        <Section
+          title="Access"
+          help={{
+            what: 'Change this person’s role or access. It applies on their next page.',
+            points: [
+              'A new role saves as soon as you pick it.',
+              '“Reset password” makes a new temporary password and shows it here. Their old one stops working. We don’t email it, so give it to them yourself.',
+              '“Turn off access” stops them opening this admin. You can turn it back on later.',
+              'Developers can change anyone else. Admins can change Staff and Sales reps. Nobody can change their own role or access.',
+            ],
+          }}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] text-adm-muted">Role</span>
             {manageable && row.status !== 'off' && roles.length > 1 ? (
@@ -347,7 +460,10 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       )}
 
       {row.type === 'backup' && (
-        <Section title="Access">
+        <Section
+          title="Access"
+          help="A backup login is an emergency way into this admin, kept in our server settings. It always has the Developer role. You can’t change it on this page."
+        >
           <p className="text-[11.5px] leading-snug text-adm-muted">
             A backup login from PORTAL_ADMIN_USERS on Vercel. It always signs in as {roleLabel(TOP_ROLE)} and is changed in the environment settings, not here.
           </p>
@@ -355,7 +471,16 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       )}
 
       {row.type === 'login' && (
-        <Section title="Access">
+        <Section
+          title="Access"
+          help={{
+            what: 'This person has a login with us, but isn’t on the staff list. So they can’t open this admin.',
+            points: [
+              '“Give admin access” puts them on the staff list with the role you pick.',
+              'Their password is replaced with a temporary one, shown here once. We don’t email it, so give it to them yourself.',
+            ],
+          }}
+        >
           <p className="mb-1 text-[11.5px] leading-snug text-adm-muted">This Supabase login isn’t on the staff list, so it can’t open the admin.</p>
           {roles.length > 0 ? (
             <div className="-mx-3 -mb-2">
@@ -366,7 +491,11 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       )}
 
       {row.role && row.status !== 'off' && (
-        <Section title={`Can open · ${sections.length} of ${ADMIN_SECTIONS.length}`}>
+        <Section
+          title={`Can open · ${sections.length} of ${ADMIN_SECTIONS.length}`}
+          helpLabel="Can open"
+          help="The parts of this admin their role can open. Crossed-out ones are closed to them. A Developer changes this for the whole role under “Roles & permissions”."
+        >
           <p className="flex flex-wrap gap-1">
             {ADMIN_SECTIONS.map((s) => (
               <span
@@ -385,7 +514,21 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       )}
 
       {row.type === 'dealer' && row.proUserId && (
-        <Section title="Pro Hub">
+        <Section
+          title="Pro Hub"
+          help={{
+            what: 'The Pro Hub is the dealers’ and contractors’ area on our website.',
+            points: [
+              ...(canViewAs
+                ? [
+                    '“View as” opens their Pro Hub in a new tab, as if you were them. Anything you do there is saved to their account.',
+                    'Each time you open or leave View as, it is recorded.',
+                  ]
+                : []),
+              ...(dealer?.customerLegacyId ? ['“Shopify customer” opens their customer record from our online store.'] : []),
+            ],
+          }}
+        >
           <div className="flex flex-wrap gap-1.5">
             {canViewAs && <ViewAsButton proUserId={row.proUserId} name={row.name} />}
             {dealer?.customerLegacyId && (
@@ -398,7 +541,7 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       )}
 
       {detail.linked.length > 0 && (
-        <Section title="Same email, other accounts">
+        <Section title="Same email, other accounts" help="Other accounts with this same email, like a staff member who also has a Pro Hub login.">
           <ul className="space-y-0.5 text-[12px]">
             {detail.linked.map((l) => (
               <li key={l.key}>
@@ -410,7 +553,14 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
         </Section>
       )}
 
-      <Section title="Recent activity">
+      <Section
+        title="Recent activity"
+        help={
+          row.type === 'dealer'
+            ? 'The latest things on this account, newest first: sign-ins, sign-in links, warranties filed, and staff using View as. Up to 20 show.'
+            : 'The latest things on this account, newest first: sign-ins and View as visits. Up to 20 show.'
+        }
+      >
         {detail.activity.length ? (
           <ol className="space-y-1">
             {detail.activity.map((a, i) => (
@@ -434,7 +584,7 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
       </Section>
 
       {detail.access.length > 0 && (
-        <Section title="Access changes">
+        <Section title="Access changes" help="Changes to this person’s access, and changes they made, like giving someone a new role. Newest first.">
           <ol className="space-y-1">
             {detail.access.map((l) => (
               <li key={l.id} className="text-[12px] leading-snug">
@@ -452,10 +602,13 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
   )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, help, helpLabel, children }: { title: string; help?: Help; helpLabel?: string; children: React.ReactNode }) {
   return (
     <section className="border-t border-adm-line px-3 py-2">
-      <h3 className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-adm-muted">{title}</h3>
+      <h3 className="mb-1.5 flex items-center gap-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-adm-muted">
+        {title}
+        {help && <InfoTip label={helpLabel ?? title} help={help} size="xs" className="-my-1" />}
+      </h3>
       {children}
     </section>
   )
@@ -467,12 +620,34 @@ async function RolesTab({ me, counts, users }: { me: PortalAdmin; counts: Record
 
   return (
     <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_380px]">
-      <Panel title="Permission matrix" meta="which sections each role can open" tone="info">
+      <Panel
+        title="Permission matrix"
+        meta="which sections each role can open"
+        tone="info"
+        help={{
+          what: 'A table of which parts of this admin each role can open. A tick means that role can open it.',
+          points: [
+            'Developer always has everything (the lock). That can’t be changed.',
+            'Site and Support are for Developers only. They can’t be given to any other role.',
+            'Only a Developer can change the ticks. Click “Save permissions” after. It applies on each person’s next page.',
+          ],
+        }}
+      >
         <PermissionMatrix matrix={matrix} canEdit={canEditPermissions(me.role)} counts={counts} />
       </Panel>
 
       <div className="grid content-start gap-2">
-        <Panel title="Roles">
+        <Panel
+          title="Roles"
+          help={{
+            what: 'What each role can do, and who has it now. Developer is the top role: it always opens everything and can change anyone else.',
+            points: [
+              'Admin, Staff and Sales rep open only what’s ticked for them in the table.',
+              'Admins can also add Staff and Sales reps, and change their role or access.',
+              'Sales reps see only their own quotes. On the Sales reps page, they see their own numbers.',
+            ],
+          }}
+        >
           <ul className="divide-y divide-adm-line-soft">
             {ADMIN_ROLES.map((r) => {
               const people = users.filter((u) => u.role === r.key && u.status !== 'off')
@@ -506,7 +681,10 @@ async function RolesTab({ me, counts, users }: { me: PortalAdmin; counts: Record
           </p>
         </Panel>
 
-        <Panel title="Recent access changes">
+        <Panel
+          title="Recent access changes"
+          help="The latest changes to who can do what, newest first: staff added, roles changed, access turned off or on, passwords reset, and table changes. A few other staff actions show here too."
+        >
           {changes.length ? (
             <ol className="divide-y divide-adm-line-soft">
               {changes.map((l) => {

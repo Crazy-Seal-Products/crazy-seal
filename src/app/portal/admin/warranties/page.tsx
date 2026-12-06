@@ -20,6 +20,7 @@ import {
   Badge,
   CellLink,
   Empty,
+  InfoTip,
   PageHeader,
   Pagination,
   Panel,
@@ -64,6 +65,8 @@ function classificationTone(v: string | null) {
 type Tone = React.ComponentProps<typeof Badge>['tone']
 const CLAIM_TONE: Record<string, Tone> = { submitted: 'warn', in_review: 'gold', resolved: 'good', denied: 'bad' }
 const TRANSFER_TONE: Record<string, Tone> = { submitted: 'warn', processed: 'good', denied: 'bad' }
+
+const STATUS_HELP = 'Submitted means it’s new. Approved means we checked it and it’s OK. Flagged means something is wrong with it.'
 
 function orderLabel(order: string | null) {
   return order ? `Order #${order.replace(/^#/, '')}` : null
@@ -175,14 +178,51 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
       <PageHeader
         title="Warranties"
         description="Warranty registrations from crazyseal.com and the Pro Hub, plus claims and transfers. Review each registration's photos and mark what can be used for marketing."
+        help={{
+          what: 'Warranty forms people send us after a roof job. Here you check them and sort their photos for marketing.',
+          points: [
+            '“Registrations” are warranty sign-ups. Each one can have the customer’s photos, a star rating and a short review.',
+            '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
+            '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
+            'The tiles at the top count every registration, whatever filters you pick below.',
+          ],
+        }}
       >
         <StatGrid>
-          <Stat hero label="Registrations to review" value={num(s.needsReview)} sub={`of ${num(s.total)} registrations`} />
-          <Stat label="Last 30 days" value={num(s.last30)} />
-          <Stat label="Marketing-ready" value={num(s.marketing)} sub={`${num(s.needsEdits)} still need edited photos`} tone="dealers" />
-          <Stat label="Average rating" value={s.avgRating ? `${s.avgRating.toFixed(1)} / 5` : '—'} />
-          <Stat label="Installed by a pro" value={pct(s.contractorShare)} sub="dealer or contractor" tone="info" />
-          <Stat label="Open claims · transfers" value={`${num(openClaims)} · ${num(openTransfers)}`} sub={`${num(claims.length)} claims · ${num(transfers.length)} transfers`} tone="info" />
+          <Stat
+            hero
+            label="Registrations to review"
+            value={num(s.needsReview)}
+            sub={`of ${num(s.total)} registrations`}
+            help="Registrations nobody has sorted for marketing yet. The small line shows how many registrations there are in all."
+          />
+          <Stat label="Last 30 days" value={num(s.last30)} help="Registrations sent to us in the last 30 days, counting back from today." />
+          <Stat
+            label="Marketing-ready"
+            value={num(s.marketing)}
+            sub={`${num(s.needsEdits)} still need edited photos`}
+            tone="dealers"
+            help="Registrations marked “Use For Marketing/Website”. The small line counts ones marked for marketing or good photos that have no edited photos yet."
+          />
+          <Stat
+            label="Average rating"
+            value={s.avgRating ? `${s.avgRating.toFixed(1)} / 5` : '—'}
+            help="The average of the star ratings customers gave, from 1 to 5. Forms with no rating are left out."
+          />
+          <Stat
+            label="Installed by a pro"
+            value={pct(s.contractorShare)}
+            sub="dealer or contractor"
+            tone="info"
+            help="Out of all registrations, the share where a dealer or contractor did the job. The rest were done by the customer, or the form doesn’t say."
+          />
+          <Stat
+            label="Open claims · transfers"
+            value={`${num(openClaims)} · ${num(openTransfers)}`}
+            sub={`${num(claims.length)} claims · ${num(transfers.length)} transfers`}
+            tone="info"
+            help="First, claims that are Submitted or In review. Then, transfers that are still Submitted. These still need someone to act."
+          />
         </StatGrid>
         <Toolbar>
           <Segmented
@@ -201,12 +241,42 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             <Segmented options={REVIEW_FILTERS.map((f) => ({ ...f, count: data.reviewCounts[f.key] }))} value={review} param="review" base={BASE} params={params} />
             <Segmented options={STATUS_FILTERS} value={status} param="status" base={BASE} params={params} />
             <Segmented options={INSTALL_FILTERS} value={install} param="install" base={BASE} params={params} />
+            <InfoTip
+              label="these filters"
+              help={{
+                what: 'Pick what to show. At first you see only “Needs review”. A search looks through every registration unless you pick a review filter.',
+                points: [
+                  '“Needs review”: not sorted for marketing yet. “Classified”: already sorted.',
+                  '“Needs edited photos”: marked for marketing or good photos, but no edited photos are uploaded yet.',
+                  '“Marketing-ready”: marked “Use For Marketing/Website”.',
+                  '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
+                ],
+              }}
+            />
             <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, order #, installer…" />
           </Toolbar>
           <Panel
             title={`${num(data.total)} registrations`}
             meta={data.pages > 1 ? `page ${page} of ${data.pages}` : undefined}
-            actions={<ReviewLauncher registrations={data.rows}>Review photos on this page</ReviewLauncher>}
+            actions={
+              <>
+                <ReviewLauncher registrations={data.rows}>Review photos on this page</ReviewLauncher>
+                {data.rows.length > 0 && (
+                  <InfoTip
+                    label="Review photos on this page"
+                    help={{
+                      what: 'Opens a big photo viewer for the registrations on this page, one at a time.',
+                      points: [
+                        'Press 1 to 6, or click a choice, to sort one for marketing. It saves and moves to the next one.',
+                        'Sorting a Submitted registration makes it Approved. “Repairs / non-warranty” makes it Flagged.',
+                        'Click the star on a photo to mark it a favorite for the designer to edit.',
+                      ],
+                    }}
+                  />
+                )}
+              </>
+            }
+            help="The registrations that match your filters, newest first. Click a name to open one. A new Status saves as soon as you pick it."
           >
             {data.rows.length ? (
               <Table>
@@ -214,11 +284,27 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                   <Th>Registered</Th>
                   <Th>Customer</Th>
                   <Th className="hidden @5xl:table-cell">Order</Th>
-                  <Th className="hidden @3xl:table-cell">Installed by</Th>
+                  <Th className="hidden @3xl:table-cell" help="“Pro” means a dealer or contractor did the job; their name is next to it. “DIY” (do it yourself) means the customer did it.">
+                    Installed by
+                  </Th>
                   <Th className="hidden @6xl:table-cell">Rating</Th>
-                  <Th className="hidden @5xl:table-cell" align="right">Photos</Th>
-                  <Th className="hidden @2xl:table-cell">Review</Th>
-                  <Th>Status</Th>
+                  <Th className="hidden @5xl:table-cell" align="right" help="How many photos the customer sent. Edited photos are not counted.">
+                    Photos
+                  </Th>
+                  <Th
+                    className="hidden @2xl:table-cell"
+                    help={{
+                      what: 'How we sorted this registration for marketing.',
+                      points: [
+                        'Gold: use it for marketing. Blue: good photos or a good review. Grey: checked, but we won’t use it.',
+                        'Red: a repair, or not a warranty job. Amber “Needs review”: not sorted yet.',
+                        'A plain tag shows the kind of job, like RV. “Needs edits” means no edited photos are uploaded yet.',
+                      ],
+                    }}
+                  >
+                    Review
+                  </Th>
+                  <Th help={`${STATUS_HELP} Contractors can see this status for their own jobs.`}>Status</Th>
                 </THead>
                 <TBody>
                   {data.rows.map((r) => (
@@ -286,7 +372,20 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
       )}
 
       {tab === 'claims' && (
-        <Panel title={`${num(claims.length)} warranty claims`} meta={`${num(openClaims)} open`} tone="dealers">
+        <Panel
+          title={`${num(claims.length)} warranty claims`}
+          helpLabel="warranty claims"
+          help={{
+            what: 'People who say the product failed and ask us to fix it under the warranty. Click a row to see the details and photos.',
+            points: [
+              'When you change the status to In review, Resolved or Denied and save, the customer gets a short email about it.',
+              'Resolution notes are only for staff. They are never emailed.',
+              '“Edit details” fixes their contact details, order number or what failed. It doesn’t email anyone.',
+            ],
+          }}
+          meta={`${num(openClaims)} open`}
+          tone="dealers"
+        >
           {claims.length ? (
             <div>
               {claims.map((c) => {
@@ -304,7 +403,15 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                     at={c.created_at}
                     side={
                       <>
-                        <StatusNotesForm action={saveClaim.bind(null, c.id)} status={c.status} statuses={CLAIM_STATUSES} notes={c.resolution_notes} notesName="resolution_notes" notesLabel="Resolution notes" />
+                        <StatusNotesForm
+                          action={saveClaim.bind(null, c.id)}
+                          status={c.status}
+                          statuses={CLAIM_STATUSES}
+                          notes={c.resolution_notes}
+                          notesName="resolution_notes"
+                          notesLabel="Resolution notes"
+                          saveHelp="Saves the status and notes. If you changed the status to In review, Resolved or Denied, the customer gets a short email about it. The notes are never sent."
+                        />
                         <DetailsForm
                           className="border-t border-adm-line-soft pt-2.5"
                           action={saveClaimDetails.bind(null, c.id)}
@@ -363,7 +470,19 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
       )}
 
       {tab === 'transfers' && (
-        <Panel title={`${num(transfers.length)} warranty transfers`} meta={`${num(openTransfers)} waiting`} tone="info">
+        <Panel
+          title={`${num(transfers.length)} warranty transfers`}
+          helpLabel="warranty transfers"
+          help={{
+            what: 'New owners who ask for the warranty to be put in their name. Click a row to see the details.',
+            points: [
+              'Set the status to Processed when the transfer is done, or Denied if not. Then click Save.',
+              'Transfer notes start with anything the new owner wrote on the form. Saving doesn’t email anyone.',
+            ],
+          }}
+          meta={`${num(openTransfers)} waiting`}
+          tone="info"
+        >
           {transfers.length ? (
             <div>
               {transfers.map((t) => (
@@ -378,7 +497,15 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                   at={t.created_at}
                   side={
                     <>
-                      <StatusNotesForm action={saveTransfer.bind(null, t.id)} status={t.status} statuses={TRANSFER_STATUSES} notes={t.transfer_notes} notesName="transfer_notes" notesLabel="Transfer notes" />
+                      <StatusNotesForm
+                        action={saveTransfer.bind(null, t.id)}
+                        status={t.status}
+                        statuses={TRANSFER_STATUSES}
+                        notes={t.transfer_notes}
+                        notesName="transfer_notes"
+                        notesLabel="Transfer notes"
+                        saveHelp="Saves the status and notes. No email is sent."
+                      />
                       <DetailsForm
                         className="border-t border-adm-line-soft pt-2.5"
                         action={saveTransferDetails.bind(null, t.id)}

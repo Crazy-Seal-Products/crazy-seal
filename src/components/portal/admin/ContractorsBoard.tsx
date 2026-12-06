@@ -39,6 +39,7 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
         title="Contractor map"
         meta={`${points.length} listed pins · click one to open their page`}
         tone="dealers"
+        help="A pin for each listed contractor in the list below, placed by their ZIP. Point at a row to light up its pin. Click a pin to open their public page in a new tab."
         actions={
           <span className="flex items-center gap-3 text-[11px] text-adm-muted">
             {(['rv', 'commercial'] as const).map((s) => (
@@ -53,25 +54,56 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
         <ContractorMap points={points} selected={hover} newTab theme="admin" className="h-[420px] lg:h-[520px]" />
       </Panel>
 
-      <Panel title="Contractors" meta={rows.length > shown.length ? `${shown.length} of ${rows.length}` : `${rows.length} shown`} tone="dealers">
+      <Panel
+        title="Contractors"
+        meta={rows.length > shown.length ? `${shown.length} of ${rows.length}` : `${rows.length} shown`}
+        tone="dealers"
+        help="The contractors that match the tabs and search above, 25 at a time. Click a name to open their page here in the admin."
+      >
         {rows.length ? (
           <Table>
             <THead>
               <Th>Contractor</Th>
               <Th className="hidden @xl:table-cell">Type</Th>
               <Th className="hidden @lg:table-cell">Location</Th>
-              <Th className="hidden @xl:table-cell">Rep</Th>
-              <Th>Portal</Th>
-              <Th className="hidden @sm:table-cell">Pro Hub</Th>
-              <Th align="right">Lifetime</Th>
-              <Th align="right" className="hidden @2xl:table-cell">
-                Since {since}
+              <Th className="hidden @xl:table-cell" help="The Crazy Seal sales rep who looks after them. You set it on their page, under Pricing & account.">
+                Rep
               </Th>
-              <Th align="right" className="hidden @3xl:table-cell">
+              <Th
+                help={{
+                  what: 'Their team on the contractor portal (their own side of our website).',
+                  points: [
+                    '“Owner linked”: their owner can sign in.',
+                    '“No owner yet”: some people can sign in, but nobody is the owner.',
+                    '“Invited”: someone was invited but hasn’t joined yet. “No account”: nobody on the team can sign in.',
+                  ],
+                }}
+              >
+                Portal
+              </Th>
+              <Th
+                className="hidden @sm:table-cell"
+                help="Their Pro Hub login (the account they sign in with). “Active”: signed in within 30 days. “Idle 30d+”: longer ago. “Never signed in”: they have a login but never used it."
+              >
+                Pro Hub
+              </Th>
+              <Th align="right" help="Shopify’s own total of what their linked customer records have spent, back to 2019.">
+                Lifetime
+              </Th>
+              <Th
+                align="right"
+                className="hidden @2xl:table-cell"
+                help={`Their orders since ${since}, when our order history starts. Includes tax and shipping, minus refunds.`}
+              >
+                {`Since ${since}`}
+              </Th>
+              <Th align="right" className="hidden @3xl:table-cell" help="Their orders in the last 90 days, added up the same way.">
                 90 days
               </Th>
               <Th className="hidden @5xl:table-cell">Last order</Th>
-              <Th className="hidden @4xl:table-cell">Status</Th>
+              <Th className="hidden @4xl:table-cell" help="“Listed”: they have a public page and a pin on our map. “Hidden”: they don’t.">
+                Status
+              </Th>
               <Th align="right" className="hidden @md:table-cell">
                 Page
               </Th>

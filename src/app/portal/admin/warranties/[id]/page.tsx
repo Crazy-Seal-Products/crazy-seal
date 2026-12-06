@@ -10,7 +10,7 @@ import { customerName } from '@/lib/portal/admin/sales'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
-import { BackLink, Badge, CellLink, ExternalButton, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
+import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { ActionButton } from '@/components/portal/admin/controls'
 import { ClassifyForm, DetailsForm, InstallerForm, ReviewLauncher } from '@/components/portal/admin/warranty-client'
 
@@ -67,6 +67,16 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
           </span>
         }
         description={`Registered ${dateTime(r.created_at)}${r.source === 'pro_hub' ? ' through the Pro Hub' : r.gf_entry_id ? ' · imported from WordPress' : ''}`}
+        helpLabel="this warranty"
+        help={{
+          what: 'One warranty sign-up: the customer’s photos, what they said, and who did the job.',
+          points: [
+            'The badges next to the name show its status and how it was sorted for marketing.',
+            ...(hasPhotos ? ['“Open photo review” opens the big photo viewer. Press 1 to 6 there to sort it.'] : []),
+            '“Certificate” opens the customer’s warranty certificate in a new tab. Anyone with that link can open it.',
+            'Saving changes here doesn’t email anyone. Only “Resend confirmation emails” does.',
+          ],
+        }}
         actions={
           <>
             {hasPhotos && <ReviewLauncher registrations={[r]}>Open photo review</ReviewLauncher>}
@@ -77,7 +87,18 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Photos" meta={r.photo_display_consent ? 'customer allows display' : 'no display consent'} tone="sales">
+          <Panel
+            title="Photos"
+            meta={r.photo_display_consent ? 'customer allows display' : 'no display consent'}
+            tone="sales"
+            help={{
+              what: 'The photos the customer sent: Before, After, and other Photos. “Edited” are the designer’s finished versions.',
+              points: [
+                'A gold star marks a favorite photo. Click a photo to open it full size.',
+                '“Customer allows display” means they said we may show their photos on our website and social media.',
+              ],
+            }}
+          >
             {hasPhotos || r.edited_photo_urls?.length ? (
               <div className="divide-y divide-adm-line-soft">
                 <Photos title="Before" urls={r.before_photo_urls} favorites={favorites} />
@@ -95,6 +116,14 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
               title="Edited photos"
               meta={needsEditedPhotos(r) ? 'marked for edits · none uploaded yet' : 'designer finals for marketing'}
               tone="dealers"
+              help={{
+                what: 'The designer’s finished, touched-up photos, for marketing. The customer’s own photos stay as they are.',
+                points: [
+                  '“Favorites to edit” are the photos starred in the photo review.',
+                  'Drop files in the box, or click it, to upload. They save straight away.',
+                  'The X on an edited photo removes it at once.',
+                ],
+              }}
             >
               <EditedPhotos
                 urls={r.edited_photo_urls ?? []}
@@ -104,7 +133,10 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
             </Panel>
           )}
 
-          <Panel title="What they said">
+          <Panel
+            title="What they said"
+            help="What the customer wrote on the form: a star rating from 1 to 5, job details, and how it went. “Installer notes” are their notes about the person who did the job."
+          >
             <KV
               rows={[
                 [
@@ -131,7 +163,10 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
             )}
           </Panel>
 
-          <Panel title="Installation">
+          <Panel
+            title="Installation"
+            help="Who did the job: the customer (DIY, do it yourself) or a dealer or contractor, and how to reach them. Fix anything here, then click “Save installer”."
+          >
             <InstallerForm
               action={saveInstaller.bind(null, r.id)}
               initial={{ install_type: r.install_type, installer_name: r.installer_name, installer_phone: r.installer_phone, installer_email: r.installer_email }}
@@ -140,25 +175,51 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
         </div>
 
         <div className="grid content-start gap-2">
-          <Panel title="Marketing review" tone="dealers">
+          <Panel
+            title="Marketing review"
+            tone="dealers"
+            help="How we sorted this registration for marketing, and its status. Change any choice, then click “Save review”. Unlike the photo viewer, this never changes the status by itself."
+          >
             <ClassifyForm
               id={r.id}
               statuses={REGISTRATION_STATUSES}
               initial={{ image_type: r.image_type, reviews_for_marketing: r.reviews_for_marketing, status: r.status, lucid_link: r.lucid_link }}
             />
           </Panel>
-          <Panel title="Customer" tone="info">
+          <Panel title="Customer" tone="info" help="Who sent the form and how to reach them. “Edit details” fixes their contact details, order number or what they wrote.">
             <KV
               rows={[
                 ['Email', <a key="e" href={`mailto:${r.email}`} className="text-adm-blue-bright hover:underline">{r.email}</a>],
                 ['Phone', r.phone || '—'],
                 ['Order', order ? <CellLink key="o" href={`/portal/admin/orders/${order.legacyId}/`}>{order.name}</CellLink> : r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'],
-                ...(orderCheck ? ([['Order check', ORDER_CHECK_LABEL[orderCheck]]] as [string, ReactNode][]) : []),
+                ...(orderCheck
+                  ? ([
+                      [
+                        <HelpLabel
+                          key="oc"
+                          help="When the form came in, we looked for its order number in our Shopify orders (Shopify runs our online store). “Not found” doesn’t mean it’s fake: many people buy from a dealer."
+                        >
+                          Order check
+                        </HelpLabel>,
+                        ORDER_CHECK_LABEL[orderCheck],
+                      ],
+                    ] as [ReactNode, ReactNode][])
+                  : []),
                 ...(customer
                   ? ([
-                      ['Shopify customer', <CellLink key="c" href={`/portal/admin/customers/${customer.legacy_resource_id}/`}>{customerName(customer)}</CellLink>],
-                      ['Orders · lifetime', `${num(customer.number_of_orders)} · ${money0(customer.amount_spent)}`],
-                    ] as [string, ReactNode][])
+                      [
+                        <HelpLabel key="sc" help="The customer in our online store (Shopify) with the same email. Click the name to open them.">
+                          Shopify customer
+                        </HelpLabel>,
+                        <CellLink key="c" href={`/portal/admin/customers/${customer.legacy_resource_id}/`}>{customerName(customer)}</CellLink>,
+                      ],
+                      [
+                        <HelpLabel key="ol" help="How many online orders this customer has placed with us, and the total Shopify says they spent.">
+                          Orders · lifetime
+                        </HelpLabel>,
+                        `${num(customer.number_of_orders)} · ${money0(customer.amount_spent)}`,
+                      ],
+                    ] as [ReactNode, ReactNode][])
                   : []),
               ]}
             />
@@ -176,7 +237,10 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
               ]}
             />
           </Panel>
-          <Panel title="Confirmation emails">
+          <Panel
+            title="Confirmation emails"
+            help="The email we sent when the form came in. It has a link to their warranty certificate. Send it again if they lost it or never got it. A sent email can’t be taken back."
+          >
             <div className="grid gap-2 px-3 py-2.5 text-[12.5px] text-adm-muted">
               <p>Re-sends the registration confirmation (with the certificate link) to the customer, and to the installer if they gave a different email.</p>
               <ActionButton action={resendWarrantyEmails.bind(null, r.id)} confirm={`Send the confirmation emails to ${r.email} again?`}>

@@ -21,13 +21,25 @@ export async function FlaggedSignups({ accounts }: { accounts: PortalAccountRow[
       title="Flagged sign-ups"
       meta={`${num(flagged.length)} to review · a flag changes nothing for the account until you act`}
       tone="info"
+      help={{
+        what: 'New sign-ups that look like a robot (a “bot”) made them. A flag changes nothing for the account until you choose.',
+        points: [
+          '“Looks fine” keeps the account and takes it off this list.',
+          '“Remove” deletes the account and signs it out, for good. They can sign up again.',
+          'Remove is refused if the account has already done something, like filing a warranty or joining a team.',
+        ],
+      }}
     >
       <Table>
         <THead>
           <Th>Account</Th>
           <Th>Why it was flagged</Th>
-          <Th className="hidden @2xl:table-cell">Used it?</Th>
-          <Th align="right" className="hidden @xl:table-cell">Can see</Th>
+          <Th className="hidden @2xl:table-cell" help="Whether anyone has signed in with this account, and whether it has a password.">
+            Used it?
+          </Th>
+          <Th align="right" className="hidden @xl:table-cell" help="Orders and warranties under this email, which this account can see on our website.">
+            Can see
+          </Th>
           <Th align="right">
             <span className="sr-only">Actions</span>
           </Th>

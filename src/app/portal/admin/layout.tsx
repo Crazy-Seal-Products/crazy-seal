@@ -47,7 +47,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       activity={shown}
       railOpen={jar.get(RAIL_COOKIE)?.value !== '0'}
       navCollapsed={jar.get(NAV_COOKIE)?.value === '1'}
-      theme={jar.get(THEME_COOKIE)?.value === 'light' ? 'light' : 'dark'}
+      // Light unless this browser picked dark.
+      theme={jar.get(THEME_COOKIE)?.value === 'dark' ? 'dark' : 'light'}
     >
       {children}
     </AdminShell>

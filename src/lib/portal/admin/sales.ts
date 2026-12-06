@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAllRows, memo } from './cache'
-import { dayKey, monthKey, storeHour, weekdayLabel } from './format'
+import { dayKey, dayLabel, monthKey, storeHour, weekdayLabel } from './format'
 
 /**
  * Sales data for the Crazy Seal Admin, read from the Supabase copy of Shopify
@@ -122,7 +122,9 @@ export function channelLabel(source: string | null): string {
 
 /**
  * Every date filter in the admin offers Daily: one store-time day, today
- * unless a `day` param (YYYY-MM-DD) picks another.
+ * unless a `day` param (YYYY-MM-DD) picks another; and Custom: any dates,
+ * from the `from` param to the `to` param (YYYY-MM-DD, both included; the
+ * last 30 days until they're picked).
  */
 export const RANGES = [
   { key: 'day', label: 'Daily', days: 1 },
@@ -131,6 +133,7 @@ export const RANGES = [
   { key: '90d', label: '90 days', days: 90 },
   { key: 'ytd', label: 'Year to date', days: null },
   { key: 'all', label: 'All history', days: null },
+  { key: 'custom', label: 'Custom', days: null },
 ] as const
 
 export type RangeKey = (typeof RANGES)[number]['key']
@@ -151,6 +154,24 @@ export function parseDay(raw: string | string[] | undefined): string | undefined
   return v <= dayKey(new Date()) ? v : undefined
 }
 
+/** The day a Daily range shows, or the dates a Custom range covers (YYYY-MM-DD, store time). */
+export interface PeriodPick {
+  day?: string | null
+  from?: string | null
+  to?: string | null
+}
+
+/** The page's `day`, `from` and `to` params, checked (from and to swap when given the wrong way round). */
+export function parsePick(sp: Record<string, string | string[] | undefined>): { day?: string; from?: string; to?: string } {
+  let from = parseDay(sp.from)
+  let to = parseDay(sp.to)
+  if (from && to && from > to) [from, to] = [to, from]
+  return { day: parseDay(sp.day), from, to }
+}
+
+/** How many days back a Custom range starts until dates are picked. */
+const CUSTOM_DEFAULT_DAYS = 30
+
 export interface Window {
   from: string // YYYY-MM-DD inclusive
   to: string // YYYY-MM-DD inclusive
@@ -169,12 +190,22 @@ function daysBetween(a: string, b: string): number {
   return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000)
 }
 
-/** The days a range covers. `day` picks the day for Daily (default today). */
-export function windowFor(range: PeriodKey, firstDay: string | null, day?: string | null): Window {
+/**
+ * The days a range covers. `pick` is the day for Daily (default today), or a
+ * Custom range's dates (default the last 30 days; never past today). A plain
+ * string is a Daily day.
+ */
+export function windowFor(range: PeriodKey, firstDay: string | null, pick?: string | PeriodPick | null): Window {
   const today = dayKey(new Date())
+  const p: PeriodPick = typeof pick === 'string' ? { day: pick } : (pick ?? {})
   if (range === 'day') {
-    const d = day && day <= today ? day : today
+    const d = p.day && p.day <= today ? p.day : today
     return { from: d, to: d, days: 1 }
+  }
+  if (range === 'custom') {
+    const to = p.to && p.to <= today ? p.to : today
+    const from = p.from && p.from <= to ? p.from : shiftDay(to, -(CUSTOM_DEFAULT_DAYS - 1))
+    return { from, to, days: daysBetween(from, to) + 1 }
   }
   const to = today
   const preset = RANGES.find((r) => r.key === range)
@@ -204,9 +235,18 @@ export function previousWindow(range: PeriodKey, w: Window): Window {
   return { from: shiftDay(w.from, -w.days), to: shiftDay(w.from, -1), days: w.days }
 }
 
-/** "Today", "Yesterday" or "Thu, Nov 12" for Daily; the range's own label otherwise. */
-export function periodLabel(range: PeriodKey, w: Pick<Window, 'from'>): string {
+/** "Nov 3 – Dec 2", or with years when either date isn't this year ("Dec 1, 2025 – Jan 4, 2026"). */
+export function datesLabel(from: string, to: string): string {
+  const year = dayKey(new Date()).slice(0, 4)
+  const withYear = from.slice(0, 4) !== year || to.slice(0, 4) !== year
+  const one = (k: string) => (withYear ? `${dayLabel(k)}, ${k.slice(0, 4)}` : dayLabel(k))
+  return from === to ? one(from) : `${one(from)} – ${one(to)}`
+}
+
+/** "Today", "Yesterday" or "Thu, Nov 12" for Daily; the dates for Custom; the range's own label otherwise. */
+export function periodLabel(range: PeriodKey, w: Pick<Window, 'from'> & Partial<Pick<Window, 'to'>>): string {
   if (range === 'mtd') return 'This month'
+  if (range === 'custom') return datesLabel(w.from, w.to ?? w.from)
   if (range !== 'day') return RANGES.find((r) => r.key === range)!.label
   const today = dayKey(new Date())
   if (w.from === today) return 'Today'
@@ -393,11 +433,11 @@ export async function getCoverage(): Promise<Coverage> {
   }
 }
 
-export async function getSalesOverview(range: RangeKey, day?: string) {
+export async function getSalesOverview(range: RangeKey, pick?: string | PeriodPick) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const itemsByOrder = groupItems(items)
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
-  const w = windowFor(range, firstDay, day)
+  const w = windowFor(range, firstDay, pick)
   const current = orders.filter((o) => inWindow(o.shopify_created_at, w))
 
   // The period right before this one, only when the copy covers it.
@@ -407,8 +447,8 @@ export async function getSalesOverview(range: RangeKey, day?: string) {
 
   const bucket = bucketFor(w.days)
   const open = orders.filter(isOpenOrder)
-  // Daily lists that day's orders; longer ranges the latest ones.
-  const recent = range === 'day' ? current : orders
+  // Daily and Custom list their own orders; the other ranges, which end today, the latest ones.
+  const recent = range === 'day' || range === 'custom' ? current : orders
 
   return {
     window: w,
@@ -445,23 +485,28 @@ export type HistoryBucket = 'day' | 'week' | 'month'
 
 /**
  * Totals per day, week (from Monday) or month across the whole history kept
- * here. Days and weeks are zero-filled so quiet ones still show.
+ * here, or only the orders placed in `within` (store-time days, both
+ * included). Days and weeks are zero-filled so quiet ones still show.
  */
-export async function getHistory(bucket: HistoryBucket = 'month') {
+export async function getHistory(bucket: HistoryBucket = 'month', within?: Pick<Window, 'from' | 'to'> | null) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const itemsByOrder = groupItems(items)
   type Row = { key: string; sales: number; orders: number; units: number; buyers: Set<string>; refunds: number; discounts: number }
   const empty = (key: string): Row => ({ key, sales: 0, orders: 0, units: 0, buyers: new Set<string>(), refunds: 0, discounts: 0 })
   const rows = new Map<string, Row>()
   if (bucket !== 'month' && orders.length) {
+    const first = dayKey(orders[orders.length - 1].shopify_created_at)
     const today = dayKey(new Date())
-    for (let day = dayKey(orders[orders.length - 1].shopify_created_at); day <= today; day = shiftDay(day, 1)) {
+    const start = within && within.from > first ? within.from : first
+    const end = within && within.to < today ? within.to : today
+    for (let day = start; day <= end; day = shiftDay(day, 1)) {
       const k = bucketKey(day, bucket)
       if (!rows.has(k)) rows.set(k, empty(k))
     }
   }
   for (const o of orders) {
     if (o.cancelled_at) continue
+    if (within && !inWindow(o.shopify_created_at, within)) continue
     const k = bucket === 'month' ? monthKey(o.shopify_created_at) : bucketKey(dayKey(o.shopify_created_at), bucket)
     const m = rows.get(k) ?? empty(k)
     m.sales += orderSales(o)
@@ -513,11 +558,11 @@ function matchesTab(o: OrderLite, tab: OrderTab) {
 
 export const PAGE_SIZE = 50
 
-export async function getOrdersPage(opts: { q?: string; tab?: OrderTab; range?: RangeKey; day?: string; page?: number }) {
+export async function getOrdersPage(opts: { q?: string; tab?: OrderTab; range?: RangeKey; pick?: PeriodPick; page?: number }) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const itemsByOrder = groupItems(items)
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
-  const w = windowFor(opts.range ?? 'all', firstDay, opts.day)
+  const w = windowFor(opts.range ?? 'all', firstDay, opts.pick)
   const q = (opts.q ?? '').trim().toLowerCase().replace(/^#/, '')
 
   const inRange = orders.filter((o) => inWindow(o.shopify_created_at, w))

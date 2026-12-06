@@ -39,10 +39,23 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
 
   return (
     <>
-      <PageHeader title="Assistant" description={`Ask about customers, orders, warranties and the products. Read-only. ${settings.model} · ${settings.effort} effort.`} />
+      <PageHeader
+        title="Assistant"
+        description={`Ask about customers, orders, warranties and the products. Read-only. ${settings.model} · ${settings.effort} effort.`}
+        help={{
+          what: 'An AI helper for staff. Ask it about customers, orders, warranties and our products, in your own words.',
+          points: [
+            'It can only look things up. It never changes anything.',
+            'AI can make mistakes. Check anything important before you tell a customer.',
+            'Your past chats are on the left. Staff who review the AI can read them too.',
+            'Use “Send feedback” on the right to report a wrong answer or ask for something new.',
+          ],
+        }}
+      />
       <div className="grid gap-2 xl:grid-cols-[240px_minmax(0,1fr)_320px]">
         <Panel
           title="Your chats"
+          help="Your last 20 chats with the Assistant. Click one to carry on. “New” starts a fresh chat."
           actions={
             <Link href="/portal/admin/assistant/" className="inline-flex items-center gap-1 text-[12px] font-medium text-adm-blue-bright hover:underline">
               <Plus className="h-3.5 w-3.5" /> New
@@ -78,7 +91,12 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
           />
         </Panel>
 
-        <Panel title="Send feedback" tone="dealers" meta="goes to the Support inbox">
+        <Panel
+          title="Send feedback"
+          tone="dealers"
+          meta="goes to the Support inbox"
+          help="Tell us a fact the Assistant should know, something that isn’t working, or a feature you’d like. It becomes a ticket in the Support inbox, and its owners get an email."
+        >
           <StaffFeedbackForm action={sendStaffFeedback} />
         </Panel>
       </div>

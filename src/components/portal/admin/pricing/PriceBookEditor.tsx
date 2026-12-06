@@ -8,6 +8,7 @@ import { saveCost, type CostInput } from '@/lib/pricing/pricing-actions'
 import type { PriceBookEditorRow } from '@/lib/pricing/price-book'
 import { usd } from '@/lib/pricing/types'
 import { BUTTON, inputCls } from '../styles'
+import { HelpLabel } from '../ui'
 
 /**
  * The price book: optional overrides for each Shopify variant quotes use.
@@ -99,12 +100,18 @@ export function PriceBookEditor({ rows }: { rows: PriceBookEditorRow[] }) {
         <thead>
           <tr className="border-b border-adm-line bg-adm-head text-[10.5px] uppercase tracking-[0.08em] text-adm-muted">
             <th className="px-2 py-1.5 font-semibold">Variant</th>
-            <th className="px-2 py-1.5 text-right font-semibold">Shopify</th>
+            <th className="px-2 py-1.5 text-right font-semibold">
+              <HelpLabel help="The price in our online store (Shopify, the system that runs it). Quotes don’t use this price.">Shopify</HelpLabel>
+            </th>
             <th className="px-2 py-1.5 text-right font-semibold">Price list</th>
             <th className="px-2 py-1.5 font-semibold">Cost override</th>
             <th className="px-2 py-1.5 font-semibold">Fixed markup</th>
-            <th className="px-2 py-1.5 text-right font-semibold">Quoted at</th>
-            <th className="px-2 py-1.5 text-right font-semibold">Margin</th>
+            <th className="px-2 py-1.5 text-right font-semibold">
+              <HelpLabel help="The full price a quote uses for one, before any discount. Bigger roofs get lower band prices, unless a fixed markup is set.">Quoted at</HelpLabel>
+            </th>
+            <th className="px-2 py-1.5 text-right font-semibold">
+              <HelpLabel help="How much of the full price is left after our cost.">Margin</HelpLabel>
+            </th>
             <th className="px-2 py-1.5 text-center font-semibold">Use</th>
             <th className="px-2 py-1.5" />
           </tr>

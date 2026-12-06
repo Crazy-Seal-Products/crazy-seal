@@ -5,6 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { ActionButton, type ActionResult } from '@/components/portal/admin/controls'
 import { BUTTON, inputCls, labelCls, textareaCls } from '@/components/portal/admin/styles'
+import { InfoTip, type Help } from '@/components/portal/admin/ui'
 import {
   addQuoteNote,
   cancelQuote,
@@ -77,7 +78,22 @@ export function OverrideForm({ id, current, disabled }: { id: string; current: P
   )
 }
 
-function ReasonAction({ label, placeholder, tone, action, required }: { label: string; placeholder: string; tone: 'default' | 'danger'; action: (reason: string) => Promise<ActionResult>; required?: boolean }) {
+function ReasonAction({
+  label,
+  placeholder,
+  tone,
+  action,
+  required,
+  help,
+}: {
+  label: string
+  placeholder: string
+  tone: 'default' | 'danger'
+  action: (reason: string) => Promise<ActionResult>
+  required?: boolean
+  /** What the button does, behind a "?" beside it. */
+  help?: Help
+}) {
   const [reason, setReason] = useState('')
   const { pending, result, run } = useRun()
   return (
@@ -87,6 +103,7 @@ function ReasonAction({ label, placeholder, tone, action, required }: { label: s
         {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
         {label}
       </button>
+      {help && <InfoTip label={label} help={help} />}
       <Result r={result} />
     </div>
   )
@@ -117,10 +134,14 @@ export function QuoteStaffActions({
             An old Shopify checkout (draft {stuckDraft.replace(/^gid:\/\/shopify\/DraftOrder\//, '#')}) couldn’t be closed, so it may still be payable. Its link is no longer
             handed out. Delete it in Shopify if this keeps failing, then close it here.
           </p>
-          <div>
+          <div className="flex items-center gap-1">
             <ActionButton action={closeOldCheckout.bind(null, id)} tone="gold">
               Close old checkout
             </ActionButton>
+            <InfoTip
+              label="Close old checkout"
+              help="Tries again to delete the old Shopify checkout, so nobody can pay that old price. If the buyer already paid it, the quote turns Ordered instead."
+            />
           </div>
         </div>
       )}
@@ -133,13 +154,43 @@ export function QuoteStaffActions({
             Reprice
           </ActionButton>
           <ActionButton action={resendQuoteLink.bind(null, id)}>Email the link again</ActionButton>
+          <InfoTip
+            label="these buttons"
+            className="self-center"
+            help={{
+              what: 'What each button does.',
+              points: [
+                'Create checkout: makes a Shopify link where the buyer can pay this price. It shows in the Checkout row above. It doesn’t email the buyer.',
+                'Reprice: prices the quote again with today’s prices and discounts, and starts a new offer time. Any checkout link already sent stops working.',
+                'Email the link again: emails the buyer their quote and a link to their quote page. If a checkout link is open, they can pay from there.',
+              ],
+            }}
+          />
         </div>
       )}
-      {active && <ReasonAction label="Mark lost" placeholder="Why it was lost" tone="danger" required action={markQuoteLost.bind(null, id)} />}
-      {active && <ReasonAction label="Cancel" placeholder="Reason (optional)" tone="danger" action={cancelQuote.bind(null, id)} />}
+      {active && (
+        <ReasonAction
+          label="Mark lost"
+          placeholder="Why it was lost"
+          tone="danger"
+          required
+          action={markQuoteLost.bind(null, id)}
+          help="Closes the quote as a lost sale. Say why. Any checkout link stops working. You can reopen it later."
+        />
+      )}
+      {active && (
+        <ReasonAction
+          label="Cancel"
+          placeholder="Reason (optional)"
+          tone="danger"
+          action={cancelQuote.bind(null, id)}
+          help="Closes the quote without counting it as lost. A reason is optional. Any checkout link stops working. You can reopen it later."
+        />
+      )}
       {(status === 'lost' || status === 'cancelled') && (
-        <div>
+        <div className="flex items-center gap-1">
           <ActionButton action={reopenQuote.bind(null, id)}>Reopen</ActionButton>
+          <InfoTip label="Reopen" help="Opens this quote again so the buyer can order. If its offer time has ended, reprice it before checkout." />
         </div>
       )}
       {!hasOrder && (
@@ -148,6 +199,10 @@ export function QuoteStaffActions({
           <button type="button" disabled={pending || !order.trim()} className={BUTTON.default} onClick={() => run(() => linkQuoteOrder(id, order))}>
             {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Link order
           </button>
+          <InfoTip
+            label="Link order"
+            help="Connects a Shopify order to this quote by hand, for example when the buyer ordered without the quote’s link. Type the order number, like #1234. The quote turns Ordered, and this can’t be undone here."
+          />
           <Result r={result} />
         </div>
       )}

@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getMetaCampaignInsights, getMetaCampaignNames, metaAdsConfigured, type MetaAdAccount, type MetaCampaignInsight } from '@/lib/meta/ads'
 import { memo } from './cache'
 import { dayKey } from './format'
-import { bucketKey, RANGES, shiftDay, windowFor, type Bucket, type RangeKey } from './sales'
+import { bucketKey, RANGES, shiftDay, windowFor, type Bucket, type PeriodPick, type RangeKey } from './sales'
 
 /**
  * Data for the Marketing tab. One database call (admin_marketing_report,
@@ -164,15 +164,17 @@ function sumInto(acc: Record<string, number>, values: Record<string, number>) {
 /** Daily's charts show this many days, ending on the picked day. */
 export const DAILY_TREND_DAYS = 14
 
-/** `day` picks the day for the Daily range (default today). */
-export function getMarketingReport(range: RangeKey, day?: string) {
+/** `pick` is the day for the Daily range (default today) or a Custom range's dates. */
+export function getMarketingReport(range: RangeKey, pick?: string | PeriodPick) {
   const today = dayKey(new Date())
-  const win = windowFor(range, null, day)
+  const win = windowFor(range, null, pick)
   const daily = range === 'day'
-  return memo(`marketing:${range}:${win.from}:${today}`, 5 * 60_000, async () => {
+  return memo(`marketing:${range}:${win.from}:${win.to}:${today}`, 5 * 60_000, async () => {
     const preset = RANGES.find((r) => r.key === range)!
     const from = range === 'all' ? null : win.from
-    const prevFrom = preset.days ? shiftDay(win.from, -preset.days) : null
+    // Compared with the same number of days just before (a Custom range too).
+    const prevDays = preset.days ?? (range === 'custom' ? win.days : null)
+    const prevFrom = prevDays ? shiftDay(win.from, -prevDays) : null
     const trendFrom = shiftDay(win.to, -(DAILY_TREND_DAYS - 1))
 
     const db = createAdminClient()
