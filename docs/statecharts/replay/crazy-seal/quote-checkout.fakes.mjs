@@ -114,18 +114,21 @@ export async function shopifyAdminGraphql(query, variables) {
   throw new Error('fake: the replay only fakes draft orders')
 }
 
-/** The buyer pays a draft's invoice in Shopify: the draft completes and becomes an order. */
-export function pay(draftId) {
+/**
+ * The buyer pays a draft's invoice in Shopify: the draft completes and becomes an order.
+ * `financialStatus` 'PENDING' plays a payment that hasn't gone through yet; `test` a test order.
+ */
+export function pay(draftId, { financialStatus = 'PAID', test = false } = {}) {
   const shop = globalThis.__cs.shop
   const d = shop.drafts.find((x) => x.id === draftId)
   if (!d || d.deleted) throw new Error(`fake Shopify: invoice ${draftId} no longer exists`)
   if (d.status !== 'OPEN') throw new Error(`fake Shopify: invoice ${draftId} was already paid`)
   const n = 1000 + shop.orders.length + 1
   const total = d.input.lineItems.reduce((s, l) => s + Number(l.priceOverride.amount) * l.quantity, 0)
-  const order = { id: `gid://shopify/Order/${n}`, name: `#${n}`, customAttributes: d.input.customAttributes, total: Math.round(total * 100) / 100, createdAt: new Date().toISOString() }
+  const order = { id: `gid://shopify/Order/${n}`, name: `#${n}`, customAttributes: d.input.customAttributes, total: Math.round(total * 100) / 100, createdAt: new Date().toISOString(), financialStatus, test }
   shop.orders.push(order)
   d.status = 'COMPLETED'
-  d.order = { id: order.id, name: order.name, createdAt: order.createdAt }
+  d.order = { id: order.id, name: order.name, createdAt: order.createdAt, displayFinancialStatus: financialStatus, test, cancelledAt: null }
   return order
 }
 
@@ -230,7 +233,7 @@ export function orderArrives(order, { cancelled = false } = {}) {
   const rows = db.rows('shopify_orders')
   const values = {
     shopify_id: order.id, name: order.name, total_price: order.total, custom_attributes: structuredClone(order.customAttributes ?? []),
-    shopify_created_at: order.createdAt, cancelled_at: cancelled ? new Date().toISOString() : null, test: false, financial_status: order.financialStatus ?? 'PAID',
+    shopify_created_at: order.createdAt, cancelled_at: cancelled ? new Date().toISOString() : null, test: Boolean(order.test), financial_status: order.financialStatus ?? 'PAID',
   }
   let row = rows.find((r) => r.shopify_id === order.id)
   if (row) Object.assign(row, values)

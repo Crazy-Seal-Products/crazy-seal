@@ -67,13 +67,21 @@ const DRAFT_ORDER_STATUS = /* GraphQL */ `
         id
         name
         createdAt
+        displayFinancialStatus
+        test
+        cancelledAt
       }
     }
   }
 `
 
 interface DraftOrderStatusResult {
-  draftOrder: { id: string; name: string; status: string; order: { id: string; name: string; createdAt?: string | null } | null } | null
+  draftOrder: {
+    id: string
+    name: string
+    status: string
+    order: { id: string; name: string; createdAt?: string | null; displayFinancialStatus?: string | null; test?: boolean | null; cancelledAt?: string | null } | null
+  } | null
 }
 
 const DRAFT_ORDER_DELETE = /* GraphQL */ `
@@ -109,7 +117,16 @@ async function deleteDraftInShopify(draftId: string): Promise<void> {
   if (errors.length) throw new Error(errors.map((e) => e.message).join('; '))
 }
 
+/** The draft was completed (its invoice was used): it can't be deleted or paid again. */
 const isPaid = (d: NonNullable<ShopifyDraft>) => Boolean(d.order) || d.status === 'COMPLETED'
+
+/**
+ * Its order is one that closes a quote, as link_quote_order (043, 049) has it: paid (or
+ * authorized, or partly refunded), not a test order, not cancelled. A completed draft whose order
+ * is still pending payment doesn't.
+ */
+const orderSettles = (o: NonNullable<NonNullable<ShopifyDraft>['order']>) =>
+  ['PAID', 'AUTHORIZED', 'PARTIALLY_REFUNDED'].includes(String(o.displayFinancialStatus ?? '').toUpperCase()) && !o.test && !o.cancelledAt
 
 /** Links an order to the quote's project the way link_quote_order does: the order on the project, the project moved to Ordered. */
 export async function linkOrderToProject(projectId: string, shopifyOrderId: string, linkedBy: string): Promise<void> {
@@ -119,22 +136,36 @@ export async function linkOrderToProject(projectId: string, shopifyOrderId: stri
 }
 
 /**
- * Shopify says the quote's draft was paid before its order reached the store
- * copy: the quote is ordered now, with that order (link_quote_order then finds
- * it already linked). If the quote already has another order, staff are told
- * the buyer may have paid twice.
+ * Shopify says the quote's draft was completed before its order reached the
+ * store copy. If that order settles (paid, not a test, not cancelled), the
+ * quote is ordered now, with that order (link_quote_order then finds it
+ * already linked); if the quote already has another order, staff are told the
+ * buyer may have paid twice. Otherwise (payment pending, a test order) the
+ * quote is left as it is, still pointing at the draft so no second invoice
+ * opens beside it, for link_quote_order to close once Shopify shows the order
+ * paid. True when the quote is ordered by it.
  */
-async function recordPaidDraft(quote: QuoteRow, draft: NonNullable<ShopifyDraft>, opts: { actor: string; reason: string }): Promise<void> {
+async function recordPaidDraft(quote: QuoteRow, draft: NonNullable<ShopifyDraft>, opts: { actor: string; reason: string }): Promise<boolean> {
   const db = createAdminClient()
   const order = draft.order
   if (!order) {
     await addQuoteEvent(quote.id, 'checkout', `Shopify says draft ${draft.name} was paid (found while ${opts.reason}). Its order will link when it arrives.`, { actor: opts.actor, data: { draft_order_id: draft.id } })
-    return
+    return false
+  }
+  if (!orderSettles(order)) {
+    const how = order.test ? 'a test order' : order.cancelledAt ? 'cancelled' : `${String(order.displayFinancialStatus ?? 'not paid').toLowerCase().replace(/_/g, ' ')}`
+    await addQuoteEvent(
+      quote.id,
+      'checkout',
+      `Shopify draft ${draft.name} was completed as ${order.name} (found while ${opts.reason}), which Shopify shows as ${how}, so the quote isn't marked ordered and nothing was changed. It will be once Shopify shows the order paid; or link it by hand.`,
+      { actor: 'Shopify', data: { draft_order_id: draft.id, shopify_order_id: order.id, name: order.name, financial_status: order.displayFinancialStatus ?? null, test: Boolean(order.test) } },
+    )
+    return false
   }
   const now = new Date().toISOString()
   const { data } = await db
     .from('quotes')
-    .update({ status: 'ordered', shopify_order_id: order.id, ordered_at: now, ...NO_DRAFT, updated_at: now })
+    .update({ status: 'ordered', shopify_order_id: order.id, ordered_at: order.createdAt ?? now, ...NO_DRAFT, updated_at: now })
     .eq('id', quote.id)
     .is('shopify_order_id', null)
     .select('id, project_id')
@@ -152,7 +183,7 @@ async function recordPaidDraft(quote: QuoteRow, draft: NonNullable<ShopifyDraft>
       })
     }
     if (data.project_id) await linkOrderToProject(String(data.project_id), order.id, 'quote')
-    return
+    return true
   }
   const { data: current } = await db.from('quotes').select('shopify_order_id').eq('id', quote.id).maybeSingle()
   if (current?.shopify_order_id !== order.id) {
@@ -162,9 +193,11 @@ async function recordPaidDraft(quote: QuoteRow, draft: NonNullable<ShopifyDraft>
     })
   }
   await db.from('quotes').update({ ...NO_DRAFT, updated_at: now }).eq('id', quote.id).eq('shopify_draft_order_id', draft.id)
+  return true
 }
 
-export type RetireResult = { kind: 'closed' } | { kind: 'paid'; orderName: string } | { kind: 'failed'; error: string }
+/** paid: the draft was completed; `settled` when its order is paid and the quote is ordered by it now. */
+export type RetireResult = { kind: 'closed' } | { kind: 'paid'; orderName: string; settled: boolean } | { kind: 'failed'; error: string }
 
 /**
  * Closes the quote's Shopify draft: paid already, the quote is marked ordered
@@ -184,8 +217,8 @@ export async function retireDraft(quote: QuoteRow, opts: { actor: string; reason
   try {
     draft = await draftStatus(draftId)
     if (draft && isPaid(draft)) {
-      await recordPaidDraft(quote, draft, opts)
-      return { kind: 'paid', orderName: draft.order?.name ?? draft.name }
+      const settled = await recordPaidDraft(quote, draft, opts)
+      return { kind: 'paid', orderName: draft.order?.name ?? draft.name, settled }
     }
     if (draft) await deleteDraftInShopify(draftId)
   } catch (err) {
@@ -193,8 +226,8 @@ export async function retireDraft(quote: QuoteRow, opts: { actor: string; reason
     // Another request may have closed it, or the buyer paid it, while this one asked.
     const again = await draftStatus(draftId).catch(() => undefined)
     if (again && isPaid(again)) {
-      await recordPaidDraft(quote, again, opts)
-      return { kind: 'paid', orderName: again.order?.name ?? again.name }
+      const settled = await recordPaidDraft(quote, again, opts)
+      return { kind: 'paid', orderName: again.order?.name ?? again.name, settled }
     }
     if (again !== null) {
       console.error(`[quotes] closing draft ${draftId} for ${quote.number} failed`, message)
@@ -251,7 +284,14 @@ export type CloseFirst = { ok: true; quote: QuoteRow } | { ok: false; error: str
 export async function closeCheckoutFirst(quote: QuoteRow, opts: { actor: string; reason: string }): Promise<CloseFirst> {
   if (!quote.shopify_draft_order_id) return { ok: true, quote }
   const result = await retireDraft(quote, opts)
-  if (result.kind === 'paid') return { ok: false, paid: true, error: `This quote was just paid in Shopify (${result.orderName}), so it’s ordered now.` }
+  if (result.kind === 'paid')
+    return {
+      ok: false,
+      paid: true,
+      error: result.settled
+        ? `This quote was just paid in Shopify (${result.orderName}), so it’s ordered now.`
+        : `Its invoice was just used in Shopify (${result.orderName}), but the order isn’t paid yet, so nothing was changed. The quote is marked ordered once Shopify shows it paid.`,
+    }
   if (result.kind === 'failed') return { ok: false, failed: true, error: 'Its Shopify invoice couldn’t be closed, so nothing was changed. Try again in a minute.' }
   const fresh = await getQuote(quote.id)
   if (!fresh || fresh.shopify_draft_order_id) return { ok: false, error: 'This quote changed while you were working. Reload and try again.' }
@@ -266,11 +306,14 @@ export async function closeCheckoutFirst(quote: QuoteRow, opts: { actor: string;
  * Shopify has no expiry on a draft's invoice, so this runs whenever the site
  * is busy with quotes (sweepEndedCheckoutsSoon, at most once a minute per
  * server) and from the daily follow-up job. A draft Shopify couldn't delete
- * is tried again on the next run. Returns how many it closed. Callers check
- * the setting.
+ * is tried again on the next run; with `skipRecentFailures` (the page-load
+ * sweep, which can run every minute) not until half an hour after it failed,
+ * so it neither fills the quote's history nor holds up newer ones. Returns how
+ * many it closed. Callers check the setting.
  */
-export async function closeEndedCheckouts(now = Date.now(), limit = 25): Promise<number> {
-  const { data, error } = await createAdminClient()
+export async function closeEndedCheckouts(now = Date.now(), limit = 25, opts: { skipRecentFailures?: boolean } = {}): Promise<number> {
+  const db = createAdminClient()
+  const { data, error } = await db
     .from('quotes')
     .select('*')
     .in('status', ['open', 'checkout'])
@@ -278,11 +321,18 @@ export async function closeEndedCheckouts(now = Date.now(), limit = 25): Promise
     .lte('expires_at', new Date(now).toISOString())
     .not('shopify_draft_order_id', 'is', null)
     .order('expires_at')
-    .limit(limit)
+    .limit(opts.skipRecentFailures ? limit * 4 : limit)
   if (error) throw new Error(`quotes: ${error.message}`)
+  let rows = (data ?? []) as Record<string, unknown>[]
+  if (opts.skipRecentFailures && rows.length) {
+    const since = new Date(now - 30 * 60_000).toISOString()
+    const { data: failed } = await db.from('quote_events').select('quote_id, data').in('quote_id', rows.map((r) => String(r.id))).eq('kind', 'checkout').gte('at', since)
+    const recent = new Set(((failed ?? []) as { quote_id: string; data: { retire_failed?: boolean } | null }[]).filter((e) => e.data?.retire_failed).map((e) => e.quote_id))
+    rows = rows.filter((r) => !recent.has(String(r.id)))
+  }
   let closed = 0
-  for (const row of data ?? []) {
-    const quote = toQuote(row as Record<string, unknown>)
+  for (const row of rows.slice(0, limit)) {
+    const quote = toQuote(row)
     if (!isExpired(quote, now)) continue
     const result = await closeCheckoutFirst(quote, { actor: 'Offer ended', reason: 'the offer ended before the invoice was paid' })
     if (result.ok) closed++
@@ -300,7 +350,7 @@ export function sweepEndedCheckoutsSoon(): void {
     after(async () => {
       try {
         const on = await getPricingSettings().then((st) => st.close_expired_checkouts, () => false)
-        if (on) await closeEndedCheckouts()
+        if (on) await closeEndedCheckouts(Date.now(), 25, { skipRecentFailures: true })
       } catch (err) {
         console.error('[quotes] closing ended checkouts failed', err)
       }

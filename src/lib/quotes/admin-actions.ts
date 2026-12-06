@@ -285,5 +285,6 @@ export async function closeOldCheckout(id: string): Promise<ActionResult> {
   if (f.quote.invoice_url && f.quote.draft_revision === f.quote.revision && isActive(f.quote)) return { ok: false, error: 'This checkout is the current one. Reprice, mark lost or cancel the quote to close it.' }
   const result = await retireDraft(f.quote, { actor: actorOf(f.admin), reason: 'closed by staff' })
   if (result.kind === 'failed') return { ok: false, error: `Shopify still couldn’t delete it: ${result.error}` }
+  if (result.kind === 'paid' && !result.settled) return { ok: false, error: `It was used as ${result.orderName}, which isn’t paid yet. The quote is marked ordered once Shopify shows it paid.` }
   return done(id, result.kind === 'paid' ? `It was paid: ordered as ${result.orderName}` : 'Old checkout closed')
 }

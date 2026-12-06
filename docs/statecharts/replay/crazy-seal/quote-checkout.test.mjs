@@ -657,6 +657,65 @@ test('OldInvoicesCantBePaid and OneInvoiceAtATime hold when Shopify’s delete f
   assert.equal(after.revision, 1)
 })
 
+test('a completed invoice whose payment is still pending doesn’t mark the quote ordered: the change waits, and the order closes it once paid (merge review)', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  const order = pay(draftOf(opened.body.url).id, { financialStatus: 'PENDING' })
+  setOffer(5)
+  const res = await admin.repriceQuoteAsStaff(q.id)
+  assert.equal(res.ok, false)
+  assert.match(res.error, /isn’t paid yet, so nothing was changed/)
+  let now = await getQuote(q.id)
+  assert.notEqual(now.status, 'ordered', 'not ordered while the payment is pending')
+  assert.equal(now.shopify_draft_order_id, draftOf(opened.body.url).id, 'still pointing at the draft, so no second invoice opens')
+  // The order reaches the store copy unpaid: noted, not linked. Then Shopify shows it paid.
+  orderArrives(order)
+  assert.notEqual((await getQuote(q.id)).status, 'ordered')
+  assert.equal(events('order_unmatched').length, 1)
+  order.financialStatus = 'PAID'
+  orderArrives(order)
+  now = await getQuote(q.id)
+  assert.equal(now.status, 'ordered')
+  assert.equal(now.shopify_order_id, order.id)
+})
+
+test('a test order never marks a quote ordered, whichever way it is found (merge review)', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  const order = pay(draftOf(opened.body.url).id, { test: true })
+  globalThis.__cs.admin = STAFF_A
+  assert.equal((await admin.cancelQuote(q.id, 'Testing the store')).ok, false)
+  orderArrives(order)
+  assert.notEqual((await getQuote(q.id)).status, 'ordered')
+})
+
+test('with closing on, the page-load sweep leaves a draft Shopify refused alone for half an hour; the daily job still retries it (merge review)', async () => {
+  setup()
+  closeEndedOffers()
+  const q = await publicQuote()
+  await onLink('checkout', q.token)
+  await runAfter()
+  globalThis.__cs.shop.deleteFails = true
+  advance(73 * HOUR)
+  const failures = () => events('checkout').filter((e) => e.data?.retire_failed).length
+  await onLink('checkout', q.token)
+  await runAfter()
+  assert.equal(failures(), 1, 'the sweep tried once')
+  advance(2 * 60_000)
+  await onLink('checkout', q.token)
+  await runAfter()
+  assert.equal(failures(), 1, 'a couple of minutes later the sweep skips it')
+  assert.equal((await runQuoteFollowups()).closed, 0)
+  assert.equal(failures(), 2, 'the daily job still tries it')
+  globalThis.__cs.shop.deleteFails = false
+  advance(31 * 60_000)
+  await onLink('checkout', q.token)
+  await runAfter()
+  assert.equal(liveDrafts().length, 0, 'half an hour on, the sweep closes it')
+})
+
 // ---------------------------------------------------------------- questions (questions.cfg)
 
 test('OrderedMeansAnOrderStands holds: a cancelled or deleted order cancels its quote, which can be reopened', async () => {
