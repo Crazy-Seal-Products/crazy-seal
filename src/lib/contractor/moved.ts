@@ -1,7 +1,7 @@
 /**
  * The message for a save the database refused because the company it was going into has moved:
  * an automatic company whose owner joined a real contractor (contractor_record_guard,
- * 039_contractor_team_guards.sql), or one already deleted (its foreign key). Null for any other error.
+ * 050_contractor_team_guards.sql), or one already deleted (its foreign key). Null for any other error.
  */
 export const COMPANY_MOVED = 'Your account has moved to your contractor’s company. Reload the page and save it there.'
 

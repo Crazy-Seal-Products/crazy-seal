@@ -16,7 +16,7 @@
 \* used to have (contractor_redirects), and a request nobody was told about (no
 \* contractor_notified_at and no quote_team_notified_at) is sent again by resendUnsentQuotes, from
 \* the daily cron /api/cron/contractor-quotes or Send again in the admin, instead of being dropped.
-\* (The cron route needs no CRON_SECRET; resendUnsentQuotes tries each request at most once an hour
+\* (The cron route runs for Vercel Cron, which sends CRON_SECRET, or with the secret unset at most once in 20 hours; resendUnsentQuotes tries each request at most once an hour
 \* and claims each try first. Neither is modeled: here a queued request is retried without limit.)
 \*
 \* Abstractions: one contractor with an email on file, one visitor, one request. "Mail" is Gmail:

@@ -1,4 +1,5 @@
-import { sendEmail } from './gmail'
+import { sendEmail, type EmailMessage } from './gmail'
+import { escapeHtml, isSingleEmailAddress, ownUrl } from './html'
 
 const LOGO_URL = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 const TRANSFER_URL = 'https://crazyseal.com/warranty-transfer'
@@ -23,15 +24,6 @@ export interface WarrantyRegistrationMailInput {
   contractor_notes?: string | null
   photo_urls?: string[] | null
   certificate_url: string
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 function firstName(name: string): string {
@@ -76,7 +68,8 @@ function photoGalleryHtml(urls?: string[] | null): string {
   if (!urls?.length) return ''
   const cells = urls
     .map((url, i) => {
-      const safe = safeUrl(url)
+      // Only photos on Crazy Seal's own hosts are shown: the list comes from a form.
+      const safe = ownUrl(url)
       if (!safe) return ''
       const href = escapeHtml(safe)
       return `<td style="padding:4px;width:25%;vertical-align:top;">
@@ -178,7 +171,7 @@ export function hasInstallerRecipient(
   customerEmail?: string | null,
 ): boolean {
   const installer = installerEmail?.trim().toLowerCase()
-  if (!installer || !installer.includes('@')) return false
+  if (!installer || !isSingleEmailAddress(installer)) return false
   const customer = customerEmail?.trim().toLowerCase()
   return installer !== customer
 }
@@ -228,23 +221,32 @@ export function installerConfirmationHtml(data: WarrantyRegistrationMailInput): 
   })
 }
 
-export async function sendWarrantyCustomerConfirmation(data: WarrantyRegistrationMailInput) {
-  await sendEmail({
+export function customerConfirmationEmail(data: WarrantyRegistrationMailInput): EmailMessage {
+  return {
     to: data.email,
     subject: 'Your Crazy Seal 50-Year Warranty Is Registered',
     html: customerConfirmationHtml(data),
-  })
+  }
 }
 
-export async function sendWarrantyInstallerConfirmation(data: WarrantyRegistrationMailInput) {
-  if (!hasInstallerRecipient(data.installer_email, data.email) || !data.installer_email) return
-
-  await sendEmail({
-    to: data.installer_email,
+/** The installer's copy, or null when there's no separate installer address to send it to. */
+export function installerConfirmationEmail(data: WarrantyRegistrationMailInput): EmailMessage | null {
+  if (!hasInstallerRecipient(data.installer_email, data.email) || !data.installer_email) return null
+  return {
+    to: data.installer_email.trim(),
     subject: `Warranty registered for your Crazy Seal installation — ${data.name}`,
     html: installerConfirmationHtml(data),
     replyTo: data.email,
-  })
+  }
+}
+
+export async function sendWarrantyCustomerConfirmation(data: WarrantyRegistrationMailInput) {
+  await sendEmail(customerConfirmationEmail(data))
+}
+
+export async function sendWarrantyInstallerConfirmation(data: WarrantyRegistrationMailInput) {
+  const message = installerConfirmationEmail(data)
+  if (message) await sendEmail(message)
 }
 
 export async function sendWarrantyRegistrationConfirmations(data: WarrantyRegistrationMailInput) {

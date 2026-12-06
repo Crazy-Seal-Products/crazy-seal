@@ -48,3 +48,6 @@ supabase/.temp/
 
 # Legacy Gravity Forms dumps (PII - never commit)
 /scripts/gf-dump/
+
+# local email capture (EMAIL_CAPTURE_DIR)
+/.emails/

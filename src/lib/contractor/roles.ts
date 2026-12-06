@@ -137,7 +137,8 @@ export function isContractorRole(value: unknown): value is ContractorRole {
 
 export function can(role: ContractorRole | null | undefined, capability: Capability): boolean {
   if (!role) return false
-  return CAPABILITIES[role].includes(capability)
+  // A role this code doesn't know (a row written by a newer or older version) can do nothing.
+  return CAPABILITIES[role]?.includes(capability) ?? false
 }
 
 /** Roles this role may give someone on its team (invite, or change to). */

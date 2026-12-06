@@ -9,7 +9,7 @@ import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { parseRoofInputs, roofSummary, round2 } from '@/lib/pricing/engine'
 import { stripCosts, usd, type Handoff, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { CLAIM_MS, closeCheckoutFirst, createCheckout } from './checkout'
-import { createQuote, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
+import { CheckoutNotClosed, createQuote, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
 import { getQuote } from './data'
 import { emailStaff } from './emails'
 import { requestHandoff } from './handoff'
@@ -232,7 +232,7 @@ export async function updatePortalQuote(id: string, input: PortalQuoteInput & { 
   } catch (err) {
     if (!(err instanceof QuoteError)) console.error('[portal quotes] update failed', err)
     revalidateQuote(id)
-    return { ok: false, error: err instanceof QuoteError ? err.message : 'The changes couldn’t be saved. Try again.' }
+    return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'The changes couldn’t be saved. Try again.' }
   }
   const total = next.total === quote.total ? usd(next.total) : `${usd(quote.total)} → ${usd(next.total)}`
   await logActivity(viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${viewer.name} changed ${quote.number} to ${roofSummary(next.inputs)}: ${total}` })
@@ -308,7 +308,7 @@ export async function savePortalQuoteInfo(id: string, input: { phone?: string; s
   try {
     await updateBuyerInfo(quote, { phone, shipTo }, actorOf(g.viewer))
   } catch (err) {
-    return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t save that. Try again.' }
+    return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'Couldn’t save that. Try again.' }
   }
   await logActivity(g.viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${g.viewer.name} added shipping details to ${quote.number}` })
   revalidatePath(`/portal/quotes/${id}`)
@@ -326,7 +326,7 @@ export async function refreshPortalQuote(id: string): Promise<QuoteActionResult>
     const next = await repriceQuote(quote, { actor: actorOf(g.viewer), reason: 'Refreshed from the contractor portal after the offer ended.' })
     await logActivity(g.viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${g.viewer.name} refreshed prices on ${quote.number}: ${usd(next.total)}` })
   } catch (err) {
-    return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t refresh prices. Try again.' }
+    return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'Couldn’t refresh prices. Try again.' }
   }
   revalidatePath(`/portal/quotes/${id}`)
   return { ok: true, message: 'Price refreshed: a new live offer' }
@@ -347,13 +347,20 @@ export async function placePortalOrder(id: string): Promise<QuoteActionResult> {
   if (!quote || quote.contractor_id !== viewer.contractor.id) return { ok: false, error: 'Quote not found.' }
 
   if (viewer.contractor.payment_terms === 'terms') {
+    // An order on terms skips Shopify's checkout, so it gets the checks that checkout makes:
+    // the quote is still open, its offer hasn't ended, and nothing it needs is missing.
+    if (!isActive(quote)) return { ok: false, error: `This quote is ${quote.status}.` }
+    if (!quote.lines.length) return { ok: false, error: 'This quote has no materials.' }
+    if (isExpired(quote)) return { ok: false, error: 'These prices have expired. Refresh them first.' }
+    if (quote.missing.length) return { ok: false, error: 'Add the shipping details this order needs first.' }
     // An invoice from when they paid by card closes first, so they can't pay it as well.
     const ready = await closeCheckoutFirst(quote, { actor: actorOf(viewer), reason: 'ordering on terms' })
     if (!ready.ok) {
       revalidatePath(`/portal/quotes/${id}`)
       return { ok: false, error: ready.error }
     }
-    await requestHandoff(ready.quote, 'terms_order', { actor: actorOf(viewer) })
+    const asked = await requestHandoff(ready.quote, 'terms_order', { actor: actorOf(viewer) })
+    if (!asked.queued) return { ok: false, error: 'This quote changed while you were working. Reload and try again.' }
     await logActivity(viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${viewer.name} ordered ${quote.number} on terms (${usd(quote.total)})` })
     revalidatePath(`/portal/quotes/${id}`)
     return { ok: true, message: 'Sent to Crazy Seal. They’ll confirm the order and invoice you.' }
@@ -368,7 +375,7 @@ export async function placePortalOrder(id: string): Promise<QuoteActionResult> {
       const next = await repriceQuote(quote, { actor: actorOf(viewer), reason: 'The contractor now pays by card.' })
       await logActivity(viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${viewer.name} refreshed ${quote.number} for card payment: ${usd(next.total)}` })
     } catch (err) {
-      return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t place the order. Try again.' }
+      return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'Couldn’t place the order. Try again.' }
     }
     revalidatePath(`/portal/quotes/${id}`)
     return { ok: true, message: 'Your account now pays by card, so this quote was refreshed at today’s prices. Check it, then press Place order.' }

@@ -89,19 +89,17 @@ function onceBefore(match, fn) {
     await fn(q)
   })
 }
-function onceAfter(match, fn) {
-  let done = false
-  db().hooks.after.push(async (q) => {
-    if (done || !match(q)) return
-    done = true
-    await fn(q)
-  })
-}
 
 // ---------------------------------------------------------------- paying
 
+/** Admin → Pricing → Rules → Close invoices when the offer ends (close_expired_checkouts, 043; off by default). */
+const closeEndedOffers = () => {
+  globalThis.__cs.db.tables.pricing_settings[0].close_expired_checkouts = true
+}
+
 test('EndedOffersCantBePaid holds once a sweep runs: the follow-up cron closes an ended offer’s invoice', async () => {
   setup()
+  closeEndedOffers()
   const q = await publicQuote()
   // 1-3. The buyer checks out: claim, Shopify's draft, the save.
   const opened = await onLink('checkout', q.token)
@@ -115,11 +113,12 @@ test('EndedOffersCantBePaid holds once a sweep runs: the follow-up cron closes a
   const after = await getQuote(q.id)
   assert.equal(after.status, 'open')
   assert.equal(after.shopify_draft_order_id, null)
-  assert.match(events('checkout').at(-1).summary, /Checkout closed \(the offer ended\)/)
+  assert.match(events('checkout').at(-1).summary, /Checkout closed \(the offer ended before the invoice was paid\)/)
 })
 
 test('EndedOffersCantBePaid holds once a sweep runs: any quote page or link closes ended offers after its response', async () => {
   setup()
+  closeEndedOffers()
   const q = await publicQuote()
   const opened = await onLink('checkout', q.token)
   await runAfter()
@@ -130,6 +129,19 @@ test('EndedOffersCantBePaid holds once a sweep runs: any quote page or link clos
   await runAfter()
   assert.equal(liveDrafts().length, 0)
   assert.throws(() => pay(draftOf(opened.body.url).id), /no longer exists/)
+})
+
+test('by default (the setting off, as main has always worked), an ended offer’s invoice stays payable: neither the sweep nor the cron closes it', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  await runAfter()
+  advance(73 * HOUR)
+  assert.equal((await onLink('checkout', q.token)).status, 409)
+  await runAfter()
+  assert.equal((await runQuoteFollowups()).closed, 0)
+  assert.equal(liveDrafts().length, 1)
+  assert.equal((await getQuote(q.id)).shopify_draft_order_id, draftOf(opened.body.url).id)
 })
 
 test('still: until a sweep runs, an ended offer’s invoice can be paid, and staff are told it was paid late', async () => {
@@ -201,7 +213,7 @@ test('PaidOnce holds: a reprice before the paid order arrives finds the draft pa
 test('PaidOnce holds: the buyer paying while a reprice closes the draft stops the reprice', async () => {
   setup()
   const q = await publicQuote()
-  const first = await onLink('checkout', q.token)
+  await onLink('checkout', q.token)
   let order1
   // Between the status check (open) and the delete, the buyer pays. Shopify won't delete a paid
   // draft, so the delete fails, and the second look finds it paid.
@@ -533,7 +545,7 @@ test('still: while Shopify can’t close the checkout, Delete quote deletes noth
   globalThis.__cs.shop.deleteFails = true
   const res = await portal.deletePortalQuote(q.id)
   assert.equal(res.ok, false)
-  assert.match(res.error, /couldn’t be closed in Shopify/)
+  assert.match(res.error, /couldn’t be closed, so nothing was changed/)
   const after = await getQuote(q.id)
   assert.ok(after, 'not deleted')
   assert.equal(after.shopify_draft_order_id, draftOf(placed.url).id, 'still pointing at its draft')
@@ -589,24 +601,36 @@ test('HandedOffQuotesAreListed holds when the claim’s release fails: a quote l
   assert.deepEqual(await admin.createQuoteCheckout(q.id), { ok: true, message: 'Checkout created. Send the buyer the invoice link.' })
 })
 
-test('still, under a failed delete: a cancelled quote keeps pointing at its draft, staff are told, Needs staff lists it, and Close old checkout closes it', async () => {
+test('ClosedQuotesCantBePaid holds under a failed delete: cancelling waits until Shopify deletes the invoice, and staff are told', async () => {
   setup()
   const q = await publicQuote()
   const opened = await onLink('checkout', q.token)
   globalThis.__cs.shop.deleteFails = true
   const res = await admin.cancelQuote(q.id, 'Buyer went elsewhere')
-  assert.equal(res.ok, true)
-  assert.match(res.message, /^Cancelled, but its Shopify checkout couldn’t be closed/)
+  assert.equal(res.ok, false)
+  assert.match(res.error, /couldn’t be closed, so nothing was changed/)
   const after = await getQuote(q.id)
-  assert.equal(after.status, 'cancelled')
+  assert.equal(after.status, 'checkout', 'not cancelled while its invoice can still be paid')
   assert.equal(after.shopify_draft_order_id, draftOf(opened.body.url).id, 'still pointing at the draft')
-  assert.equal(after.invoice_url, null, 'its link is no longer handed out')
-  assert.deepEqual(await needsStaff(), [q.number])
-  assert.match(globalThis.__cs.mail.at(-1).subject, /old checkout couldn’t be closed/)
-  // Shopify answers again: staff close it.
+  assert.equal(after.invoice_url, opened.body.url, 'nothing changed')
+  assert.match(globalThis.__cs.mail.at(-1).subject, /Shopify invoice couldn’t be deleted/)
+  assert.match(events('checkout').at(-1).summary, /couldn’t be deleted .*so nothing was changed \(cancelled\) and the quote keeps its invoice/)
+  // Shopify answers again: the cancel goes through, the invoice deleted first.
   globalThis.__cs.shop.deleteFails = false
+  assert.equal((await admin.cancelQuote(q.id, 'Buyer went elsewhere')).ok, true)
+  assert.equal(liveDrafts().length, 0)
+  assert.deepEqual([(await getQuote(q.id)).status, (await getQuote(q.id)).shopify_draft_order_id], ['cancelled', null])
+})
+
+test('a closed quote still pointing at a draft (from before the merge) is listed in Needs staff, and Close old checkout closes it', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  Object.assign(globalThis.__cs.db.tables.quotes.find((r) => r.id === q.id), { status: 'cancelled', invoice_url: null })
+  assert.deepEqual(await needsStaff(), [q.number])
   assert.deepEqual(await admin.closeOldCheckout(q.id), { ok: true, message: 'Old checkout closed' })
   assert.equal(liveDrafts().length, 0)
+  assert.throws(() => pay(draftOf(opened.body.url).id), /no longer exists/)
   assert.deepEqual(await needsStaff(), [])
 })
 
@@ -618,11 +642,13 @@ test('OldInvoicesCantBePaid and OneInvoiceAtATime hold when Shopify’s delete f
   setOffer(5)
   const res = await admin.repriceQuoteAsStaff(q.id)
   assert.equal(res.ok, false)
-  assert.match(res.error, /couldn’t be closed in Shopify just now/)
+  assert.match(res.error, /couldn’t be closed, so nothing was changed/)
   const now = await getQuote(q.id)
   assert.equal(now.revision, 1, 'not repriced')
   assert.equal(now.shopify_draft_order_id, draftOf(first.body.url).id)
-  assert.equal((await onLink('checkout', q.token)).status, 409, 'no new checkout beside a draft that might still be paid')
+  const again = await onLink('checkout', q.token)
+  assert.equal(again.status, 200)
+  assert.equal(again.body.url, first.body.url, 'the same invoice, never a second one beside it')
   assert.equal(liveDrafts().length, 1)
   // Paying the one invoice pays the current revision.
   orderArrives(pay(draftOf(first.body.url).id))
@@ -644,7 +670,7 @@ test('OrderedMeansAnOrderStands holds: a cancelled or deleted order cancels its 
   const after = await getQuote(q.id)
   assert.equal(after.status, 'cancelled')
   assert.equal(after.shopify_order_id, null)
-  assert.match(events('cancelled').at(-1).summary, /was cancelled in Shopify/)
+  assert.match(events('order_cancelled').at(-1).summary, /was cancelled in Shopify, so the quote is cancelled/)
   assert.deepEqual(await admin.reopenQuote(q.id), { ok: true, message: 'Reopened' })
   // Deleted, the same way.
   const q2 = await publicQuote()

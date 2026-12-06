@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto'
-import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { HeadObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { presignExactPut } from '@/lib/storage/uploads'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { MEDIA_STAGE_LABEL, type MediaItem, type MediaKind, type MediaPick, type MediaStage, type MediaStatus, type ProjectPhotos } from './media-shared'
 
@@ -78,26 +78,56 @@ export function toMediaItem(row: MediaRow): MediaItem {
 
 /* ---------------------------------------------------------------- S3 side */
 
-/** "IMG_0042.HEIC" -> "IMG_0042.HEIC"; anything else unsafe in a key becomes "_". Keeps the extension. */
-function safeName(fileName: string): string {
-  const clean = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/_+/g, '_') || 'file'
-  if (clean.length <= 80) return clean
-  const dot = clean.lastIndexOf('.')
-  const ext = dot > 0 && clean.length - dot <= 6 ? clean.slice(dot) : ''
-  return clean.slice(0, 80 - ext.length) + ext
+/** The extension an object is stored with, by the Content-Type it was accepted as. */
+const EXT_BY_TYPE: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'image/heif': 'heif',
+  'image/bmp': 'bmp',
+  'image/tiff': 'tiff',
+  'video/mp4': 'mp4',
+  'video/x-m4v': 'm4v',
+  'video/quicktime': 'mov',
+  'video/webm': 'webm',
 }
 
-export function mediaKey(contractorId: string, projectId: string, fileName: string): string {
-  return `user-uploads/projects/${contractorId}/${projectId}/${Date.now()}-${randomUUID().slice(0, 8)}-${safeName(fileName)}`
+/**
+ * "IMG 0042.HEIC" -> "IMG_0042": the file's name without its extension, with
+ * anything unsafe in a key as "_", at most 60 characters. Only there so staff
+ * can recognise a file in the bucket; the extension is never taken from it.
+ */
+function safeStem(fileName: string): string {
+  const dot = fileName.lastIndexOf('.')
+  const stem = (dot > 0 ? fileName.slice(0, dot) : fileName).replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 60)
+  return stem || 'file'
+}
+
+/**
+ * The key for a new upload. Its extension comes from the Content-Type the
+ * server accepted the file as (resolveMedia), not from the name the browser
+ * sent, so "photo.html" declared as a JPEG is stored as .jpg.
+ */
+export function mediaKey(contractorId: string, projectId: string, fileName: string, contentType: string): string {
+  const ext = EXT_BY_TYPE[contentType] ?? 'bin'
+  return `user-uploads/projects/${contractorId}/${projectId}/${Date.now()}-${randomUUID().slice(0, 8)}-${safeStem(fileName)}.${ext}`
 }
 
 export function mediaUrl(key: string): string {
   return `${CDN_URL}/${key}`
 }
 
-/** A presigned PUT for one object, good for an hour (the upload has to start by then). */
-export async function presignMediaPut(key: string, contentType: string): Promise<string> {
-  return getSignedUrl(s3, new PutObjectCommand({ Bucket: BUCKET, Key: key, ContentType: contentType }), { expiresIn: 3600 })
+/**
+ * A presigned PUT for one object of exactly this type and size, good for an
+ * hour (a large video has to start uploading by then). S3 refuses the upload
+ * if the browser sends a different Content-Type or a different number of
+ * bytes (src/lib/storage/uploads.ts), so the size limit checked before this
+ * is the size limit S3 enforces.
+ */
+export async function presignMediaPut(key: string, contentType: string, bytes: number): Promise<string> {
+  return presignExactPut({ key, contentType, bytes, expiresIn: 3600 })
 }
 
 /**

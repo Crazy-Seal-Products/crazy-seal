@@ -8,7 +8,9 @@ import {
   Archive,
   ArrowRight,
   Bot,
+  CalendarClock,
   LifeBuoy,
+  MailWarning,
   Sparkles,
   BadgePercent,
   Calculator,
@@ -144,6 +146,7 @@ const GROUPS: Group[] = [
       { href: '/portal/admin/redirects/', label: 'Redirects', icon: Shuffle, section: 'redirects' },
       { href: '/portal/admin/sitemap/', label: 'Sitemap', icon: MapIcon, section: 'sitemap' },
       { href: '/portal/admin/archive/', label: 'Form archive', icon: Archive, section: 'archive' },
+      { href: '/portal/admin/deliveries/', label: 'Deliveries', icon: MailWarning, section: 'deliveries' },
     ],
   },
   {
@@ -153,6 +156,7 @@ const GROUPS: Group[] = [
       { href: '/portal/admin/support/', label: 'Support inbox', icon: LifeBuoy, section: 'support', badge: 'newTickets' },
       { href: '/portal/admin/ai/', label: 'AI review', icon: Sparkles, section: 'ai_review' },
       { href: '/portal/admin/assistant/', label: 'Assistant', icon: Bot, section: 'assistant' },
+      { href: '/portal/admin/jobs/', label: 'Scheduled jobs', icon: CalendarClock, section: 'jobs' },
     ],
   },
   {

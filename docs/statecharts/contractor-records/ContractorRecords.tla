@@ -42,7 +42,7 @@
 \* second field (the city, which only admins edit) and a third row; and it splits an admin save into
 \* its read and its write, which only matters now that a second writer (the brand studio) exists.
 \* Portal = FALSE (before.cfg) is the model as it was.
-\* Guarded = TRUE (today.cfg) is the fixes of 2026-12-05 (040_contractor_records_guards.sql and the
+\* Guarded = TRUE (today.cfg) is the fixes of 2026-12-05 (051_contractor_records_guards.sql and the
 \* import): edited_fields only grows (a trigger joins each save's list with the row's list as it is
 \* then), the import never links a sheet row to an automatic company or holds one for review because
 \* of it, and moving to a real contractor deletes the empty automatic company (release_auto_company).

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { rateLimited } from '@/lib/ai/guard'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { QuoteError, repriceQuote } from '@/lib/quotes/create'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { getQuoteByToken } from '@/lib/quotes/data'
@@ -11,12 +11,12 @@ import { isExpired } from '@/lib/quotes/types'
  * pricing_settings.offer_hours window). While the offer is live it does nothing.
  */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
-  if (rateLimited(request, 'quote-refresh', 5, 10 * 60_000)) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
+  if (await ipOverLimit(request, 'quote-refresh', { max: 5, windowSeconds: 10 * 60 })) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
   const quote = await getQuoteByToken((await params).token)
   if (!quote) return NextResponse.json({ error: 'Quote not found.' }, { status: 404 })
-  // A contractor's quote is changed from their portal, which checks the team's permissions;
-  // its link (resent or forwarded) must not be a way around that.
-  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Contractor quotes are changed from the contractor portal.' }, { status: 403 })
+  // A contractor's quote is changed from their portal, which checks the team member's role and
+  // that the quote is theirs. Its link (resent or forwarded) must not be a way around that.
+  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Quote not found.' }, { status: 403 })
   sweepEndedCheckoutsSoon()
   if (!isExpired(quote)) return NextResponse.json({ ok: true })
   try {

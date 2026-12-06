@@ -4,7 +4,7 @@ import { NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
-import { rateLimited } from '@/lib/ai/guard'
+import { overLimit } from '@/lib/security/rate-limit'
 import { createConversation, getConversation, pruneDealerChats } from '@/lib/ai/store'
 import { dealerTools } from '@/lib/ai/tools'
 
@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   if (!assistantOpen('dealer')) {
     return NextResponse.json({ error: `The support agent isn’t switched on. Use “Ask the team”, or call ${SUPPORT_PHONE}.` }, { status: 403 })
   }
-  if (rateLimited(request, `pro-chat:${user.id}`, 30, 5 * 60_000)) {
+  if (await overLimit('pro-chat', `user:${user.id}`, { max: 30, windowSeconds: 5 * 60 })) {
     return NextResponse.json({ error: 'You’re sending messages too quickly. Please wait a minute.' }, { status: 429 })
   }
 

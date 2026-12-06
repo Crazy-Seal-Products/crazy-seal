@@ -60,7 +60,7 @@ The model leaves out: more people, contractors or automatic companies; promoting
    Run each config once with no `INVARIANT` lines and `-workers auto` to see the whole state space. Then compare with the expected results. The pstack `/statechart` skill can draw charts too, but this model has no `view.mts` yet, and its state spaces are far over the chart budget.
 4. Replay against the real code: from `docs/statecharts/replay/crazy-seal/`, run `node --import ./contractor-team.register.mjs --test contractor-team.test.mjs`. It runs the real `getViewerState`, the Team page and staff actions, `inviteMember`, accept, `createProject`, the sync action, `activateContractorOwner` and View as against a fake database (with row counts), fake browsers that each keep their own cookies (`asBrowser`), a fake staff sign-in and a fake Gmail. A race is played by holding one request's query (`pauseAt`, `meetAt`) until another request has run, in the order of the model's trace. Each test named "breaks" asserts what the code does today, so it fails once that bug is fixed: turn it round to assert the rule. The tests named "holds" assert a rule. All 17 pass on 2026-12-05.
 
-Expected results after the fixes of 2026-12-05 (`Fixed = TRUE`: 039_contractor_team_guards.sql and 040's release, with the code that calls them; the header of `ContractorTeam.tla` lists what changed):
+Expected results after the fixes of 2026-12-05 (`Fixed = TRUE`: 050_contractor_team_guards.sql and 040's release, with the code that calls them; the header of `ContractorTeam.tla` lists what changed):
 
 | Config | Distinct states | Rules that break |
 |---|---|---|

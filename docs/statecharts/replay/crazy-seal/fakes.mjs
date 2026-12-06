@@ -26,13 +26,21 @@ const record = (kind) => async (to, url) => {
 export const sendProSignupLink = record('signup')
 export const sendProMagicLink = record('sign-in')
 export const sendProPasswordReset = record('reset')
-// sendEmail, for mail the code writes itself (contractor invites, src/lib/contractor/invite.ts): kind
-// 'email', and as url the first link in it that carries a token.
+// sendEmail, for mail the code writes itself (contractor invites and activation,
+// src/lib/contractor/invite.ts, and the rest): kind 'email', its html, and as url the first link in
+// it that carries a token.
 export async function sendEmail({ to, subject, html }) {
   const url = /href="([^"]*[?&]token=[^"]*)"/.exec(html ?? '')?.[1]?.replaceAll('&amp;', '&') ?? null
-  ;(globalThis.__cs.mail ??= []).push({ kind: 'email', to, subject, url })
+  ;(globalThis.__cs.mail ??= []).push({ kind: 'email', to, subject, html, url })
+  return { messageId: `fake-${globalThis.__cs.mail.length}` }
 }
 // The warranty emails (src/app/api/portal/warranty/register/route.ts and the others).
+// The email builders the routes queue in the outbox (main's gmail.ts): a message for each, recorded when sent.
+const message = (kind) => (data) => ({ to: kind === 'warranty-reply' ? data?.email : 'crazy seal', subject: kind, html: '', kind, data })
+export const warrantyNotificationEmail = message('warranty')
+export const warrantyAutoReplyEmail = message('warranty-reply')
+export const leadNotificationEmail = message('lead')
+export const leadAutoReplyEmail = message('lead-reply')
 export async function sendWarrantyNotification(data) {
   ;(globalThis.__cs.mail ??= []).push({ kind: 'warranty', to: 'crazy seal', data })
 }
@@ -46,3 +54,6 @@ export const VIEW_AS_READ_ONLY = 'read only'
 export const NO_ACCOUNT_ID = '00000000-0000-0000-0000-000000000000'
 export async function getViewAs() { return null }
 export async function isViewingAs() { return false }
+
+// The outbox (src/lib/outbox) imports this from the real module to tell a bad address from a failed send.
+export class UndeliverableEmailError extends Error {}

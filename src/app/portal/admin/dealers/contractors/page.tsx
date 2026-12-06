@@ -228,12 +228,18 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
       </div>
 
       {pending.ambiguous.length > 0 && (
-        <Panel title="Shopify customers to link by hand" meta="each matches more than one contractor" tone="dealers" className="mb-2">
+        <Panel title="Shopify customers to link by hand" meta="the sync links by itself only on a verified email" tone="dealers" className="mb-2">
+          <p className="border-b border-adm-line-soft px-3 py-2 text-[12px] leading-snug text-adm-muted">
+            A link shows that customer’s orders in the contractor’s portal and counts them toward their discount, so these are yours to check: they match on
+            a phone, a company name or a name (which a buyer or a contractor can set to anything), on an email Shopify hasn’t verified, or they match more
+            than one contractor.
+          </p>
           <ul className="divide-y divide-adm-line-soft text-[12.5px]">
-            {pending.ambiguous.map(({ customer, contractors: matches }) => (
+            {pending.ambiguous.map(({ customer, contractors: matches, how }) => (
               <li key={customer.shopify_id} className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
                 <CellLink href={`/portal/admin/customers/${customer.legacy_resource_id ?? customer.shopify_id.split('/').pop()}/`}>{customerName(customer)}</CellLink>
-                <span className="text-adm-muted">{customer.email ?? 'no email'} · could be</span>
+                <span className="text-adm-muted">
+                  {customer.email ?? 'no email'} · same {how === 'email' ? 'email (not verified by Shopify)' : how === 'company' ? 'company name' : how} as</span>
                 {matches.map((m, i) => (
                   <span key={m.id}>
                     <CellLink href={`/portal/admin/dealers/contractors/${m.id}/`}>{m.name}</CellLink>

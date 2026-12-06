@@ -8,6 +8,7 @@ import { resendWarrantyEmails, saveInstaller, saveRegistrationDetails, updateEdi
 import { EditedPhotos } from '@/components/portal/admin/EditedPhotos'
 import { customerName } from '@/lib/portal/admin/sales'
 import { certificateUrl } from '@/lib/warranty/certificate'
+import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
 import { BackLink, Badge, CellLink, ExternalButton, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { ActionButton } from '@/components/portal/admin/controls'
@@ -49,6 +50,8 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
   const found = await getRegistration((await params).id)
   if (!found) notFound()
   const { reg: r, order, customer } = found
+  // What the form's own order lookup found when the registration came in (null for older ones).
+  const orderCheck = await recordedOrderCheck(r.id)
   const favorites = new Set(r.favorite_photo_urls ?? [])
   const hasPhotos = !!(r.before_photo_urls?.length || r.after_photo_urls?.length || r.photo_urls?.length)
 
@@ -150,6 +153,7 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
                 ['Email', <a key="e" href={`mailto:${r.email}`} className="text-adm-blue-bright hover:underline">{r.email}</a>],
                 ['Phone', r.phone || '—'],
                 ['Order', order ? <CellLink key="o" href={`/portal/admin/orders/${order.legacyId}/`}>{order.name}</CellLink> : r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'],
+                ...(orderCheck ? ([['Order check', ORDER_CHECK_LABEL[orderCheck]]] as [string, ReactNode][]) : []),
                 ...(customer
                   ? ([
                       ['Shopify customer', <CellLink key="c" href={`/portal/admin/customers/${customer.legacy_resource_id}/`}>{customerName(customer)}</CellLink>],

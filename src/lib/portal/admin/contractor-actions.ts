@@ -247,7 +247,11 @@ export async function syncContractorsFromShopify(): Promise<ActionResult> {
   try {
     const report = await syncShopifyContractors(createAdminClient())
     revalidatePath('/portal/admin/dealers/contractors', 'layout')
-    const parts = [report.added.length && `added ${plural(report.added.length, 'contractor')} (hidden)`, report.linked.length && `linked ${plural(report.linked.length, 'customer')}`]
+    const parts = [
+      report.added.length && `added ${plural(report.added.length, 'contractor')} (hidden)`,
+      report.linked.length && `linked ${plural(report.linked.length, 'customer')} by verified email`,
+      report.ambiguous.length && `left ${plural(report.ambiguous.length, 'customer')} for you to link by hand`,
+    ]
     return { ok: true, message: parts.filter(Boolean).join(', ').replace(/^./, (c) => c.toUpperCase()) || 'Nothing new' }
   } catch (e) {
     console.error('[contractors] Shopify sync failed', e)
@@ -287,11 +291,11 @@ export async function linkContractorCustomer(contractorId: string, email: string
     const owner = (other ?? [])[0] as LinkRow | undefined
     return owner ? `That customer is linked to ${contractorName(owner)}. Unlink them there first.` : null
   }
-  // One update in the database (contractor_link_customer, migration 040), so another tab's or the
+  // One update in the database (contractor_link_customer, migration 051), so another tab's or the
   // sync's change made meanwhile isn't written over with the lists read here.
   const { data: outcome, error } = await db.rpc('contractor_link_customer', { p_contractor: contractorId, p_customer: customer.shopify_id })
   if (error && (error.code === 'PGRST202' || error.code === '42883')) {
-    // Migration 040 isn't applied yet: the old read-and-write.
+    // Migration 051 isn't applied yet: the old read-and-write.
     const taken = await takenBy()
     if (taken) return { ok: false, error: taken }
     const { error: oldError } = await db
@@ -319,11 +323,11 @@ export async function linkContractorCustomer(contractorId: string, email: string
 export async function unlinkContractorCustomer(contractorId: string, customerId: string): Promise<ActionResult> {
   await requirePortalAdmin('contractors')
   const db = createAdminClient()
-  // One update in the database (contractor_unlink_customer, migration 040): it can't write back a
+  // One update in the database (contractor_unlink_customer, migration 051): it can't write back a
   // list another tab or the sync changed meanwhile, and the sync never links them here again.
   const { data: done, error } = await db.rpc('contractor_unlink_customer', { p_contractor: contractorId, p_customer: String(customerId ?? '') })
   if (error && (error.code === 'PGRST202' || error.code === '42883')) {
-    // Migration 040 isn't applied yet: the old read-and-write.
+    // Migration 051 isn't applied yet: the old read-and-write.
     const { data: contractor } = await db.from('contractors').select(LINK_COLUMNS).eq('id', contractorId).maybeSingle<LinkRow>()
     if (!contractor) return { ok: false, error: 'This contractor no longer exists.' }
     const { error: oldError } = await db

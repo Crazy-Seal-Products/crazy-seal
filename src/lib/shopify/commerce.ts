@@ -17,6 +17,7 @@ interface CustomerRow {
   number_of_orders: number | null
   amount_spent: number | string | null
   amount_spent_currency: string | null
+  verified_email?: boolean | null
 }
 
 interface OrderRow {
@@ -71,7 +72,8 @@ function mapOrder(row: OrderRow): ShopifyOrder {
 /**
  * The customer with exactly this email, ignoring case (the copy keeps emails as Shopify has them).
  * The email is never a pattern: % and _ are escaped, only an exact match counts, and there is no
- * falling back to some other row.
+ * falling back to some other row. Only a customer whose email Shopify has verified counts: a buyer
+ * can type anyone's address at checkout, and their orders must not appear in that person's account.
  */
 export async function getLocalCustomerByEmail(email: string): Promise<ShopifyCustomerSummary | null> {
   const wanted = email.trim().toLowerCase()
@@ -79,13 +81,13 @@ export async function getLocalCustomerByEmail(email: string): Promise<ShopifyCus
   const supabase = createAdminClient()
   const { data } = await supabase
     .from('shopify_customers')
-    .select('shopify_id, display_name, email, phone, tags, number_of_orders, amount_spent, amount_spent_currency')
+    .select('shopify_id, display_name, email, phone, tags, number_of_orders, amount_spent, amount_spent_currency, verified_email')
     .ilike('email', wanted.replace(/[\\%_]/g, '\\$&'))
     .is('deleted_at', null)
     .limit(5)
 
   const rows = (data ?? []) as CustomerRow[]
-  const exact = rows.find((r) => r.email?.trim().toLowerCase() === wanted)
+  const exact = rows.find((r) => r.email?.trim().toLowerCase() === wanted && r.verified_email === true)
   return exact ? mapCustomer(exact) : null
 }
 

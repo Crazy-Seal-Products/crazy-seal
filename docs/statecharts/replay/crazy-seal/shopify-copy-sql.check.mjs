@@ -1,4 +1,4 @@
-// Checks the SQL in supabase/migrations/019_shopify_copy_newest_wins.sql in PGlite (Postgres compiled to
+// Checks the SQL in supabase/migrations/019b_shopify_copy_newest_wins.sql in PGlite (Postgres compiled to
 // WebAssembly), with rows built by the real commerce-map.ts. The replays use a JavaScript copy of these
 // functions (shopify-copy-sql.mjs); this is the check that the SQL itself does the same.
 // PGlite isn't one of the app's packages: install it anywhere outside the repo and point PGLITE_DIR at it.
@@ -30,7 +30,7 @@ async function freshDb(before = async () => {}) {
   await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;`)
   await db.exec(sql('015_shopify_commerce.sql'))
   await before(db)
-  await db.exec(sql('019_shopify_copy_newest_wins.sql'))
+  await db.exec(sql('019b_shopify_copy_newest_wins.sql'))
   return db
 }
 

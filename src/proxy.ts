@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { hasAuthSearch } from '@/lib/auth/recovery'
-import { isSameOriginRequest } from '@/lib/security/same-origin'
+import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 // Admin-managed redirects (managed_redirects table), applied at request time
 // so redirects added in the admin's Redirects page work without a deploy. Rules are
@@ -15,16 +15,17 @@ interface Rule {
 }
 
 const CACHE_TTL_MS = 60_000
+/** The longest a page load waits on the redirect lookup. */
+const LOOKUP_TIMEOUT_MS = 1500
 let cache: { rules: Map<string, Rule>; fetchedAt: number } | null = null
+let loading: Promise<Map<string, Rule>> | null = null
 
 function normalize(path: string): string {
   const clean = path.replace(/\/+$/, '')
   return clean === '' ? '/' : clean
 }
 
-async function getRules(): Promise<Map<string, Rule>> {
-  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS) return cache.rules
-
+async function loadRules(): Promise<Map<string, Rule>> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
   if (!url || !key) return new Map()
@@ -32,7 +33,7 @@ async function getRules(): Promise<Map<string, Rule>> {
   try {
     const res = await fetch(
       `${url}/rest/v1/managed_redirects?select=source,destination,permanent&enabled=eq.true`,
-      { headers: { apikey: key, Authorization: `Bearer ${key}` } },
+      { headers: { apikey: key, Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) },
     )
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const rows: Rule[] = await res.json()
@@ -40,9 +41,22 @@ async function getRules(): Promise<Map<string, Rule>> {
     cache = { rules, fetchedAt: Date.now() }
     return rules
   } catch {
-    // Fail open: never block page loads because the redirect lookup failed
-    return cache?.rules ?? new Map()
+    // Fail open: never block page loads because the redirect lookup failed. The failure is
+    // remembered for a minute too (with the rules we last had, or none), so a slow or down
+    // Supabase costs one page load per instance a short wait, not every page load a long one.
+    const rules = cache?.rules ?? new Map<string, Rule>()
+    cache = { rules, fetchedAt: Date.now() }
+    return rules
   }
+}
+
+async function getRules(): Promise<Map<string, Rule>> {
+  if (cache && Date.now() - cache.fetchedAt < CACHE_TTL_MS) return cache.rules
+  // One lookup at a time: page loads that arrive while it is running share it.
+  loading ??= loadRules().finally(() => {
+    loading = null
+  })
+  return loading
 }
 
 // Staff sign in to /portal/admin with Supabase Auth. Server components can't
@@ -72,15 +86,17 @@ async function refreshStaffSession(request: NextRequest): Promise<NextResponse> 
   return response
 }
 
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const CHANGES_SOMETHING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
-  // The API routes that act on a signed-in staff member, contractor or pro (their cookies) refuse
-  // writes another site sends, subdomains included (isSameOriginRequest). Server-to-server calls
-  // send no browser headers and pass. Redirect rules never apply under /api.
+
+  // API routes: a request that changes something has to come from this site's own pages (or from
+  // no browser page at all: Shopify's webhooks, Vercel Cron). See src/lib/security/origin.ts.
   if (pathname.startsWith('/api/')) {
-    if (!SAFE_METHODS.has(request.method) && !isSameOriginRequest(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    if (CHANGES_SOMETHING.has(request.method) && !sameOrigin(request)) {
+      return NextResponse.json({ error: CROSS_ORIGIN }, { status: 403 })
+    }
     return NextResponse.next()
   }
   if (normalize(pathname) === '/' && hasAuthSearch(search)) {
@@ -110,8 +126,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Skip Next internals, API routes, and static files. The admin's Redirects
+  // Pages: skip Next internals, API routes, and static files. The admin's Redirects
   // page refuses sources this skips (PROXY_SKIPS in lib/portal/admin/redirects.ts).
-  // The API routes that read sign-in cookies run here only for the cross-site check.
-  matcher: ['/((?!_next/|api/|admin|pro|.*\\.).*)', '/api/admin/:path*', '/api/portal/:path*', '/api/pro/:path*', '/api/quotes/:path*'],
+  // API routes: matched separately, only for the same-origin check above.
+  matcher: ['/((?!_next/|api/|admin|pro|.*\\.).*)', '/api/:path*'],
 }

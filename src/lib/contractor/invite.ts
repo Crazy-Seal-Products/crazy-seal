@@ -1,3 +1,4 @@
+import { linkOrigin } from '@/lib/security/origin'
 import { isAutoCompany, releaseAutoCompany } from './provision'
 import { headers } from 'next/headers'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -36,17 +37,16 @@ export type InviteResult =
   | { ok: false; error: string }
 
 /**
- * Where an invite's link points: the live site in production, never a host
- * taken from the request (emailLinkOrigin); this request's address in
- * development, so invites sent from localhost link back to it.
+ * The address invite links point at: the site's own in production, and this
+ * request's on a preview or localhost, so invites sent from there link back
+ * to it (linkOrigin in src/lib/security/origin.ts).
  */
 export async function requestSiteOrigin(): Promise<string> {
-  if (process.env.NODE_ENV === 'production') return siteOrigin()
   const h = await headers()
   const host = h.get('x-forwarded-host') ?? h.get('host')
   if (!host) return siteOrigin()
   const proto = h.get('x-forwarded-proto') ?? (/^(localhost|127\.0\.0\.1)(:|$)/.test(host) ? 'http' : 'https')
-  return `${proto}://${host}`
+  return linkOrigin(`${proto}://${host}`)
 }
 
 /** The set-password link an invite emails. */

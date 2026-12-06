@@ -1,7 +1,6 @@
 'use client'
 
 import React, { useMemo, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
 import { type TurnstileInstance } from '@marsidev/react-turnstile'
 import { ArrowRight, Calculator, Clock, Loader2, ShieldCheck, Truck } from 'lucide-react'
 import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/components/forms/FormTurnstile'
@@ -28,7 +27,6 @@ const INPUT =
 const LABEL = 'block space-y-1 text-[13px] font-semibold text-gray-800'
 
 export function PublicQuoteBuilder({ pricing, preview }: { pricing: ClientPricing; preview: boolean }) {
-  const router = useRouter()
   const { visitorId, sessionId, trackEvent } = useTracking()
   const [draft, setDraft] = useState<RoofDraft>(EMPTY_ROOF)
   const [contact, setContact] = useState({ name: '', email: '', phone: '', buyerRole: '', timeline: '', notes: '' })
@@ -70,7 +68,9 @@ export function PublicQuoteBuilder({ pricing, preview }: { pricing: ClientPricin
       const json = (await res.json().catch(() => ({}))) as { error?: string; url?: string }
       if (!res.ok) throw new Error(json.error || 'Something went wrong. Please try again.')
       void trackEvent('form_submitted', { source_page: '/quote/', total })
-      if (json.url) router.push(json.url)
+      // A whole new page, not a move inside the app: the quote's address carries its key, and the
+      // tag scripts loaded on this page must not see it (needsFullLoad in lib/tracking/private-paths).
+      if (json.url) window.location.assign(json.url)
       else setError('Thanks! Check your email for your quote.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.')

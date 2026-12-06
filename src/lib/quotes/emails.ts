@@ -1,4 +1,6 @@
-import { sendEmail } from '@/lib/email/gmail'
+import { randomUUID } from 'node:crypto'
+import { sendEmail, type EmailMessage } from '@/lib/email/gmail'
+import { deliverDue, queue } from '@/lib/outbox'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import { discountLabel, HANDOFF_LABEL, usd } from '@/lib/pricing/types'
@@ -74,22 +76,29 @@ async function repEmail(repId: string | null): Promise<string | null> {
   return data?.is_active && data.staff_email ? String(data.staff_email) : null
 }
 
-/** The buyer's quote and link. */
-export async function emailQuoteToBuyer(q: QuoteRow, intro?: string): Promise<boolean> {
+/** The buyer's quote and link, as a message (for the outbox). */
+export function quoteBuyerEmail(q: QuoteRow, intro?: string): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const body =
     `<p>Hi ${esc(first)},</p>` +
     `<p>${esc(intro ?? `Here’s your Crazy Seal quote ${q.number} for ${roofSummary(q.inputs)}. ${offerLine(q)}`)}</p>` +
     linesTable(q) +
     button(quoteUrl(q.token), q.status === 'checkout' && q.invoice_url ? 'View quote and pay' : 'View your quote')
-  return send(q.email, `Your Crazy Seal quote ${q.number}`, wrap(body))
+  return { to: q.email, subject: `Your Crazy Seal quote ${q.number}`, html: wrap(body) }
+}
+
+/** The buyer's quote and link. */
+export async function emailQuoteToBuyer(q: QuoteRow, intro?: string): Promise<boolean> {
+  const message = quoteBuyerEmail(q, intro)
+  return send(message.to, message.subject, message.html)
 }
 
 /**
- * Lead inbox (and the rep): a new quote, a handoff or anything staff should act on. `link: false`
- * leaves out the button to the admin (a quote the contractor deleted has no page left).
+ * The staff copy of a quote, as a message (for the outbox). `link: false`
+ * leaves out the button to the admin (a quote the contractor deleted has no
+ * page left).
  */
-export async function emailStaff(q: QuoteRow, headline: string, detail?: string, opts: { link?: boolean } = {}): Promise<boolean> {
+export async function quoteStaffEmail(q: QuoteRow, headline: string, detail?: string, opts: { link?: boolean } = {}): Promise<EmailMessage> {
   const to = [LEAD_INBOX()]
   const rep = await repEmail(q.rep_id)
   if (rep && !to.includes(rep)) to.push(rep)
@@ -101,7 +110,31 @@ export async function emailStaff(q: QuoteRow, headline: string, detail?: string,
     `<p>${who}<br>${esc(roofSummary(q.inputs))}${ship ? `<br>Ship to: ${esc(ship)}` : ''}${q.handoff ? `<br>Handoff: ${esc(HANDOFF_LABEL[q.handoff])}` : ''}</p>` +
     linesTable(q) +
     (opts.link === false ? '' : button(`${SITE()}/portal/admin/quotes/${q.id}/`, `Open ${q.number} in the admin`))
-  return send(to, `${headline} · ${q.number} · ${q.name}`, wrap(body), q.email)
+  return { to, subject: `${headline} · ${q.number} · ${q.name}`, html: wrap(body), replyTo: q.email }
+}
+
+/**
+ * Lead inbox (and the rep): a new quote, a handoff or anything staff should act
+ * on. Queued in the outbox and tried now, so if Gmail fails it is tried again
+ * rather than lost. `key` names the request: the same key again is the same
+ * email, not a second one. Without the outbox (migration 039 not applied) it is
+ * sent directly, as before, once `withoutOutbox` (if given) says to. True when
+ * it went now. `link: false` as in quoteStaffEmail.
+ */
+export async function emailStaff(
+  q: QuoteRow,
+  headline: string,
+  detail?: string,
+  opts: { key?: string; withoutOutbox?: () => Promise<boolean>; link?: boolean } = {},
+): Promise<boolean> {
+  const message = await quoteStaffEmail(q, headline, detail, { link: opts.link })
+  const queued = await queue([{ kind: 'email', topic: 'quote.staff', dedupeKey: `quote:${q.id}:staff:${opts.key ?? randomUUID()}`, subject: { table: 'quotes', id: q.id }, payload: message }])
+  if (!queued.queued) {
+    if (opts.withoutOutbox && !(await opts.withoutOutbox())) return false
+    return send(message.to, message.subject, message.html, message.replyTo)
+  }
+  if (!queued.ids.length) return false // the same request was queued already
+  return (await deliverDue({ ids: queued.ids })).sent > 0
 }
 
 /** "Your price is a live offer (Live offer 10% off) until November 26 at 3:15 PM EST." */
@@ -111,7 +144,7 @@ function offerLine(q: QuoteRow): string {
 }
 
 /** Sent reminder_hours before the live offer ends. */
-export async function emailReminder(q: QuoteRow): Promise<boolean> {
+export function quoteReminderEmail(q: QuoteRow): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const off = q.discount_pct > 0 ? ` (${discountLabel(q.tier_name, q.discount_pct)} off)` : ''
   const body =
@@ -119,11 +152,16 @@ export async function emailReminder(q: QuoteRow): Promise<boolean> {
     `<p>Your live offer on Crazy Seal quote ${esc(q.number)}${esc(off)} ends ${esc(expiry(q.expires_at))}. Questions about coverage, colors or how to install? Reply here and a roofing specialist will help.</p>` +
     linesTable(q) +
     button(quoteUrl(q.token), 'Finish your order')
-  return send(q.email, `Your Crazy Seal offer ends soon (${q.number})`, wrap(body))
+  return { to: q.email, subject: `Your Crazy Seal offer ends soon (${q.number})`, html: wrap(body) }
+}
+
+export async function emailReminder(q: QuoteRow): Promise<boolean> {
+  const message = quoteReminderEmail(q)
+  return send(message.to, message.subject, message.html)
 }
 
 /** The offer ended and the cron refreshed the quote at today's prices: a new live offer of `hours`. */
-export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean> {
+export function quoteReofferEmail(q: QuoteRow, hours: number): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const off = q.discount_pct > 0 ? `, with ${discountLabel(q.tier_name, q.discount_pct)} off` : ''
   const body =
@@ -131,5 +169,10 @@ export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean>
     `<p>Your last offer on Crazy Seal quote ${esc(q.number)} ended, so we’ve priced it again at today’s prices${esc(off)}. This new offer is good for ${hours} hours, until ${esc(expiry(q.expires_at))}.</p>` +
     linesTable(q) +
     button(quoteUrl(q.token), 'See your new price')
-  return send(q.email, `A new price on your Crazy Seal quote ${q.number}`, wrap(body))
+  return { to: q.email, subject: `A new price on your Crazy Seal quote ${q.number}`, html: wrap(body) }
+}
+
+export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean> {
+  const message = quoteReofferEmail(q, hours)
+  return send(message.to, message.subject, message.html)
 }

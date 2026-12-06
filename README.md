@@ -13,7 +13,7 @@ Rebuilt from WordPress on the RV Armor architecture: Next.js App Router, Tailwin
   - `site-assets/wp-media/{year}/` — migrated WordPress media library
   - `gravity-forms/{form-hash}/` — legacy Gravity Forms uploads (warranty photos), original paths preserved
   - `user-uploads/` — new form photo uploads
-- **Forms pipeline:** Turnstile → Supabase → Zoho CRM + Gmail notifications + Meta CAPI
+- **Forms pipeline:** Turnstile → Supabase → an outbox (`src/lib/outbox`) that delivers the Zoho CRM push, the Gmail notifications and the Meta CAPI event, and retries whatever fails
 
 ## Develop
 
@@ -32,7 +32,10 @@ if (!(Test-Path .env.local)) { Copy-Item .env.local.example .env.local }
 npm.cmd run env:check
 ```
 
-Set `NEXT_PUBLIC_SITE_URL=http://localhost:3004` locally. Replace every
+Set `NEXT_PUBLIC_SITE_URL=http://localhost:3004` locally, and set
+`EMAIL_CAPTURE_DIR` to a folder (for example `./.emails`): the Gmail login in
+`.env.local` is the real one, and with that set every email is written to the
+folder instead of being sent. Replace every
 placeholder with the existing Crazy Seal credentials; an example file is
 not a working environment. Obtain the owner's ignored `.env.local` through
 a secure file transfer, or pull Development variables from the correct
@@ -54,13 +57,37 @@ can use `node --env-file=.env.local scripts/<script>.mjs` instead of the
 POSIX-only `source .env.local` commands below. Review scripts before running
 them: imports, syncs, backfills, and migrations can write to live systems.
 
-## Database
-
-Migrations live in `supabase/migrations/` and are applied with psql against the pooler connection (`DATABASE_URL` in `.env.local`):
+## Checks
 
 ```bash
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/XXX_name.sql
+npm run typecheck        # tsc
+npm run lint             # eslint
+npm test                 # tests/ and the statechart replays (plain Node 22.18+, nothing live is touched)
+npm run pricing:check    # the pricing engine against the 2027 price list
 ```
+
+`.github/workflows/ci.yml` runs all four on every pull request, plus `scripts/test-migrations.mjs`, which applies every migration to a throwaway Postgres. `tests/README.md` explains the test harness.
+
+## Database
+
+Migrations live in `supabase/migrations/`. They are applied by hand, in order, and recorded in the `schema_migrations` table. Read `supabase/migrations/README.md` before adding or applying one.
+
+```bash
+node scripts/apply-migration.mjs --status                                  # what is applied and what is not (reads only)
+node scripts/apply-migration.mjs supabase/migrations/XXX_name.sql          # apply and record one
+```
+
+`DATABASE_URL` in `.env.local` is production. Old files are never replayed.
+
+## Operations
+
+- **Scheduled jobs** (`vercel.json`, all under `/api/cron/`): `outbox` delivers queued emails and CRM pushes that are due, `shopify-sync` pulls changed orders and customers, `contractor-quotes` and `quote-followups` resend and remind, `maintenance` prunes. With `CRON_SECRET` set in Vercel, only Vercel's call (which carries it) runs a job. Without it the jobs run in open mode: any call is accepted, but a job that last succeeded too recently (20 hours for the daily ones, 2 hours for the Shopify catch-up, 5 minutes for the outbox, kept in the `scheduled_jobs` table) answers "not due yet" and does nothing, so nobody can run a job more often than its schedule; the health check warns while it is unset. One run of a job at a time either way. Developers see every job's last run and next time, and can Run now, at Admin → Support → Scheduled jobs. The outbox and Shopify jobs are listed as several once-a-day entries because a Hobby project rejects a cron that runs more than once a day; on Pro they can each be one line (`*/10 * * * *`, `*/15 * * * *`).
+- **Deliveries** (Admin → Site → Deliveries): emails, Zoho pushes and Meta events that gave up after every retry, with Send again; site leads that aren't in Zoho, with Send to Zoho; the health checks; and the errors the site threw in the last day.
+- **Health**: `/api/health/` is public and says only whether the site can reach its database (for an uptime monitor). `/api/ops/health/` needs `Authorization: Bearer $CE_OPS_SECRET` and reports each dependency and backlog; add `?deep=1` to also sign in to Gmail, Zoho and Shopify.
+- **Errors**: `src/instrumentation.ts` and the error pages report every error to `src/lib/ops/errors.ts`: one JSON line in the log (search for `cs_error`), a count in `error_events`, and Sentry when `SENTRY_DSN` is set.
+- **Rate limits** are counted in Postgres (`src/lib/security/rate-limit.ts`), so they hold across Vercel instances.
+- **Settings that change behaviour** are listed with their defaults in `.env.local.example` (the upload human check, rotating the certificate secret) and in Admin → Pricing → Rules (the sales rep discount limit, who can change tiers and terms, closing expired invoices).
+- **Contractor links**: `node --env-file=.env.local scripts/report-contractor-links.mjs` lists the Shopify customers linked to contractors by what each link rests on. It only reads.
 
 ## Contractor portal
 
@@ -152,12 +179,13 @@ node scripts/audit-wp-parity.mjs                        # against localhost:3004
 node scripts/audit-wp-parity.mjs https://crazyseal.com  # against production after DNS cutover
 ```
 
-Go-live sequence:
+The site is live: crazyseal.com and www.crazyseal.com are both served by Vercel from `main`. What was
+the go-live sequence, kept for reference:
 
 1. Set all `.env.local` variables in Vercel and deploy.
 2. Run the pre-launch runbook above (GF media SFTP sync, GF CSV import, warranty mapping).
 3. Run `node scripts/audit-wp-parity.mjs <vercel-preview-url>` and check `/admin/sitemap` shows zero missing.
-4. Point crazyseal.com DNS at Vercel. Keep the EasyWP box alive until a final
+4. Point crazyseal.com DNS at Vercel (done). Keep the EasyWP box alive until a final
    `sync-gf-media.mjs` pass has copied any last-minute uploads.
 5. Re-run the parity audit against `https://crazyseal.com` and resubmit the
    sitemap in Google Search Console.

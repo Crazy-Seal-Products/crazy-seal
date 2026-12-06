@@ -18,7 +18,7 @@ export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
 export type QuoteAudience = 'public' | 'contractor'
 export type QuoteSource = 'builder' | 'portal' | 'admin'
 
-export const QUOTE_EVENT_KINDS = ['created', 'priced', 'viewed', 'checkout', 'handoff', 'reminder', 'offer', 'ordered', 'lost', 'cancelled', 'note', 'duplicate_order'] as const
+export const QUOTE_EVENT_KINDS = ['created', 'priced', 'viewed', 'checkout', 'handoff', 'reminder', 'offer', 'ordered', 'lost', 'cancelled', 'note', 'duplicate_order', 'order_cancelled'] as const
 export type QuoteEventKind = (typeof QUOTE_EVENT_KINDS)[number]
 
 /** quotes.price_override: a staff price and why. */

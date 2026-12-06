@@ -20,7 +20,9 @@ import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/
 import { FormError, SubmitButton, SuccessCheck, fieldClass } from '@/components/forms/form-ui'
 import { FormModal } from '@/components/forms/FormModal'
 import { GlowOrb, EASE_OUT_EXPO } from '@/components/motion'
-import { uploadPhotos } from '@/components/forms/PhotoUploadField'
+import { uploadPhotosOrExplain } from '@/components/forms/PhotoUploadField'
+import { UploadHumanCheck, type UploadHumanCheckHandle } from '@/components/forms/UploadHumanCheck'
+import { photoCountProblem, photoProblem, MAX_FORM_PHOTOS } from '@/lib/storage/photo-types'
 import { Stars } from '@/components/store/Stars'
 import { CallRepLink, SpeakToRepButton } from '@/components/store/SpeakToRep'
 import { useCart } from '@/contexts/CartContext'
@@ -569,10 +571,19 @@ function KitLeadForm({ summary, onSubmitted }: { summary: () => string; onSubmit
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const turnstileRef = useRef<TurnstileInstance>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
+  const humanCheck = useRef<UploadHumanCheckHandle>(null)
   const { visitorId, sessionId, trackEvent } = useTracking()
 
   function addPhotos(incoming: FileList) {
-    const images = Array.from(incoming).filter((f) => f.type.startsWith('image/'))
+    // A file we can't take (not a photo type, or over 25 MB) is refused here with the reason,
+    // instead of being dropped without a word or failing at submit.
+    const picked = Array.from(incoming)
+    const problems = picked.map((f) => photoProblem(f.name, f.type, f.size))
+    const fine = picked.filter((_, i) => !problems[i])
+    // Never more than the form takes: the rest are refused here, with the reason.
+    const images = fine.slice(0, Math.max(MAX_FORM_PHOTOS - photoFiles.length, 0))
+    setError(problems.find(Boolean) ?? photoCountProblem(photoFiles.length, fine.length))
+    humanCheck.current?.prefer()
     if (images.length) setPhotoFiles((prev) => [...prev, ...images])
   }
 
@@ -593,7 +604,15 @@ function KitLeadForm({ summary, onSubmitted }: { summary: () => string; onSubmit
     const eventId = generateEventId()
 
     const note = (formData.get('comments') as string || '').trim()
-    const photo_urls = await uploadPhotos(photoFiles, 'lead-photos')
+    // A photo that didn't upload stops the form here, with the reason, rather than the request
+    // going in without the photos the customer thinks they sent.
+    const uploaded = await uploadPhotosOrExplain(photoFiles, 'lead-photos')
+    if (uploaded.error) {
+      setError(uploaded.error)
+      setSubmitting(false)
+      return
+    }
+    const photo_urls = uploaded.urls
 
     try {
       const res = await fetch('/api/leads', {
@@ -681,6 +700,7 @@ function KitLeadForm({ summary, onSubmitted }: { summary: () => string; onSubmit
             Add roof photos or <span className="font-semibold text-accent-dark underline underline-offset-2">browse</span> (optional)
           </span>
         </div>
+        <UploadHumanCheck ref={humanCheck} />
         {photoFiles.length > 0 && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {photoFiles.map((file, i) => (

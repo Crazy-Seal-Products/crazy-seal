@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { rateLimited } from '@/lib/ai/guard'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { QuoteError, updateBuyerInfo } from '@/lib/quotes/create'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { getQuoteByToken } from '@/lib/quotes/data'
@@ -7,12 +7,12 @@ import { cleanShipTo } from '@/lib/quotes/public'
 
 /** The buyer fills in what the quote still needs before checkout (phone, ship-to address). */
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
-  if (rateLimited(request, 'quote-info', 20, 10 * 60_000)) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
+  if (await ipOverLimit(request, 'quote-info', { max: 20, windowSeconds: 10 * 60 })) return NextResponse.json({ error: 'Too many tries. Wait a few minutes.' }, { status: 429 })
   const quote = await getQuoteByToken((await params).token)
   if (!quote) return NextResponse.json({ error: 'Quote not found.' }, { status: 404 })
-  // A contractor's quote is changed from their portal, which checks the team's permissions;
-  // its link (resent or forwarded) must not be a way around that.
-  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Contractor quotes are changed from the contractor portal.' }, { status: 403 })
+  // A contractor's quote is changed from their portal, which checks the team member's role and
+  // that the quote is theirs. Its link (resent or forwarded) must not be a way around that.
+  if (quote.audience === 'contractor') return NextResponse.json({ error: 'Quote not found.' }, { status: 403 })
   sweepEndedCheckoutsSoon()
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   if (!body) return NextResponse.json({ error: 'Bad request.' }, { status: 400 })

@@ -88,7 +88,7 @@ async function wasRemoved(contractorId: string, proUserId: string): Promise<bool
     .select('pro_user_id', { count: 'exact', head: true })
     .eq('contractor_id', contractorId)
     .eq('pro_user_id', proUserId)
-  // Before migration 039 there's no record of removals.
+  // Before migration 050 there's no record of removals.
   if (error) return false
   return Boolean(count)
 }
@@ -105,7 +105,7 @@ const missingFunction = (e: { code?: string } | null) => e?.code === 'PGRST202' 
 export async function linkAsOwner(user: Account, contractorId: string, via: 'sign_in' | 'staff_sync', staff?: string): Promise<MemberRow | null> {
   const db = createAdminClient()
   // One locked step in the database: no active owner, not taken off this team, then the row
-  // (claim_contractor_owner, migration 039), so a claim and staff adding an owner can't both land.
+  // (claim_contractor_owner, migration 050), so a claim and staff adding an owner can't both land.
   const { data: outcome, error: claimError } = await db.rpc('claim_contractor_owner', { p_user: user.id, p_contractor: contractorId })
   let data: MemberRow | null = null
   if (!claimError) {
@@ -113,7 +113,7 @@ export async function linkAsOwner(user: Account, contractorId: string, via: 'sig
     const { data: row } = await db.from('contractor_members').select(MEMBER_COLS).eq('pro_user_id', user.id).eq('contractor_id', contractorId).maybeSingle<MemberRow>()
     data = row
   } else if (missingFunction(claimError)) {
-    // Migration 039 isn't applied yet: the old insert.
+    // Migration 050 isn't applied yet: the old insert.
     const { data: row, error } = await db
       .from('contractor_members')
       .insert({ pro_user_id: user.id, contractor_id: contractorId, role: 'owner', status: 'active' })

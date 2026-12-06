@@ -3,7 +3,7 @@
 \*
 \* Code this model describes (Crazy-Seal-Products/crazy-seal):
 \*   src/lib/shopify/sync.ts                 fetchAndUpsertOrder, upsertShopifyOrder, markShopifyDeleted
-\*   supabase/migrations/019_shopify_copy_newest_wins.sql
+\*   supabase/migrations/019b_shopify_copy_newest_wins.sql
 \*                                           upsert_shopify_orders, the write every path above goes through
 \*   src/app/api/shopify/webhooks/route.ts   orders/* call fetchAndUpsertOrder; orders/delete marks deleted
 \*   src/lib/portal/admin/refresh.ts         refresh after admin page loads and "Sync now"

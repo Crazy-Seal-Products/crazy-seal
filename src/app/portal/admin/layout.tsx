@@ -3,6 +3,7 @@ import { cookies } from 'next/headers'
 import { after } from 'next/server'
 import { getAdminSections, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getActivity, type Activity } from '@/lib/portal/admin/activity'
+import { deliverDue } from '@/lib/outbox'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import type { AdminSection } from '@/lib/portal/admin/sections'
 import { countNewTickets } from '@/lib/support/admin'
@@ -33,6 +34,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   // Top up the Shopify copy after the response is sent (skips if fresh).
   after(() => refreshIfStale().catch((err) => console.error('[portal/admin] refresh', err)))
+  // And deliver a few emails or CRM pushes that are due for another try (src/lib/outbox), so
+  // retries move along while staff work, not only when the cron runs.
+  after(() => deliverDue({ limit: 10 }).then(() => undefined))
 
   return (
     <AdminShell

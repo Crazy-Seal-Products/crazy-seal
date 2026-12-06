@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Inter, Plus_Jakarta_Sans } from "next/font/google";
-import { GoogleTagManager } from "@next/third-parties/google";
 import "./globals.css";
 import { GlobalLayout } from "@/components/layout/GlobalLayout";
-import { TrackingProvider, MetaPixel, ClickCease, GoogleAds } from "@/components/tracking";
+import { TrackingProvider, ThirdPartyTags } from "@/components/tracking";
 import { AuthRedirectCatcher } from "@/components/auth/AuthRedirectCatcher";
 import { isPublicBuilderLive } from "@/lib/pricing/builder-live";
 
@@ -70,18 +69,14 @@ export default async function RootLayout({
   const builderLive = await isPublicBuilderLive();
   return (
     <html lang="en">
-      {process.env.NEXT_PUBLIC_GTM_ID && (
-        <GoogleTagManager gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
-      )}
       <body className={`${inter.variable} ${jakarta.variable} font-sans antialiased`}>
         <script
           dangerouslySetInnerHTML={{
             __html: `(function(){var p=location.pathname.replace(/\\/+$/,'')||'/';if(p==='/portal/reset-password'||p==='/portal/login'||p==='/admin/reset-password')return;var h=location.hash||'';var auth=/access_token=/.test(h)&&/type=(recovery|invite|signup|magiclink|email)/.test(h);var err=/error=/.test(h)&&(/error_code=/.test(h)||/error_description=/.test(h));if(auth||err){location.replace('/portal/reset-password/'+location.search+location.hash);}})();`,
           }}
         />
-        <MetaPixel />
-        <ClickCease />
-        <GoogleAds />
+        {/* Google Tag Manager, Meta, Google Ads and ClickCease: not on private pages. */}
+        <ThirdPartyTags gtmId={process.env.NEXT_PUBLIC_GTM_ID} />
         <AuthRedirectCatcher />
         <TrackingProvider>
           <GlobalLayout builderLive={builderLive}>{children}</GlobalLayout>

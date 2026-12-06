@@ -9,6 +9,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/run-tests.mjs",
+    "pricing:check": "node docs/pricing/engine-check.mjs",
     "env:check": "node scripts/check-env.mjs"
   },
   "dependencies": {

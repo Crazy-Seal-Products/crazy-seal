@@ -1,3 +1,4 @@
+import { getPricingSettings } from '@/lib/pricing/settings'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
@@ -74,6 +75,20 @@ const ORDER_LIMIT = 200
 export async function contractorCustomerIds(contractor: OrderContractor): Promise<string[]> {
   const db = createAdminClient()
   const ids = new Set((contractor.shopify_customer_ids ?? []).filter(Boolean))
+  // A company link that is also a customer id some Pro account saved may have been made from
+  // that saved id (an earlier sync did that), so it counts only while Shopify verifies that
+  // customer's email. Links staff made to other customers stay as they are (the link report lists them).
+  if (ids.size) {
+    const { data: savedBy, error: savedByError } = await db.from('pro_users').select('shopify_customer_id').in('shopify_customer_id', [...ids])
+    if (savedByError) throw new Error(`pro_users: ${savedByError.message}`)
+    const saved = [...new Set(((savedBy ?? []) as { shopify_customer_id: string | null }[]).map((u) => u.shopify_customer_id).filter((id): id is string => Boolean(id)))]
+    if (saved.length) {
+      const { data: verified, error: verifiedError } = await db.from('shopify_customers').select('shopify_id').in('shopify_id', saved).eq('verified_email', true).is('deleted_at', null)
+      if (verifiedError) throw new Error(`shopify_customers: ${verifiedError.message}`)
+      const ok = new Set(((verified ?? []) as { shopify_id: string }[]).map((c) => c.shopify_id))
+      for (const id of saved) if (!ok.has(id)) ids.delete(id)
+    }
+  }
   const { data: members, error } = await db.from('contractor_members').select('pro_user_id').eq('contractor_id', contractor.id).eq('status', 'active')
   if (error) throw new Error(`contractor_members: ${error.message}`)
   if (members?.length) {
@@ -86,7 +101,18 @@ export async function contractorCustomerIds(contractor: OrderContractor): Promis
       )
     if (usersError) throw new Error(`pro_users: ${usersError.message}`)
     const people = (users ?? []) as { email: string | null; shopify_customer_id: string | null }[]
-    for (const u of people) if (u.shopify_customer_id) ids.add(u.shopify_customer_id)
+    // A member's own customer counts only when Shopify has verified that customer's email and it is
+    // the member's (a buyer can type anyone's address at checkout). An id saved on the account
+    // earlier is checked the same way.
+    const saved = people.map((u) => u.shopify_customer_id).filter((id): id is string => Boolean(id))
+    if (saved.length) {
+      const { data: savedRows, error: savedError } = await db.from('shopify_customers').select('shopify_id, email, verified_email').in('shopify_id', saved).is('deleted_at', null)
+      if (savedError) throw new Error(`shopify_customers: ${savedError.message}`)
+      const memberEmails = new Set(people.map((u) => u.email?.trim().toLowerCase()).filter(Boolean))
+      for (const c of (savedRows ?? []) as { shopify_id: string; email: string | null; verified_email: boolean | null }[]) {
+        if (c.verified_email === true && memberEmails.has(c.email?.trim().toLowerCase() ?? '')) ids.add(c.shopify_id)
+      }
+    }
     // The customer with a member's email (exact match, any case). PostgREST reads `*` in a like
     // pattern as a wildcard whatever the escaping, so such emails are skipped, and every row
     // found is checked for exact equality.
@@ -97,6 +123,7 @@ export async function contractorCustomerIds(contractor: OrderContractor): Promis
           .from('shopify_customers')
           .select('shopify_id, email')
           .ilike('email', email.replace(/[\\%_]/g, '\\$&'))
+          .eq('verified_email', true)
           .is('deleted_at', null)
           .limit(5)
         return ((data ?? []) as { shopify_id: string; email: string | null }[]).filter((c) => c.email?.trim().toLowerCase() === email)
@@ -254,9 +281,16 @@ export async function contractorOwnsOrder(contractor: OrderContractor, shopifyOr
   return ids.includes(data.customer_shopify_id) ? { name: data.name } : null
 }
 
-/** Quotes the contractor started checkout on and hasn't paid yet, with their Shopify checkout link. */
+/**
+ * Quotes the contractor started checkout on and hasn't paid yet, with their
+ * Shopify checkout link. With "Close invoices when the offer ends" on (Admin →
+ * Pricing → Rules), a quote whose offer has ended is listed without its link:
+ * the daily run deletes that invoice, and until it does the page must not
+ * offer the old price. Off (the default), the link stays, as it always has.
+ */
 export async function listCheckoutQuotes(contractorId: string): Promise<CheckoutQuote[]> {
   const db = createAdminClient()
+  const closeExpired = await getPricingSettings().then((s) => s.close_expired_checkouts, () => false)
   const { data, error } = await db
     .from('quotes')
     .select('id, number, name, total, invoice_url, checkout_at, project_id, expires_at')
@@ -265,11 +299,7 @@ export async function listCheckoutQuotes(contractorId: string): Promise<Checkout
     .order('checkout_at', { ascending: false, nullsFirst: false })
     .limit(50)
   if (error) throw new Error(`quotes: ${error.message}`)
-  // An ended offer's checkout is being closed (closeEndedCheckouts): its link isn't handed out.
-  const now = Date.now()
-  const rows = ((data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null; expires_at: string }[]).filter(
-    (r) => r.invoice_url && Date.parse(r.expires_at) > now,
-  )
+  const rows = (data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null; expires_at: string | null }[]
   const projectIds = [...new Set(rows.map((r) => r.project_id).filter((id): id is string => Boolean(id)))]
   const names = new Map<string, string>()
   if (projectIds.length) {
@@ -281,7 +311,7 @@ export async function listCheckoutQuotes(contractorId: string): Promise<Checkout
     number: r.number,
     name: r.name,
     total: Number(r.total) || 0,
-    invoiceUrl: r.invoice_url,
+    invoiceUrl: closeExpired && r.expires_at && Date.parse(r.expires_at) <= Date.now() ? null : r.invoice_url,
     checkoutAt: r.checkout_at,
     project: r.project_id && names.has(r.project_id) ? { id: r.project_id, name: names.get(r.project_id)! } : null,
   }))

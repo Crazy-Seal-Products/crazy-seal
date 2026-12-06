@@ -32,6 +32,14 @@ export interface QuoteContractor {
   shopify_customer_ids?: string[] | null
 }
 
+/**
+ * The quote's Shopify checkout couldn't be closed first (Shopify couldn't
+ * delete it, or it was just paid), so nothing changed. Not a QuoteError: a
+ * buyer's quote link answers with its own "try again". Staff and portal
+ * actions show the message.
+ */
+export class CheckoutNotClosed extends Error {}
+
 export interface NewQuote {
   audience: QuoteAudience
   source: QuoteSource
@@ -216,7 +224,7 @@ export async function repriceQuote(
   if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}; it can’t be ${changes ? 'changed' : 'repriced'}.`)
   if (changes && quote.revision !== changes.fromRevision) throw new QuoteError(CHANGED_SINCE)
   const ready = await closeCheckoutFirst(quote, { actor: opts.actor, reason: `${changes ? 'saving changes' : 'repricing it'} as revision ${quote.revision + 1}` })
-  if (!ready.ok) throw new QuoteError(ready.error)
+  if (!ready.ok) throw ready.paid || ready.failed ? new CheckoutNotClosed(ready.error) : new QuoteError(ready.error)
   const read = ready.quote
   if (!isActive(read)) throw new QuoteError(`This quote is ${read.status}; it can’t be ${changes ? 'changed' : 'repriced'}.`)
   if (changes && read.revision !== changes.fromRevision) throw new QuoteError(CHANGED_SINCE)
@@ -301,7 +309,7 @@ export async function updateBuyerInfo(
   if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}.`)
   if (quote.shopify_draft_order_id && detailsWouldChange(quote, info)) {
     const ready = await closeCheckoutFirst(quote, { actor, reason: 'the buyer’s details changed' })
-    if (!ready.ok) throw new QuoteError(ready.error)
+    if (!ready.ok) throw ready.paid || ready.failed ? new CheckoutNotClosed(ready.error) : new QuoteError(ready.error)
     quote = ready.quote
     if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}.`)
   }

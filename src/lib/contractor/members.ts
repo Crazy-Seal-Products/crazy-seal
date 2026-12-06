@@ -20,7 +20,7 @@ export async function findMember(contractorId: string, proUserId: string): Promi
   return (await listTeam(contractorId)).find((m) => m.pro_user_id === proUserId) ?? null
 }
 
-/** The database refused a change that would leave no active owner (contractor_members_guard, migration 039). */
+/** The database refused a change that would leave no active owner (contractor_members_guard, migration 050). */
 function lastOwnerRefusal(err: { message?: string } | null | undefined, target: TeamMember): string | null {
   return err?.message?.includes('last_active_owner') ? `${memberLabel(target)} is the only active owner. Make someone else an owner first.` : null
 }
@@ -93,7 +93,7 @@ export async function setMemberAccess(target: TeamMember, enabled: boolean): Pro
         .not('accepted_at', 'is', null)
         .select('pro_user_id')
       if (back.error?.code === '42703') {
-        // Before migration 039 there's no accepted_at: back on as before, active for anyone who has
+        // Before migration 050 there's no accepted_at: back on as before, active for anyone who has
         // signed in or set a password, invited otherwise.
         const on = target.last_login_at || target.has_password ? 'active' : 'invited'
         const old = await db.from('contractor_members').update({ status: on, updated_at: now }).eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('status', 'disabled').select('pro_user_id')
@@ -127,7 +127,7 @@ export async function removeMember(target: TeamMember): Promise<MemberResult> {
     if (problem) return { ok: false, error: problem }
     const db = createAdminClient()
     // Remembered first, so their email can't link them back as owner (claim_contractor_owner) in the
-    // moment after the seat goes, until they're invited again. Before migration 039 there's no table.
+    // moment after the seat goes, until they're invited again. Before migration 050 there's no table.
     const { error: noteError } = await db.from('contractor_member_removals').upsert({ contractor_id: target.contractor_id, pro_user_id: target.pro_user_id, removed_at: new Date().toISOString() })
     const noted = !noteError
     if (noteError && noteError.code !== '42P01' && noteError.code !== 'PGRST205') throw new Error(`removal note: ${noteError.message}`)

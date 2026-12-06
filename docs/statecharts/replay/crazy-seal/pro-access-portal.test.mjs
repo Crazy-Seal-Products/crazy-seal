@@ -13,6 +13,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createFakeDb } from '../fake-supabase.mjs'
+import { fakeFunctions } from '../../../../tests/helpers.mjs'
 
 delete process.env.SUPABASE_SECRET_KEY // no View as cookie can count here
 
@@ -46,6 +47,8 @@ function setup({ account = null } = {}) {
       shopify_customers: [],
     },
     unique: { pro_users: [['email']], pro_sessions: [['token_hash']], pro_magic_links: [['token_hash']], contractor_members: [['pro_user_id']] },
+    // The password functions of 047_credential_fencing.sql with 055's provenance (tests/helpers.mjs).
+    functions: fakeFunctions(),
   })
   globalThis.__cs = { db, mail: [] }
   globalThis.__vs = { jar: new Map(), staffUserId: null, headers: new Headers() }
@@ -99,14 +102,18 @@ test('holds (fixed): Forgot password on the contractor\'s email makes an invited
   assert.equal(db.tables.contractor_members[0].status, 'active')
 })
 
-// Runs fn as production does (emailLinkOrigin reads NODE_ENV when it builds each link).
+// Runs fn as production does (linkOrigin in src/lib/security/origin.ts reads VERCEL_ENV when it
+// builds each link).
 async function inProduction(fn) {
-  const was = process.env.NODE_ENV
+  const was = { node: process.env.NODE_ENV, vercel: process.env.VERCEL_ENV }
   process.env.NODE_ENV = 'production'
+  process.env.VERCEL_ENV = 'production'
   try {
     return await fn()
   } finally {
-    process.env.NODE_ENV = was
+    process.env.NODE_ENV = was.node
+    if (was.vercel === undefined) delete process.env.VERCEL_ENV
+    else process.env.VERCEL_ENV = was.vercel
   }
 }
 
@@ -173,7 +180,12 @@ test('holds: a new password on the Account page signs the account out everywhere
   const res = await setAccountPassword(request(SITE, '/api/pro/auth/password/', { password: 'a-new-password', confirm: 'a-new-password' }))
   assert.equal(res.status, 200)
   assert.ok(db.tables.pro_users[0].password_hash, 'the password is set')
-  assert.deepEqual(db.tables.pro_sessions.map((x) => x.id), ['s-1'], 'this browser stays signed in; the other is signed out')
+  // Every earlier session ends (047: in one step with the password), and this browser is signed back
+  // in with a new one.
+  assert.equal(db.tables.pro_sessions.some((x) => x.id === 's-1' || x.id === 's-2'), false, 'both earlier sessions end')
+  const fresh = /cs_pro_session=([0-9a-f]+)/.exec(res.headers.get('set-cookie') || '')?.[1]
+  assert.ok(fresh, 'this browser gets a new session')
+  assert.deepEqual(db.tables.pro_sessions.map((x) => x.token_hash), [hash(fresh)], 'and it is the only one')
   const url = `${SITE}/api/pro/auth/callback/?token=${waiting.token}`
   const cb = await callback(Object.assign(new Request(url), { nextUrl: new URL(url) }))
   assert.doesNotMatch(cb.headers.get('set-cookie') || '', /cs_pro_session=[0-9a-f]/, 'the waiting link no longer signs in')

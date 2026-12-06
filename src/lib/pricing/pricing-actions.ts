@@ -1,5 +1,6 @@
 'use server'
 
+import { savePricingChange } from './audited'
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActionResult } from '@/components/portal/admin/controls'
@@ -72,7 +73,14 @@ const SETTING_LABEL: Record<string, string> = {
   auto_reoffer: 'automatic re-offer',
   public_builder_live: 'public builder live',
   coverage: 'coverage rates',
+  rep_max_discount_pct: 'most a sales rep can discount',
+  account_terms_admin_only: 'tier and terms changes by Admins only',
+  close_expired_checkouts: 'close expired invoices',
 }
+
+/** The error when a save needs 043's columns and the database doesn't have them yet. */
+const NEEDS_043 =
+  'Apply migration 043 (supabase/migrations/043_quote_rules.sql) to the database first: the sales rep limit, who can change tiers and terms, and closing expired invoices are saved in its new columns. Until then those three work as they always have.'
 
 export async function savePricingSettings(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   const admin = await requirePortalAdmin('pricing')
@@ -118,16 +126,28 @@ export async function savePricingSettings(_prev: ActionResult | null, form: Form
   next.auto_reoffer = form.get('auto_reoffer') === 'on'
   next.public_builder_live = form.get('public_builder_live') === 'on'
 
+  // The three business rules (043). Before 043 only unchanged values can be saved (they aren't sent).
+  const repMax = numField(form.get('rep_max_discount_pct'), { min: 0, max: 99.99 })
+  if (repMax == null) return { ok: false, error: 'The most a sales rep can discount is a percent from 0 to 99.99.' }
+  const rules = { rep_max_discount_pct: repMax, account_terms_admin_only: form.get('account_terms_admin_only') === 'on', close_expired_checkouts: form.get('close_expired_checkouts') === 'on' }
+  if (before.has_rules) Object.assign(next, rules)
+  else if (rules.rep_max_discount_pct !== before.rep_max_discount_pct || rules.account_terms_admin_only !== before.account_terms_admin_only || rules.close_expired_checkouts !== before.close_expired_checkouts) {
+    return { ok: false, error: NEEDS_043 }
+  }
+
   const changes = diff(before as unknown as Record<string, unknown>, next)
   if (!Object.keys(changes).length) return { ok: true, message: 'No changes' }
 
-  const { error } = await createAdminClient()
-    .from('pricing_settings')
-    .update({ ...next, updated_by: admin.email, updated_at: new Date().toISOString() })
-    .eq('id', true)
-  if (error) return { ok: false, error: missingColumn(error) ? NEEDS_036 : error.message }
-
-  await logPricing(admin, 'settings', null, `Changed ${Object.keys(changes).map((k) => SETTING_LABEL[k] ?? k).join(', ')}`, changes)
+  // Only the settings this save changes (so it doesn't put back one someone else changed meanwhile),
+  // and the change-log line in the same step (lib/pricing/audited).
+  const patch: Record<string, unknown> = Object.fromEntries(Object.keys(changes).map((k) => [k, next[k]]))
+  const saved = await savePricingChange({
+    table: 'pricing_settings',
+    id: true,
+    patch: { ...patch, updated_by: admin.email, updated_at: new Date().toISOString() },
+    log: { actor_email: admin.email, actor_name: admin.name, subject: 'settings', subject_id: null, summary: `Changed ${Object.keys(changes).map((k) => SETTING_LABEL[k] ?? k).join(', ')}`, changes },
+  })
+  if (saved !== 'saved') return { ok: false, error: 'Could not save the settings. Try again.' }
   revalidatePath(PATH)
   revalidatePath('/quote')
   revalidatePath('/portal/catalog')

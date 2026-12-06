@@ -59,10 +59,12 @@ export interface LeadRow {
   texting_consent: boolean | null
   zoho_lead_id: string | null
   zoho_synced_at: string | null
+  /** Set for a quote request from a contractor's page (those aren't sent to Zoho). */
+  contractor_id: string | null
 }
 
 const LEAD_COLS =
-  'id, created_at, name, email, phone, lead_type, status, source_page, location, message, project_type, square_footage, rv_year, rv_make, rv_model, rv_length, business_name, business_type, how_heard, website, photo_urls, first_utm_source, first_utm_medium, first_utm_campaign, first_landing_page, first_referrer, texting_consent, zoho_lead_id, zoho_synced_at'
+  'id, created_at, name, email, phone, lead_type, status, source_page, location, message, project_type, square_footage, rv_year, rv_make, rv_model, rv_length, business_name, business_type, how_heard, website, photo_urls, first_utm_source, first_utm_medium, first_utm_campaign, first_landing_page, first_referrer, texting_consent, zoho_lead_id, zoho_synced_at, contractor_id'
 
 export function leadType(r: Pick<LeadRow, 'lead_type'>): 'quote' | 'business' | 'contact' {
   return r.lead_type === 'business' ? 'business' : r.lead_type === 'quote' ? 'quote' : 'contact'

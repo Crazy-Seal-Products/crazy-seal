@@ -30,7 +30,7 @@
 \* the Admins (browser tabs) has at most one link or unlink between its read and its write.
 EXTENDS Naturals, FiniteSets
 
-\* Atomic = TRUE is the fix of 2026-12-05 (040_contractor_records_guards.sql): Link, Unlink and the
+\* Atomic = TRUE is the fix of 2026-12-05 (051_contractor_records_guards.sql): Link, Unlink and the
 \* sync's links are each one update in the database, made against C's lists as they are then
 \* (contractor_link_customer, contractor_unlink_customer, contractor_add_customers, which skips
 \* customers on the unlinked list). Weak matches (z) were left as they are on purpose.

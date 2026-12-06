@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { currentSessionToken, endOtherSessions, getProUser, isMissingRelation, revokeOpenLinks, sessionTrusted, setPasswordHash } from '@/lib/pro/auth'
+import { applySessionCookie, createSession, getProUser, isMissingRelation, sessionTrusted, setPasswordHash, voidMagicLinks } from '@/lib/pro/auth'
 import { hashPassword, passwordError, verifyPassword } from '@/lib/pro/password'
 import { isViewingAs, NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 
@@ -29,13 +29,16 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // A new password signs the account out on every other device and cancels any unused emailed
-    // link, so whoever had the old password, a session or a link loses it.
-    // Proven only in a session from a link, or from a password set that way.
-    await setPasswordHash(user.id, await hashPassword(password), { proven: sessionTrusted(user) })
-    await revokeOpenLinks(user.email)
-    await endOtherSessions(user.id, await currentSessionToken())
-    return NextResponse.json({ success: true })
+    // New password first, so the old one can't start new sessions, then sign out everywhere and
+    // sign this browser back in (as a reset does). Someone who learned the old password, or left a
+    // session open on another device, is out the moment the password changes.
+    // One step: the password and the end of every earlier session (setPasswordHash). Proven only
+    // in a session from a link, or from a password set that way (055).
+    const version = await setPasswordHash(user.id, await hashPassword(password), { proven: sessionTrusted(user) })
+    // And any sign-in or reset link still sitting unused in an inbox.
+    await voidMagicLinks(user.email)
+    const sessionToken = await createSession(user.id, { via: user.session_via === 'link' ? 'link' : 'password', version })
+    return applySessionCookie(NextResponse.json({ success: true }), sessionToken)
   } catch (err) {
     console.error('[pro/auth/password]', err)
     if (isMissingRelation(err)) {

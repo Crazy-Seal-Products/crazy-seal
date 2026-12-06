@@ -1,13 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import {
-  applySessionCookie,
-  consumeMagicLink,
-  createSession,
-  endAllSessions,
-  isMissingRelation,
-  revokeOpenLinks,
-  setPasswordHash,
-} from '@/lib/pro/auth'
+import { applySessionCookie, createSession, isMissingRelation, resetPasswordWithLink } from '@/lib/pro/auth'
 import { hashPassword, passwordError } from '@/lib/pro/password'
 
 // Sets the password from an emailed link: a reset from /pro/forgot/, or the link sign-up sends.
@@ -22,18 +14,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: invalid }, { status: 400 })
     }
 
-    const user = await consumeMagicLink(token)
-    if (!user) {
+    // One step: the link used, the new password saved (only if it hasn't changed since the link
+    // was sent), every earlier session ended and the other links voided (resetPasswordWithLink).
+    const done = await resetPasswordWithLink(token, await hashPassword(password))
+    if (!done) {
       return NextResponse.json({ error: 'That link expired or was already used. Request a new one.' }, { status: 400 })
     }
-
-    // New password first, so the old one can't start new sessions, then cancel every other link
-    // sent to this email (one someone else asked for can't sign them in later) and sign out
-    // everywhere else.
-    await setPasswordHash(user.id, await hashPassword(password), { proven: true })
-    await revokeOpenLinks(user.email)
-    await endAllSessions(user.id)
-    const sessionToken = await createSession(user.id, 'link')
+    const sessionToken = await createSession(done.user.id, { via: 'link', version: done.version })
     const response = NextResponse.json({ success: true })
     return applySessionCookie(response, sessionToken)
   } catch (err) {

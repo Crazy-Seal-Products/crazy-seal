@@ -1,9 +1,11 @@
 import { redirect } from 'next/navigation'
+import { after } from 'next/server'
 import { portalSignIn } from '@/lib/contractor/guard'
 import { importWebsiteLeads } from '@/lib/contractor/leads'
 import { navFor, navForPersonal } from '@/lib/contractor/nav'
 import { can, ROLE_INFO } from '@/lib/contractor/roles'
 import { getViewerState } from '@/lib/contractor/viewer'
+import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { cookies } from 'next/headers'
 import { PORTAL_INTRO_COOKIE, PORTAL_THEME_COOKIE, portalThemeFor } from '@/lib/contractor/theme'
 import { PortalFrame } from '@/components/contractor/PortalFrame'
@@ -20,6 +22,9 @@ export const dynamic = 'force-dynamic'
 export default async function ContractorPortalLayout({ children }: { children: React.ReactNode }) {
   const state = await getViewerState()
   if (state.status === 'signed_out') redirect(await portalSignIn())
+  // Top up the Shopify copy after the response when no instance has in the last ten minutes: the
+  // portal's Orders page and a contractor's order-count discount both read it.
+  after(() => refreshIfStale().catch((err) => console.error('[portal] refresh', err)))
   const jar = await cookies()
   // The look each person picked on Account (Crazy Seal by default, or charcoal).
   const theme = portalThemeFor(jar.get(PORTAL_THEME_COOKIE)?.value)

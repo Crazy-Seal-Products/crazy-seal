@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react'
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { useFinalStepVisible } from '@/components/forms/form-ui'
+import { UploadHumanCheck } from '@/components/forms/UploadHumanCheck'
 
 type FormTurnstileProps = {
   /** Must be unique on the page. Duplicate Turnstile ids break iOS Safari. */
@@ -55,33 +56,40 @@ export function FormTurnstile({
   }
 
   return (
-    <Turnstile
-      id={id}
-      ref={(w: TurnstileInstance | null) => {
-        instance.current = w
-        assignRef(turnstileRef, w)
-      }}
-      siteKey={siteKey}
-      onSuccess={(token) => {
-        markTap(false)
-        onToken(token)
-      }}
-      onExpire={() => onToken(null)}
-      onError={() => onToken(null)}
-      onTimeout={() => onToken(null)}
-      onBeforeInteractive={() => markTap(true)}
-      onAfterInteractive={() => markTap(false)}
-      options={{
-        theme,
-        size: 'flexible',
-        ...(appearance ? { appearance } : {}),
-      }}
-    />
+    <>
+      {/*
+        The human check for photo uploads, for when it has to show while the
+        form is being sent: this spot is on the final step, so it is on screen
+        then. It renders nothing unless an upload asks for it.
+      */}
+      <UploadHumanCheck placement="submit" theme={theme} />
+      <Turnstile
+        id={id}
+        ref={(w: TurnstileInstance | null) => {
+          instance.current = w
+          assignRef(turnstileRef, w)
+        }}
+        siteKey={siteKey}
+        onSuccess={(token) => {
+          markTap(false)
+          onToken(token)
+        }}
+        onExpire={() => onToken(null)}
+        onError={() => onToken(null)}
+        onTimeout={() => onToken(null)}
+        onBeforeInteractive={() => markTap(true)}
+        onAfterInteractive={() => markTap(false)}
+        options={{
+          theme,
+          size: 'flexible',
+          ...(appearance ? { appearance } : {}),
+        }}
+      />
+    </>
   )
 }
 
-export const TURNSTILE_RETRY_MESSAGE =
-  'Tick "Verify you are human" above, then tap submit again. If you don\'t see it, check your signal and try again.'
+export { TURNSTILE_RETRY_MESSAGE } from '@/lib/forms/messages'
 
 /**
  * Returns a usable Turnstile token. The widget is often invisible, so when its

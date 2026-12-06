@@ -69,6 +69,13 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
         <Field name="cleanSqftPerGallon" label="Crazy Clean" value={c.cleanSqftPerGallon} suffix="sq ft / gal" />
       </div>
 
+      <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">Rules{settings.has_rules ? '' : ' (need migration 043 to change)'}</p>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Field name="rep_max_discount_pct" label="Most a sales rep can discount" value={settings.rep_max_discount_pct} suffix="% off" hint="On their own quotes, with a reason. 99.99: no real limit. Admins aren’t limited." />
+        <Toggle name="account_terms_admin_only" label="Tier and terms: Admins only" hint="On: only Admins and Developers can change a contractor’s pricing tier or card-vs-terms. Off: any staff role that can open Contractors. Every change is logged below either way." checked={settings.account_terms_admin_only} />
+        <Toggle name="close_expired_checkouts" label="Close invoices when the offer ends" hint="On: once a quote’s offer has ended, the daily run deletes its unpaid Shopify invoice, so the old price can’t be paid. Off: an invoice already sent stays payable." checked={settings.close_expired_checkouts} />
+      </div>
+
       <div className="flex items-center gap-2">
         <button type="submit" disabled={pending} className={BUTTON.gold}>
           {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save settings

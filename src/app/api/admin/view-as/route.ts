@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { startViewAs } from '@/lib/pro/view-as'
 import { logContractorActivity } from '@/lib/contractor/activity'
-import { isSameOriginRequest } from '@/lib/security/same-origin'
+import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 /**
  * Admin-only: open the contractor portal as a dealer. Posted from a "View
@@ -13,7 +13,7 @@ import { isSameOriginRequest } from '@/lib/security/same-origin'
  */
 export async function POST(request: NextRequest) {
   const url = new URL(request.url)
-  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!sameOrigin(request)) return NextResponse.json({ error: CROSS_ORIGIN }, { status: 403 })
 
   const admin = await getPortalAdmin()
   if (!admin) return NextResponse.redirect(new URL('/portal/login/', url), 303)

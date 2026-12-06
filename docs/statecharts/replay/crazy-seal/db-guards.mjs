@@ -1,16 +1,16 @@
 // JavaScript copies of the database guards added in the fix of 2026-12-05, for replays that run on
 // ../fake-supabase.mjs (which has no Postgres): the triggers become db.guards (run right before a
-// write, like BEFORE triggers, with nothing in between) and the functions db.functions (each runs
-// whole, as the database runs a function under its locks). db-guards.sql-check.mjs runs the
+// write, like BEFORE triggers, with nothing in between) and the functions db.functions ((args, db) =>
+// value; each runs whole, as the database runs a function under its locks). db-guards.sql-check.mjs runs the
 // migrations' own SQL in PGlite against the same cases.
 //
-//   039_contractor_team_guards.sql   contractor_members_guard, claim_contractor_owner,
+//   050_contractor_team_guards.sql   contractor_members_guard, claim_contractor_owner,
 //                                    contractor_has_records, release_auto_company (as 040 replaces it),
 //                                    contractor_record_guard
-//   040_contractor_records_guards.sql contractors_keep_edited_fields, contractor_link_customer,
+//   051_contractor_records_guards.sql contractors_keep_edited_fields, contractor_link_customer,
 //                                    contractor_unlink_customer, contractor_add_customers
-//   041_staff_keeps_a_developer.sql  staff_keeps_a_developer
-//   042_project_media_limit.sql      media_assets_project_limit
+//   052_staff_keeps_a_developer.sql  staff_keeps_a_developer
+//   053_project_media_limit.sql      media_assets_project_limit
 
 export const RECORD_TABLES = [
   'contractor_projects', 'contractor_customers', 'contractor_opportunities', 'contractor_quotes', 'contractor_jobs',
@@ -115,59 +115,59 @@ export function installGuards(db) {
     if (q.table === 'media_assets' && !q.query.failWith) mediaGuard(db, q)
   })
 
-  db.functions.claim_contractor_owner = (db, { p_user, p_contractor }) => {
-    if (!db.rows('contractors').some((c) => c.id === p_contractor)) return { data: 'gone', error: null }
-    if (db.rows('contractor_member_removals').some((r) => r.contractor_id === p_contractor && r.pro_user_id === p_user)) return { data: 'removed', error: null }
+  db.functions.claim_contractor_owner = ({ p_user, p_contractor }, db) => {
+    if (!db.rows('contractors').some((c) => c.id === p_contractor)) return 'gone'
+    if (db.rows('contractor_member_removals').some((r) => r.contractor_id === p_contractor && r.pro_user_id === p_user)) return 'removed'
     const members = db.rows('contractor_members')
-    if (members.some((m) => m.contractor_id === p_contractor && m.role === 'owner' && m.status === 'active')) return { data: 'has_owner', error: null }
-    if (members.some((m) => m.pro_user_id === p_user)) return { data: 'on_team', error: null }
+    if (members.some((m) => m.contractor_id === p_contractor && m.role === 'owner' && m.status === 'active')) return 'has_owner'
+    if (members.some((m) => m.pro_user_id === p_user)) return 'on_team'
     const at = now()
     members.push({ pro_user_id: p_user, contractor_id: p_contractor, role: 'owner', status: 'active', title: null, invited_by: null, created_at: at, updated_at: at, accepted_at: at })
-    return { data: 'linked', error: null }
+    return 'linked'
   }
 
-  db.functions.contractor_has_records = (db, { p_contractor }) => ({ data: hasRecords(db, p_contractor), error: null })
+  db.functions.contractor_has_records = ({ p_contractor }, db) => hasRecords(db, p_contractor)
 
-  db.functions.release_auto_company = (db, { p_user }) => {
+  db.functions.release_auto_company = ({ p_user }, db) => {
     const members = db.rows('contractor_members')
     const seat = members.find((m) => m.pro_user_id === p_user)
-    if (!seat) return { data: true, error: null }
+    if (!seat) return true
     const c = db.rows('contractors').find((x) => x.id === seat.contractor_id)
-    if (!c || !isAuto(c)) return { data: false, error: null }
-    if (members.some((m) => m.contractor_id === c.id && m.pro_user_id !== p_user) || hasRecords(db, c.id)) return { data: false, error: null }
+    if (!c || !isAuto(c)) return false
+    if (members.some((m) => m.contractor_id === c.id && m.pro_user_id !== p_user) || hasRecords(db, c.id)) return false
     members.splice(members.indexOf(seat), 1)
     // The empty automatic company goes too, its activity lines with it (ON DELETE CASCADE).
     const contractors = db.rows('contractors')
     contractors.splice(contractors.indexOf(c), 1)
     const activity = db.rows('contractor_activity')
     for (let i = activity.length - 1; i >= 0; i--) if (activity[i].contractor_id === c.id) activity.splice(i, 1)
-    return { data: true, error: null }
+    return true
   }
 
-  db.functions.contractor_link_customer = (db, { p_contractor, p_customer }) => {
+  db.functions.contractor_link_customer = ({ p_contractor, p_customer }, db) => {
     const c = db.rows('contractors').find((x) => x.id === p_contractor)
-    if (!c) return { data: 'gone', error: null }
-    if ((c.shopify_customer_ids ?? []).includes(p_customer)) return { data: 'already', error: null }
-    if (db.rows('contractors').some((x) => x.id !== p_contractor && (x.shopify_customer_ids ?? []).includes(p_customer))) return { data: 'taken', error: null }
+    if (!c) return 'gone'
+    if ((c.shopify_customer_ids ?? []).includes(p_customer)) return 'already'
+    if (db.rows('contractors').some((x) => x.id !== p_contractor && (x.shopify_customer_ids ?? []).includes(p_customer))) return 'taken'
     c.shopify_customer_ids = [...(c.shopify_customer_ids ?? []), p_customer]
     c.unlinked_customer_ids = (c.unlinked_customer_ids ?? []).filter((x) => x !== p_customer)
-    return { data: 'linked', error: null }
+    return 'linked'
   }
 
-  db.functions.contractor_unlink_customer = (db, { p_contractor, p_customer }) => {
+  db.functions.contractor_unlink_customer = ({ p_contractor, p_customer }, db) => {
     const c = db.rows('contractors').find((x) => x.id === p_contractor)
-    if (!c) return { data: null, error: null }
+    if (!c) return null
     c.shopify_customer_ids = (c.shopify_customer_ids ?? []).filter((x) => x !== p_customer)
     if (!(c.unlinked_customer_ids ?? []).includes(p_customer)) c.unlinked_customer_ids = [...(c.unlinked_customer_ids ?? []), p_customer]
-    return { data: true, error: null }
+    return true
   }
 
-  db.functions.contractor_add_customers = (db, { p_contractor, p_ids }) => {
+  db.functions.contractor_add_customers = ({ p_contractor, p_ids }, db) => {
     const c = db.rows('contractors').find((x) => x.id === p_contractor)
-    if (!c) return { data: null, error: null }
+    if (!c) return null
     const fresh = [...new Set(p_ids)].filter((i) => !(c.shopify_customer_ids ?? []).includes(i) && !(c.unlinked_customer_ids ?? []).includes(i))
     c.shopify_customer_ids = [...(c.shopify_customer_ids ?? []), ...fresh]
-    return { data: c.shopify_customer_ids.filter((i) => p_ids.includes(i)), error: null }
+    return c.shopify_customer_ids.filter((i) => p_ids.includes(i))
   }
   return db
 }

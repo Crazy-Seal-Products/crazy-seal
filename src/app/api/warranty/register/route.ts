@@ -1,52 +1,76 @@
 import { after, NextRequest, NextResponse } from 'next/server'
+import { emailAddress, honeypotFilled, jsonBody, optionalText, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
+import { flush, saveWithJobs } from '@/lib/outbox'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sendWarrantyNotification } from '@/lib/email/gmail'
-import { sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
 import { verifyTurnstile } from '@/lib/turnstile'
 import { certificateUrl } from '@/lib/warranty/certificate'
+import { registrationJobs } from '@/lib/warranty/notify'
+import { checkWarrantyOrder } from '@/lib/warranty/order-check'
 
+/**
+ * The public 50-year warranty registration form.
+ *
+ * The registration is saved with what the order-number check found
+ * (src/lib/warranty/order-check.ts), then the staff copy, the customer's
+ * confirmation and the installer's copy are queued in the outbox and
+ * delivered after the response, with retries (src/lib/outbox).
+ */
 export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
+    const body = await jsonBody(request)
+    if (!body) return NextResponse.json({ error: 'Name, email, and order number are required.' }, { status: 400 })
 
-    const {
-      name, email, phone,
-      customer_details,
-      order_number,
-      project_type, rv_length, square_footage,
-      install_type, installer_name, installer_phone, installer_email,
-      before_photo_urls, after_photo_urls,
-      rating,
-      experience_notes, contractor_notes,
-      warranty_consent, photo_display_consent,
-      visitor_id, session_id,
-      turnstile_token,
-      website,
-    } = body
-
-    if (website) {
+    if (honeypotFilled(body)) {
       return NextResponse.json({ success: true })
     }
 
-    if (!name || !email || !order_number) {
+    const name = text(body.name, 120)
+    const email = emailAddress(body.email)
+    const phone = text(body.phone, 40)
+    const customer_details = text(body.customer_details, 2000)
+    const order_number = text(body.order_number, 60)
+    const project_type = text(body.project_type, 100)
+    const rv_length = text(body.rv_length, 40)
+    const square_footage = text(body.square_footage, 60)
+    const install_type = ['diy', 'contractor'].includes(text(body.install_type, 20)) ? text(body.install_type, 20) : null
+    const installer_name = text(body.installer_name, 120)
+    const installer_phone = text(body.installer_phone, 40)
+    // Optional, but when given it gets a copy of the certificate, so it must be one address.
+    const installer_email = body.installer_email ? emailAddress(body.installer_email) : null
+    const experience_notes = text(body.experience_notes, 4000)
+    const contractor_notes = text(body.contractor_notes, 4000)
+    const rating = Number.isInteger(body.rating) && (body.rating as number) >= 1 && (body.rating as number) <= 5 ? (body.rating as number) : null
+    const photo_display_consent = body.photo_display_consent !== false
+    const beforeUrls = uploadUrls(body.before_photo_urls)
+    const afterUrls = uploadUrls(body.after_photo_urls)
+    const combinedUrls = [...beforeUrls, ...afterUrls]
+
+    if (!name || !order_number) {
       return NextResponse.json({ error: 'Name, email, and order number are required.' }, { status: 400 })
     }
-
-    const beforeUrls = Array.isArray(before_photo_urls) ? before_photo_urls.filter(Boolean) : []
-    const afterUrls = Array.isArray(after_photo_urls) ? after_photo_urls.filter(Boolean) : []
-    const combinedUrls = [...beforeUrls, ...afterUrls]
+    if (!email) return NextResponse.json({ error: 'Name, email, and order number are required.' }, { status: 400 })
+    if (text(body.installer_email, 254) && !installer_email) {
+      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 400 })
+    }
 
     if (!beforeUrls.length || !afterUrls.length) {
       return NextResponse.json({ error: 'Before and after photos are required.' }, { status: 400 })
     }
+    if (tooManyPhotos(body.before_photo_urls, body.after_photo_urls)) return NextResponse.json({ error: 'Failed to save registration.' }, { status: 400 })
 
-    if (!warranty_consent) {
+    // The box has to have been ticked: true, not just any value that reads as true.
+    if (body.warranty_consent !== true) {
       return NextResponse.json({ error: 'Warranty consent is required.' }, { status: 400 })
     }
 
-    const turnstileOk = await verifyTurnstile(turnstile_token, request)
+    if (await ipOverLimit(request, 'warranty-form', { max: 10, windowSeconds: 10 * 60 })) {
+      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 429 })
+    }
+
+    const turnstileOk = await verifyTurnstile(typeof body.turnstile_token === 'string' ? body.turnstile_token : undefined, request)
     if (!turnstileOk) {
       return NextResponse.json({ error: 'Verification failed. Please try again.' }, { status: 403 })
     }
@@ -55,48 +79,43 @@ export async function POST(request: NextRequest) {
 
     // Resolve tracking ids (fingerprint -> uuid)
     let actualVisitorId: string | null = null
-    if (visitor_id) {
+    const fingerprint = text(body.visitor_id, 100)
+    if (fingerprint) {
       const { data: visitor } = await supabase
         .from('visitors')
         .select('id')
-        .eq('fingerprint', visitor_id)
-        .single()
+        .eq('fingerprint', fingerprint)
+        .maybeSingle()
       actualVisitorId = visitor?.id ?? null
     }
 
-    const { data: registration, error } = await supabase
-      .from('warranty_registrations')
-      .insert({
-        name,
-        email: email.toLowerCase(),
-        phone: phone || null,
-        customer_details: [
-          customer_details,
-          project_type ? `Project type: ${project_type}` : null,
-          square_footage ? `Square footage: ${square_footage}` : null,
-        ].filter(Boolean).join('\n') || null,
-        order_number,
-        install_type: install_type || null,
-        installer_name: installer_name || null,
-        installer_phone: installer_phone || null,
-        installer_email: installer_email || null,
-        photo_urls: combinedUrls,
-        before_photo_urls: beforeUrls,
-        after_photo_urls: afterUrls,
-        rating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
-        experience_notes: experience_notes || null,
-        contractor_notes: contractor_notes || null,
-        warranty_consent: true,
-        photo_display_consent: photo_display_consent ?? true,
-        visitor_id: actualVisitorId,
-        session_id: session_id || null,
-      })
-      .select()
-      .single()
+    // Is the order number a real order? Recorded for staff; never refuses the registration.
+    const orderCheck = await checkWarrantyOrder(order_number, email)
 
-    if (error) {
-      console.error('Warranty registration insert error:', error)
-      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 500 })
+    const row = {
+      name,
+      email,
+      phone: phone || null,
+      customer_details: [
+        customer_details,
+        project_type ? `Project type: ${project_type}` : null,
+        square_footage ? `Square footage: ${square_footage}` : null,
+      ].filter(Boolean).join('\n') || null,
+      order_number,
+      install_type,
+      installer_name: installer_name || null,
+      installer_phone: installer_phone || null,
+      installer_email,
+      photo_urls: combinedUrls,
+      before_photo_urls: beforeUrls,
+      after_photo_urls: afterUrls,
+      rating,
+      experience_notes: experience_notes || null,
+      contractor_notes: contractor_notes || null,
+      warranty_consent: true,
+      photo_display_consent,
+      visitor_id: actualVisitorId,
+      session_id: uuidOrNull(body.session_id),
     }
 
     const emailFields = {
@@ -116,44 +135,57 @@ export async function POST(request: NextRequest) {
       'Photo Display Consent': photo_display_consent ? 'Yes' : 'No',
     }
 
-    const certificate_url = certificateUrl(registration.id)
-    const confirmation = {
-      name,
-      email,
-      phone,
-      order_number,
-      project_type,
-      rv_length: rv_length ? `${rv_length} ft` : null,
-      square_footage,
-      customer_details,
-      install_type,
-      installer_name,
-      installer_phone,
-      installer_email,
-      rating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
-      experience_notes,
-      contractor_notes,
-      photo_urls: combinedUrls,
-      certificate_url,
+    // The registration and its emails are saved together (one transaction), before the response.
+    const jobsFor = (id: string) => {
+      const certificate_url = certificateUrl(id)
+      return registrationJobs(
+        id,
+        {
+          kind: 'registration',
+          name,
+          email,
+          fields: { ...emailFields, Certificate: certificate_url },
+          photo_urls: combinedUrls,
+          before_photo_urls: beforeUrls,
+          after_photo_urls: afterUrls,
+        },
+        {
+          name,
+          email,
+          phone: optionalText(phone, 40),
+          order_number,
+          project_type,
+          rv_length: rv_length ? `${rv_length} ft` : null,
+          square_footage,
+          customer_details,
+          install_type,
+          installer_name,
+          installer_phone,
+          installer_email,
+          rating,
+          experience_notes,
+          contractor_notes,
+          photo_urls: combinedUrls,
+          certificate_url,
+        },
+      )
+    }
+    let result = await saveWithJobs('warranty_registrations', { ...row, ...orderCheck }, jobsFor)
+
+    // The order-check columns arrive with migration 040. Until it is applied, save the
+    // registration without them rather than turn a customer away.
+    if (result.error && (result.error.code === 'PGRST204' || result.error.code === '42703')) {
+      console.error('[warranty] order-check columns missing (apply 040_warranty_order_check.sql); saved without them')
+      result = await saveWithJobs('warranty_registrations', row, jobsFor)
     }
 
-    after(async () => {
-      try {
-        await Promise.all([
-          sendWarrantyNotification({
-            kind: 'registration',
-            name, email,
-            fields: { ...emailFields, Certificate: certificate_url },
-            photo_urls: combinedUrls,
-            before_photo_urls: beforeUrls,
-            after_photo_urls: afterUrls,
-          }),
-          sendWarrantyRegistrationConfirmations(confirmation),
-        ])
-      } catch (err) {
-        console.error('[Gmail] Warranty confirmation error:', err)
-      }
-    })
+    if (result.error) {
+      console.error('Warranty registration insert error:', result.error)
+      return NextResponse.json({ error: 'Failed to save registration.' }, { status: 500 })
+    }
+    const { saved: registration, queued } = result
+    const certificate_url = certificateUrl(registration.id)
+    after(() => flush(queued))
 
     return NextResponse.json({ success: true, id: registration.id, certificate_url })
   } catch (err) {

@@ -4,9 +4,11 @@
 // admin's Link and Unlink, and what the contractor portal does with linked customers (its orders,
 // its order count for the discount, warranty registration). A fake database.
 // UnlinkedStaysUnlinked holds since the fix of 2026-12-05 (Link, Unlink and the sync's links are each
-// one update in the database: 040_contractor_records_guards.sql, run here as db-guards.mjs's copies).
-// OrdersShownAreTheirs still breaks: weak Shopify matches were left as they are on purpose (the
-// owner's call of 2026-12-05), so its assertions stay marked BREAKS.
+// one update in the database: 051_contractor_records_guards.sql, run here as db-guards.mjs's copies).
+// OrdersShownAreTheirs: the owner chose on 2026-12-05 to leave weak Shopify matches alone, but main
+// had already changed the rule on 2026-12-01 (926e98d, shopify-match.ts): the sync links a customer by
+// itself only on an email Shopify has verified, and leaves phone, company and name matches for an
+// admin. Merged in on 2026-12-06, so its path now holds.
 // Run with: node --import ./contractor-records-portal.register.mjs --test contractor-records-sync.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,7 +23,6 @@ const { syncShopifyContractors } = await import('@/lib/contractors/shopify-sync'
 const { linkContractorCustomer, unlinkContractorCustomer } = await import('@/lib/portal/admin/contractor-actions')
 const { contractorCustomerIds, loadPortalOrders } = await import('@/lib/contractor/orders')
 const { contractorOrderCount } = await import('@/lib/pricing/order-count')
-const { POST: registerWarranty } = await import('@/app/api/portal/warranty/register/route')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
 
 const C = 'c0000000-0000-4000-8000-0000000000c1'
@@ -36,8 +37,8 @@ function setup() {
       ],
       contractor_redirects: [],
       shopify_customers: [
-        { id: 1, shopify_id: X, email: 'ahmed@fiberglassworx.com', phone: '303-555-0101', first_name: 'Ahmed', last_name: 'Hussin', display_name: 'Ahmed Hussin', is_dealer: true, is_commercial: false, company: 'Fiberglass Worx', province: 'CO', city: null, zip: null, street: null, deleted_at: null },
-        { id: 2, shopify_id: Z, email: 'orders@denverrvdepot.com', phone: '303-555-0101', first_name: 'Dana', last_name: 'Ruiz', display_name: 'Denver RV Depot', is_dealer: false, is_commercial: false, company: 'Denver RV Depot', province: 'CO', city: null, zip: null, street: null, deleted_at: null },
+        { id: 1, shopify_id: X, email: 'ahmed@fiberglassworx.com', verified_email: true, phone: '303-555-0101', first_name: 'Ahmed', last_name: 'Hussin', display_name: 'Ahmed Hussin', is_dealer: true, is_commercial: false, company: 'Fiberglass Worx', province: 'CO', city: null, zip: null, street: null, deleted_at: null },
+        { id: 2, shopify_id: Z, email: 'orders@denverrvdepot.com', verified_email: true, phone: '303-555-0101', first_name: 'Dana', last_name: 'Ruiz', display_name: 'Denver RV Depot', is_dealer: false, is_commercial: false, company: 'Denver RV Depot', province: 'CO', city: null, zip: null, street: null, deleted_at: null },
       ],
       shopify_orders: ['#2001', '#2002'].map((name, i) => ({ id: i + 1, shopify_id: `gid://shopify/Order/${2001 + i}`, name, customer_shopify_id: Z, customer_display_name: 'Denver RV Depot', shopify_created_at: `2026-10-0${i + 1}`, total_price: '640.00', current_total_price: '640.00', financial_status: 'PAID', fulfillment_status: 'FULFILLED', cancelled_at: null, deleted_at: null, test: false, tags: [], shopify_order_line_items: [] })),
       pro_users: [{ id: 'pro-d', email: 'ahmed@fiberglassworx.com', display_name: 'Ahmed Hussin', business_name: 'Fiberglass Worx', phone: null, shopify_customer_id: null, status_override: null, password_hash: 'x', created_at: '2026-11-25' }],
@@ -57,29 +58,23 @@ function setup() {
 }
 const contractor = (db) => db.tables.contractors.find((r) => r.id === C)
 
-test('OrdersShownAreTheirs BREAKS: the sync links a customer who only shares the phone, and the portal treats their orders as the contractor\'s', async () => {
+test('OrdersShownAreTheirs holds (main, 2026-12-01): a customer who only shares the phone is not linked, so its orders stay out of the portal', async () => {
   const db = setup()
-  // 1-3. The sync plans, reads Fiberglass Worx's links, and writes them back with Z added.
   const report = await syncShopifyContractors(db)
-  assert.deepEqual(report.linked.map((l) => [l.contractor, l.customer, l.how]), [['fiberglass-worx', 'Denver RV Depot', 'phone']])
-  assert.deepEqual(contractor(db).shopify_customer_ids, [X, Z])
-  // Its portal's Orders page, its order count for the 26+/51+ discount, and its warranty form.
-  assert.ok((await contractorCustomerIds(contractor(db))).includes(Z))
+  assert.deepEqual(report.linked, [], 'a phone match is left for an admin to link by hand')
+  assert.deepEqual(contractor(db).shopify_customer_ids, [X])
+  assert.equal((await contractorCustomerIds(contractor(db))).includes(Z), false)
   const { orders } = await loadPortalOrders(null, contractor(db))
-  assert.deepEqual(orders.map((o) => [o.name, o.customerName]), [['#2002', 'Denver RV Depot'], ['#2001', 'Denver RV Depot']], "BREAKS: another business's orders, with its name, in Fiberglass Worx's portal")
-  assert.equal(await contractorOrderCount(contractor(db)), 2, 'BREAKS: and they count toward its order-count discount')
-  const url = 'https://crazyseal.com/api/portal/warranty/register/'
-  const res = await registerWarranty(Object.assign(new Request(url, {
-    method: 'POST',
-    body: JSON.stringify({ name: 'Pat Owner', email: 'pat@example.com', order_number: '#2001', before_photo_urls: ['https://cdn.example.com/b.jpg'], after_photo_urls: ['https://cdn.example.com/a.jpg'], warranty_consent: true }),
-  }), { nextUrl: new URL(url) }))
-  assert.equal(res.status, 200, "BREAKS: a warranty registered on Denver RV Depot's order number")
-  assert.deepEqual(db.tables.warranty_registrations.map((r) => [r.order_number, r.contractor_id]), [['#2001', C]])
+  assert.deepEqual(orders, [], "no other business's orders in Fiberglass Worx's portal")
+  assert.equal(await contractorOrderCount(contractor(db)), 0, 'nor in its order count')
 })
 
 test("UnlinkedStaysUnlinked holds (one admin): an Unlink made while the sync runs stays unlinked", async () => {
   const db = setup()
-  // 1-2. The sync has planned Z for Fiberglass Worx from the rows it read; right before its write,
+  // A second Shopify customer with Fiberglass Worx's verified email: the sync links it by itself.
+  const Y = 'gid://shopify/Customer/30'
+  db.tables.shopify_customers.push({ ...db.tables.shopify_customers[0], id: 3, shopify_id: Y, display_name: 'Ahmed Hussin (2)' })
+  // 1-2. The sync has planned Y for Fiberglass Worx from the rows it read; right before its write,
   // 3-4. an admin unlinks X.
   let unlinked
   db.hooks.before.push(async ({ table }) => {
@@ -90,7 +85,7 @@ test("UnlinkedStaysUnlinked holds (one admin): an Unlink made while the sync run
   // 5. The sync's write adds to the row as it is now.
   assert.deepEqual(contractor(db).unlinked_customer_ids, [X])
   assert.equal(contractor(db).shopify_customer_ids.includes(X), false, 'X stays unlinked')
-  assert.ok(contractor(db).shopify_customer_ids.includes(Z), 'and the sync\'s own link lands')
+  assert.ok(contractor(db).shopify_customer_ids.includes(Y), 'and the sync\'s own link lands')
 })
 
 test('UnlinkedStaysUnlinked holds (one admin): the sync never links a customer an admin unlinked from that contractor', async () => {

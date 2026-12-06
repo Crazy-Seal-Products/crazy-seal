@@ -100,7 +100,7 @@ export default async function PricingPage() {
                 {log.map((l) => (
                   <li key={l.id} className="px-3 py-1.5 text-[12.5px]">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={l.subject === 'cost' ? 'gold' : l.subject === 'tier' ? 'info' : 'neutral'}>{l.subject}</Badge>
+                      <Badge tone={l.subject === 'cost' ? 'gold' : l.subject === 'tier' ? 'info' : l.subject === 'contractor' ? 'warn' : 'neutral'}>{l.subject}</Badge>
                       <span className="text-adm-text">{l.summary}</span>
                     </span>
                     <span className="block text-[11px] text-adm-muted">

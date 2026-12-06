@@ -28,8 +28,6 @@ import { normalizeRole, TOP_ROLE, type AdminRole, type AdminSection } from './se
 
 export const ADMIN_COOKIE = 'cs_portal_admin'
 const SESSION_SECONDS = 60 * 60 * 24 * 7
-const MAX_FAILURES = 8
-const LOCKOUT_MS = 15 * 60 * 1000
 
 export interface PortalAdmin {
   email: string
@@ -74,29 +72,14 @@ export function isAdminEmail(email: string): boolean {
   return adminEntries().has(email.trim().toLowerCase())
 }
 
-// In-memory brute-force guard. Per server instance only, which is enough to
-// slow guessing; a shared limiter can replace it if this goes multi-region.
-const failures = new Map<string, { count: number; until: number }>()
-
-export function isLockedOut(email: string): boolean {
-  const entry = failures.get(email.toLowerCase())
-  return Boolean(entry && entry.count >= MAX_FAILURES && Date.now() < entry.until)
-}
-
+// Wrong passwords are counted by the caller (portalSignIn, with
+// src/lib/security/sign-in-guard.ts), in the database so the count holds
+// across Vercel instances.
 export async function verifyAdminCredentials(email: string, password: string): Promise<PortalAdmin | null> {
   const key = email.trim().toLowerCase()
   const entry = adminEntries().get(key)
   if (!entry || !sessionSecret()) return null
-
-  const ok = await verifyPassword(password, entry.hash)
-  if (!ok) {
-    const prev = failures.get(key)
-    const count = prev && Date.now() < prev.until ? prev.count + 1 : 1
-    failures.set(key, { count, until: Date.now() + LOCKOUT_MS })
-    return null
-  }
-  failures.delete(key)
-  return envAdmin(entry)
+  return (await verifyPassword(password, entry.hash)) ? envAdmin(entry) : null
 }
 
 function sign(payload: string, secret: string) {
@@ -135,6 +118,8 @@ export interface StaffRow {
   role: string | null
   is_active: boolean
   created_at?: string
+  /** Sessions started before this don't count (migration 047): set when a login became a staff login. */
+  sessions_valid_from?: string | null
 }
 
 async function activeStaff(column: 'email' | 'auth_user_id', value: string): Promise<StaffRow | null> {
@@ -164,12 +149,8 @@ export async function verifyStaffCredentials(email: string, password: string): P
   const staff = !error && data.user ? await activeStaff('auth_user_id', data.user.id) : null
   if (!staff) {
     if (data?.user) await supabase.auth.signOut()
-    const prev = failures.get(key)
-    const count = prev && Date.now() < prev.until ? prev.count + 1 : 1
-    failures.set(key, { count, until: Date.now() + LOCKOUT_MS })
     return null
   }
-  failures.delete(key)
   return staffAdmin(staff)
 }
 
@@ -184,7 +165,12 @@ async function getStaffAdmin(): Promise<PortalAdmin | null> {
   // Read fresh on every request (getPortalAdmin caches it for the request only), so deactivating
   // someone or changing their role applies on their next page, on every server.
   const staff = await activeStaff('auth_user_id', userId)
-  return staff ? staffAdmin(staff) : null
+  if (!staff) return null
+  // A token issued before the login became a staff login (someone held a session for it then)
+  // doesn't carry the role.
+  const issuedAt = Number(data?.claims.iat) * 1000
+  if (staff.sessions_valid_from && !(issuedAt >= Date.parse(staff.sessions_valid_from))) return null
+  return staffAdmin(staff)
 }
 
 /** The signed-in admin from either path. Cached per request. */

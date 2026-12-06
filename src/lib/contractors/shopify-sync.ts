@@ -8,7 +8,9 @@ import { slugify, uniqueSlug } from './slug'
  * admin shows each contractor's spending), and adds every Shopify dealer who
  * isn't a contractor yet, hidden from the public site until an admin lists
  * them. It only adds links and rows: it never unlinks, edits a contractor's
- * details, changes a page address or deletes. Matching rules: ./shopify-match.
+ * details, changes a page address or deletes. It links by itself only on a
+ * verified email; phone, company and name matches are left for an admin.
+ * Matching rules: ./shopify-match.
  *
  * Run from the admin's Contractors page (syncContractorsFromShopify), or
  *   node --env-file=.env.local scripts/sync-shopify-contractors.mjs [--dry-run]
@@ -19,7 +21,10 @@ export interface SyncReport {
   dryRun: boolean
   linked: { contractor: string; customer: string; how: MatchHow }[]
   added: { slug: string; name: string; customers: string[] }[]
-  ambiguous: { customer: string; contractors: string[] }[]
+  /** For an admin to link by hand, with the kind of match that found the candidates. */
+  ambiguous: { customer: string; contractors: string[]; how: MatchHow }[]
+  /** Dealers not added this time because they share a phone, company or name with one that was. */
+  held: { customers: string[] }[]
 }
 
 interface SyncCustomer extends MatchCustomer {
@@ -34,7 +39,7 @@ interface SyncCustomer extends MatchCustomer {
 type SyncContractor = MatchContractor & { slug: string; company: string | null }
 
 const CUSTOMER_COLUMNS =
-  'shopify_id, email, phone, first_name, last_name, display_name, is_dealer, is_commercial, company:default_address->>company, province:default_address->>provinceCode, city:default_address->>city, zip:default_address->>zip, street:default_address->>address1'
+  'shopify_id, email, verified_email, phone, first_name, last_name, display_name, is_dealer, is_commercial, company:default_address->>company, province:default_address->>provinceCode, city:default_address->>city, zip:default_address->>zip, street:default_address->>address1'
 
 const CONTRACTOR_COLUMNS =
   'id, slug, email, phone, company, first_name, goes_by, last_name, state, service_states, shopify_customer_ids, unlinked_customer_ids, created_at'
@@ -116,7 +121,8 @@ export async function syncShopifyContractors(db: SupabaseClient, { dryRun = fals
     dryRun,
     linked: plan.links.map((l) => ({ contractor: contractorById.get(l.contractorId)!.slug, customer: nameOf(customerById.get(l.customerId)!), how: l.how })),
     added: [],
-    ambiguous: plan.ambiguous.map((a) => ({ customer: nameOf(customerById.get(a.customerId)!), contractors: a.contractorIds.map((id) => contractorById.get(id)!.slug) })),
+    ambiguous: plan.ambiguous.map((a) => ({ customer: nameOf(customerById.get(a.customerId)!), contractors: a.contractorIds.map((id) => contractorById.get(id)!.slug), how: a.how })),
+    held: plan.held.map((ids) => ({ customers: ids.map((id) => nameOf(customerById.get(id)!)) })),
   }
 
   // Links: each contractor's list plus the new customers.
@@ -124,12 +130,12 @@ export async function syncShopifyContractors(db: SupabaseClient, { dryRun = fals
   for (const l of plan.links) adding.set(l.contractorId, [...(adding.get(l.contractorId) ?? []), l.customerId])
   if (!dryRun) {
     for (const [id, ids] of adding) {
-      // One update in the database (contractor_add_customers, migration 040): it skips customers an
+      // One update in the database (contractor_add_customers, migration 051): it skips customers an
       // admin unlinked from this contractor as the row is now, and can't write back a stale list.
       const { error: rpcError } = await db.rpc('contractor_add_customers', { p_contractor: id, p_ids: ids })
       if (!rpcError) continue
       if (rpcError.code !== 'PGRST202' && rpcError.code !== '42883') throw new Error(`link ${contractorById.get(id)?.slug}: ${rpcError.message}`)
-      // Migration 040 isn't applied yet: the old read-and-write.
+      // Migration 051 isn't applied yet: the old read-and-write.
       const { data: now, error: readError } = await db.from('contractors').select('shopify_customer_ids, unlinked_customer_ids').eq('id', id).maybeSingle<{ shopify_customer_ids: string[]; unlinked_customer_ids: string[] }>()
       if (readError) throw new Error(readError.message)
       if (!now) continue

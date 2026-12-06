@@ -2,7 +2,8 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
-import { chatToken, passesHumanCheck, rateLimited, verifyChatToken } from '@/lib/ai/guard'
+import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
+import { ipOverLimit } from '@/lib/security/rate-limit'
 import { screenCustomerConversation } from '@/lib/ai/screen'
 import { createConversation, getConversation, getMessages, pruneCustomerChats } from '@/lib/ai/store'
 
@@ -12,7 +13,7 @@ export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (rateLimited(request, 'site-chat', 20, 5 * 60_000)) {
+  if (await ipOverLimit(request, 'site-chat', { max: 20, windowSeconds: 5 * 60 })) {
     return NextResponse.json({ error: 'You’re sending messages too quickly. Please wait a minute.' }, { status: 429 })
   }
   const body = (await request.json().catch(() => null)) as {
@@ -23,14 +24,14 @@ export async function POST(request: NextRequest) {
     pageUrl?: string
     visitorId?: string
   } | null
-  const message = body?.message?.trim() ?? ''
+  const message = typeof body?.message === 'string' ? body.message.trim() : ''
   if (!message) return NextResponse.json({ error: 'Type a message first.' }, { status: 400 })
   if (message.length > MAX_USER_CHARS) return NextResponse.json({ error: `Please keep messages under ${MAX_USER_CHARS} characters.` }, { status: 400 })
 
   let conversation
   let token: string | undefined
   if (body?.conversationId) {
-    if (!verifyChatToken(body.conversationId, body.token)) return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 403 })
+    if (typeof body.conversationId !== 'string' || typeof body.token !== 'string' || !verifyChatToken(body.conversationId, body.token)) return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 403 })
     conversation = await getConversation(body.conversationId)
     if (!conversation || conversation.assistant !== 'customer') return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 404 })
   } else {
@@ -41,8 +42,8 @@ export async function POST(request: NextRequest) {
       assistant: 'customer',
       title: titleFrom(message),
       model: assistantSettings('customer').model,
-      visitorId: body?.visitorId?.slice(0, 64) ?? null,
-      pageUrl: body?.pageUrl ?? null,
+      visitorId: typeof body?.visitorId === 'string' ? body.visitorId.slice(0, 64) : null,
+      pageUrl: typeof body?.pageUrl === 'string' ? body.pageUrl.slice(0, 2000) : null,
     })
     token = chatToken(conversation.id)
   }

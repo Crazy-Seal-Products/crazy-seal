@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'crypto'
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
+import { linkOrigin } from '@/lib/security/origin'
 import { createAdminClient } from '@/lib/supabase/admin'
 import {
   MAGIC_LINK_COOLDOWN_SECONDS,
@@ -22,18 +23,15 @@ export interface ProUser {
   invited_at: string | null
   created_at: string
   password_hash?: string | null
-  /** When the password was set by someone who had proved the email (044). Absent before that migration. */
+  /** When the password was set by someone who had proved the email (055). Absent before that migration. */
   password_set_at?: string | null
-  /** How this request's session was made (044): 'link', 'password', or null for an older session. Absent outside a session. */
+  /** How this request's session was made (055): 'link', 'password', or null for an older session. Absent outside a session. */
   session_via?: 'link' | 'password' | null
 }
 
-/** A column a migration adds isn't there yet (Postgres, and PostgREST's schema cache). */
-const missingColumn = (e: { code?: string } | null) => e?.code === '42703' || e?.code === 'PGRST204'
-
 /**
  * Whether this account's password, if any, was set by someone who proved they control the email
- * (044 password_set_at). Before that migration there's no record, and it counts as before (true).
+ * (055 password_set_at). Before that migration there's no record, and it counts as before (true).
  */
 export function passwordTrusted(user: Pick<ProUser, 'password_hash' | 'password_set_at'>): boolean {
   if (!('password_set_at' in user)) return true
@@ -145,11 +143,12 @@ export async function createMagicLink(
   const token = newSecretToken()
   const expires = new Date(Date.now() + MAGIC_LINK_MINUTES * 60 * 1000).toISOString()
 
-  const { error } = await supabase.from('pro_magic_links').insert({
-    email: normalized,
-    token_hash: hashToken(token),
-    expires_at: expires,
-  })
+  // The account's credential version when the link is sent (047): a reset with it is refused once
+  // the password has changed since.
+  const row: Record<string, unknown> = { email: normalized, token_hash: hashToken(token), expires_at: expires }
+  const version = (user as { credential_version?: number | null }).credential_version
+  let { error } = await supabase.from('pro_magic_links').insert(typeof version === 'number' ? { ...row, credential_version: version } : row)
+  if (error && typeof version === 'number' && notThereYet(error)) ({ error } = await supabase.from('pro_magic_links').insert(row))
   if (error) throw error
 
   await supabase
@@ -170,18 +169,33 @@ export async function getProUserByEmail(email: string): Promise<ProUser | null> 
   return (data as ProUser) ?? null
 }
 
+/** No such column or function yet: the migration that adds it (047, 055) isn't applied. */
+const notThereYet = (error: { code?: string } | null | undefined) => ['PGRST202', 'PGRST204', '42883', '42703'].includes(error?.code ?? '')
+
 /**
- * Sets the password. `proven`: whoever sets it has proved they control the email (an emailed link,
- * or a trusted session on the Account page), recorded as password_set_at (044).
+ * Saves a new password and signs the account out everywhere, in one step
+ * (pro_set_password, migrations 047 and 055): the account's credential version
+ * goes up, so every session made before, even one a sign-in with the old
+ * password is still creating, stops working. `proven`: whoever sets it has
+ * proved they control the email (an emailed link, or a trusted session on the
+ * Account page), recorded as password_set_at (055). Returns the new version,
+ * for the session that signs this browser back in (createSession). Before 047
+ * is applied: the password, then the sessions, as before, and null.
  */
-export async function setPasswordHash(userId: string, passwordHash: string, opts: { proven: boolean }): Promise<void> {
+export async function setPasswordHash(userId: string, passwordHash: string, opts: { proven: boolean } = { proven: false }): Promise<number | null> {
   const supabase = createAdminClient()
-  const now = new Date().toISOString()
-  const base = { password_hash: passwordHash, last_login_at: now }
-  let { error } = await supabase.from('pro_users').update({ ...base, password_set_at: opts.proven ? now : null }).eq('id', userId)
-  // Before migration 044 there's no password_set_at.
-  if (missingColumn(error)) ({ error } = await supabase.from('pro_users').update(base).eq('id', userId))
-  if (error) throw error
+  let { data, error } = await supabase.rpc('pro_set_password', { p_user: userId, p_hash: passwordHash, p_proven: opts.proven })
+  // Before 055 there's no p_proven (and no password_set_at to record it in).
+  if (error && notThereYet(error)) ({ data, error } = await supabase.rpc('pro_set_password', { p_user: userId, p_hash: passwordHash }))
+  if (!error) return Number(data)
+  if (!notThereYet(error)) throw error
+  const { error: updateError } = await supabase
+    .from('pro_users')
+    .update({ password_hash: passwordHash, last_login_at: new Date().toISOString() })
+    .eq('id', userId)
+  if (updateError) throw updateError
+  await endAllSessions(userId)
+  return null
 }
 
 export async function touchLogin(userId: string): Promise<void> {
@@ -224,15 +238,23 @@ export async function consumeMagicLink(token: string): Promise<ProUser | null> {
   return { ...user, last_login_at: new Date().toISOString() }
 }
 
-/** A session for this account; `via` records how it was made (044: 'link' or 'password'). */
-export async function createSession(proUserId: string, via: 'link' | 'password'): Promise<string> {
+/**
+ * A new session for the account. `via` records how it was made (055: 'link'
+ * or 'password'). `version` is the account's credential version as it was
+ * when the caller checked the password or link (the user row it read, or what
+ * setPasswordHash and secureLinkSignIn returned): if the password has changed
+ * since, the session is born stale and getProUserFromToken refuses it.
+ */
+export async function createSession(proUserId: string, opts: { via?: 'link' | 'password'; version?: number | null } = {}): Promise<string> {
   const supabase = createAdminClient()
   const token = newSecretToken()
   const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString()
-  const row = { pro_user_id: proUserId, token_hash: hashToken(token), expires_at: expires }
-  let { error } = await supabase.from('pro_sessions').insert({ ...row, via })
-  // Before migration 044 there's no via.
-  if (missingColumn(error)) ({ error } = await supabase.from('pro_sessions').insert(row))
+  const row: Record<string, unknown> = { pro_user_id: proUserId, token_hash: hashToken(token), expires_at: expires }
+  const versioned: Record<string, unknown> = typeof opts.version === 'number' ? { ...row, credential_version: opts.version } : row
+  // Before 055 there's no via, and before 047 no credential_version.
+  let { error } = await supabase.from('pro_sessions').insert(opts.via ? { ...versioned, via: opts.via } : versioned)
+  if (error && opts.via && notThereYet(error)) ({ error } = await supabase.from('pro_sessions').insert(versioned))
+  if (error && versioned !== row && notThereYet(error)) ({ error } = await supabase.from('pro_sessions').insert(row))
   if (error) throw error
   return token
 }
@@ -244,30 +266,16 @@ export async function endAllSessions(proUserId: string): Promise<void> {
   if (error) throw error
 }
 
-/** Signs the account out everywhere but this browser (its session cookie's token), e.g. after a password change. */
-export async function endOtherSessions(proUserId: string, keepToken: string | null | undefined): Promise<void> {
-  const supabase = createAdminClient()
-  let del = supabase.from('pro_sessions').delete().eq('pro_user_id', proUserId)
-  if (keepToken) del = del.neq('token_hash', hashToken(keepToken))
-  const { error } = await del
-  if (error) throw error
-}
-
-/** This browser's session token, if it has one. */
-export async function currentSessionToken(): Promise<string | null> {
-  return (await cookies()).get(SESSION_COOKIE)?.value ?? null
-}
-
 /**
  * Cancels every unused sign-in, sign-up and reset link sent to this email:
  * once the password is set or changed, an older link (perhaps one someone
- * else asked for) can't sign anyone in.
+ * else asked for, or read by whoever prompted the change) can't open the
+ * account. Ended by expiry, not marked used: used_at means someone opened
+ * the link (emailProven).
  */
-export async function revokeOpenLinks(email: string): Promise<void> {
-  const supabase = createAdminClient()
-  // Ended by expiry, not marked used: used_at means someone opened the link (emailProven).
+export async function voidMagicLinks(email: string): Promise<void> {
   const now = new Date().toISOString()
-  const { error } = await supabase
+  const { error } = await createAdminClient()
     .from('pro_magic_links')
     .update({ expires_at: now })
     .eq('email', normalizeEmail(email))
@@ -277,13 +285,45 @@ export async function revokeOpenLinks(email: string): Promise<void> {
 }
 
 /**
- * Run when someone has just opened a link sent to the account's email, before this browser's
- * session is made. A password nobody proved (set before 2026-11 without a link, so possibly a
- * stranger's: 044 password_set_at is empty), and every session on the account, go: the person who
- * reads the inbox is the owner, and can set a password on the Account page. Before migration 044
- * there's no record: then the first link the account ever opens does the same.
+ * A password set from an emailed link (a reset, or the link sign-up sends): in
+ * one step (pro_reset_password, 047 and 055) the link is used, and only while
+ * the password hasn't changed since the link was sent, the new password saved
+ * (as proven: the link proves the email), every earlier session ended and the
+ * account's other links voided. Returns the account and its new credential
+ * version, or null for a link that doesn't work. Before 047: the link, then
+ * the password, then the other links, as before.
  */
-export async function secureLinkSignIn(user: Pick<ProUser, 'id' | 'email' | 'password_hash' | 'password_set_at'>): Promise<void> {
+export async function resetPasswordWithLink(token: string, passwordHash: string): Promise<{ user: ProUser; version: number | null } | null> {
+  if (!token) return null
+  const supabase = createAdminClient()
+  const { data, error } = await supabase.rpc('pro_reset_password', { p_token_hash: hashToken(token), p_hash: passwordHash })
+  if (!error) {
+    const done = data as { user_id: string; email: string; version: number } | null
+    if (!done) return null
+    const { data: user } = await supabase.from('pro_users').select('*').eq('id', done.user_id).maybeSingle()
+    return user ? { user: user as ProUser, version: Number(done.version) } : null
+  }
+  if (!notThereYet(error)) throw error
+  const user = await consumeMagicLink(token)
+  if (!user) return null
+  const version = await setPasswordHash(user.id, passwordHash, { proven: true })
+  await voidMagicLinks(user.email)
+  return { user, version }
+}
+
+/**
+ * Run when someone has just opened a link sent to the account's email, before
+ * this browser's session is made. A password nobody proved (set before 2026-11
+ * without a link, so possibly a stranger's: 055's password_set_at is empty),
+ * and every session on the account, go: the person who reads the inbox is the
+ * owner, and can set a password on the Account page. In one step with the
+ * credential version going up (pro_secure_link_sign_in, 055), so a sign-in
+ * with that password already under way can't hand out a session either.
+ * Returns the account's credential version for the new session (undefined:
+ * the one the caller read still holds). Before 055 there's no record: then the
+ * first link the account ever opens does the same, as separate writes.
+ */
+export async function secureLinkSignIn(user: Pick<ProUser, 'id' | 'email' | 'password_hash' | 'password_set_at'>): Promise<number | null | undefined> {
   const supabase = createAdminClient()
   const clearPassword = async () => {
     await endAllSessions(user.id)
@@ -292,10 +332,14 @@ export async function secureLinkSignIn(user: Pick<ProUser, 'id' | 'email' | 'pas
     if (error) throw error
   }
   if ('password_set_at' in user) {
-    if (user.password_hash && !user.password_set_at) await clearPassword()
-    return
+    if (!user.password_hash || user.password_set_at) return undefined
+    const { data, error } = await supabase.rpc('pro_secure_link_sign_in', { p_user: user.id })
+    if (!error) return data == null ? undefined : Number(data)
+    if (!notThereYet(error)) throw error
+    await clearPassword()
+    return undefined
   }
-  // Before migration 044: the first link the account ever opens does it.
+  // Before migration 055: the first link the account ever opens does it.
   const { count, error } = await supabase
     .from('pro_magic_links')
     .select('id', { count: 'exact', head: true })
@@ -303,6 +347,7 @@ export async function secureLinkSignIn(user: Pick<ProUser, 'id' | 'email' | 'pas
     .not('used_at', 'is', null)
   if (error) throw error
   if ((count ?? 0) <= 1) await clearPassword()
+  return undefined
 }
 
 /**
@@ -355,7 +400,7 @@ export async function getProUser(): Promise<ProUser | null> {
 
 export async function getProUserFromToken(token: string): Promise<ProUser | null> {
   const supabase = createAdminClient()
-  // Every column, so `via` (044) comes along once it exists.
+  // Every column, so this works before and after migrations 047 (credential_version) and 055 (via).
   const { data: session } = await supabase
     .from('pro_sessions')
     .select('*')
@@ -372,6 +417,10 @@ export async function getProUserFromToken(token: string): Promise<ProUser | null
     .maybeSingle()
 
   if (!user) return null
+  // Made before the password last changed: not a session any more.
+  const sessionVersion = (session as { credential_version?: number | null }).credential_version
+  const userVersion = (user as { credential_version?: number | null }).credential_version
+  if (typeof sessionVersion === 'number' && typeof userVersion === 'number' && sessionVersion < userVersion) return null
   return 'via' in session ? { ...(user as ProUser), session_via: (session.via as ProUser['session_via']) ?? null } : (user as ProUser)
 }
 
@@ -403,21 +452,16 @@ export function siteOrigin(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || 'https://crazyseal.com').replace(/\/$/, '')
 }
 
-/** This request's own address, for redirects within it (never for a link that gets emailed: see emailLinkOrigin). */
+/**
+ * The origin for links and redirects made while answering this request. In
+ * production it is the site's own address (NEXT_PUBLIC_SITE_URL), never the
+ * host the request named; on a preview or localhost it is the request's
+ * origin, so local magic links hit localhost, not production (linkOrigin).
+ */
 export function requestOrigin(request: NextRequest): string {
-  return request.nextUrl.origin.replace(/\/$/, '')
+  return linkOrigin(request.nextUrl.origin)
 }
 
-/**
- * The address an emailed link (sign-in, sign-up, reset, invite) points at. In
- * production it is always the live site (siteOrigin), never a host taken from
- * the request: a request can name another host, and the link's token would
- * then go to whoever runs it. In development, this request's address, so
- * links open on localhost.
- */
-export function emailLinkOrigin(requestAddress: string): string {
-  return process.env.NODE_ENV === 'production' ? siteOrigin() : requestAddress.replace(/\/$/, '')
-}
 
 export function isMissingRelation(err: unknown): boolean {
   const message = err instanceof Error ? err.message : String(err)

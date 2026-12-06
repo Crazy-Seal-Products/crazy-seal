@@ -49,11 +49,12 @@ export function createTeamDb(tables) {
       query.payload = query.payload.map((r) => ({ password_hash: null, last_login_at: null, last_magic_link_at: null, invited_at: null, created_at: stamp(), ...r }))
   })
   db.hooks.after.push(({ query, result }) => {
-    if (!query.counting) return
+    // ../fake-supabase.mjs counts a select itself; this covers a count on anything else.
+    if (!query.counting || typeof result.count === 'number') return
     result.count = Array.isArray(result.data) ? result.data.length : result.data ? 1 : 0
     if (query.head) result.data = null
   })
-  // The database's own guards and functions since 2026-12-05 (039-042), as db-guards.mjs copies them.
+  // The database's own guards and functions since 2026-12-05 (050-053), as db-guards.mjs copies them.
   return installGuards(db)
 }
 

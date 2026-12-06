@@ -10,8 +10,8 @@ export async function passesHumanCheck(token: string | null | undefined, request
 /**
  * Protection for the public site chat. A visitor passes Turnstile once to
  * start a chat; the server then hands back a token signed for that chat id,
- * which the widget sends with every later message. A small per-IP limiter
- * caps how fast anyone can send.
+ * which the widget sends with every later message. The chat routes also cap
+ * how fast one IP can send (src/lib/security/rate-limit.ts).
  */
 
 function key(): Buffer {
@@ -27,18 +27,4 @@ export function verifyChatToken(conversationId: string, token: string | undefine
   const expected = Buffer.from(chatToken(conversationId))
   const given = Buffer.from(token)
   return expected.length === given.length && timingSafeEqual(expected, given)
-}
-
-// Per server instance, like the admin sign-in limiter: enough to stop a loop.
-const hits = new Map<string, number[]>()
-
-export function rateLimited(request: NextRequest, bucket: string, max: number, windowMs: number): boolean {
-  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || request.headers.get('x-real-ip') || 'unknown'
-  const k = `${bucket}:${ip}`
-  const now = Date.now()
-  const recent = (hits.get(k) ?? []).filter((t) => now - t < windowMs)
-  recent.push(now)
-  hits.set(k, recent)
-  if (hits.size > 5000) for (const [key, times] of hits) if (!times.some((t) => now - t < windowMs)) hits.delete(key)
-  return recent.length > max
 }

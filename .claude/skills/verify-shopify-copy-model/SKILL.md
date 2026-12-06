@@ -21,7 +21,7 @@ description: Recheck the TLA+ model of Crazy Seal's local copy of Shopify orders
 
 | Model action | Code |
 |---|---|
-| `Write` | `upsertShopifyOrder` in `src/lib/shopify/sync.ts`, which calls `upsert_shopify_orders` (`supabase/migrations/019_shopify_copy_newest_wins.sql`): replace only when Shopify's `updated_at` is the same or newer, never when `deleted_at` is set, line items in the same transaction. `orderRow` in `commerce-map.ts` no longer sends `deleted_at`. |
+| `Write` | `upsertShopifyOrder` in `src/lib/shopify/sync.ts`, which calls `upsert_shopify_orders` (`supabase/migrations/019b_shopify_copy_newest_wins.sql`): replace only when Shopify's `updated_at` is the same or newer, never when `deleted_at` is set, line items in the same transaction. `orderRow` in `commerce-map.ts` no longer sends `deleted_at`. |
 | `HookFetches`, `HookWrites` | `fetchAndUpsertOrder`, called by the orders/* webhook: ask Shopify, then write |
 | `DeleteO` with webhooks | `markShopifyDeleted` from orders/delete |
 | `RefreshFetches`, `RefreshWrites`, `RefreshEnds` | `src/lib/portal/admin/refresh.ts`: start from its own row in `shopify_sync_state` (`orders_refresh`), fetch, write in batches, and when it reads to the end save the time it asked Shopify less 60 seconds (`cursor := pulledAt`, read from `From - 1`) |

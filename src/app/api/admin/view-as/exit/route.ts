@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { endViewAs } from '@/lib/pro/view-as'
-import { isSameOriginRequest } from '@/lib/security/same-origin'
+import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 /** Leaves the admin view of a dealer's Pro Hub and returns to the admin. */
 export async function POST(request: NextRequest) {
   const url = new URL(request.url)
-  if (!isSameOriginRequest(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!sameOrigin(request)) return NextResponse.json({ error: CROSS_ORIGIN }, { status: 403 })
 
   const form = await request.formData().catch(() => null)
   const back = String(form?.get('back') ?? '')

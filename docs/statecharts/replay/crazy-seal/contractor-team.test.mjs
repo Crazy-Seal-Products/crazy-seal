@@ -7,7 +7,7 @@
 //
 // Each test replays a path on which a rule used to break (the "breaks" tests of 2026-12-05) and,
 // since the fix of that day, asserts the rule holds there ("holds"). The fix put the team's rules in
-// the database (039_contractor_team_guards.sql, 040's release): its triggers and functions run here
+// the database (050_contractor_team_guards.sql, 040's release): its triggers and functions run here
 // as their JavaScript copies in db-guards.mjs, which db-guards.sql-check.mjs checks against the SQL.
 // To play a race, a hook holds one request's query (before or after it runs) until another
 // request has finished, in the order of the model's trace.
@@ -30,7 +30,6 @@ const { startViewAs } = await import('@/lib/pro/view-as')
 const { createSession, setPasswordHash } = await import('@/lib/pro/auth')
 const { SESSION_COOKIE } = await import('@/lib/pro/config')
 const { matchContractor } = await import('@/lib/contractor/link')
-const { companyHasRecords } = await import('@/lib/contractor/provision')
 const { activateContractorOwner } = await import('@/lib/contractor/invite')
 const { contractorCustomerIds } = await import('@/lib/contractor/orders')
 
@@ -91,7 +90,7 @@ function unclaimedStart() {
 
 /** A browser signed in to the portal as this account (a Pro Hub session cookie). */
 async function signIn(id) {
-  return new Map([[SESSION_COOKIE, await createSession(id, 'link')]])
+  return new Map([[SESSION_COOKIE, await createSession(id, { via: 'link' })]])
 }
 
 /** Holds the first query that matches until released: `reached` resolves when it arrives (or, with after, once it has run). */

@@ -4,7 +4,7 @@
 \* companies Pro accounts get, invitations, and the team changes owners and Crazy Seal staff make.
 \*
 \* Fixed = FALSE is the code at 81aa14d (2026-12-05, before the day's fixes); Fixed = TRUE is the
-\* code after them (039_contractor_team_guards.sql and 040's release, with link.ts, provision.ts,
+\* code after them (050_contractor_team_guards.sql and 040's release, with link.ts, provision.ts,
 \* members.ts, invite.ts and view-as.ts calling them). What the fixes changed:
 \*   - every change to a team takes a lock on the contractor and the database checks, as the change
 \*     lands, that M keeps an active owner (contractor_members_guard): WritesChange is refused then;

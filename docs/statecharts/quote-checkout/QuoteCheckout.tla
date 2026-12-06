@@ -32,7 +32,7 @@
 \*   src/lib/quotes/data.ts             the admin list's "Needs staff" filter (status open, handoff set)
 \*   src/app/api/quotes/[token]/{checkout,refresh,info,specialist}/route.ts   the quote's public link
 \*   supabase/migrations/033_quotes.sql link_quote_order, run when an order is written to shopify_orders
-\*                                      (038_quote_order_fixes.sql's when Fixed)
+\*                                      (049_quote_order_fixes.sql's when Fixed)
 \* Assumed: Shopify won't delete a draft that was paid (the code's second look after a failed
 \* delete then finds it paid), so closing a draft is one step: paid, deleted, or (ShopifyFails) not.
 \*

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { passesTurnstile } from '@/lib/turnstile'
-import { createMagicLink, getProUserByEmail, isMissingRelation, requestOrigin, emailLinkOrigin } from '@/lib/pro/auth'
+import { createMagicLink, getProUserByEmail, isMissingRelation, requestOrigin } from '@/lib/pro/auth'
 import { sendProSignupLink } from '@/lib/email/gmail'
 import { clientIp, clientUserAgent, screenProEmailForm } from '@/lib/pro/signup-guard'
 import { recordSignup } from '@/lib/pro/signup-flags'
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
     }
 
-    const blocked = screenProEmailForm(request, body, 'pro-signup', sent)
+    const blocked = await screenProEmailForm(request, body, 'pro-signup', sent)
     if (blocked) return blocked
 
     const existing = await getProUserByEmail(email)
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     const { token } = await createMagicLink(email)
     if (!existing) await recordSignup(email, { ip: clientIp(request), userAgent: clientUserAgent(request) })
     if (token) {
-      const url = `${emailLinkOrigin(requestOrigin(request))}/pro/reset/?token=${encodeURIComponent(token)}&welcome=1`
+      const url = `${requestOrigin(request)}/pro/reset/?token=${encodeURIComponent(token)}&welcome=1`
       await sendProSignupLink(email, url)
     }
 

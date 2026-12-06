@@ -54,6 +54,8 @@ The charts in `charts/` predate this update and cover only `ContractorRecords` a
 
 Left out: more than three rows or two imports; an import that runs while someone saves (the import is one step here, though it reads every row's `edited_fields` once at its start); an admin's form opened before another save (the editor writes every field from the form, so it would also put back the old phone); two brand saves at once (both add `phone`); the import's name-based key for rows with no email; customers linked to other contractors; the sync's ambiguous matches. The contractor-team model (`docs/statecharts/contractor-team`, built separately) covers who owns a contractor, including automatic companies.
 
+Since 2026-12-01 the Shopify sync links a customer by itself only on a verified email (Shopify's `verified_email`, or the email of a Pro Hub account tied to the customer); phone, company, name and unverified-email matches go to the admin's link-by-hand list, and a new dealer who shares only a phone, company or name with another new dealer is held for the next sync instead of merged into the same new row (`held`). That changes which links are made, not which rows or addresses exist. `tests/contractors/shopify-match.test.mjs` pins the linking rule, and `scripts/report-contractor-links.mjs` lists existing links that don't rest on an email (read-only).
+
 ## Check a change
 
 1. Read the diff. If it touches nothing above, say so and stop.
@@ -66,7 +68,7 @@ Left out: more than three rows or two imports; an import that runs while someone
    - `node --import ./contractor-records-portal.register.mjs --test contractor-records-sync.test.mjs` (3 tests): the sync, Link and Unlink interleaved, `contractorCustomerIds`, `loadPortalOrders`, `contractorOrderCount` and the portal warranty route.
    The new breaks are asserted as they break (marked `BREAKS`; flip them when fixed). After the import or the admin actions change, also rerun the real import (`node --env-file=.env.local scripts/import-contractors.mjs <dealer list>`), which on 2026-11-10 printed 0 added, 133 updated, 0 linked, 0 held.
 
-Expected results after the fixes of 2026-12-05 (`Guarded = TRUE` in today.cfg, `Atomic = TRUE` in the links configs: 040_contractor_records_guards.sql and the import script):
+Expected results after the fixes of 2026-12-05 (`Guarded = TRUE` in today.cfg, `Atomic = TRUE` in the links configs: 051_contractor_records_guards.sql and the import script):
 
 | Config | Rules that break |
 |---|---|

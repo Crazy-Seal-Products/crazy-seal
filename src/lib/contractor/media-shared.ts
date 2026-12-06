@@ -39,6 +39,18 @@ export const MAX_BYTES: Record<MediaKind, number> = {
 /** How many photos and videos one project can hold. */
 export const MAX_PER_PROJECT = 500
 
+/**
+ * What finishing an upload makes of S3's answer about the object: its size,
+ * 'missing', or null when S3 couldn't be asked. Only a confirmed size within
+ * the limit is ready; an unanswered check is 'unknown', and the upload stays
+ * pending rather than being shown as there.
+ */
+export function uploadVerdict(size: number | 'missing' | null, maxBytes: number): 'ready' | 'missing' | 'too_big' | 'unknown' {
+  if (size === 'missing') return 'missing'
+  if (size === null) return 'unknown'
+  return size > maxBytes ? 'too_big' : 'ready'
+}
+
 export const CAPTION_MAX = 500
 
 // The photo types the warranty forms take (src/app/api/upload/presign), and

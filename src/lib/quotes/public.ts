@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createZohoLead } from '@/lib/zoho/client'
+import type { OutboxJob } from '@/lib/outbox'
 import { parseRoofInputs, roofSqft, roofSummary } from '@/lib/pricing/engine'
 import type { RoofInputs, ShipTo } from '@/lib/pricing/types'
 import { createQuote, QuoteError } from './create'
@@ -155,25 +155,33 @@ export async function createPublicQuote(req: PublicQuoteRequest, meta: RequestMe
   )
 }
 
-/** Sends the quote's lead to Zoho CRM and stamps it, like /api/leads does. Never throws. */
-export async function pushQuoteLeadToZoho(quote: QuoteRow): Promise<void> {
-  if (!quote.lead_id) return
-  try {
-    const [first, ...rest] = quote.name.split(' ')
-    const result = await createZohoLead({
-      First_Name: first || '',
-      Last_Name: rest.join(' ') || quote.name,
-      Email: quote.email,
-      Phone: quote.phone || undefined,
-      Street: quote.ship_to?.street || undefined,
-      City: quote.ship_to?.city || undefined,
-      State: quote.ship_to?.state || undefined,
-      Zip_Code: quote.zip || undefined,
-      Lead_Source: 'Website - Purchase Quote',
-      Lead_Form_Comments: [`Quote ${quote.number} from the quote builder`, roofSummary(quote.inputs), `Total $${quote.total.toFixed(2)}`, quote.notes].filter(Boolean).join('\n'),
-    })
-    if (result) await createAdminClient().from('leads').update({ zoho_lead_id: result.id, zoho_synced_at: new Date().toISOString() }).eq('id', quote.lead_id)
-  } catch (err) {
-    console.error('[quotes] Zoho push failed', err)
+/**
+ * The outbox job that sends the quote's lead to Zoho CRM and stamps it, like
+ * /api/leads does (src/lib/outbox retries it). Null for a quote with no lead.
+ */
+export function quoteZohoJob(quote: QuoteRow): OutboxJob | null {
+  if (!quote.lead_id) return null
+  const [first, ...rest] = quote.name.split(' ')
+  return {
+    kind: 'zoho_lead',
+    topic: 'quote.zoho',
+    dedupeKey: `lead:${quote.lead_id}:zoho`,
+    subject: { table: 'leads', id: quote.lead_id },
+    payload: {
+      leadId: quote.lead_id,
+      noteTitle: `Quote ${quote.number} from the quote builder`,
+      lead: {
+        First_Name: first || '',
+        Last_Name: rest.join(' ') || quote.name,
+        Email: quote.email,
+        Phone: quote.phone || undefined,
+        Street: quote.ship_to?.street || undefined,
+        City: quote.ship_to?.city || undefined,
+        State: quote.ship_to?.state || undefined,
+        Zip_Code: quote.zip || undefined,
+        Lead_Source: 'Website - Purchase Quote',
+        Lead_Form_Comments: [`Quote ${quote.number} from the quote builder`, roofSummary(quote.inputs), `Total $${quote.total.toFixed(2)}`, quote.notes].filter(Boolean).join('\n'),
+      },
+    },
   }
 }

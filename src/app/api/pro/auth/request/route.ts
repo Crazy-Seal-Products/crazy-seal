@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { passesTurnstile } from '@/lib/turnstile'
-import { createMagicLink, getProUserByEmail, isMissingRelation, requestOrigin, emailLinkOrigin } from '@/lib/pro/auth'
+import { createMagicLink, getProUserByEmail, isMissingRelation, requestOrigin } from '@/lib/pro/auth'
 import { sendProMagicLink } from '@/lib/email/gmail'
 import { clientIp, clientUserAgent, screenProEmailForm } from '@/lib/pro/signup-guard'
 import { recordSignup } from '@/lib/pro/signup-flags'
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
     }
 
-    const blocked = screenProEmailForm(request, body, 'pro-link', sent)
+    const blocked = await screenProEmailForm(request, body, 'pro-link', sent)
     if (blocked) return blocked
 
     const existing = await getProUserByEmail(email)
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
 
     // A contractor portal page to open after signing in (only /portal/ pages); the callback checks it again.
     const next = safePortalNext(body?.next)
-    const url = `${emailLinkOrigin(requestOrigin(request))}/api/pro/auth/callback/?token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ''}`
+    const url = `${requestOrigin(request)}/api/pro/auth/callback/?token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ''}`
     await sendProMagicLink(email, url)
 
     return sent()

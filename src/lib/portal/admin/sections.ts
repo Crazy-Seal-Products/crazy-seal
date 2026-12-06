@@ -88,9 +88,11 @@ export const ADMIN_SECTIONS = [
   { key: 'redirects', label: 'Redirects', group: 'Site', href: '/portal/admin/redirects/' },
   { key: 'sitemap', label: 'Sitemap', group: 'Site', href: '/portal/admin/sitemap/' },
   { key: 'archive', label: 'Form archive', group: 'Site', href: '/portal/admin/archive/' },
+  { key: 'deliveries', label: 'Deliveries', group: 'Site', href: '/portal/admin/deliveries/' },
   { key: 'support', label: 'Support inbox', group: 'Support', href: '/portal/admin/support/' },
   { key: 'ai_review', label: 'AI review', group: 'Support', href: '/portal/admin/ai/' },
   { key: 'assistant', label: 'Assistant', group: 'Support', href: '/portal/admin/assistant/' },
+  { key: 'jobs', label: 'Scheduled jobs', group: 'Support', href: '/portal/admin/jobs/' },
   { key: 'users', label: 'Users & roles', group: 'Access', href: '/portal/admin/users/' },
 ] as const
 
@@ -117,9 +119,10 @@ const DEVELOPER_GROUPS: readonly string[] = ['Site', 'Support']
 
 /**
  * Developers only: the Site area (Site assets, Redirects, Sitemap, Form
- * archive) and the Support area (Support inbox, AI review, Assistant). Unlike
- * other sections these aren't on the Users & roles matrix, so no saved
- * permission can open them to another role (see ./permissions).
+ * archive) and the Support area (Support inbox, AI review, Assistant,
+ * Scheduled jobs). Unlike other sections these aren't on the Users & roles
+ * matrix, so no saved permission can open them to another role (see
+ * ./permissions).
  */
 export const DEVELOPER_ONLY: readonly AdminSection[] = ADMIN_SECTIONS.filter((s) => DEVELOPER_GROUPS.includes(s.group)).map((s) => s.key)
 

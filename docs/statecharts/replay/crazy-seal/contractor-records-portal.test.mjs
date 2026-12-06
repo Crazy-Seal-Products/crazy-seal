@@ -4,7 +4,7 @@
 // moves it to a real one), saveBrand (the brand studio), saveContractor (the admin's editor), the
 // Shopify sync and the dealer-list import. A fake database, a fake Supabase login for the admin,
 // and the dealer's portal session.
-// Since the fix of 2026-12-05 these assert the rules (040_contractor_records_guards.sql's
+// Since the fix of 2026-12-05 these assert the rules (051_contractor_records_guards.sql's
 // edited_fields trigger and release_auto_company, run as db-guards.mjs's copies; the import never
 // links a sheet row to an automatic company).
 // Run with: node --import ./contractor-records-portal.register.mjs --test contractor-records-portal.test.mjs

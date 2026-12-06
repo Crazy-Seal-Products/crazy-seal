@@ -1,12 +1,13 @@
 'use server'
 
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { beginSignInAttempt, clearSignInFailures } from '@/lib/security/sign-in-guard'
 import { logAccess } from './admin/access-log'
 import {
   endAdminSession,
   getPortalAdmin,
   isAdminEmail,
-  isLockedOut,
   isStaffEmail,
   startAdminSession,
   verifyAdminCredentials,
@@ -27,15 +28,24 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
   if (!email) return { error: 'Enter your email.', field: 'email', email }
   if (!password) return { error: 'Enter your password.', field: 'password', email }
 
+  // Wrong passwords are counted in the database (sign-in-guard), per account and per IP, so
+  // guessing is slowed whichever Vercel instance answers. Checked before any password is tried.
+  const requestHeaders = await headers()
+  const ip = requestHeaders.get('x-forwarded-for')?.split(',')[0]?.trim() || requestHeaders.get('x-real-ip') || null
+  // Counted before the password is checked (so tries at once can't all pass), cleared by a correct one.
+  const wait = await beginSignInAttempt('staff', email, ip)
+  // Main's lockout message.
+  if (wait > 0) return { error: 'Too many attempts. Try again in 15 minutes.', field: 'password', email }
+
   // Admins: a backup env login and/or a staff account (the Supabase login the
   // old site admin used). Either password works.
   const envUser = isAdminEmail(email)
   const staffUser = await isStaffEmail(email)
   if (envUser || staffUser) {
-    if (isLockedOut(email)) return { error: 'Too many attempts. Try again in 15 minutes.', field: 'password', email }
     if (envUser) {
       const admin = await verifyAdminCredentials(email, password)
       if (admin) {
+        await clearSignInFailures('staff', email, ip)
         await startAdminSession(admin)
         await logAccess(admin, 'sign_in', admin.email, { via: 'env' })
         redirect('/portal/admin/')
@@ -43,12 +53,15 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
     }
     const staff = staffUser ? await verifyStaffCredentials(email, password) : null
     if (staff) {
+      await clearSignInFailures('staff', email, ip)
       await logAccess(staff, 'sign_in', staff.email, { via: 'staff' })
       redirect('/portal/admin/')
     }
     return { error: 'That password isn’t right. Try again, or use “Forgot your password?”.', field: 'password', email }
   }
 
+  // An email with no staff account still counted against the IP (above), so the form can't be
+  // used to work through a list of addresses.
   return {
     error: 'There’s no Crazy Seal staff account for this email. Contractors: use “Sign in to your contractor portal” below.',
     field: 'email',

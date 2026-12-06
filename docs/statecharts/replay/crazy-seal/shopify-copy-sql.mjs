@@ -1,5 +1,5 @@
 // A JavaScript copy of upsert_shopify_customers and upsert_shopify_orders in
-// supabase/migrations/019_shopify_copy_newest_wins.sql, called through .rpc() on the replays' fake
+// supabase/migrations/019b_shopify_copy_newest_wins.sql, called through .rpc() on the replays' fake
 // database. Each call runs whole, like the SQL function's one transaction. The SQL itself is checked
 // by shopify-copy-sql.check.mjs.
 import { randomUUID } from 'node:crypto'

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { passesTurnstile } from '@/lib/turnstile'
-import { createMagicLink, isMissingRelation, requestOrigin, emailLinkOrigin } from '@/lib/pro/auth'
+import { createMagicLink, isMissingRelation, requestOrigin } from '@/lib/pro/auth'
 import { sendProPasswordReset } from '@/lib/email/gmail'
 import { activateContractorOwner } from '@/lib/contractor/invite'
 import { safePortalNext } from '@/lib/contractor/next-path'
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
     }
 
-    const blocked = screenProEmailForm(request, body, 'pro-forgot', sent)
+    const blocked = await screenProEmailForm(request, body, 'pro-forgot', sent)
     if (blocked) return blocked
 
     // A contractor portal page to land on after the new password is set.
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const { token } = await createMagicLink(email, { createIfMissing: false })
     if (token) {
       const after = activated ? '&welcome=1&next=/portal/' : next ? `&next=${encodeURIComponent(next)}` : ''
-      const url = `${emailLinkOrigin(requestOrigin(request))}/pro/reset/?token=${encodeURIComponent(token)}${after}`
+      const url = `${requestOrigin(request)}/pro/reset/?token=${encodeURIComponent(token)}${after}`
       await sendProPasswordReset(email, url)
     }
 

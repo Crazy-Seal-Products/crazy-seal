@@ -102,7 +102,7 @@ export async function provisionCompany(user: ProUser): Promise<MemberRow | null>
   return member
 }
 
-/** Whether anything has been made in this company yet (so leaving it would strand it). Same list as contractor_has_records (039). */
+/** Whether anything has been made in this company yet (so leaving it would strand it). Same list as contractor_has_records (050). */
 export async function companyHasRecords(contractorId: string): Promise<boolean> {
   const db = createAdminClient()
   const tables = [
@@ -136,7 +136,7 @@ export async function companyHasRecords(contractorId: string): Promise<boolean> 
  * there yet and nobody else works in it, so no projects, customers, quotes,
  * roofs, documents or warranties are ever stranded; otherwise returns false
  * and staff move them. The checks and the removal are one locked step in the
- * database (release_auto_company, migration 039), and anything made there
+ * database (release_auto_company, migration 050), and anything made there
  * afterwards is refused (contractor_record_guard), so a project saved at the
  * same moment either stops the move or fails.
  */
@@ -148,7 +148,7 @@ export async function releaseAutoCompany(proUserId: string): Promise<boolean> {
     console.error('[contractor-provision] release failed', error.message)
     return false
   }
-  // Migration 039 isn't applied yet: the old checks, then the removal.
+  // Migration 050 isn't applied yet: the old checks, then the removal.
   const { data: member } = await db.from('contractor_members').select('contractor_id').eq('pro_user_id', proUserId).maybeSingle<{ contractor_id: string }>()
   if (!member) return true
   const { data: contractor } = await db.from('contractors').select('import_key').eq('id', member.contractor_id).maybeSingle<{ import_key: string | null }>()

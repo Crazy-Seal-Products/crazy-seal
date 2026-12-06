@@ -28,8 +28,8 @@ function setup() {
       pro_sessions: [], pro_magic_links: [],
       shopify_customers: [
         // The copy keeps emails as Shopify has them, capitals included.
-        { shopify_id: 'gid://shopify/Customer/1', display_name: 'Mike Rivera', email: 'Mike@MikesRoofing.com', phone: '555-0101', tags: ['pro'], number_of_orders: 12, amount_spent: '18450.00', amount_spent_currency: 'USD', deleted_at: null },
-        { shopify_id: 'gid://shopify/Customer/2', display_name: 'Dana Lopez', email: 'dana.lopez@example.com', phone: '555-0199', tags: [], number_of_orders: 1, amount_spent: '389.00', amount_spent_currency: 'USD', deleted_at: null },
+        { verified_email: true, shopify_id: 'gid://shopify/Customer/1', display_name: 'Mike Rivera', email: 'Mike@MikesRoofing.com', phone: '555-0101', tags: ['pro'], number_of_orders: 12, amount_spent: '18450.00', amount_spent_currency: 'USD', deleted_at: null },
+        { verified_email: true, shopify_id: 'gid://shopify/Customer/2', display_name: 'Dana Lopez', email: 'dana.lopez@example.com', phone: '555-0199', tags: [], number_of_orders: 1, amount_spent: '389.00', amount_spent_currency: 'USD', deleted_at: null },
       ],
       shopify_orders: [{ shopify_id: 'gid://shopify/Order/9', name: '#9001', customer_shopify_id: 'gid://shopify/Customer/1', shopify_created_at: '2026-10-01', fulfillment_status: 'FULFILLED', financial_status: 'PAID', total_price: '1290.00', currency: 'USD', deleted_at: null, shopify_order_line_items: [] }],
       // A warranty Mike filed for one of his customers: her name, phone, address and photos.
@@ -97,7 +97,7 @@ test('an invited pro still signs in with an emailed link', async () => {
   const db = setup()
   const { token } = await createMagicLink(MIKE, { createIfMissing: false })
   const res = await callback(request(`/api/pro/auth/callback/?token=${token}`))
-  // Since the contractor portal replaced Pro Hub (a1f3833), a link lands in the portal.
+  // The Pro Hub now lives in the contractor portal, so a link sign-in lands there (pageAfterSignIn).
   assert.equal(res.headers.get('location'), 'https://crazyseal.com/portal/')
   assert.match(res.headers.get('set-cookie') || '', /cs_pro_session=/)
   assert.equal(sessionsOf(db, 'pro-1').length, 1)

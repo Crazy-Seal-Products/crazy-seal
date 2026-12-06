@@ -16,7 +16,7 @@ import { createFakeDb } from '../fake-supabase.mjs'
 import { installGuards, RECORD_TABLES } from './db-guards.mjs'
 
 const migrations = path.resolve(import.meta.dirname, '../../../../supabase/migrations')
-const MIGRATIONS = ['039_contractor_team_guards.sql', '040_contractor_records_guards.sql', '041_staff_keeps_a_developer.sql', '042_project_media_limit.sql'].map((f) =>
+const MIGRATIONS = ['050_contractor_team_guards.sql', '051_contractor_records_guards.sql', '052_staff_keeps_a_developer.sql', '053_project_media_limit.sql'].map((f) =>
   // PGlite runs each file in its own transaction already.
   fs.readFileSync(path.join(migrations, f), 'utf8').replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, ''),
 )

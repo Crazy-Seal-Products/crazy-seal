@@ -1,11 +1,12 @@
 // Fakes swapped in while the quote-checkout replay runs Crazy Seal's real quote code, and the test's
 // helpers: the database, Shopify's draft orders, Gmail, the admin and portal sign-ins, the price
 // list loader, a contractor's order count and Next's cache; a clock the test moves (the offer's 72
-// hours, the checkout claim's 2 minutes); and link_quote_order (supabase/migrations/038_quote_order_fixes.sql)
+// hours, the checkout claim's 2 minutes); and link_quote_order (supabase/migrations/049_quote_order_fixes.sql)
 // in JavaScript, since the replay has no Postgres. quote-checkout.sql-check.mjs runs the trigger's
 // own SQL in PGlite against the same cases.
 import { randomUUID } from 'node:crypto'
 import { createFakeDb } from '../fake-supabase.mjs'
+import { fakeFunctions } from '../../../../tests/helpers.mjs'
 
 // ---------------------------------------------------------------- the clock
 // new Date() and Date.now() read the test's clock, which moves 1 ms per read so two writes never
@@ -43,9 +44,17 @@ export function newDb() {
       contractor_project_orders: [],
       sales_reps: [],
       pricing_settings: [
-        { id: true, offer_discount_pct: 10, offer_hours: 72, free_shipping_under: 3500, free_shipping_over: 750, capture_phone_at: 1000, capture_address_at: 3500, reminder_hours: 24, auto_reoffer: true, public_builder_live: true },
+        {
+          id: true, offer_discount_pct: 10, offer_hours: 72, free_shipping_under: 3500, free_shipping_over: 750, capture_phone_at: 1000, capture_address_at: 3500, reminder_hours: 24, auto_reoffer: true, public_builder_live: true,
+          rep_max_discount_pct: 99.99, account_terms_admin_only: false, close_expired_checkouts: false,
+        },
       ],
+      outbox: [],
+      rate_limits: [],
     },
+    // The Postgres functions from main's migrations (the outbox, rate limits, quote_handoff with 049's
+    // handoffs, quote_link_order), as tests/helpers.mjs plays them.
+    functions: fakeFunctions(),
   })
   let eventId = 0
   db.hooks.before.push(({ table, op, query }) => {
@@ -57,6 +66,9 @@ export function newDb() {
         price_override: null, proposal: null, created_at: now, updated_at: now, missing: [], ...r,
       }))
     if (table === 'quote_events' && op === 'insert') query.payload = query.payload.map((r) => ({ id: ++eventId, at: now, ...r }))
+    // 039_outbox.sql's column defaults (as tests/helpers.mjs fills them).
+    if (table === 'outbox' && (op === 'insert' || op === 'upsert'))
+      query.payload = query.payload.map((r) => ({ status: 'pending', attempts: 0, max_attempts: 10, next_attempt_at: now, locked_until: null, last_error: null, result: null, sent_at: null, created_at: now, updated_at: now, ...r }))
   })
   return db
 }
@@ -128,37 +140,42 @@ const pushEvent = (db, q, kind, summary, data) => {
   events.push({ id: events.length + 1000, at: new Date().toISOString(), quote_id: q.id, kind, actor: 'Shopify', summary, data })
 }
 
-/** link_quote_order as supabase/migrations/038_quote_order_fixes.sql has it, run for the row NEW written to shopify_orders. */
+/** link_quote_order as supabase/migrations/049_quote_order_fixes.sql has it, run for the row NEW written to shopify_orders. */
 export function linkQuoteOrder(db, NEW) {
   if (!Array.isArray(NEW.custom_attributes)) return
-  const ref = NEW.custom_attributes.find((a) => a && typeof a === 'object' && !Array.isArray(a) && a.key === 'cs_quote')?.value ?? null
+  const attr = (key) => NEW.custom_attributes.find((a) => a && typeof a === 'object' && !Array.isArray(a) && a.key === key)?.value ?? null
+  const ref = attr('cs_quote')
   if (ref == null || !UUID_RE.test(ref)) return
+  // A test order is not a purchase.
+  if (NEW.test) return
   const quotes = db.rows('quotes')
   const q = quotes.find((r) => r.id.toLowerCase() === ref.toLowerCase())
   if (!q) return
   const now = new Date().toISOString()
-  const standing = NEW.deleted_at == null && NEW.cancelled_at == null
-  if (!standing) {
+  const paid = (o) => ['PAID', 'AUTHORIZED', 'PARTIALLY_REFUNDED'].includes(String(o.financial_status ?? '').toUpperCase())
+  if (NEW.cancelled_at != null || NEW.deleted_at != null) {
     if (q.shopify_order_id !== NEW.shopify_id) return
     const how = NEW.deleted_at != null ? 'deleted' : 'cancelled'
     const alt = db
       .rows('shopify_orders')
       .filter(
         (o) =>
-          o.shopify_id !== NEW.shopify_id && o.deleted_at == null && o.cancelled_at == null && Array.isArray(o.custom_attributes) &&
+          o.shopify_id !== NEW.shopify_id && o.deleted_at == null && o.cancelled_at == null && !o.test && paid(o) && Array.isArray(o.custom_attributes) &&
           o.custom_attributes.some((a) => a?.key === 'cs_quote' && a?.value === q.id) && !quotes.some((x) => x.shopify_order_id === o.shopify_id),
       )
-      .sort((a, b) => String(a.shopify_created_at ?? '\uffff').localeCompare(String(b.shopify_created_at ?? '\uffff')))[0]
+      .sort((a, b) => String(a.shopify_created_at ?? '￿').localeCompare(String(b.shopify_created_at ?? '￿')))[0]
     if (alt) {
       Object.assign(q, { shopify_order_id: alt.shopify_id, ordered_at: alt.shopify_created_at ?? now, updated_at: now })
-      pushEvent(db, q, 'ordered', `${NEW.name ?? 'Its order'} was ${how}, so the quote is now ordered as ${alt.name ?? 'its other order'}.`, { shopify_order_id: alt.shopify_id, name: alt.name, replaces: NEW.shopify_id })
+      pushEvent(db, q, 'ordered', `Order ${NEW.name ?? ''} was ${how} in Shopify, so the quote is now ordered as ${alt.name ?? 'its other paid order'}.`, { shopify_order_id: alt.shopify_id, name: alt.name, replaces: NEW.shopify_id })
       if (q.project_id) {
         const links = db.rows('contractor_project_orders')
         if (!links.some((l) => l.project_id === q.project_id && l.shopify_order_id === alt.shopify_id)) links.push({ project_id: q.project_id, shopify_order_id: alt.shopify_id, linked_by: 'quote' })
       }
     } else {
       Object.assign(q, { status: 'cancelled', shopify_order_id: null, ordered_at: null, shopify_draft_order_id: null, invoice_url: null, draft_revision: null, lost_reason: `Its Shopify order ${NEW.name ?? NEW.shopify_id} was ${how}`, updated_at: now })
-      pushEvent(db, q, 'cancelled', `${NEW.name ?? 'Its order'} was ${how} in Shopify, so the quote is cancelled. Reopen it to sell it again.`, { shopify_order_id: NEW.shopify_id, name: NEW.name })
+      pushEvent(db, q, 'order_cancelled', `Order ${NEW.name ?? ''} was ${how} in Shopify, so the quote is cancelled. Reopen it if the buyer should be able to order again.`, {
+        shopify_order_id: NEW.shopify_id, name: NEW.name, cancelled_at: NEW.cancelled_at ?? null, deleted_at: NEW.deleted_at ?? null,
+      })
     }
     return
   }
@@ -171,9 +188,27 @@ export function linkQuoteOrder(db, NEW) {
       })
     return
   }
+  // Not paid yet: noted once per state, linked when Shopify says it is paid (the trigger runs again).
+  if (!paid(NEW)) {
+    const reason = `unpaid:${NEW.financial_status ?? ''}`
+    if (!db.rows('quote_events').some((e) => e.quote_id === q.id && e.kind === 'order_unmatched' && e.data?.shopify_order_id === NEW.shopify_id && e.data?.reason === reason))
+      pushEvent(db, q, 'order_unmatched', `Order ${NEW.name ?? ''} names this quote, but Shopify shows it as ${String(NEW.financial_status ?? 'not paid').toLowerCase().replace(/_/g, ' ')}, so the quote is not marked ordered yet. It will be once Shopify shows it paid; or link it by hand.`, {
+        shopify_order_id: NEW.shopify_id, name: NEW.name, total: NEW.total_price, financial_status: NEW.financial_status ?? null, reason,
+      })
+    return
+  }
+  // Paid: a different revision or amount is noted for staff, and doesn't stop the close.
+  let note = ''
+  const paidRev = attr('cs_quote_rev')
+  if (/^[0-9]{1,9}$/.test(String(paidRev ?? '')) && Number(paidRev) !== q.revision) note += ` It paid the invoice for revision ${paidRev}; the quote is now revision ${q.revision}.`
+  const qLines = (Array.isArray(q.lines) ? q.lines : []).reduce((sum, l) => sum + (typeof l?.line_total === 'number' ? l.line_total : 0), 0)
+  const orderLines = NEW.subtotal_price ?? (NEW.total_price != null ? Number(NEW.total_price) - Number(NEW.total_tax ?? 0) - Number(NEW.total_shipping ?? 0) : null)
+  if (orderLines != null && qLines > 0 && Math.abs(Number(orderLines) - qLines) > 0.01) note += ` Its items came to $${Number(orderLines).toFixed(2)}, which differs from the quote's ($${qLines.toFixed(2)}).`
   // UPDATE quotes SET status = 'ordered', ... WHERE id = q_id AND shopify_order_id IS NULL
   Object.assign(q, { status: 'ordered', shopify_order_id: NEW.shopify_id, ordered_at: NEW.shopify_created_at ?? now, updated_at: now })
-  pushEvent(db, q, 'ordered', `Ordered as ${NEW.name ?? 'a Shopify order'}`, { shopify_order_id: NEW.shopify_id, name: NEW.name, total: NEW.total_price })
+  pushEvent(db, q, 'ordered', `Ordered as ${NEW.name ?? 'a Shopify order'}${note ? `.${note} Check the amount.` : ''}`, {
+    shopify_order_id: NEW.shopify_id, name: NEW.name, total: NEW.total_price, items: orderLines, paid_revision: paidRev, quote_revision: q.revision, quote_items: qLines, mismatch: note !== '',
+  })
   if (q.expires_at && NEW.shopify_created_at && Date.parse(NEW.shopify_created_at) > Date.parse(q.expires_at))
     pushEvent(db, q, 'checkout', `${NEW.name ?? 'The order'} was paid after the quote's offer ended. Check the price before it ships.`, { shopify_order_id: NEW.shopify_id, expires_at: q.expires_at, paid_after_offer: true })
   if (q.project_id) {
@@ -195,7 +230,7 @@ export function orderArrives(order, { cancelled = false } = {}) {
   const rows = db.rows('shopify_orders')
   const values = {
     shopify_id: order.id, name: order.name, total_price: order.total, custom_attributes: structuredClone(order.customAttributes ?? []),
-    shopify_created_at: order.createdAt, cancelled_at: cancelled ? new Date().toISOString() : null, test: false,
+    shopify_created_at: order.createdAt, cancelled_at: cancelled ? new Date().toISOString() : null, test: false, financial_status: order.financialStatus ?? 'PAID',
   }
   let row = rows.find((r) => r.shopify_id === order.id)
   if (row) Object.assign(row, values)
@@ -214,6 +249,8 @@ export function orderDeleted(order) {
 
 // ---------------------------------------------------------------- Gmail
 // src/lib/email/gmail.ts
+// src/lib/email/gmail.ts's refusal of an address that can't be delivered to (the outbox stops retrying it).
+export class UndeliverableEmailError extends Error {}
 export async function sendEmail(message) {
   ;(globalThis.__cs.mail ??= []).push(message)
   return { messageId: `fake-${globalThis.__cs.mail.length}` }

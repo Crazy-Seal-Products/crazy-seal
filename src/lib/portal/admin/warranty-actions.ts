@@ -188,7 +188,7 @@ const esc = (t: string) => t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 /**
  * Saves a claim's status and notes. When the status moves to one the person
  * who filed it hasn't been emailed about (warranty_claims.notified_status,
- * which migration 032 keeps for this; 043 sets it for every claim that
+ * which migration 032 keeps for this; 054 sets it for every claim that
  * existed before, so old claims aren't emailed), they get a short email. The
  * resolution notes are staff's own and are never sent. The column is claimed
  * before sending, so a second save or two staff at once don't send it twice,
