@@ -145,7 +145,7 @@ export default async function AdminJobsPage() {
               <TBody>
                 {jobs.map((job) => (
                   <Tr key={job.name}>
-                    <Td className="w-[34%] whitespace-normal align-top @md:min-w-[11rem]">
+                    <Td className="whitespace-normal align-top @md:w-[34%] @md:min-w-[11rem]">
                       <span className="block font-medium text-adm-text">{job.title}</span>
                       <span className="block text-[11.5px] leading-snug text-adm-muted">{job.what}</span>
                       {/* Narrow panels hide the Last run column: show it under the job instead. */}

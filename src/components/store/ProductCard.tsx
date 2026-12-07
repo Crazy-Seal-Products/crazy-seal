@@ -55,7 +55,7 @@ export function ProductCard({ product, compact = false }: { product: StoreProduc
             className={twMerge(
               'absolute left-3 top-3 z-10 rounded-full bg-highlight px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm',
               // One line in the narrow shop grid, so the badge never wraps over the packshot.
-              compact && 'max-w-[calc(100%-1.5rem)] truncate',
+              compact && 'max-w-[calc(100%-1rem)] truncate px-2 tracking-normal',
             )}
           >
             {product.badge}

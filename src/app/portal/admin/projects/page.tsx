@@ -99,7 +99,7 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
                 <Tr key={p.id}>
                   <Td className="max-w-[11rem] @sm:max-w-[14rem] @xl:max-w-[20rem] @3xl:max-w-[24rem]">
                     <span className="flex items-center gap-2.5">
-                      <span className="h-9 w-12 shrink-0 overflow-hidden rounded border border-adm-line bg-adm-head">
+                      <span className="hidden h-9 w-12 shrink-0 overflow-hidden rounded border border-adm-line bg-adm-head @sm:block">
                         {p.cover_photo && (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={p.cover_photo} alt="" loading="lazy" className="h-full w-full object-cover" />

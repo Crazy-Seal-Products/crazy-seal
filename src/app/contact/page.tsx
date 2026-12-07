@@ -94,8 +94,8 @@ export default async function ContactPage() {
 
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
-            {/* Message CTA (the form opens in a pop-up). self-start: don't stretch to the sidebar's height. */}
-            <div className="lg:col-span-2 lg:self-start">
+            {/* Message CTA (the form opens in a pop-up). */}
+            <div className="lg:col-span-2">
               <div className="relative flex h-full flex-col justify-center overflow-hidden rounded-3xl bg-gradient-to-br from-primary via-primary to-secondary p-6 text-white shadow-xl sm:p-8 lg:p-10">
                 <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-60 w-60 rounded-full bg-accent/25 blur-3xl" />
                 <div aria-hidden="true" className="hairline-grid pointer-events-none absolute inset-0 opacity-30 [mask-image:radial-gradient(ellipse_at_80%_20%,black,transparent_70%)]" />

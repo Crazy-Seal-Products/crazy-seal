@@ -376,7 +376,7 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
       value: company.warrantiesAwaiting,
       icon: ShieldCheck,
       href: '/portal/warranties/',
-      help: 'Warranty sign-ups your company sent that Crazy Seal hasn’t approved yet.',
+      help: 'Warranty sign-ups your company sent that Crazy Seal hasn’t checked yet. Ones that need attention aren’t counted here; see Warranties.',
     })
   }
   if (company?.team != null) {

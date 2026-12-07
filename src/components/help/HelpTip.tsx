@@ -45,6 +45,7 @@ const EDGE = 8
  */
 export function HelpTip({ label, help, skin, className }: { label: string; help: Help; skin: HelpSkin; className?: string }) {
   const id = useId()
+  const descId = `${id}-text`
   const button = useRef<HTMLSpanElement>(null)
   const note = useRef<HTMLDivElement>(null)
   // `pinned`: opened by a click or tap, so it stays while the pointer moves away.
@@ -146,7 +147,7 @@ export function HelpTip({ label, help, skin, className }: { label: string; help:
         tabIndex={0}
         aria-label={`About ${label}`}
         aria-expanded={state.open}
-        aria-describedby={state.open ? id : undefined}
+        aria-describedby={descId}
         onClick={(e) => {
           // Inside a label, a clickable heading or a card, the "?" only explains.
           e.preventDefault()
@@ -171,12 +172,18 @@ export function HelpTip({ label, help, skin, className }: { label: string; help:
       >
         <CircleHelp aria-hidden="true" strokeWidth={2.2} className={skin.icon} />
       </span>
+      {/* The note's words for screen readers, always in the page so they're read with the "?". A hidden
+          element still describes the "?", and it isn't added to the name of a form field the "?" sits in. */}
+      <span id={descId} hidden>
+        {[what, ...points].join(' ')}
+      </span>
       {state.open &&
         skin.mount(
           <div
             ref={note}
             id={id}
-            role="tooltip"
+            // Screen readers already hear these words with the "?" (descId), so the pop-up isn't read twice.
+            aria-hidden="true"
             onPointerEnter={(e) => e.pointerType === 'mouse' && show(false)}
             onPointerLeave={(e) => e.pointerType === 'mouse' && hideSoon()}
             style={{ ...vars, ...(pos ?? { top: 0, left: 0, visibility: 'hidden' }) }}

@@ -228,7 +228,10 @@ export function OrdersView({
           <div className="overflow-x-auto">
             <table className="block w-full text-left text-sm text-[var(--p-ink)] xl:table xl:min-w-[980px]">
               <thead className="block xl:table-header-group">
-                <tr className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] px-5 py-3 xl:table-row xl:p-0">
+                <tr className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] bg-white/[0.03] px-5 py-3 xl:table-row xl:bg-transparent xl:p-0">
+                  <th scope="col" className="w-full p-0 text-left text-xs font-normal text-[var(--p-muted)] xl:hidden">
+                    Each card below shows these. Tap a ? to see what one means.
+                  </th>
                   <th scope="col" className={twMerge(HEAD, 'xl:pl-5')}>
                     <HelpLabel help="The store’s order number, the day it was placed, and who placed it.">Order</HelpLabel>
                   </th>

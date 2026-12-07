@@ -339,7 +339,7 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
                           </AnimatePresence>
                         </span>
                         <span className="relative min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold">{l.title}</span>
+                          <span className="line-clamp-2 block text-sm font-semibold leading-snug">{l.title}</span>
                           <span className="flex items-center gap-1 text-[11px] text-blue-100/45">
                             <KindIcon className="h-3 w-3" />
                             {KIND_META[l.kind].label} · {l.minutes} min
@@ -404,7 +404,7 @@ function Resources({ resources, big }: { resources: LessonResource[]; big: boole
                 <Icon className="h-4.5 w-4.5" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{r.label}</span>
+                <span className="line-clamp-2 block text-sm font-semibold leading-snug">{r.label}</span>
                 <span className="block text-[11px] uppercase tracking-wider text-blue-100/45">{r.note ?? r.type}</span>
               </span>
               {r.type === 'pdf' ? (

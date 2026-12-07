@@ -117,7 +117,7 @@ export function ResourcesView({ modules }: { modules: PortalModule[] }) {
                     <Icon className="h-5 w-5 text-white" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold">{r.label}</span>
+                    <span className="line-clamp-2 block text-sm font-semibold leading-snug">{r.label}</span>
                     <span className="block text-[11px] text-blue-100/50">
                       Module {r.moduleNumber} · {r.module}
                     </span>

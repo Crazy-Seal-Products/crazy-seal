@@ -120,7 +120,7 @@ export function ViewHeader({
       transition={{ duration: 0.6, ease: EASE_OUT_EXPO }}
       // Title and buttons side by side only from lg, where the page is wide enough for both; below it the
       // buttons sit under the title rather than squeezing it to one word a line.
-      className="mb-8 flex flex-col justify-between gap-4 lg:flex-row lg:items-end"
+      className="mb-8 flex flex-col justify-between gap-4 xl:flex-row xl:items-end"
     >
       <div className="min-w-0">
         <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[var(--p-kicker,#F9EA1C)]">{kicker}</p>
@@ -130,7 +130,7 @@ export function ViewHeader({
         </h1>
         {description && <p className="mt-2 max-w-2xl text-sm text-[var(--p-muted,#9DA3AB)]">{description}</p>}
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2 lg:shrink-0">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2 xl:shrink-0">{children}</div>}
     </motion.header>
   )
 }

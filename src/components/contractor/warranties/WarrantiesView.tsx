@@ -77,7 +77,8 @@ const LAYOUT = {
   xl: {
     table: 'block w-full text-left text-sm text-[var(--p-ink)] xl:table',
     head: 'block xl:table-header-group',
-    headRow: 'flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] px-5 py-3 xl:table-row xl:p-0',
+    headRow: 'flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] bg-white/[0.03] px-5 py-3 xl:table-row xl:bg-transparent xl:p-0',
+    lead: 'w-full p-0 text-left text-xs font-normal text-[var(--p-muted)] xl:hidden',
     th: 'block p-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] xl:table-cell xl:px-3 xl:pb-3 xl:pt-4 xl:first:pl-5 xl:last:pr-5',
     thRight: 'xl:text-right',
     body: 'block xl:table-row-group',
@@ -89,7 +90,8 @@ const LAYOUT = {
   lg: {
     table: 'block w-full text-left text-sm text-[var(--p-ink)] lg:table',
     head: 'block lg:table-header-group',
-    headRow: 'flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] px-5 py-3 lg:table-row lg:p-0',
+    headRow: 'flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] bg-white/[0.03] px-5 py-3 lg:table-row lg:bg-transparent lg:p-0',
+    lead: 'w-full p-0 text-left text-xs font-normal text-[var(--p-muted)] lg:hidden',
     th: 'block p-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] lg:table-cell lg:px-3 lg:pb-3 lg:pt-4 lg:first:pl-5 lg:last:pr-5',
     thRight: 'lg:text-right',
     body: 'block lg:table-row-group',
@@ -251,6 +253,9 @@ export function WarrantiesView({
           <table className={twMerge(XL.table, 'xl:min-w-[820px]')}>
             <thead className={XL.head}>
               <tr className={XL.headRow}>
+                <th scope="col" className={XL.lead}>
+                  Each card below shows these. Tap a ? to see what one means.
+                </th>
                 <th scope="col" className={XL.th}>
                   <HelpLabel help={HELP.owner}>Owner</HelpLabel>
                 </th>
@@ -329,6 +334,9 @@ export function WarrantiesView({
           <table className={twMerge(XL.table, 'xl:min-w-[820px]')}>
             <thead className={XL.head}>
               <tr className={XL.headRow}>
+                <th scope="col" className={XL.lead}>
+                  Each card below shows these. Tap a ? to see what one means.
+                </th>
                 <th scope="col" className={XL.th}>
                   <HelpLabel help={HELP.claimName}>Claim</HelpLabel>
                 </th>
@@ -388,6 +396,9 @@ export function WarrantiesView({
             <table className={twMerge(LG.table, 'lg:min-w-[640px]')}>
               <thead className={LG.head}>
                 <tr className={LG.headRow}>
+                <th scope="col" className={LG.lead}>
+                  Each card below shows these. Tap a ? to see what one means.
+                </th>
                   <th scope="col" className={LG.th}>
                     New owner
                   </th>

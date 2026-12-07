@@ -303,7 +303,7 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
             {BADGES.map((badge, i) => (
               <div
                 key={badge.label}
-                className={`group flex flex-col items-center text-center gap-3 rounded-3xl bg-gradient-to-b from-slate-50 to-white px-3 py-5 ring-1 ring-primary/[0.08] shadow-sm transition-all duration-500 hover:-translate-y-1.5 hover:shadow-lg sm:col-span-2 md:col-span-1 last:col-span-2 md:last:col-span-1${i === 3 ? ' sm:col-start-2 md:col-start-auto' : ''}`}
+                className={`group flex flex-col items-center text-center gap-3 rounded-3xl bg-gradient-to-b from-slate-50 to-white px-3 py-5 ring-1 ring-primary/[0.08] shadow-sm transition-all duration-500 hover:-translate-y-1.5 hover:shadow-lg sm:col-span-2 md:col-span-1 last:col-span-2 md:last:col-span-1 ${i === 3 ? ' sm:col-start-2 md:col-start-auto' : ''}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img

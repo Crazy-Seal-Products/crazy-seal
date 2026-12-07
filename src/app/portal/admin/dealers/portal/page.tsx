@@ -172,7 +172,9 @@ export default async function AdminPortalAccountsPage() {
                       <span className="shrink-0 @md:hidden">
                         <Badge tone={PORTAL_BADGE[r.state].tone}>{PORTAL_BADGE[r.state].label}</Badge>
                       </span>
-                      <span className="min-w-0 truncate font-semibold text-adm-ink tabular-nums">{money0(r.spent)} lifetime</span>
+                      <span className="min-w-0 truncate font-semibold text-adm-ink tabular-nums">
+                        {money0(r.spent)}<span className="hidden @sm:inline"> lifetime</span>
+                      </span>
                     </span>
                   </Td>
                   <Td className="hidden @md:table-cell">
