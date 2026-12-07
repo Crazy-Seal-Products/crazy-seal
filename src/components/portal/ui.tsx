@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
+import { InfoTip, textOf, type Help } from '@/components/contractor/InfoTip'
 import type { PortalModule } from '@/lib/portal/modules'
 
 export const MODULE_ICONS: Record<PortalModule['icon'], LucideIcon> = {
@@ -59,16 +60,39 @@ export function PanelTitle({
   children,
   action,
   className,
+  help,
+  helpLabel,
 }: {
   children: React.ReactNode
   action?: React.ReactNode
   className?: string
+  /** Plain-language note behind a "?" after the title. */
+  help?: Help
+  /** What the "?" is about when the title isn't plain text. */
+  helpLabel?: string
 }) {
   return (
-    <div className={twMerge('mb-4 flex items-center justify-between gap-3', className)}>
-      <h2 className="text-base font-bold text-[var(--p-ink,#F5F1EC)] md:text-lg">{children}</h2>
+    // Wraps, so on a narrow card the action drops under a long title instead of sliding over it.
+    <div className={twMerge('mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2', className)}>
+      <h2 className="min-w-0 text-base font-bold text-[var(--p-ink,#F5F1EC)] md:text-lg">
+        {children}
+        {help && <TrailingTip label={helpLabel ?? textOf(children, 'this section')} help={help} className="-my-1.5 ml-1" />}
+      </h2>
       {action}
     </div>
+  )
+}
+
+/**
+ * A heading's "?", in the heading's own line of text: when the title wraps it stays right after the last
+ * word (the word joiner and nowrap keep the two together) instead of drifting to the far edge of the box.
+ */
+function TrailingTip({ label, help, size, className }: { label: string; help: Help; size?: 'xs' | 'sm' | 'md'; className?: string }) {
+  return (
+    <span className="whitespace-nowrap">
+      {'⁠'}
+      <InfoTip label={label} help={help} size={size} className={className} />
+    </span>
   )
 }
 
@@ -77,25 +101,36 @@ export function ViewHeader({
   title,
   description,
   children,
+  help,
+  helpLabel,
 }: {
   kicker: string
   title: React.ReactNode
   description?: React.ReactNode
   children?: React.ReactNode
+  /** What this page is for, behind a "?" after the title. Every portal page has one. */
+  help?: Help
+  /** What the "?" is about when the title isn't plain text. */
+  helpLabel?: string
 }) {
   return (
     <motion.header
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.6, ease: EASE_OUT_EXPO }}
-      className="mb-8 flex flex-col justify-between gap-4 md:flex-row md:items-end"
+      // Title and buttons side by side only from lg, where the page is wide enough for both; below it the
+      // buttons sit under the title rather than squeezing it to one word a line.
+      className="mb-8 flex flex-col justify-between gap-4 lg:flex-row lg:items-end"
     >
-      <div>
+      <div className="min-w-0">
         <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[var(--p-kicker,#F9EA1C)]">{kicker}</p>
-        <h1 className="mt-2 text-3xl font-bold text-[var(--p-ink,#F5F1EC)] md:text-4xl">{title}</h1>
+        <h1 className="mt-2 text-3xl font-bold text-[var(--p-ink,#F5F1EC)] md:text-4xl">
+          {title}
+          {help && <TrailingTip label={helpLabel ?? textOf(title, 'this page')} help={help} size="md" className="-my-1 ml-1.5" />}
+        </h1>
         {description && <p className="mt-2 max-w-2xl text-sm text-[var(--p-muted,#9DA3AB)]">{description}</p>}
       </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
+      {children && <div className="flex flex-wrap items-center gap-2 lg:shrink-0">{children}</div>}
     </motion.header>
   )
 }
@@ -108,6 +143,7 @@ export function StatTile({
   icon: Icon,
   hint,
   delay = 0,
+  help,
 }: {
   label: string
   value: number
@@ -116,6 +152,8 @@ export function StatTile({
   icon: LucideIcon
   hint?: string
   delay?: number
+  /** How the number is worked out, behind a "?" after the label. */
+  help?: Help
 }) {
   return (
     // Thermo's workspace tile with depth: label and a glowing icon on one line, the number counting up below.
@@ -132,7 +170,10 @@ export function StatTile({
         style={{ background: 'var(--p-primary)' }}
       />
       <div className="relative flex items-center justify-between text-[11px] font-medium text-[var(--p-muted,#9DA3AB)]">
-        {label}
+        <span className="flex min-w-0 items-center gap-0.5">
+          {label}
+          {help && <InfoTip label={label} help={help} size="xs" className="-my-1.5" />}
+        </span>
         <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/[0.06] ring-1 ring-white/10">
           <Icon className="h-3.5 w-3.5 text-[var(--p-accent,#F9EA1C)]" />
         </span>
@@ -254,7 +295,9 @@ export function StatusPill({ status, label }: { status: string; label?: string }
   return (
     <span
       className={twMerge(
-        'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold capitalize',
+        // A status word is capitalized; a label passed in is shown as written ("Waiting for review").
+        'inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold',
+        !label && 'capitalize',
         PILL_STYLES[status] ?? QUIET
       )}
     >
@@ -264,3 +307,4 @@ export function StatusPill({ status, label }: { status: string; label?: string }
 }
 
 export { money, portalButton, portalGhostButton, portalInput } from './portal-styles'
+export { HelpLabel, InfoTip, type Help } from '@/components/contractor/InfoTip'

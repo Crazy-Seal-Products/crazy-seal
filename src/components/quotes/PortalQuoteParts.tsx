@@ -7,9 +7,10 @@ import { motion } from 'framer-motion'
 import { Calculator, ChevronRight, CircleCheck, DollarSign, FileText } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
-import { StatTile, StatusPill } from '@/components/portal/ui'
+import { HelpLabel, StatTile, StatusPill } from '@/components/portal/ui'
 import { usd } from '@/lib/pricing/types'
 import { DeleteQuoteButton } from './DeleteQuote'
+import { QUOTE_STATUS_HELP, QUOTE_TOTAL_HELP } from './portal-quote-rows'
 
 /**
  * Client pieces of the contractor portal's quote pages (Thermo's "All quotes"
@@ -36,9 +37,30 @@ export interface QuoteListRow {
 export function QuoteStats({ open, openValue, ordered, orderedValue }: { open: number; openValue: number; ordered: number; orderedValue: number }) {
   return (
     <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-      <StatTile label="Open quotes" value={open} icon={FileText} hint="Open or at checkout" />
-      <StatTile label="Open value" value={Math.round(openValue)} prefix="$" icon={DollarSign} hint="Materials waiting to be ordered" delay={0.05} />
-      <StatTile label="Ordered" value={ordered} icon={CircleCheck} hint={`${usd(orderedValue, false)} ordered from quotes`} delay={0.1} />
+      <StatTile
+        label="Open quotes"
+        value={open}
+        icon={FileText}
+        hint="Open or at checkout, price still held"
+        help="Quotes on this page you can still order from: open or at checkout, with the price still held. Quotes whose price expired aren’t counted."
+      />
+      <StatTile
+        label="Open value"
+        value={Math.round(openValue)}
+        prefix="$"
+        icon={DollarSign}
+        hint="Materials waiting to be ordered"
+        delay={0.05}
+        help="The totals of those open quotes, added up. It’s what you would pay Crazy Seal, not your customer’s price."
+      />
+      <StatTile
+        label="Ordered"
+        value={ordered}
+        icon={CircleCheck}
+        hint={`${usd(orderedValue, false)} ordered from quotes`}
+        delay={0.1}
+        help="How many quotes on this page were ordered. The small line adds up their totals."
+      />
     </div>
   )
 }
@@ -64,10 +86,10 @@ export function PortalQuotesTable({ rows, empty }: { rows: QuoteListRow[]; empty
               Created
             </th>
             <th scope="col" className={twMerge(HEAD, 'text-right')}>
-              Total
+              <HelpLabel help={QUOTE_TOTAL_HELP}>Total</HelpLabel>
             </th>
             <th scope="col" className={twMerge(HEAD, 'text-right')}>
-              Status
+              <HelpLabel help={QUOTE_STATUS_HELP}>Status</HelpLabel>
             </th>
             <th scope="col" className={twMerge(HEAD, deletes ? 'w-20 pr-4' : 'w-10 pr-5')}>
               <span className="sr-only">{deletes ? 'Delete or open' : 'Open'}</span>
@@ -128,7 +150,7 @@ export function PortalQuotesTable({ rows, empty }: { rows: QuoteListRow[]; empty
   )
 }
 
-export function QuotesEmpty({ canCreate, children }: { canCreate: boolean; children?: React.ReactNode }) {
+export function QuotesEmpty({ canCreate, canOrder, children }: { canCreate: boolean; canOrder: boolean; children?: React.ReactNode }) {
   return (
     <div className="relative overflow-hidden px-6 py-16 text-center">
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-6 h-40 w-40 -translate-x-1/2 rounded-full bg-[var(--p-primary)] opacity-20 blur-3xl" />
@@ -142,7 +164,11 @@ export function QuotesEmpty({ canCreate, children }: { canCreate: boolean; child
       </motion.span>
       <p className="relative mt-4 text-base font-semibold text-[var(--p-ink)]">No quotes yet</p>
       <p className="relative mx-auto mt-1 max-w-sm text-sm text-[var(--p-muted)]">
-        {canCreate ? 'Spec a roof, see Crazy Seal’s price at your tier, and order the materials straight from the quote.' : 'Quotes your team makes show here.'}
+        {!canCreate
+          ? 'Quotes your team makes show here.'
+          : canOrder
+            ? 'Price a roof, see Crazy Seal’s price with your discount, and order the materials straight from the quote.'
+            : 'Price a roof and see Crazy Seal’s price with your discount. Your owner, an admin or operations can order from the quote.'}
       </p>
       {children && <div className="relative mt-5 flex justify-center">{children}</div>}
     </div>

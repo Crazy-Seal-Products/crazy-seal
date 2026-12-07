@@ -83,7 +83,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
         }}
       />
 
-      <StatGrid className="xl:grid-cols-4">
+      <StatGrid count={4}>
         <Stat
           label="Lifetime spend"
           value={money0(spent)}
@@ -114,7 +114,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
               what: 'Their orders in our order history, newest first. Older orders are only in Shopify.',
               points: [
                 'This also finds orders placed with the same email address.',
-                'Totals are after refunds, with tax and shipping. A cancelled order shows $0.',
+                'Totals are after refunds, with tax and shipping. A cancelled order shows $0 and “Cancelled”.',
               ],
             }}
           >
@@ -146,7 +146,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                         <FinancialBadge status={o.financial_status} />
                       </Td>
                       <Td>
-                        <FulfillmentBadge status={o.fulfillment_status} />
+                        <FulfillmentBadge status={o.fulfillment_status} cancelled={o.cancelled} />
                       </Td>
                       <Td align="right" className="font-semibold text-adm-ink">
                         {money(o.sales)}
@@ -167,7 +167,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
           <Panel
             title="Products bought"
             meta="from orders in the history here"
-            help="What they bought, product by product, from the orders above. Each bar is the price of those items, without shipping or tax."
+            help="What they bought, product by product, from the orders above. Cancelled orders are left out. Each bar is the price of those items, without shipping or tax."
           >
             <BarList
               rows={products.map((p) => ({ key: p.title, label: p.title, value: p.sales, meta: `${num(p.units)} units` }))}

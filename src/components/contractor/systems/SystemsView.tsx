@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowUpRight, Calculator, Check, FileText, Layers, Shiel
 import { twMerge } from 'tailwind-merge'
 import { CRAZY_SEAL_LINE, productLine } from '@/lib/contractor/product-line'
 import { ROOF_SYSTEMS, SYSTEM_FAMILY_LABEL, SYSTEM_WARRANTY, type RoofSystem, type SystemComponent, type SystemFamily } from '@/lib/contractor/systems'
-import { listUnitPrice, parseRoofInputs, priceQuote, round2, type PriceResult } from '@/lib/pricing/engine'
+import { listUnitPrice, parseRoofInputs, priceQuote, round2, type PriceBasis, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { TAPE_ROLL_FT } from '@/lib/pricing/price-list-2027'
 import { discountLabel, usd, type Coverage } from '@/lib/pricing/types'
@@ -15,6 +15,7 @@ import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel } from '@/components/portal/ui'
 import { portalButton, portalInput } from '@/components/portal/portal-styles'
 import { ChevronSelect, EmptyNote, MiniLabel, OPTION_STYLE, tint } from '../projects/kit'
+import { InfoTip, type Help } from '../InfoTip'
 import { Segmented } from '../Segmented'
 
 export interface SystemsViewProps {
@@ -32,6 +33,20 @@ const STEPS = [
   { title: 'Clean & prep', body: 'Wash and scrub with Crazy Clean, clean old sealants, tape off fixtures.' },
   { title: 'Seal the roof', body: 'Crazy Caulk and Crazy Patch on seams and penetrations, then Crazy Seal in coats.' },
 ]
+
+const DISCOUNT_HELP = 'The discount taken off Crazy Seal’s full price in the sample jobs below. Quotes give you the single best discount you qualify for.'
+
+const ROOF_TYPE_HELP = 'Pick the kind of roof you’re covering, like TPO or metal, to see only the systems that go over it.'
+
+const ESTIMATE_HELP: Help = {
+  what: 'What the materials for a job like this cost you from Crazy Seal, with your discount.',
+  points: [
+    'Type the roof size (or the RV’s length) and the feet of seams; the numbers change right away.',
+    'The big number is the cost per square foot, and the total is on the right.',
+    'Materials only: no shipping, tax or labor.',
+    'The small note beside this title says which price the roof size gets: the small-roof price or a project price.',
+  ],
+}
 
 const ALL_ROOF_TYPES = [...new Set(ROOF_SYSTEMS.flatMap((s) => s.roofTypes))].sort((a, b) => a.localeCompare(b))
 
@@ -61,12 +76,15 @@ export function SystemsView({ pricing, coverage, discount, canQuote }: SystemsVi
             </p>
           </div>
           {discount && (
-            <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1" style={tint('var(--p-primary, #6DC015)')}>
-              Your prices: {discount}
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1" style={tint('var(--p-primary, #6DC015)')}>
+                Your prices: {discount}
+              </span>
+              <InfoTip label="Your prices" help={DISCOUNT_HELP} size="xs" />
             </span>
           )}
         </div>
-        <ol className="relative mt-5 grid gap-3 sm:grid-cols-3">
+        <ol className="relative mt-5 grid gap-3 lg:grid-cols-3">
           {STEPS.map((step, i) => (
             <motion.li
               key={step.title}
@@ -105,8 +123,11 @@ export function SystemsView({ pricing, coverage, discount, canQuote }: SystemsVi
           ]}
         />
         <label className="flex w-full items-center gap-2 text-xs font-semibold text-[var(--p-muted,#9DA3AB)] sm:ml-auto sm:w-auto">
-          <span className="shrink-0">Goes over</span>
-          <ChevronSelect value={roofType} onChange={(e) => setRoofType(e.target.value)} wrapperClassName="min-w-0 flex-1 sm:w-56 sm:flex-none" className="!rounded-full !py-2 !text-sm">
+          <span className="flex shrink-0 items-center gap-0.5">
+            Goes over
+            <InfoTip label="Goes over" help={ROOF_TYPE_HELP} size="xs" className="-my-1.5" />
+          </span>
+          <ChevronSelect value={roofType} onChange={(e) => setRoofType(e.target.value)} wrapperClassName="min-w-0 flex-1 sm:w-56 sm:flex-none" className="!rounded-full !py-2 text-base sm:text-sm">
             <option value="" style={OPTION_STYLE}>
               Any roof
             </option>
@@ -218,7 +239,7 @@ function SystemCard({ system: s, pricing, coverage, canQuote }: { system: RoofSy
             initial={{ opacity: 0, x: -8 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.45, ease: EASE_OUT_EXPO, delay: 0.25 + i * 0.06 }}
-            className="flex items-start justify-between gap-3 rounded-xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/10 px-3 py-2 text-sm"
+            className="flex flex-col gap-1 rounded-xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/10 px-3 py-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-3"
           >
             <span className="min-w-0">
               <span className="block font-semibold text-[var(--p-ink,#fff)]">
@@ -227,7 +248,8 @@ function SystemCard({ system: s, pricing, coverage, canQuote }: { system: RoofSy
               </span>
               <span className="block text-[12px] leading-snug text-[var(--p-muted,#9DA3AB)]">{c.use}</span>
             </span>
-            <span className="shrink-0 pt-0.5 text-right text-[11.5px] tabular-nums text-[var(--p-accent,#F9EA1C)]">{rateFor(c, s, coverage)}</span>
+            {/* On a phone the rate goes under the name, so the name and what it's for keep the row's width. */}
+            <span className="text-[11.5px] tabular-nums text-[var(--p-accent,#F9EA1C)] sm:shrink-0 sm:pt-0.5 sm:text-right">{rateFor(c, s, coverage)}</span>
           </motion.li>
         ))}
       </ol>
@@ -307,6 +329,15 @@ function estimate(system: RoofSystem, pricing: ClientPricing, size: string, seam
   return { ok: true, result, sqft: result.materials.sqft, materials, tapeRolls, tapeCost, total: round2(materials + tapeCost) }
 }
 
+/**
+ * Which price the roof size gets, in the contractor's words: the engine calls
+ * the small-roof price "Retail pricing", which a contractor can take for their
+ * customer's price.
+ */
+function basisLabel(basis: PriceBasis): string {
+  return basis.kind === 'retail' ? basis.label.replace('Retail pricing', 'Small-roof price') : basis.label
+}
+
 /** What a sample job costs at this contractor's prices, worked out by the quote builder's engine. */
 function Estimator({ system: s, pricing }: { system: RoofSystem; pricing: ClientPricing | null }) {
   const rv = s.application === 'rv'
@@ -317,8 +348,10 @@ function Estimator({ system: s, pricing }: { system: RoofSystem; pricing: Client
   return (
     <div className="relative mt-5 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/15 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <MiniLabel className="text-[var(--p-kicker,#F9EA1C)]">Sample job at your prices</MiniLabel>
-        {est?.ok && <span className="text-[11px] text-[var(--p-muted,#9DA3AB)]">{est.result.basis.label}</span>}
+        <MiniLabel className="text-[var(--p-kicker,#F9EA1C)]" help={ESTIMATE_HELP}>
+          Sample job at your prices
+        </MiniLabel>
+        {est?.ok && <span className="text-[11px] text-[var(--p-muted,#9DA3AB)]">{basisLabel(est.result.basis)}</span>}
       </div>
       {!pricing ? (
         <p className="mt-3 text-sm text-[var(--p-muted,#9DA3AB)]">Prices aren’t available right now. The quote builder will have them when the store is back.</p>
@@ -327,11 +360,11 @@ function Estimator({ system: s, pricing }: { system: RoofSystem; pricing: Client
           <div className="mt-3 grid grid-cols-2 gap-3">
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold text-[var(--p-muted,#9DA3AB)]">{rv ? 'RV length (ft)' : 'Roof (sq ft)'}</span>
-              <input inputMode="numeric" value={size} onChange={(e) => setSize(e.target.value)} className={twMerge(portalInput, 'py-2 tabular-nums')} />
+              <input inputMode="numeric" value={size} onChange={(e) => setSize(e.target.value)} className={twMerge(portalInput, 'py-2 text-base tabular-nums sm:text-sm')} />
             </label>
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold text-[var(--p-muted,#9DA3AB)]">{s.installMethod === 'direct-to-deck' ? 'Deck seams (ft)' : 'Seams (ft)'}</span>
-              <input inputMode="numeric" value={seams} onChange={(e) => setSeams(e.target.value)} className={twMerge(portalInput, 'py-2 tabular-nums')} />
+              <input inputMode="numeric" value={seams} onChange={(e) => setSeams(e.target.value)} className={twMerge(portalInput, 'py-2 text-base tabular-nums sm:text-sm')} />
             </label>
           </div>
           {est && !est.ok ? (

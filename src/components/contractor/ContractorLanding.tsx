@@ -117,6 +117,17 @@ function TopBar({ c }: { c: PublicContractor }) {
               {c.phone}
             </a>
           )}
+          {/* Phones held sideways are too wide for the bottom bar and too narrow for the number. */}
+          {c.phone && (
+            <a
+              href={telHref(c.phone)}
+              aria-label={`Call ${c.phone}`}
+              title={`Call ${c.phone}`}
+              className="hidden h-10 w-10 place-items-center rounded-full border border-current/25 transition hover:bg-(--cb-on-primary)/10 sm:grid md:hidden"
+            >
+              <Phone className="h-4 w-4" />
+            </a>
+          )}
           {/* Phones get Call and Email in the bottom bar instead. */}
           <a href="#contact" className={twMerge(BTN_ACCENT, 'hidden px-4 py-2.5 shadow-md sm:inline-flex')}>
             Get a quote
@@ -363,22 +374,22 @@ function Contact({ c }: { c: PublicContractor }) {
   const states = c.serviceStates.length > 1 ? c.serviceStates : []
   return (
     <section id="contact" className="mx-auto max-w-7xl scroll-mt-24 px-4 py-20 sm:px-6 sm:py-28 lg:px-8">
-      <div className="grid gap-6 lg:grid-cols-[1.2fr_0.8fr]">
-        <Reveal className="rounded-[2rem] bg-white p-6 shadow-xl ring-1 ring-slate-900/5 sm:p-10">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+        <Reveal className="min-w-0 rounded-[2rem] bg-white p-6 shadow-xl ring-1 ring-slate-900/5 sm:p-10">
           <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-(--cb-primary)">Get your quote</p>
-          <h2 className="mt-3 font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight sm:text-4xl">Request a quote from {c.name}</h2>
+          <h2 className="mt-3 break-words font-[family-name:var(--font-display)] text-3xl font-extrabold tracking-tight sm:text-4xl">Request a quote from {c.name}</h2>
           <p className="mb-8 mt-2 text-slate-600">Tell them a little about your roof. It goes straight to {c.contact ? c.contact : 'their team'}.</p>
           <QuoteForm contractor={c} />
         </Reveal>
 
-        <div className="grid content-start gap-6">
+        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6">
           {(c.phone || c.email) && (
             <Reveal delay={0.08} className="relative overflow-hidden rounded-[2rem] bg-slate-950 p-8 text-white">
               <div aria-hidden="true" className="absolute -right-20 -top-20 h-72 w-72 rounded-full bg-(--cb-primary) opacity-70 blur-[90px]" />
               <div className="relative">
                 <p className="text-[11px] font-bold uppercase tracking-[0.24em] text-(--cb-accent)">Prefer to talk?</p>
                 {c.contact && <p className="mt-2 text-white/70">Ask for {c.contact}.</p>}
-                <div className="mt-5 grid gap-3">
+                <div className="mt-5 grid grid-cols-[minmax(0,1fr)] gap-3">
                   {c.phone && (
                     <a href={telHref(c.phone)} className="group flex items-center gap-4 rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10 transition hover:bg-white/[0.1]">
                       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-(--cb-accent) text-(--cb-on-accent)">
@@ -400,7 +411,8 @@ function Contact({ c }: { c: PublicContractor }) {
                       </span>
                       <span className="min-w-0">
                         <span className="block text-xs text-white/60">Email</span>
-                        <span className="block truncate font-bold">{c.email}</span>
+                        {/* Wraps rather than cuts off, so the whole address can be read on a phone. */}
+                        <span className="block font-bold [overflow-wrap:anywhere]">{c.email}</span>
                       </span>
                     </a>
                   )}
@@ -421,8 +433,8 @@ function Contact({ c }: { c: PublicContractor }) {
                     <MapPin className="h-5 w-5" />
                   </span>
                 </span>
-                <div>
-                  <p className="font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight">{place || 'Contact for service area'}</p>
+                <div className="min-w-0">
+                  <p className="break-words font-[family-name:var(--font-display)] text-2xl font-extrabold tracking-tight">{place || 'Contact for service area'}</p>
                   {c.serviceMode && (
                     <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-slate-600">
                       {c.serviceMode === 'shop' ? <Warehouse className="h-4 w-4" /> : <Truck className="h-4 w-4" />}

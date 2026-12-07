@@ -178,7 +178,7 @@ export default function FAQPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Crazy Reviews" heading="Photos & Reviews" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, wide: 3 }} gap="lg">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard
                 key={t.name}

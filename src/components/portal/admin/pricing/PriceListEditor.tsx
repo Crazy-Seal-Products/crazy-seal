@@ -44,7 +44,7 @@ function Money({ label, value, onChange, unit, placeholder, hint }: { label: str
       <span>{label}</span>
       <span className="flex items-center gap-1.5">
         <span className="text-adm-faint">$</span>
-        <input className={twMerge(inputCls, 'tabular-nums')} inputMode="decimal" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+        <input className={twMerge(inputCls, 'min-w-0 tabular-nums')} inputMode="decimal" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
         <span className="shrink-0 text-[11px] text-adm-faint">/{unit}</span>
       </span>
       {hint && <span className="block text-[10.5px] font-normal text-adm-faint">{hint}</span>}
@@ -53,7 +53,7 @@ function Money({ label, value, onChange, unit, placeholder, hint }: { label: str
 }
 
 const Section = ({ title, hint, help, children }: { title: string; hint?: string; help?: Help; children: React.ReactNode }) => (
-  <div className="space-y-2">
+  <div className="min-w-0 space-y-2">
     <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-adm-muted">
       {help ? <HelpLabel help={help}>{title}</HelpLabel> : title}
       {hint && <span className="ml-2 font-normal normal-case tracking-normal text-adm-faint">{hint}</span>}
@@ -102,18 +102,18 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
   const totePrice = num(v.tote.perGallon)
 
   return (
-    <div className="grid gap-4 p-3">
+    <div className="grid grid-cols-1 gap-4 p-3">
       {!saved && (
         <p className="flex gap-2 rounded-md border border-adm-warn/40 bg-adm-warn/10 px-3 py-2 text-[12px] text-adm-text">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-adm-warn" />
           <span>
-            Migration 036 isn’t applied yet, so quotes use the built-in 2027 price list shown here and it can’t be saved. Apply{' '}
-            <code className="text-adm-ink">supabase/migrations/036_price_list.sql</code> to the database with psql to edit it.
+            Quotes use the built-in 2027 price list shown here. It can’t be saved until our database gets an update, so ask a developer. (For the developer: apply{' '}
+            <code className="text-adm-ink">supabase/migrations/036_price_list.sql</code>.)
           </span>
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Section
           title="Retail"
           hint="RV roofs and roofs under the first band"
@@ -184,7 +184,7 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
             <label className="block space-y-1 text-[11px] font-medium text-adm-muted">
               <span>Tote size</span>
               <span className="flex items-center gap-1.5">
-                <input className={twMerge(inputCls, 'tabular-nums')} inputMode="numeric" value={v.tote.gallons} onChange={(e) => set((x) => ({ ...x, tote: { ...x.tote, gallons: e.target.value } }))} />
+                <input className={twMerge(inputCls, 'min-w-0 tabular-nums')} inputMode="numeric" value={v.tote.gallons} onChange={(e) => set((x) => ({ ...x, tote: { ...x.tote, gallons: e.target.value } }))} />
                 <span className="shrink-0 text-[11px] text-adm-faint">gal</span>
               </span>
             </label>
@@ -269,7 +269,7 @@ export function PriceListEditor({ priceList, jobDiscounts, offerPct, saved }: { 
                     return (
                       <td key={d.label} className={twMerge(cell, m != null && m < 0.3 ? (m < 0 ? 'font-semibold text-adm-red' : 'text-adm-warn') : undefined)}>
                         {m != null ? `${Math.round(m * 1000) / 10}%` : '—'}
-                        {net != null && d.pct > 0 && <span className="block text-[10px] text-adm-faint">{usd(net)}</span>}
+                        {net != null && d.pct > 0 && <span className="block text-[11px] text-adm-faint">{usd(net)}</span>}
                       </td>
                     )
                   })}

@@ -290,7 +290,7 @@ export default function RvRoofingPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Crazy Reviews" heading="Images & Reviews" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 2, desktop: 4 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, tablet: 2 }} gap="lg" className="xl:grid-cols-4">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}
@@ -473,7 +473,7 @@ export default function RvRoofingPage() {
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 lg:gap-6 pt-4 lg:pt-6 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 lg:gap-6 pt-4 lg:pt-6 items-start">
             {FULL_ROOF_TRANSFORMATIONS.map((t) => (
               <div key={t.label} className={SLIDER_CARD}>
                 <div className="overflow-hidden rounded-2xl">
@@ -481,6 +481,7 @@ export default function RvRoofingPage() {
                     beforeSrc={t.before}
                     afterSrc={t.after}
                     aspectRatio={t.aspect}
+                    compact
                   />
                 </div>
                 <p className="py-3 text-center text-sm font-bold text-primary">{t.label}</p>

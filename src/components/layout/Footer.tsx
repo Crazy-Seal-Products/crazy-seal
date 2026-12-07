@@ -81,7 +81,7 @@ function FooterColumn({
       <ul className="space-y-2.5">
         {links.map((link) => {
           const cls =
-            'group inline-flex items-center gap-1.5 text-sm text-blue-100/75 transition-colors hover:text-white'
+            'group -my-1 inline-flex items-center gap-1.5 py-1 text-sm text-blue-100/75 transition-colors hover:text-white'
           const inner = (
             <>
               <span className="h-px w-0 bg-accent transition-all duration-300 group-hover:w-3" />
@@ -186,9 +186,9 @@ export function Footer() {
       </div>
 
       <div className="relative mx-auto max-w-[1600px] px-4 pb-10 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 gap-8 border-t border-white/10 pt-10 sm:grid-cols-3 lg:grid-cols-6 lg:gap-10">
+        <div className="grid grid-cols-2 gap-8 border-t border-white/10 pt-10 sm:grid-cols-3 xl:grid-cols-6 xl:gap-10">
           {/* Brand */}
-          <div className="col-span-2 sm:col-span-3 lg:col-span-1">
+          <div className="col-span-2 sm:col-span-3 xl:col-span-1">
             <Link href="/" className="inline-block rounded-2xl bg-white p-2.5 shadow-lg transition-transform hover:-rotate-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -201,11 +201,11 @@ export function Footer() {
               You can buy cheaper. You can&apos;t buy better.
             </p>
             <div className="mt-5 space-y-2.5">
-              <a href="tel:8009630131" className="flex items-center gap-2 text-sm text-blue-100/80 transition-colors hover:text-white">
+              <a href="tel:8009630131" className="-my-1.5 flex items-center gap-2 whitespace-nowrap py-1.5 text-sm text-blue-100/80 transition-colors hover:text-white">
                 <Phone className="h-4 w-4 shrink-0 text-accent-light" />
                 (800) 963-0131
               </a>
-              <a href="mailto:info@crazyseal.com" className="flex items-center gap-2 text-sm text-blue-100/80 transition-colors hover:text-white">
+              <a href="mailto:info@crazyseal.com" className="-my-1.5 flex items-center gap-2 py-1.5 text-sm text-blue-100/80 transition-colors hover:text-white">
                 <Mail className="h-4 w-4 shrink-0 text-accent-light" />
                 info@crazyseal.com
               </a>
@@ -229,10 +229,10 @@ export function Footer() {
             &copy; {new Date().getFullYear()} Crazy Seal Products, Inc. All rights reserved.
           </p>
           <div className="flex gap-6">
-            <Link href="/privacy-policy" className="text-xs text-blue-200/70 transition-colors hover:text-white">
+            <Link href="/privacy-policy" className="py-2 text-xs text-blue-200/70 transition-colors hover:text-white">
               Privacy Policy
             </Link>
-            <Link href="/terms-and-conditions" className="text-xs text-blue-200/70 transition-colors hover:text-white">
+            <Link href="/terms-and-conditions" className="py-2 text-xs text-blue-200/70 transition-colors hover:text-white">
               Terms &amp; Conditions
             </Link>
           </div>

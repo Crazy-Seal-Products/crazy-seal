@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { Users } from 'lucide-react'
 import { acceptInvitation, declineInvitation } from '@/lib/contractor/invitation-actions'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
+import { InfoTip } from '@/components/contractor/InfoTip'
 
 /** "You're invited to join …": joining a team always takes the person's own yes. */
 export function InvitationBanner({ contractorName, roleLabel }: { contractorName: string; roleLabel: string }) {
@@ -16,7 +17,21 @@ export function InvitationBanner({ contractorName, roleLabel }: { contractorName
         <Users className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">You’re invited to join {contractorName}</p>
+        <p className="flex items-center gap-1 font-semibold">
+          <span className="min-w-0">You’re invited to join {contractorName}</span>
+          <InfoTip
+            label="This invite"
+            className="-my-1.5"
+            help={{
+              what: `${contractorName} asked you to join their team in this portal.`,
+              points: [
+                `Accept: you join as ${roleLabel}. You then work in their portal, and they see the work you do there.`,
+                'Your own Crazy Seal orders and warranties stay yours either way.',
+                'Decline: the invite goes away and nothing else changes. They will see that you said no.',
+              ],
+            }}
+          />
+        </p>
         <p className="mt-0.5 text-sm text-[var(--p-muted)]">
           As {roleLabel}. Accept to work their projects, quotes and orders in this portal. Your own orders and warranties stay yours.
         </p>

@@ -216,6 +216,7 @@ export default async function BuildYourOwnKitPage() {
           }
           shopHref={SHOP_BYOK}
           shopLabel="Build Your Kit Now"
+          secondary={{ href: '/contact', label: 'Talk to a Specialist' }}
           media={
             <VideoPlayer
               youtubeId="TP60Zd2GDPo"
@@ -240,8 +241,8 @@ export default async function BuildYourOwnKitPage() {
       {PRODUCTS.map((product, i) => (
         <Container key={product.name} size="xl" className="sm:pt-4 md:pt-8">
           <div id={product.id} className={`${SECTION_WHITE} scroll-mt-24`}>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-14 items-center">
-              <div className={`relative ${i % 2 === 1 ? 'md:order-2' : ''}`}>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-14 items-center">
+              <div className={`relative ${i % 2 === 1 ? 'lg:order-2' : ''}`}>
                 <div
                   aria-hidden="true"
                   className="absolute -inset-3 rounded-[1.75rem] bg-gradient-to-br from-secondary/15 via-transparent to-accent/20 blur-xl"
@@ -254,8 +255,8 @@ export default async function BuildYourOwnKitPage() {
                   />
                 </div>
               </div>
-              <div className={`text-center md:text-left ${i % 2 === 1 ? 'md:order-1' : ''}`}>
-                <div className="flex items-center justify-center md:justify-start gap-4 mb-5">
+              <div className={`text-center lg:text-left ${i % 2 === 1 ? 'lg:order-1' : ''}`}>
+                <div className="flex items-center justify-center lg:justify-start gap-4 mb-5">
                   <div className="group relative grid h-24 w-24 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-slate-50 via-white to-accent/10 ring-1 ring-primary/[0.08] shadow-sm">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -277,7 +278,11 @@ export default async function BuildYourOwnKitPage() {
                 <p className="text-gray-600 leading-relaxed mb-5 text-pretty">{product.description}</p>
                 <SpecTable rows={product.specs} caption={`${product.name} specifications`} className="mb-6" />
                 <LinkButton href={product.href} variant="accent" size="md" external>
-                  Visit {product.name} Product Page
+                  {/* "Product" drops on phones so the label stays on one line at 320. */}
+                  <span>
+                    Visit {product.name}
+                    <span className="hidden sm:inline"> Product</span> Page
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </LinkButton>
               </div>

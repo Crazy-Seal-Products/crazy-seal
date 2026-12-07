@@ -19,12 +19,14 @@ export default async function AdminNoAccessPage({ searchParams }: { searchParams
   return (
     <>
       <PageHeader
-        title={wanted ? `${wanted.label} isn’t open to you` : 'No admin sections yet'}
+        title={wanted ? `${wanted.label} isn’t open to you` : open.length ? 'Pick a section to open' : 'No admin sections yet'}
         description={`You’re signed in as ${roleLabel(admin.role)}. A ${roleLabel(TOP_ROLE)} can change what each role can open on the Users & roles page.`}
         help={{
           what: wanted
             ? 'You see this page when you try to open a part of this admin your role can’t open. Your role decides what you can open.'
-            : 'Your role can’t open any part of this admin yet. Your role decides what you can open.',
+            : open.length
+              ? 'The parts of this admin your role can open. Your role decides what you can open.'
+              : 'Your role can’t open any part of this admin yet. Your role decides what you can open.',
           points: [
             wanted && isDeveloperOnly(wanted.key)
               ? `${wanted.label} is in the ${wanted.group} part, which only ${top}s can open. It can’t be given to other roles.`

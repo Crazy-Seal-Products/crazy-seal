@@ -254,7 +254,7 @@ export default async function ProjectPage({
         <div className="section-bleed bg-primary overflow-hidden px-5 py-8 sm:px-6 md:p-10 lg:p-12">
           <SectionHeading
             eyebrow="Your Turn"
-            heading="Inspired to Start Your Own Project?"
+            heading="Ready for a Roof Like This?"
             subheading="Pick a kit to get started, or talk to a Crazy Seal specialist about your application."
             variant="dark"
           />
@@ -292,7 +292,7 @@ export default async function ProjectPage({
               eyebrow="Keep Browsing"
               heading={`More ${categoryLabel(project.category)} Projects`}
             />
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
               {related.map((p) => (
                 <ProjectCard key={p.slug} project={{ ...p, quote: null }} showCategory={false} />
               ))}

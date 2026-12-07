@@ -204,7 +204,7 @@ export default function WarrantyPage() {
           />
           {/* Three matching cards, centered under the heading; the last one is
               the payoff, so it gets the navy treatment like "Register" below. */}
-          <Stagger className="mx-auto grid max-w-5xl grid-cols-1 gap-7 pt-3 md:grid-cols-3 md:gap-6" stagger={0.12}>
+          <Stagger className="mx-auto grid max-w-5xl grid-cols-1 gap-7 pt-3 lg:grid-cols-3 lg:gap-6" stagger={0.12}>
             {STEPS.map((step, i) => {
               const last = i === STEPS.length - 1
               const external = step.link.href.startsWith('http')
@@ -253,7 +253,7 @@ export default function WarrantyPage() {
                   {!last && (
                     <span
                       aria-hidden="true"
-                      className="absolute -right-[30px] top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white text-accent-dark shadow-md ring-1 ring-primary/10 md:grid"
+                      className="absolute -right-[30px] top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 place-items-center rounded-full bg-white text-accent-dark shadow-md ring-1 ring-primary/10 lg:grid"
                     >
                       <ArrowRight className="h-4 w-4" />
                     </span>
@@ -274,7 +274,7 @@ export default function WarrantyPage() {
             heading="Register, Transfer or File a Claim"
             subheading="Each form opens right here and takes just a few minutes."
           />
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {WARRANTY_FORMS.map((f) => (
               <div
                 key={f.id}

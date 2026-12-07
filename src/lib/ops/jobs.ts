@@ -118,7 +118,7 @@ export const JOBS: Record<JobName, JobDef> = {
   outbox: {
     name: 'outbox',
     title: 'Deliveries',
-    what: 'Sends emails and Zoho pushes that are waiting or failed earlier.',
+    what: 'Sends whatever is waiting or didn’t go the first time: emails, new leads for Zoho (our sales system), and lead reports for our Facebook ads.',
     path: '/api/cron/outbox/',
     runsAtUtc: every(3, 0, 10),
     lockSeconds: 360,
@@ -127,7 +127,7 @@ export const JOBS: Record<JobName, JobDef> = {
   'shopify-sync': {
     name: 'shopify-sync',
     title: 'Shopify catch-up',
-    what: 'Brings the local copy of Shopify orders and customers up to date.',
+    what: 'Copies the orders and customers that changed in Shopify (our online store) since its last run, so the numbers here stay up to date.',
     path: '/api/cron/shopify-sync/',
     runsAtUtc: every(4, 1, 40),
     lockSeconds: 360,
@@ -136,7 +136,7 @@ export const JOBS: Record<JobName, JobDef> = {
   maintenance: {
     name: 'maintenance',
     title: 'Cleanup',
-    what: 'Removes expired sessions and sign-in links, old rate-limit counts, delivered outbox rows and old error reports.',
+    what: 'Deletes what we no longer need: expired Pro Hub sign-ins, old sign-in and password links, deliveries sent or dismissed over 30 days ago, error reports over 30 days old, and old counts we use to block too many tries.',
     path: '/api/cron/maintenance/',
     runsAtUtc: ['09:30'],
     lockSeconds: 180,
@@ -145,7 +145,7 @@ export const JOBS: Record<JobName, JobDef> = {
   'contractor-quotes': {
     name: 'contractor-quotes',
     title: 'Contractor quote requests',
-    what: 'Emails again any quote request from a contractor’s page whose email didn’t go.',
+    what: 'Sends again any quote request from a contractor’s public page (in the last 14 days) that reached neither the contractor nor our team.',
     path: '/api/cron/contractor-quotes/',
     runsAtUtc: ['14:00'],
     lockSeconds: 180,
@@ -154,7 +154,7 @@ export const JOBS: Record<JobName, JobDef> = {
   'quote-followups': {
     name: 'quote-followups',
     title: 'Quote follow-ups',
-    what: 'Sends quote reminders and re-offers, and closes expired checkouts when that setting is on.',
+    what: 'Emails website customers a reminder before their quote’s offer ends and, once it has, a new offer at today’s prices. It also closes unpaid invoices whose offer has ended. Each part runs only when its setting on the Pricing page is on.',
     path: '/api/cron/quote-followups/',
     runsAtUtc: ['15:00'],
     lockSeconds: 360,

@@ -57,7 +57,7 @@ export default async function AdminArchivePage({ searchParams }: { searchParams:
           </>
         }
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             hero
             label="Archived entries"

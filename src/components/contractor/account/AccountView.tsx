@@ -1,8 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { Panel, PanelTitle, ViewHeader, portalButton, portalInput } from '@/components/portal/ui'
-import { MIN_PASSWORD_LENGTH } from '@/lib/pro/config'
+import { useRouter } from 'next/navigation'
+import { LogOut } from 'lucide-react'
+import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
+import { MIN_PASSWORD_LENGTH, SUPPORT_PHONE } from '@/lib/pro/config'
 import type { PortalThemeKey } from '@/lib/contractor/theme'
 import { ThemePicker } from './ThemePicker'
 
@@ -15,6 +17,7 @@ export function AccountView({
   company,
   hasPassword,
   passwordEditable = true,
+  signOutVisible = true,
   theme,
 }: {
   name: string
@@ -24,14 +27,50 @@ export function AccountView({
   company: { name: string; role: string; summary: string } | null
   hasPassword: boolean
   passwordEditable?: boolean
+  /** False in View as: staff leave with Back to admin, not Sign out. */
+  signOutVisible?: boolean
   theme: PortalThemeKey
 }) {
   return (
     <div>
-      <ViewHeader kicker="Account" title={name} description={email} />
-      <div className="grid gap-5 lg:grid-cols-2">
+      <ViewHeader
+        kicker="Account"
+        title={name}
+        description={email}
+        helpLabel="Your account"
+        help={{
+          what: 'Your own sign-in to this portal. It belongs to you, not to your company.',
+          points: [
+            'You sign in with your email and your password.',
+            'Here you can see your details, change your password, and pick how the portal looks.',
+            ...(signOutVisible ? ['Sign out: signs you out on this phone or computer. Do it on a shared one when you’re done.'] : []),
+            `Need your name, email or phone changed? Call Crazy Seal at ${SUPPORT_PHONE}.`,
+          ],
+        }}
+      >
+        {signOutVisible && <SignOutButton />}
+      </ViewHeader>
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <Panel>
-          <PanelTitle>Your details</PanelTitle>
+          <PanelTitle
+            help={
+              company
+                ? {
+                    what: 'Who you are in this portal. You can’t change these here.',
+                    points: [
+                      'Email: you sign in with it, and we find your Crazy Seal orders by it.',
+                      'Company: the company whose portal you work in.',
+                      'Role: what you can see and do there. Your owner or admin sets it.',
+                    ],
+                  }
+                : {
+                    what: 'Who you are in this portal. You can’t change these here.',
+                    points: ['Email: you sign in with it, and we find your Crazy Seal orders by it.', 'Company: you’re not on a company’s team in this portal right now.'],
+                  }
+            }
+          >
+            Your details
+          </PanelTitle>
           <dl className="space-y-3 text-sm">
             <Row label="Email" value={email} />
             <Row label="Phone" value={phone || '—'} />
@@ -52,9 +91,31 @@ export function AccountView({
   )
 }
 
+/** Same as the menu's Sign out (PortalFrame): ends the session, then the sign-in page. */
+function SignOutButton() {
+  const router = useRouter()
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true)
+        await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
+        router.replace('/pro/login/?next=/portal/')
+      }}
+      className={portalGhostButton}
+    >
+      <LogOut className="h-4 w-4" />
+      {busy ? 'Signing out…' : 'Sign out'}
+    </button>
+  )
+}
+
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[6.5rem_1fr] gap-3">
+    // On a narrow phone the label sits above its value, so a long email isn't split into pieces.
+    <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-[6.5rem_minmax(0,1fr)] sm:gap-3">
       <dt className="text-white/45">{label}</dt>
       <dd className="min-w-0 break-words text-white/85">{value}</dd>
     </div>
@@ -101,7 +162,27 @@ function PasswordCard({ hasPassword: initial }: { hasPassword: boolean }) {
   return (
     <Panel>
       <form onSubmit={submit} className="space-y-3">
-        <PanelTitle>{hasPassword ? 'Change password' : 'Set a password'}</PanelTitle>
+        <PanelTitle
+          help={
+            hasPassword
+              ? {
+                  what: 'Pick a new password. Type your current one first, then the new one twice.',
+                  points: [
+                    `Use at least ${MIN_PASSWORD_LENGTH} letters, numbers or symbols.`,
+                    'Saving signs you out on your other phones and computers. You stay signed in here.',
+                  ],
+                }
+              : {
+                  what: 'Add a password, so you can sign in with your email and password instead of waiting for an email link.',
+                  points: [
+                    `Use at least ${MIN_PASSWORD_LENGTH} letters, numbers or symbols. Type it twice.`,
+                    'Saving signs you out on your other phones and computers. You stay signed in here.',
+                  ],
+                }
+          }
+        >
+          {hasPassword ? 'Change password' : 'Set a password'}
+        </PanelTitle>
         <p className="text-sm text-white/60">
           {hasPassword
             ? 'Pick a new password without emailing yourself a reset link.'

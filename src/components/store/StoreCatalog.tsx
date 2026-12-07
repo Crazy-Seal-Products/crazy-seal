@@ -43,7 +43,11 @@ export function StoreCatalog({ products }: { products: StoreProduct[] }) {
             className={
               section.id === 'products'
                 ? 'grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 lg:grid-cols-4'
-                : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
+                : // Three (or six) kits stack until they fit three-up (md), so none is left alone on a
+                  // two-column row.
+                  section.products.length % 3 === 0
+                  ? 'grid grid-cols-1 gap-3 md:grid-cols-3'
+                  : 'grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3'
             }
           >
             {section.products.map((product) => (

@@ -98,26 +98,29 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
           />
         </StatGrid>
         <Toolbar>
-          <Segmented
-            options={CUSTOMER_SEGMENTS.map((s) => ({ ...s, count: data.counts[s.key] }))}
-            value={segment}
-            param="segment"
-            base={BASE}
-            params={params}
-          />
-          <InfoTip
-            label="the customer tabs"
-            className="-ml-1.5"
-            help={{
-              what: 'Each tab shows one group of customers. The number is how many are in it.',
-              points: [
-                'Purchased: at least one order. Repeat: two or more orders.',
-                'Dealers and Commercial: picked by the tags (labels) on the customer in Shopify.',
-                'Email subscribers: agreed to get our marketing emails.',
-                'New (30 days): became a customer in the last 30 days.',
-              ],
-            }}
-          />
+          <span className="flex min-w-0 max-w-full items-center gap-0.5">
+            <Segmented
+              options={CUSTOMER_SEGMENTS.map((s) => ({ ...s, count: data.counts[s.key] }))}
+              value={segment}
+              param="segment"
+              base={BASE}
+              params={params}
+              className="min-w-0"
+            />
+            <InfoTip
+              label="the customer tabs"
+              className="shrink-0"
+              help={{
+                what: 'Each tab shows one group of customers. The number is how many are in it.',
+                points: [
+                  'Purchased: at least one order. Repeat: two or more orders.',
+                  'Dealers and Commercial: picked by the tags (labels) on the customer in Shopify.',
+                  'Email subscribers: agreed to get our marketing emails.',
+                  'New (30 days): became a customer in the last 30 days.',
+                ],
+              }}
+            />
+          </span>
           <Segmented options={CUSTOMER_SORTS} value={sort} param="sort" base={BASE} params={params} />
           <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, company, tag…" />
         </Toolbar>
@@ -134,7 +137,9 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
             <THead>
               <Th>Customer</Th>
               <Th className="hidden @2xl:table-cell">Location</Th>
-              <Th align="right">Orders</Th>
+              <Th align="right" className="hidden @xs:table-cell">
+                Orders
+              </Th>
               <Th align="right" help="Everything this customer has spent with us, all time, as Shopify counts it.">
                 Spent
               </Th>
@@ -155,14 +160,14 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
               <Th className="hidden @4xl:table-cell" help="“Subscribed” means they agreed to get our marketing emails.">
                 Email
               </Th>
-              <Th className="hidden @4xl:table-cell" help="When they first became a customer in Shopify.">
+              <Th className="hidden @5xl:table-cell" help="When they first became a customer in Shopify.">
                 Since
               </Th>
             </THead>
             <TBody>
               {data.rows.map((c) => (
                 <Tr key={c.shopify_id}>
-                  <Td className="max-w-[16rem]">
+                  <Td className="max-w-[9rem] @md:max-w-[16rem]">
                     <CellLink href={`${BASE}${legacyId(c.shopify_id)}/`} className="block truncate">
                       {customerName(c)}
                     </CellLink>
@@ -171,9 +176,14 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
                   <Td muted className="hidden @2xl:table-cell">
                     {[c.city, c.province].filter(Boolean).join(', ') || '—'}
                   </Td>
-                  <Td align="right">{num(c.number_of_orders)}</Td>
+                  <Td align="right" className="hidden @xs:table-cell">
+                    {num(c.number_of_orders)}
+                  </Td>
                   <Td align="right" className="font-semibold text-adm-ink">
                     {money(c.amount_spent)}
+                    <span className="block text-[11px] font-normal text-adm-muted @xs:hidden">
+                      {num(c.number_of_orders)} order{c.number_of_orders === 1 ? '' : 's'}
+                    </span>
                   </Td>
                   <Td muted className="hidden @xl:table-cell">
                     {dateShort(c.last_order_at)}
@@ -188,7 +198,7 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
                   <Td className="hidden @4xl:table-cell">
                     {c.email_marketing_state === 'SUBSCRIBED' ? <Badge tone="good">Subscribed</Badge> : <span className="text-adm-faint">—</span>}
                   </Td>
-                  <Td muted className="hidden @4xl:table-cell">
+                  <Td muted className="hidden @5xl:table-cell">
                     {dateShort(c.shopify_created_at)}
                   </Td>
                 </Tr>

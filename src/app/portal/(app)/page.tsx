@@ -68,6 +68,7 @@ export default async function PortalDashboardPage() {
           projects: Boolean(viewer && can(viewer.role, 'projects.view')),
           activity: Boolean(viewer && can(viewer.role, 'activity.view')),
           training: !viewer || can(viewer.role, 'training.view'),
+          warranties: !viewer || can(viewer.role, 'warranties.view'),
           fileWarranty: !viewer || can(viewer.role, 'warranties.edit'),
           orders: showOrders,
         }}

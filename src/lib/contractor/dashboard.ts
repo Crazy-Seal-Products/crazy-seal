@@ -1,5 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { dayStartIso, dayKey } from '@/lib/portal/admin/format'
+import type { QuoteStatus } from '@/lib/quotes/types'
+import { quoteStatusPill } from '@/components/quotes/portal-quote-rows'
 import { actorRoleLabel, listActivity } from './activity'
 import { repFilter } from './customers'
 import { listProjects, type ProjectListItem } from './projects'
@@ -38,7 +40,9 @@ export interface DashboardData {
   installing: number | null
   warrantiesAwaiting: number | null
   myWork: ProjectListItem[] | null
+  /** The newest few website requests (the list is kept short); newRequestCount is how many there are in all. */
   newRequests: ProjectListItem[] | null
+  newRequestCount: number | null
   activity: FeedItem[] | null
   people: Record<string, string>
   /** Open projects per stage (count and value), for the Projects section; null without projects.view. */
@@ -47,8 +51,8 @@ export interface DashboardData {
   underway: ProjectListItem[] | null
   customers: number | null
   team: number | null
-  /** The latest quotes, newest first. */
-  recentQuotes: { id: string; number: string; name: string; total: number; status: string; created_at: string }[] | null
+  /** The latest quotes, newest first, with the status pill and words the quote list uses. */
+  recentQuotes: { id: string; number: string; name: string; total: number; pill: string; label: string; created_at: string }[] | null
 }
 
 async function customerCount(viewer: ContractorViewer): Promise<number> {
@@ -63,17 +67,28 @@ async function customerCount(viewer: ContractorViewer): Promise<number> {
 async function recentQuotes(viewer: ContractorViewer): Promise<NonNullable<DashboardData['recentQuotes']>> {
   let q = createAdminClient()
     .from('quotes')
-    .select('id, number, name, total, status, created_at')
+    .select('id, number, name, total, status, expires_at, created_at')
     .eq('contractor_id', viewer.contractor.id)
     .order('created_at', { ascending: false })
     .limit(5)
   if (!can(viewer.role, 'sales.view_all')) q = q.eq('created_by_pro_user', viewer.proUserId)
   const { data, error } = await q
   if (error) throw new Error(`quotes: ${error.message}`)
-  return ((data ?? []) as { id: string; number: string; name: string; total: number | string; status: string; created_at: string }[]).map((r) => ({
-    ...r,
-    total: Number(r.total) || 0,
-  }))
+  const now = Date.now()
+  type Row = { id: string; number: string; name: string; total: number | string; status: QuoteStatus; expires_at: string; created_at: string }
+  return ((data ?? []) as Row[]).map((r) => {
+    // Same pill and words as the quote list: an open quote whose price ran out reads "Price expired".
+    const { pill, label } = quoteStatusPill(r, now)
+    return {
+      id: r.id,
+      number: r.number,
+      name: r.name,
+      total: Number(r.total) || 0,
+      pill,
+      label,
+      created_at: r.created_at,
+    }
+  })
 }
 
 async function openQuoteCount(viewer: ContractorViewer): Promise<number> {
@@ -121,6 +136,7 @@ export async function getDashboard(viewer: ContractorViewer): Promise<DashboardD
   let installing: number | null = null
   let myWork: ProjectListItem[] | null = null
   let newRequests: ProjectListItem[] | null = null
+  let newRequestCount: number | null = null
   if (open) {
     const inPipeline = open.filter((p) => PIPELINE_STAGES.includes(p.stage))
     pipeline = { value: inPipeline.reduce((sum, p) => sum + p.value, 0), count: inPipeline.length }
@@ -128,10 +144,9 @@ export async function getDashboard(viewer: ContractorViewer): Promise<DashboardD
     myWork = viewer.hasAccount ? open.filter((p) => p.assigned_to === viewer.proUserId).slice(0, 8) : []
     // Website requests from the last 30 days (store time), newest first.
     const since = Date.parse(dayStartIso(dayKey(new Date(Date.now() - 30 * 86_400_000))))
-    newRequests = open
-      .filter((p) => p.source === 'Crazy Seal page' && p.stage === 'lead' && Date.parse(p.created_at) >= since)
-      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
-      .slice(0, 8)
+    const requests = open.filter((p) => p.source === 'Crazy Seal page' && p.stage === 'lead' && Date.parse(p.created_at) >= since)
+    newRequestCount = requests.length
+    newRequests = requests.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, 5)
   }
 
   return {
@@ -149,6 +164,7 @@ export async function getDashboard(viewer: ContractorViewer): Promise<DashboardD
     warrantiesAwaiting: warranties,
     myWork,
     newRequests,
+    newRequestCount,
     activity: activity ? feedItems(activity) : null,
     people: peopleNames(team),
   }

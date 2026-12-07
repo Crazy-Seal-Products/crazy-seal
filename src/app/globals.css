@@ -317,6 +317,13 @@ h1, h2, h3 {
       transform 0.95s cubic-bezier(0.16, 1, 0.3, 1) var(--cs-delay, 0ms);
   }
 }
+/* Printing never scrolls, so anything still waiting to reveal must print visible. */
+@media print {
+  .cs-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
 
 /* Light sweep across a button on hover */
 .btn-sheen {

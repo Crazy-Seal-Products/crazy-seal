@@ -26,7 +26,7 @@ export default async function AdminAbandonedPage() {
           ],
         }}
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             label="Abandoned checkouts"
             value={num(count)}
@@ -60,10 +60,10 @@ export default async function AdminAbandonedPage() {
         {rows.length ? (
           <Table>
             <THead>
-              <Th>Started</Th>
+              <Th className="hidden @sm:table-cell">Started</Th>
               <Th>Customer</Th>
               <Th className="hidden @2xl:table-cell">Location</Th>
-              <Th className="hidden @3xl:table-cell">Cart</Th>
+              <Th className="hidden @5xl:table-cell">Cart</Th>
               <Th align="right">Value</Th>
               <Th
                 className="hidden @xl:table-cell"
@@ -77,10 +77,10 @@ export default async function AdminAbandonedPage() {
                 const email = r.customer?.defaultEmailAddress?.emailAddress
                 return (
                   <Tr key={r.id}>
-                    <Td muted title={dateTime(r.createdAt)}>
+                    <Td muted title={dateTime(r.createdAt)} className="hidden @sm:table-cell">
                       {dateShort(r.createdAt)}
                     </Td>
-                    <Td className="max-w-[14rem]">
+                    <Td className="max-w-[9rem] @md:max-w-[11rem] @3xl:max-w-[14rem]">
                       {r.customer ? (
                         <CellLink href={`/portal/admin/customers/${r.customer.legacyResourceId}/`} className="block truncate">
                           {r.customer.displayName ?? email}
@@ -89,17 +89,28 @@ export default async function AdminAbandonedPage() {
                         <span className="text-adm-faint">Guest</span>
                       )}
                       {email && <span className="block truncate text-[11px] text-adm-muted">{email}</span>}
+                      <span className="block text-[11px] text-adm-muted @sm:hidden">{dateShort(r.createdAt)}</span>
                     </Td>
-                    <Td muted className="hidden @2xl:table-cell">
+                    <Td muted className="hidden max-w-[10rem] truncate @2xl:table-cell">
                       {[r.billingAddress?.city, r.billingAddress?.provinceCode].filter(Boolean).join(', ') || '—'}
                     </Td>
-                    <Td muted className="hidden max-w-[22rem] truncate @3xl:table-cell">
+                    <Td muted className="hidden max-w-[14rem] truncate @5xl:table-cell @6xl:max-w-[22rem]">
                       {r.lineItems.nodes
                         .map((li) => `${li.quantity}× ${li.title}${li.variantTitle && li.variantTitle !== 'Default Title' ? ` (${li.variantTitle})` : ''}`)
                         .join(', ')}
                     </Td>
                     <Td align="right" className="font-semibold text-adm-ink">
                       {money(Number(r.totalPriceSet.shopMoney.amount))}
+                      {r.abandonedCheckoutUrl && (
+                        <a
+                          href={r.abandonedCheckoutUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-[11.5px] font-medium text-adm-blue-bright hover:underline @xl:hidden"
+                        >
+                          Open cart
+                        </a>
+                      )}
                     </Td>
                     <Td className="hidden @xl:table-cell">
                       {r.abandonedCheckoutUrl ? (

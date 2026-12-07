@@ -55,7 +55,7 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
           </Link>
         }
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             hero
             label="Published"
@@ -85,8 +85,8 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
             <THead>
               <Th>Project</Th>
               <Th className="hidden @2xl:table-cell">Category</Th>
-              <Th className="hidden @3xl:table-cell">Location</Th>
-              <Th className="hidden @4xl:table-cell" align="right">Photos</Th>
+              <Th className="hidden @5xl:table-cell">Location</Th>
+              <Th className="hidden @6xl:table-cell" align="right">Photos</Th>
               <Th className="hidden @xl:table-cell" help="“Published” means it’s on our website. Click the badge to open its page.">
                 On the site
               </Th>
@@ -97,7 +97,7 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
             <TBody>
               {rows.map((p) => (
                 <Tr key={p.id}>
-                  <Td className="max-w-[24rem]">
+                  <Td className="max-w-[11rem] @sm:max-w-[14rem] @xl:max-w-[20rem] @3xl:max-w-[24rem]">
                     <span className="flex items-center gap-2.5">
                       <span className="h-9 w-12 shrink-0 overflow-hidden rounded border border-adm-line bg-adm-head">
                         {p.cover_photo && (
@@ -109,17 +109,19 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
                         <CellLink href={`${BASE}${p.id}/`} className="block truncate">
                           {p.title}
                         </CellLink>
-                        <span className="block text-[11px] text-adm-muted">#{p.project_number ?? '—'} · {p.project_type || 'No type'}</span>
+                        <span className="block truncate text-[11px] text-adm-muted">
+                          #{p.project_number ?? '—'} · {p.project_type || 'No type'}
+                        </span>
                       </span>
                     </span>
                   </Td>
                   <Td muted className="hidden @2xl:table-cell">
                     {categoryLabel(p.category)}
                   </Td>
-                  <Td muted className="hidden max-w-[12rem] truncate @3xl:table-cell">
+                  <Td muted className="hidden max-w-[12rem] truncate @5xl:table-cell">
                     {p.location || '—'}
                   </Td>
-                  <Td align="right" muted className="hidden @4xl:table-cell">
+                  <Td align="right" muted className="hidden @6xl:table-cell">
                     {p.photo_urls?.length ?? 0}
                   </Td>
                   <Td className="hidden @xl:table-cell">

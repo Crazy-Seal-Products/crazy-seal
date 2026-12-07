@@ -6,7 +6,7 @@ import { Loader2, Send } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { inviteTeamMember } from '@/lib/contractor/team-actions'
 import { ROLE_INFO, type ContractorRole } from '@/lib/contractor/roles'
-import { portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
+import { HelpLabel, portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
 
 /** Invite someone to the team: they get an email to set their password and open the portal. */
 export function InviteForm({ roles, onDone }: { roles: ContractorRole[]; onDone: () => void }) {
@@ -34,7 +34,9 @@ export function InviteForm({ roles, onDone }: { roles: ContractorRole[]; onDone:
   return (
     <form onSubmit={submit} className="grid gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.9fr)_auto] md:items-end">
       <label className="block">
-        <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Email</span>
+        <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">
+          <HelpLabel help="The email they read. They will sign in with it. One email can be on only one company’s team.">Email</HelpLabel>
+        </span>
         <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@company.com" autoComplete="off" className={portalInput} />
       </label>
       <label className="block">
@@ -42,7 +44,17 @@ export function InviteForm({ roles, onDone }: { roles: ContractorRole[]; onDone:
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="First and last" maxLength={120} className={portalInput} />
       </label>
       <label className="block">
-        <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Role</span>
+        <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">
+          <HelpLabel
+            help={
+              roles.includes('owner')
+                ? 'What they can see and do in your portal. You can change it later. The Roles box on this page explains each one.'
+                : 'What they can see and do in your portal. You can change it later. Only an owner can make someone an owner.'
+            }
+          >
+            Role
+          </HelpLabel>
+        </span>
         <select value={role} onChange={(e) => setRole(e.target.value as ContractorRole)} className={twMerge(portalInput, '[&>option]:text-gray-900')}>
           {roles.map((r) => (
             <option key={r} value={r}>
@@ -61,7 +73,7 @@ export function InviteForm({ roles, onDone }: { roles: ContractorRole[]; onDone:
         </button>
       </div>
       <p className="text-xs text-blue-100/55 md:col-span-4">
-        {ROLE_INFO[role].summary} They get an email with a link to set their password; it lands them here.
+        {ROLE_INFO[role].summary} They get an email with a link to choose a password. They join your team only when they open the portal and tap Accept.
       </p>
       {result && (
         <p role="status" className={twMerge('text-sm md:col-span-4', result.ok ? 'text-accent-light' : 'text-red-300')}>

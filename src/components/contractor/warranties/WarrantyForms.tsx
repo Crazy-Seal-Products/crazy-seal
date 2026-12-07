@@ -8,7 +8,7 @@ import { Check, ClipboardCheck, HardHat, House, Images, Info, Loader2, MessageSq
 import { twMerge } from 'tailwind-merge'
 import { PhotoUploadField, uploadPhotos } from '@/components/forms/PhotoUploadField'
 import { EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, ProgressBar } from '@/components/portal/ui'
+import { InfoTip, Panel, ProgressBar, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton, portalInput } from '@/components/portal/portal-styles'
 import type { WarrantyPrefill } from '@/lib/contractor/warranties'
 import { ProjectPhotoPicker } from './ProjectPhotoPicker'
@@ -35,7 +35,9 @@ export interface OrderChoice {
 }
 
 const RV_LENGTHS = Array.from({ length: 38 }, (_, i) => `${i + 8}`)
-const select = twMerge(portalInput, '[&>option]:text-gray-900')
+/** 16px text on phones, so iPhone doesn't zoom into a field when it's tapped. */
+const input = twMerge(portalInput, 'text-base sm:text-sm')
+const select = twMerge(input, '[&>option]:text-gray-900')
 
 /** The shared light photo picker, recolored for the portal's glass panels. */
 const PHOTO_DARK = [
@@ -52,23 +54,110 @@ interface StepDef {
   icon: LucideIcon
   /** Nothing in it is required: the rail shows it as optional. */
   optional?: boolean
+  /** What the step is for, behind a "?" after its title. */
+  help?: Help
 }
 
 const REGISTER_STEPS: StepDef[] = [
-  { id: 'job', title: 'The job', hint: 'The project and the Crazy Seal order', icon: ClipboardCheck },
-  { id: 'owner', title: 'The owner', hint: 'The certificate goes to them', icon: UserRound },
-  { id: 'roof', title: 'The roof', hint: 'What was coated', icon: House },
-  { id: 'installer', title: 'Installer', hint: 'Who did the work', icon: HardHat, optional: true },
-  { id: 'photos', title: 'Photos', hint: 'Before and after', icon: Images },
-  { id: 'review', title: 'Rating and notes', hint: 'How the job went', icon: Star },
-  { id: 'confirm', title: 'Confirm', hint: 'Terms and photo use', icon: ShieldCheck },
+  {
+    id: 'job',
+    title: 'The job',
+    hint: 'The project and the Crazy Seal order',
+    icon: ClipboardCheck,
+    help: 'Which job this is. Pick it from your jobs if it’s in the portal, and pick the Crazy Seal order its products came from.',
+  },
+  {
+    id: 'owner',
+    title: 'The owner',
+    hint: 'The certificate goes to them',
+    icon: UserRound,
+    help: 'The roof or RV owner: your customer. Their name goes on the certificate, and we email it to them.',
+  },
+  { id: 'roof', title: 'The roof', hint: 'What was coated', icon: House, help: 'What kind of roof you coated, and how big it is.' },
+  {
+    id: 'installer',
+    title: 'Installer',
+    hint: 'Who did the work',
+    icon: HardHat,
+    optional: true,
+    help: 'Who put the coating on. We filled in your details: change them if someone else did the work. They show on the certificate.',
+  },
+  {
+    id: 'photos',
+    title: 'Photos',
+    hint: 'Before and after',
+    icon: Images,
+    help: 'The roof before you started, and after you finished. You need at least one of each. Crazy Seal looks at them before approving the warranty, and they show on the certificate.',
+  },
+  { id: 'review', title: 'Rating and notes', hint: 'How the job went', icon: Star, help: 'How the job went, for Crazy Seal. None of this is on the owner’s certificate.' },
+  { id: 'confirm', title: 'Confirm', hint: 'Terms and photo use', icon: ShieldCheck, help: 'Two boxes to tick before you save. The first one is a must.' },
 ]
 
 const CLAIM_STEPS: StepDef[] = [
-  { id: 'job', title: 'The job', hint: 'The project and order, if you know them', icon: ClipboardCheck, optional: true },
-  { id: 'owner', title: 'The owner', hint: 'Crazy Seal emails them a confirmation', icon: UserRound },
-  { id: 'problem', title: 'The problem', hint: 'What’s wrong, with photos', icon: MessageSquareWarning },
+  {
+    id: 'job',
+    title: 'The job',
+    hint: 'The project and order, if you know them',
+    icon: ClipboardCheck,
+    optional: true,
+    help: 'The job and the Crazy Seal order with the problem, if you know them. They help Crazy Seal find the roof’s warranty.',
+  },
+  {
+    id: 'owner',
+    title: 'The owner',
+    hint: 'Crazy Seal emails them a confirmation',
+    icon: UserRound,
+    help: 'The roof or RV owner: your customer. We email them that we got the claim, and again when it moves on.',
+  },
+  {
+    id: 'problem',
+    title: 'The problem',
+    hint: 'What’s wrong, with photos',
+    icon: MessageSquareWarning,
+    help: 'Say what’s wrong, and add photos if you can. Photos aren’t a must, but they help the warranty team answer faster.',
+  },
 ]
+
+/** The "?" notes on the forms' fields, photo boxes and buttons. */
+const HELP = {
+  project: 'Pick the job in your portal this roof is for. Jobs that already have a warranty can’t be picked. No job? Leave “Not tied to a project”.',
+  orderPick: 'The Crazy Seal order the products for this roof came from. Orders that already have a warranty aren’t listed. You must pick one to register.',
+  orderType: 'The number of the Crazy Seal order the products for this roof came from, like #1234. You must fill it in to register.',
+  ownerEmail: 'We email the warranty certificate here, so check it’s right.',
+  customerDetails: 'Not a must. A business name or a short note about the job. It shows on the certificate.',
+  projectType: 'Pick RV roof for an RV, or Other roof for anything else. Then we ask for the RV’s length or the roof’s size.',
+  squareFootage: 'About how many square feet of roof you coated.',
+  beforeFromProject: 'Before photos already saved on this job. They’re all picked to start: tap a photo to leave it out.',
+  afterFromProject: 'After photos already saved on this job. They’re all picked to start: tap a photo to leave it out.',
+  before: 'Photos of the roof before you started. You need at least one.',
+  after: 'Photos of the finished roof. You need at least one.',
+  rating: 'How did this Crazy Seal job go? 1 star is bad, 5 is great.',
+  experienceNotes: 'A sentence or two on how the job and the products went.',
+  contractorNotes: 'Not a must. Anything else you want Crazy Seal to know about this job.',
+  warrantyConsent: 'You must tick this to register. It says you followed Crazy Seal’s install steps, and the owner agrees to the warranty terms.',
+  photoConsent: 'Ticked to start. Untick it if your customer doesn’t want their roof photos shown.',
+  register: {
+    what: 'Saves the warranty and sends it to Crazy Seal.',
+    points: [
+      'Your customer gets an email with a link to their certificate.',
+      'Crazy Seal’s warranty team then checks it. See its status on the Warranties page.',
+      'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Support.',
+    ],
+  },
+  claimProject: 'Pick the job with the problem, if it’s in the portal. The claim is then tied to that job’s warranty.',
+  claimOrder: 'The Crazy Seal order for this roof, if you know it. It helps us find the warranty.',
+  claimEmail: 'We email your customer here when we get the claim, and again when it moves on.',
+  claimFromProject: 'Photos saved on this job for the claim. They’re all picked to start: tap a photo to leave it out.',
+  claimPhotos: 'Close-ups of the problem, and one of the whole roof. Not a must, but they help.',
+  fileClaim: {
+    what: 'Sends the claim to Crazy Seal’s warranty team.',
+    points: [
+      'Your customer gets an email saying we got it.',
+      'See where it’s at on the Warranties page.',
+      'You can’t change it here after you save. To add something, ask Crazy Seal through Support.',
+    ],
+  },
+} satisfies Record<string, Help>
 
 /** Which numbered fieldsets have every field valid, read from the form after each change. */
 function useStepValidity() {
@@ -95,20 +184,31 @@ function useStepValidity() {
   return { formRef, valid, schedule }
 }
 
-function Field({ label, required, children, className }: { label: string; required?: boolean; children: React.ReactNode; className?: string }) {
+function Field({ label, required, children, className, help }: { label: string; required?: boolean; children: React.ReactNode; className?: string; help?: Help }) {
   return (
     <label className={twMerge('block', className)}>
-      <span className="mb-1.5 block text-xs font-medium text-[var(--p-muted)]">
-        {label} {required && <span className="text-[var(--p-accent)]">*</span>}
-      </span>
+      {help ? (
+        // The "?" is safe in a label: tapping it opens the note, not the field.
+        <span className="mb-1.5 flex items-center gap-0.5 text-xs font-medium text-[var(--p-muted)]">
+          <span>
+            {label} {required && <span className="text-[var(--p-accent)]">*</span>}
+          </span>
+          <InfoTip label={label} help={help} size="xs" className="-my-1.5" />
+        </span>
+      ) : (
+        <span className="mb-1.5 block text-xs font-medium text-[var(--p-muted)]">
+          {label} {required && <span className="text-[var(--p-accent)]">*</span>}
+        </span>
+      )}
       {children}
     </label>
   )
 }
 
-const photoLabel = (text: string, required?: boolean) => (
+const photoLabel = (text: string, required?: boolean, help?: Help) => (
   <span className="text-xs font-medium text-[var(--p-muted)]">
     {text} {required && <span className="text-[var(--p-accent)]">*</span>}
+    {help && <InfoTip label={text} help={help} size="xs" className="-my-1.5 ml-0.5" />}
   </span>
 )
 
@@ -145,7 +245,10 @@ function StepPanel({ n, step, done, delay, children }: { n: number; step: StepDe
           <div className="mb-5 flex items-center gap-3">
             <StepBubble n={n} done={done} />
             <div className="min-w-0 flex-1">
-              <h2 className="text-base font-bold text-[var(--p-ink)] md:text-lg">{step.title}</h2>
+              <h2 className="flex items-center gap-1 text-base font-bold text-[var(--p-ink)] md:text-lg">
+                <span className="min-w-0">{step.title}</span>
+                {step.help && <InfoTip label={step.title} help={step.help} className="-my-1.5" />}
+              </h2>
               <p className="text-xs text-[var(--p-muted)]">{step.hint}</p>
             </div>
             {step.optional && <span className="rounded-full bg-white/[0.05] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] ring-1 ring-white/10">Optional</span>}
@@ -168,7 +271,10 @@ function Rail({ steps, isDone, children }: { steps: StepDef[]; isDone: (id: stri
       <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-32 w-32 rounded-full bg-[var(--p-primary)] opacity-20 blur-3xl" />
       <div className="relative flex items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">Progress</p>
+          <p className="flex items-center gap-0.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">
+            Progress
+            <InfoTip label="Progress" help="How much of the form is filled in. A step gets a tick when it’s done. Optional steps don’t count." size="xs" className="-my-1.5" />
+          </p>
           <p className="mt-1 text-3xl font-black tabular-nums text-[var(--p-ink)]">{pct}%</p>
         </div>
         <p className="pb-1 text-xs text-[var(--p-muted)]">
@@ -242,7 +348,7 @@ function Done({ title, body, certificateUrl, projectId }: { title: string; body:
 function OrderField({ orders, value, onChange, required }: { orders: OrderChoice[]; value: string; onChange: (v: string) => void; required?: boolean }) {
   const shown = orders.filter((o) => !o.hasWarranty || o.name === value)
   if (!orders.length) {
-    return <input className={portalInput} value={value} onChange={(e) => onChange(e.target.value)} placeholder="#1234" required={required} maxLength={40} />
+    return <input className={input} value={value} onChange={(e) => onChange(e.target.value)} placeholder="#1234" required={required} maxLength={40} />
   }
   return (
     <select className={select} value={value} onChange={(e) => onChange(e.target.value)} required={required}>
@@ -407,7 +513,7 @@ export function RegisterWarrantyForm({
 
         <StepPanel n={n('job')} step={s('job')} done={isDone('job')} delay={0.05}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Project">
+            <Field label="Project" help={HELP.project}>
               <select className={select} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                 <option value="">Not tied to a project</option>
                 {projects.map((p) => (
@@ -418,7 +524,7 @@ export function RegisterWarrantyForm({
                 ))}
               </select>
             </Field>
-            <Field label="Order number" required>
+            <Field label="Order number" required help={orders.length ? HELP.orderPick : HELP.orderType}>
               <OrderField orders={orders} value={orderNumber} onChange={setOrderNumber} required />
             </Field>
           </div>
@@ -427,26 +533,26 @@ export function RegisterWarrantyForm({
         <StepPanel n={n('owner')} step={s('owner')} done={isDone('owner')} delay={0.08}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Owner’s first name" required>
-              <input name="first_name" className={portalInput} required maxLength={60} defaultValue={prefill?.firstName} />
+              <input name="first_name" className={input} required maxLength={60} defaultValue={prefill?.firstName} />
             </Field>
             <Field label="Owner’s last name" required>
-              <input name="last_name" className={portalInput} required maxLength={60} defaultValue={prefill?.lastName} />
+              <input name="last_name" className={input} required maxLength={60} defaultValue={prefill?.lastName} />
             </Field>
-            <Field label="Owner’s email" required>
-              <input name="email" type="email" className={portalInput} required maxLength={160} defaultValue={prefill?.email} />
+            <Field label="Owner’s email" required help={HELP.ownerEmail}>
+              <input name="email" type="email" className={input} required maxLength={160} defaultValue={prefill?.email} />
             </Field>
             <Field label="Owner’s phone" required>
-              <input name="phone" type="tel" className={portalInput} required maxLength={40} defaultValue={prefill?.phone} />
+              <input name="phone" type="tel" className={input} required maxLength={40} defaultValue={prefill?.phone} />
             </Field>
-            <Field label="Customer details (business name, job notes)" className="sm:col-span-2">
-              <input name="customer_details" className={portalInput} maxLength={500} />
+            <Field label="Customer details (business name, job notes)" className="sm:col-span-2" help={HELP.customerDetails}>
+              <input name="customer_details" className={input} maxLength={500} />
             </Field>
           </div>
         </StepPanel>
 
         <StepPanel n={n('roof')} step={s('roof')} done={isDone('roof')} delay={0.11}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Project type" required>
+            <Field label="Project type" required help={HELP.projectType}>
               <select className={select} value={projectType} onChange={(e) => setProjectType(e.target.value)} required>
                 <option value="">Choose one</option>
                 <option value="RV Roof">RV roof</option>
@@ -466,23 +572,23 @@ export function RegisterWarrantyForm({
               </Field>
             )}
             {projectType === 'Other' && (
-              <Field label="Approximate square footage" required>
-                <input name="square_footage" type="number" min={0} className={portalInput} required defaultValue={prefill?.squareFootage} />
+              <Field label="Approximate square footage" required help={HELP.squareFootage}>
+                <input name="square_footage" type="number" min={0} className={input} required defaultValue={prefill?.squareFootage} />
               </Field>
             )}
           </div>
         </StepPanel>
 
         <StepPanel n={n('installer')} step={s('installer')} done={isDone('installer')} delay={0.14}>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <Field label="Installer name">
-              <input name="installer_name" className={portalInput} maxLength={120} defaultValue={installer.name} />
+              <input name="installer_name" className={input} maxLength={120} defaultValue={installer.name} />
             </Field>
             <Field label="Installer phone">
-              <input name="installer_phone" type="tel" className={portalInput} maxLength={40} defaultValue={installer.phone} />
+              <input name="installer_phone" type="tel" className={input} maxLength={40} defaultValue={installer.phone} />
             </Field>
-            <Field label="Installer email">
-              <input name="installer_email" type="email" className={portalInput} maxLength={160} defaultValue={installer.email} />
+            <Field label="Installer email" className="sm:col-span-2 lg:col-span-1">
+              <input name="installer_email" type="email" className={input} maxLength={160} defaultValue={installer.email} />
             </Field>
           </div>
         </StepPanel>
@@ -491,10 +597,15 @@ export function RegisterWarrantyForm({
           <div className={twMerge('grid gap-4 md:grid-cols-2', PHOTO_DARK)}>
             <div className="min-w-0 space-y-3">
               {fromProject && fromProject.before.length > 0 && (
-                <ProjectPhotoPicker label={photoLabel('Before photos from the project', true)} photos={fromProject.before} selected={beforePicked} onChange={setBeforePicked} />
+                <ProjectPhotoPicker
+                  label={photoLabel('Before photos from the project', true, HELP.beforeFromProject)}
+                  photos={fromProject.before}
+                  selected={beforePicked}
+                  onChange={setBeforePicked}
+                />
               )}
               <PhotoUploadField
-                label={fromProject?.before.length ? photoLabel('Add more before photos') : photoLabel('Before photos', true)}
+                label={fromProject?.before.length ? photoLabel('Add more before photos') : photoLabel('Before photos', true, HELP.before)}
                 hint="The roof before Crazy Seal"
                 inputLabel="Upload before photos"
                 folder="warranty"
@@ -504,10 +615,15 @@ export function RegisterWarrantyForm({
             </div>
             <div className="min-w-0 space-y-3">
               {fromProject && fromProject.after.length > 0 && (
-                <ProjectPhotoPicker label={photoLabel('After photos from the project', true)} photos={fromProject.after} selected={afterPicked} onChange={setAfterPicked} />
+                <ProjectPhotoPicker
+                  label={photoLabel('After photos from the project', true, HELP.afterFromProject)}
+                  photos={fromProject.after}
+                  selected={afterPicked}
+                  onChange={setAfterPicked}
+                />
               )}
               <PhotoUploadField
-                label={fromProject?.after.length ? photoLabel('Add more after photos') : photoLabel('After photos', true)}
+                label={fromProject?.after.length ? photoLabel('Add more after photos') : photoLabel('After photos', true, HELP.after)}
                 hint="The finished roof"
                 inputLabel="Upload after photos"
                 folder="warranty"
@@ -521,7 +637,8 @@ export function RegisterWarrantyForm({
         <StepPanel n={n('review')} step={s('review')} done={isDone('review')} delay={0.2}>
           <div>
             <span className="mb-1.5 block text-xs font-medium text-[var(--p-muted)]">
-              Rate this Crazy Seal job <span className="text-[var(--p-accent)]">*</span>
+              Rate this Crazy Seal job <span className="text-[var(--p-accent)]">*</span>{' '}
+              <InfoTip label="Rating" help={HELP.rating} size="xs" className="-my-1.5" />
             </span>
             <div className="flex items-center gap-1" role="radiogroup" aria-label="Rating" onMouseLeave={() => setHover(0)}>
               {[1, 2, 3, 4, 5].map((star) => {
@@ -547,11 +664,11 @@ export function RegisterWarrantyForm({
             </div>
           </div>
           <div className="mt-5 grid gap-4 md:grid-cols-2">
-            <Field label="Notes about this job" required>
-              <textarea name="experience_notes" rows={3} required maxLength={4000} className={portalInput} />
+            <Field label="Notes about this job" required help={HELP.experienceNotes}>
+              <textarea name="experience_notes" rows={3} required maxLength={4000} className={input} />
             </Field>
-            <Field label="Contractor notes (for Crazy Seal)">
-              <textarea name="contractor_notes" rows={3} maxLength={4000} className={portalInput} />
+            <Field label="Contractor notes (for Crazy Seal)" help={HELP.contractorNotes}>
+              <textarea name="contractor_notes" rows={3} maxLength={4000} className={input} />
             </Field>
           </div>
         </StepPanel>
@@ -561,20 +678,27 @@ export function RegisterWarrantyForm({
             <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.03] p-3.5 text-sm text-[var(--p-muted)] ring-1 ring-white/[0.06] transition hover:bg-white/[0.05]">
               <input type="checkbox" name="warranty_consent" required className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--p-primary)]" />
               <span>
-                Installed per Crazy Seal guidelines, and the owner agrees to the warranty terms. <span className="text-[var(--p-accent)]">*</span>
+                Installed per Crazy Seal guidelines, and the owner agrees to the warranty terms. <span className="text-[var(--p-accent)]">*</span>{' '}
+                <InfoTip label="Warranty terms" help={HELP.warrantyConsent} size="xs" className="-my-1.5" />
               </span>
             </label>
             <label className="flex cursor-pointer items-start gap-3 rounded-2xl bg-white/[0.03] p-3.5 text-sm text-[var(--p-muted)] ring-1 ring-white/[0.06] transition hover:bg-white/[0.05]">
               <input type="checkbox" name="photo_display_consent" defaultChecked className="mt-0.5 h-5 w-5 shrink-0 rounded accent-[var(--p-primary)]" />
-              <span>Crazy Seal may show these photos on its website and social media.</span>
+              <span>
+                Crazy Seal may show these photos on its website and social media.{' '}
+                <InfoTip label="Photo use" help={HELP.photoConsent} size="xs" className="-my-1.5" />
+              </span>
             </label>
             <FormError error={error} />
-            <div className="pt-1 sm:max-w-xs">{submitButton}</div>
+            <div className="flex items-center gap-1 pt-1 sm:max-w-xs">
+              {submitButton}
+              <InfoTip label="Register this warranty" help={HELP.register} />
+            </div>
           </div>
         </StepPanel>
       </div>
 
-      <aside className="hidden xl:sticky xl:top-6 xl:block">
+      <aside className="hidden xl:sticky xl:top-24 xl:block">
         <Rail steps={REGISTER_STEPS} isDone={isDone}>
           {submitButton}
           {!orderNumber && <p className="mt-2 text-center text-[11px] text-[var(--p-muted)]">Choose the order first.</p>}
@@ -674,7 +798,7 @@ export function ClaimForm({
 
         <StepPanel n={1} step={CLAIM_STEPS[0]} done={isDone('job')} delay={0.05}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Project">
+            <Field label="Project" help={HELP.claimProject}>
               <select className={select} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
                 <option value="">Not tied to a project</option>
                 {projects.map((p) => (
@@ -684,7 +808,7 @@ export function ClaimForm({
                 ))}
               </select>
             </Field>
-            <Field label="Order number">
+            <Field label="Order number" help={HELP.claimOrder}>
               <OrderField orders={orders.map((o) => ({ ...o, hasWarranty: false }))} value={orderNumber} onChange={setOrderNumber} />
             </Field>
           </div>
@@ -693,30 +817,35 @@ export function ClaimForm({
         <StepPanel n={2} step={CLAIM_STEPS[1]} done={isDone('owner')} delay={0.08}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Owner’s first name" required>
-              <input name="first_name" className={portalInput} required maxLength={60} defaultValue={prefill?.firstName} />
+              <input name="first_name" className={input} required maxLength={60} defaultValue={prefill?.firstName} />
             </Field>
             <Field label="Owner’s last name" required>
-              <input name="last_name" className={portalInput} required maxLength={60} defaultValue={prefill?.lastName} />
+              <input name="last_name" className={input} required maxLength={60} defaultValue={prefill?.lastName} />
             </Field>
-            <Field label="Owner’s email" required>
-              <input name="email" type="email" className={portalInput} required maxLength={160} defaultValue={prefill?.email} />
+            <Field label="Owner’s email" required help={HELP.claimEmail}>
+              <input name="email" type="email" className={input} required maxLength={160} defaultValue={prefill?.email} />
             </Field>
             <Field label="Owner’s phone">
-              <input name="phone" type="tel" className={portalInput} maxLength={40} defaultValue={prefill?.phone} />
+              <input name="phone" type="tel" className={input} maxLength={40} defaultValue={prefill?.phone} />
             </Field>
           </div>
         </StepPanel>
 
         <StepPanel n={3} step={CLAIM_STEPS[2]} done={isDone('problem')} delay={0.11}>
           <Field label="What’s wrong?" required>
-            <textarea name="failure_description" rows={5} required maxLength={4000} className={portalInput} placeholder="Where on the roof, what you see, and when it started." />
+            <textarea name="failure_description" rows={5} required maxLength={4000} className={input} placeholder="Where on the roof, what you see, and when it started." />
           </Field>
           <div className={twMerge('mt-4 space-y-3', PHOTO_DARK)}>
             {fromProject && fromProject.claim.length > 0 && (
-              <ProjectPhotoPicker label={photoLabel('Claim photos from the project')} photos={fromProject.claim} selected={claimPicked} onChange={setClaimPicked} />
+              <ProjectPhotoPicker
+                label={photoLabel('Claim photos from the project', false, HELP.claimFromProject)}
+                photos={fromProject.claim}
+                selected={claimPicked}
+                onChange={setClaimPicked}
+              />
             )}
             <PhotoUploadField
-              label={photoLabel(fromProject?.claim.length ? 'Add more photos of the problem' : 'Photos of the problem')}
+              label={fromProject?.claim.length ? photoLabel('Add more photos of the problem') : photoLabel('Photos of the problem', false, HELP.claimPhotos)}
               hint="Close-ups and the whole roof"
               inputLabel="Upload claim photos"
               folder="warranty"
@@ -729,12 +858,15 @@ export function ClaimForm({
         <Panel delay={0.14}>
           <div className="space-y-3">
             <FormError error={error} />
-            <div className="sm:max-w-xs">{submitButton}</div>
+            <div className="flex items-center gap-1 sm:max-w-xs">
+              {submitButton}
+              <InfoTip label="File the claim" help={HELP.fileClaim} />
+            </div>
           </div>
         </Panel>
       </div>
 
-      <aside className="hidden xl:sticky xl:top-6 xl:block">
+      <aside className="hidden xl:sticky xl:top-24 xl:block">
         <Rail steps={CLAIM_STEPS} isDone={isDone}>
           {submitButton}
         </Rail>

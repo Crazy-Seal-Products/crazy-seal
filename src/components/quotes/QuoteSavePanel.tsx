@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowRight, CircleCheck, CircleDashed, CircleDot, Loader2, RotateCcw, Save } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
+import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { portalButton } from '@/components/portal/portal-styles'
 import { usd } from '@/lib/pricing/types'
 import type { SavedQuote } from '@/lib/quotes/portal-actions'
@@ -25,6 +26,9 @@ const STATE: Record<SaveState, { icon: typeof CircleCheck; ring: string; dot: st
   saved: { icon: CircleCheck, ring: 'bg-[#f0f9e8] ring-[#cfe9b4]', dot: 'bg-[#dff2c9] text-[#3f7d0c]' },
   changed: { icon: CircleDot, ring: 'bg-amber-50 ring-amber-200', dot: 'bg-amber-100 text-amber-600' },
 }
+
+/** The "?" on the white sheet: quiet slate, the sheet's green when open (the portal's yellow is hard to see on white). */
+const SHEET_TIP = '-my-1.5 text-slate-400 hover:text-[#3F7F0C] aria-expanded:text-[#3F7F0C]'
 
 const when = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
@@ -73,6 +77,24 @@ export function QuoteSavePanel({
         Revision {saved?.revision} · {usd(saved?.total ?? 0)} · price held until <span suppressHydrationWarning>{saved ? when(saved.expiresAt) : ''}</span>. Change anything above and save again.
       </>
     )
+  const help: Help =
+    state === 'new'
+      ? {
+          what: `Save quote keeps this quote in All quotes and holds this price for ${offerHours} hours.`,
+          points: ['Saving doesn’t order anything or contact your customer.', 'Then open the quote to order the materials or make your customer’s proposal.'],
+        }
+      : state === 'changed'
+        ? {
+            what: `Save changes prices the quote again at today’s prices, as revision ${(saved?.revision ?? 0) + 1}, held for ${offerHours} hours.`,
+            points: [
+              'Discard changes puts back what was saved.',
+              ...(checkoutOpen ? ['Its open checkout closes, so the old payment link stops working.'] : []),
+            ],
+          }
+        : {
+            what: 'This quote is saved and its price is held.',
+            points: ['Open quote to order the materials or make your customer’s proposal.', 'Change anything here and save again for a new revision at today’s prices.'],
+          }
 
   return (
     <div className="space-y-3">
@@ -81,7 +103,10 @@ export function QuoteSavePanel({
           <Icon className="h-4 w-4" />
         </span>
         <span className="min-w-0">
-          <span className="block text-sm font-semibold text-[#0F1A26]">{title}</span>
+          <span className="flex items-center gap-0.5 text-sm font-semibold text-[#0F1A26]">
+            {title}
+            <InfoTip label={state === 'new' ? 'Not saved yet' : state === 'changed' ? 'Unsaved changes' : 'Saved'} help={help} size="xs" className={SHEET_TIP} />
+          </span>
           <span className="mt-0.5 block text-xs leading-relaxed text-slate-500">{sub}</span>
         </span>
       </motion.div>

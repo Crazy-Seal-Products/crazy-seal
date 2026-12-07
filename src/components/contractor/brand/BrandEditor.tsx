@@ -5,14 +5,26 @@ import { useRouter } from 'next/navigation'
 import { Check, ExternalLink, ImageUp, Loader2, Phone, RotateCcw, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { BrandMark } from '@/components/contractor/BrandMark'
-import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
+import { HelpLabel, InfoTip, Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton, portalInput, type Help } from '@/components/portal/ui'
 import { SEGMENT_COPY } from '@/lib/contractors/content'
 import type { Segment } from '@/lib/contractors/types'
 import { brandColors, brandStyle, isHex, THEME_KEYS, THEMES } from '@/lib/contractors/theme'
 import { saveBrand, type BrandInput } from '@/lib/contractor/brand-actions'
 
+const HELP = {
+  palette:
+    'Ready-made pairs of colors: a main color and an accent (a second color, for buttons). Tapping one clears your own colors below. Printed proposals don’t use these: without your own colors, they use Crazy Seal’s.',
+  primary: 'Your own main color, for the big area at the top of your page. Tap the square to pick one, or leave it empty to use the palette’s color.',
+  accent: 'Your own second color, for buttons like Call and for highlights. Tap the square to pick one, or leave it empty to use the palette’s accent.',
+  logo: 'Your company logo, for your page, the Find a Contractor search and your proposals. After you upload it, tap Save changes to put it live.',
+  tagline: 'A short line under the big headline on your page, like “Flat roofs, sealed for good.” It also goes on your proposals.',
+  phone: 'The number on your page’s Call buttons, in the Find a Contractor search and on your proposals. It also changes the company phone Crazy Seal has for you.',
+  save: 'Puts your changes on your page on the Crazy Seal website. You can change them again any time.',
+  preview: 'A quick look at the top of your page with your changes, before you save. The big headline comes with your page; you can’t change it here.',
+} satisfies Record<string, Help>
+
 /**
- * Your page: the contractor's public page (/contractor/<slug>) in their own
+ * Brand studio: the contractor's public page (/contractor/<slug>) in their own
  * colors, logo, tagline and phone, with a live preview of its header.
  */
 export function BrandEditor({
@@ -55,13 +67,25 @@ export function BrandEditor({
   const brand = { theme: form.theme, primary: form.primary || null, accent: form.accent || null }
   const copy = SEGMENT_COPY[segment]
   const pageHref = `/contractor/${slug}/`
+  const pageHelp: Help = {
+    what: 'Change how your company’s page on the Crazy Seal website looks. Customers find it on the Find a Contractor map and ask you for a quote there.',
+    points: [
+      listed
+        ? 'Everything you save here is public: anyone on the Crazy Seal website can see it.'
+        : 'Your page isn’t public yet: Crazy Seal turns it on, and then anyone can see what you save here.',
+      'Nothing changes on your page until you tap Save changes.',
+      'Your logo, tagline, phone and own colors also go on the proposals you print for customers.',
+      'Only your company’s owner and admins can open this page.',
+    ],
+  }
 
   return (
     <>
       <ViewHeader
-        kicker="Grow"
-        title="Your page"
+        kicker="Your Crazy Seal page"
+        title="Brand studio"
         description="Your Crazy Seal page is where customers find you on the map and ask you for a quote. Make it yours: colors, logo, tagline and phone."
+        help={pageHelp}
       >
         {listed && (
           <a href={pageHref} target="_blank" rel="noopener noreferrer" className={portalGhostButton}>
@@ -70,11 +94,13 @@ export function BrandEditor({
         )}
       </ViewHeader>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_24rem]">
         <Panel>
           <fieldset disabled={pending} className="space-y-6">
             <div>
-              <p className="mb-2 text-xs font-semibold text-blue-100/60">Palette</p>
+              <p className="mb-2 text-xs font-semibold text-blue-100/60">
+                <HelpLabel help={HELP.palette}>Palette</HelpLabel>
+              </p>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {THEME_KEYS.map((key) => {
                   const t = THEMES[key]
@@ -101,15 +127,17 @@ export function BrandEditor({
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <ColorField
                 label="Main color (custom)"
+                help={HELP.primary}
                 value={form.primary}
                 fallback={brandColors({ theme: form.theme, primary: null, accent: null }).primary}
                 onChange={(v) => set({ primary: v })}
               />
               <ColorField
                 label="Accent color (custom)"
+                help={HELP.accent}
                 value={form.accent}
                 fallback={brandColors({ theme: form.theme, primary: null, accent: null }).accent}
                 onChange={(v) => set({ accent: v })}
@@ -118,13 +146,19 @@ export function BrandEditor({
 
             <LogoField value={form.logoUrl} onChange={(v) => set({ logoUrl: v })} />
 
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Tagline (under the headline)</span>
+                <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-blue-100/60">
+                  Tagline (under the headline)
+                  <InfoTip label="Tagline" help={HELP.tagline} size="xs" className="-my-1.5" />
+                </span>
                 <input className={portalInput} value={form.tagline} maxLength={90} placeholder="Flat roofs, sealed for good." onChange={(e) => set({ tagline: e.target.value })} />
               </label>
               <label className="block">
-                <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Phone customers call</span>
+                <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-blue-100/60">
+                  Phone customers call
+                  <InfoTip label="Phone customers call" help={HELP.phone} size="xs" className="-my-1.5" />
+                </span>
                 <input className={portalInput} type="tel" value={form.phone} maxLength={40} placeholder="(555) 555-0123" onChange={(e) => set({ phone: e.target.value })} />
               </label>
             </div>
@@ -135,6 +169,7 @@ export function BrandEditor({
               {pending && <Loader2 className="h-4 w-4 animate-spin" />}
               Save changes
             </button>
+            <InfoTip label="Save changes" help={HELP.save} className="-ml-2" />
             {dirty && !pending && (
               <button type="button" onClick={() => setForm(stored)} className="text-sm text-blue-100/60 hover:text-white">
                 Undo changes
@@ -148,8 +183,8 @@ export function BrandEditor({
           </div>
         </Panel>
 
-        <Panel delay={0.1} className="lg:sticky lg:top-6">
-          <PanelTitle>Preview</PanelTitle>
+        <Panel delay={0.1} className="xl:sticky xl:top-6">
+          <PanelTitle help={HELP.preview}>Preview</PanelTitle>
           <div style={brandStyle(brand)} className="overflow-hidden rounded-2xl bg-(--cb-primary) text-(--cb-on-primary) shadow-xl">
             <div className="flex items-center gap-2.5 px-4 pt-4">
               <BrandMark name={name} logoUrl={form.logoUrl || null} size="sm" />
@@ -182,11 +217,14 @@ export function BrandEditor({
   )
 }
 
-function ColorField({ label, value, fallback, onChange }: { label: string; value: string; fallback: string; onChange: (v: string) => void }) {
+function ColorField({ label, help, value, fallback, onChange }: { label: string; help: Help; value: string; fallback: string; onChange: (v: string) => void }) {
   const shown = isHex(value) ? value : fallback
   return (
     <div>
-      <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">{label}</span>
+      <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-blue-100/60">
+        {label}
+        <InfoTip label={label} help={help} size="xs" className="-my-1.5" />
+      </span>
       <div className="flex items-center gap-2">
         <input
           type="color"
@@ -195,7 +233,7 @@ function ColorField({ label, value, fallback, onChange }: { label: string; value
           onChange={(e) => onChange(e.target.value)}
           className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-white/10 bg-white/[0.04] p-1"
         />
-        <input className={portalInput} value={value} placeholder={`${fallback} (palette)`} maxLength={7} onChange={(e) => onChange(e.target.value.trim())} />
+        <input className={`${portalInput} min-w-0`} value={value} placeholder={`${fallback} (palette)`} maxLength={7} onChange={(e) => onChange(e.target.value.trim())} />
         {value && (
           <button type="button" onClick={() => onChange('')} title="Use the palette color" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-white/10 text-blue-100/70 hover:text-white">
             <RotateCcw className="h-4 w-4" />
@@ -231,7 +269,10 @@ function LogoField({ value, onChange }: { value: string; onChange: (v: string) =
 
   return (
     <div>
-      <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Logo (PNG, JPEG or WebP, under 2 MB)</span>
+      <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-blue-100/60">
+        Logo (PNG, JPEG or WebP, under 2 MB)
+        <InfoTip label="Logo" help={HELP.logo} size="xs" className="-my-1.5" />
+      </span>
       <div className="flex flex-wrap items-center gap-2">
         {value && (
           <span className="grid h-12 w-20 shrink-0 place-items-center rounded-xl bg-[#fff] p-1.5">

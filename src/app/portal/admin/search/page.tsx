@@ -68,8 +68,8 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
                   <THead>
                     <Th>Order</Th>
                     <Th>Customer</Th>
-                    <Th>Payment</Th>
-                    <Th>Fulfillment</Th>
+                    <Th className="hidden @lg:table-cell">Payment</Th>
+                    <Th className="hidden @lg:table-cell">Fulfillment</Th>
                     <Th align="right">Total</Th>
                   </THead>
                   <TBody>
@@ -77,13 +77,19 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
                       <Tr key={o.shopify_id}>
                         <Td>
                           <CellLink href={`/portal/admin/orders/${legacyId(o.shopify_id)}/`}>{o.name}</CellLink>
-                          <span className="ml-1.5 text-[11px] text-adm-faint">{dateShort(o.shopify_created_at)}</span>
+                          <span className="ml-1.5 hidden text-[11px] text-adm-faint @xs:inline">{dateShort(o.shopify_created_at)}</span>
                         </Td>
-                        <Td className="max-w-[11rem] truncate">{o.customer_display_name ?? o.email ?? '—'}</Td>
-                        <Td>
+                        <Td className="max-w-[6rem] truncate @xs:max-w-[7rem] @xl:max-w-[11rem]">
+                          {o.customer_display_name ?? o.email ?? '—'}
+                          <span className="mt-0.5 flex flex-wrap gap-1 @lg:hidden">
+                            <FinancialBadge status={o.financial_status} />
+                            <FulfillmentBadge status={o.fulfillment_status} cancelled={Boolean(o.cancelled_at)} />
+                          </span>
+                        </Td>
+                        <Td className="hidden @lg:table-cell">
                           <FinancialBadge status={o.financial_status} />
                         </Td>
-                        <Td>
+                        <Td className="hidden @lg:table-cell">
                           <FulfillmentBadge status={o.fulfillment_status} cancelled={Boolean(o.cancelled_at)} />
                         </Td>
                         <Td align="right" className="font-semibold text-adm-ink">
@@ -111,27 +117,34 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
                   <THead>
                     <Th>Customer</Th>
                     <Th className="hidden @xl:table-cell">Location</Th>
-                    <Th align="right">Orders</Th>
+                    <Th align="right" className="hidden @xs:table-cell">
+                      Orders
+                    </Th>
                     <Th align="right">Spent</Th>
                   </THead>
                   <TBody>
                     {customers.rows.slice(0, 10).map((c) => (
                       <Tr key={c.shopify_id}>
-                        <Td className="max-w-[14rem]">
+                        <Td className="max-w-[9rem] @md:max-w-[14rem]">
                           <CellLink href={`/portal/admin/customers/${legacyId(c.shopify_id)}/`} className="block truncate">
                             {customerName(c)}
                           </CellLink>
-                          <span className="flex items-center gap-1 truncate text-[11px] text-adm-muted">
-                            {c.email}
+                          <span className="flex min-w-0 items-center gap-1 text-[11px] text-adm-muted">
+                            <span className="min-w-0 truncate">{c.email}</span>
                             {c.is_dealer && <Badge tone="gold">Dealer</Badge>}
                           </span>
                         </Td>
                         <Td muted className="hidden @xl:table-cell">
                           {[c.city, c.province].filter(Boolean).join(', ') || '—'}
                         </Td>
-                        <Td align="right">{num(c.number_of_orders)}</Td>
+                        <Td align="right" className="hidden @xs:table-cell">
+                          {num(c.number_of_orders)}
+                        </Td>
                         <Td align="right" className="font-semibold text-adm-ink">
                           {money(c.amount_spent)}
+                          <span className="block text-[11px] font-normal text-adm-muted @xs:hidden">
+                            {num(c.number_of_orders)} order{c.number_of_orders === 1 ? '' : 's'}
+                          </span>
                         </Td>
                       </Tr>
                     ))}

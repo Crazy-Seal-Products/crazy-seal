@@ -170,7 +170,7 @@ export default async function OrderingPage() {
           />
 
           {/* How pricing works */}
-          <div className="mb-8 md:mb-10 grid grid-cols-1 gap-3 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-3 ring-1 ring-primary/[0.06] md:grid-cols-3">
+          <div className="mb-8 md:mb-10 grid grid-cols-1 gap-3 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-3 ring-1 ring-primary/[0.06] lg:grid-cols-3">
             {PRICING_GUIDE.map(({ icon: Icon, title, desc }) => (
               <div
                 key={title}
@@ -187,7 +187,7 @@ export default async function OrderingPage() {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {KITS.map((kit) => (
               <a
                 key={kit.title}
@@ -231,7 +231,7 @@ export default async function OrderingPage() {
             heading="Individual Product Pages"
             variant="dark"
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4">
             {PRODUCTS.map((product) => (
               <a
                 key={product.name}
@@ -252,7 +252,7 @@ export default async function OrderingPage() {
                   <p className="text-xs text-gray-500 leading-relaxed mb-4">
                     {product.description}
                   </p>
-                  <span className="mt-auto inline-flex items-center gap-1 text-sm font-bold text-accent-dark">
+                  <span className="mt-auto inline-flex items-center gap-1 whitespace-nowrap text-sm font-bold text-accent-dark">
                     See Product Page
                     <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
                   </span>

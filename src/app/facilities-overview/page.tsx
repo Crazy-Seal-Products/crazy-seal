@@ -244,9 +244,9 @@ export default function FacilitiesOverviewPage() {
           <div className="relative">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute left-[12.5%] right-[12.5%] top-6 hidden h-0.5 bg-gradient-to-r from-accent/10 via-accent/50 to-accent/10 lg:block"
+              className="pointer-events-none absolute left-[12.5%] right-[12.5%] top-6 hidden h-0.5 bg-gradient-to-r from-accent/10 via-accent/50 to-accent/10 xl:block"
             />
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 lg:gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 lg:gap-5">
               {PHASES.map((phase) => (
                 <div
                   key={phase.number}
@@ -382,15 +382,15 @@ export default function FacilitiesOverviewPage() {
               expense when the roof is replaced. Millions of facilities are stuck in this
               cycle:
             </p>
-            <div className="mx-auto mb-10 flex max-w-2xl items-center justify-center gap-2 sm:gap-4">
+            <div className="mx-auto mb-10 flex max-w-2xl items-center justify-center gap-1.5 sm:gap-4">
               {[
                 { icon: Wrench, label: 'Repair' },
                 { icon: Wrench, label: 'Repair' },
                 { icon: RefreshCw, label: 'Replace' },
               ].map(({ icon: Icon, label }, i) => (
-                <div key={`${label}-${i}`} className="flex items-center gap-2 sm:gap-4">
-                  {i > 0 && <ArrowRight className="h-5 w-5 flex-shrink-0 text-white/40" />}
-                  <div className="group flex w-20 flex-col items-center rounded-2xl bg-white/[0.06] px-2 py-4 ring-1 ring-white/10 backdrop-blur-sm transition-all duration-500 hover:bg-white/[0.09] hover:ring-white/25 sm:w-32 sm:py-5">
+                <div key={`${label}-${i}`} className="flex items-center gap-1.5 sm:gap-4">
+                  {i > 0 && <ArrowRight className="h-4 w-4 flex-shrink-0 text-white/40 sm:h-5 sm:w-5" />}
+                  <div className="group flex w-[4.25rem] flex-col items-center rounded-2xl bg-white/[0.06] px-1 py-4 ring-1 ring-white/10 backdrop-blur-sm transition-all duration-500 hover:bg-white/[0.09] hover:ring-white/25 min-[380px]:w-20 min-[380px]:px-2 sm:w-32 sm:py-5">
                     <Icon className="mb-2 h-8 w-8 text-highlight transition-transform duration-500 group-hover:-rotate-12 sm:h-10 sm:w-10" />
                     <p className="text-xs font-extrabold uppercase tracking-wide text-white sm:text-sm">{label}</p>
                   </div>
@@ -421,7 +421,7 @@ export default function FacilitiesOverviewPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Why Facilities Choose Us" heading="Crazy Seal Advantages" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, tablet: 2, desktop: 3 }} gap="lg">
             {ADVANTAGES.map((adv) => (
               <FeatureCard
                 key={adv.title}

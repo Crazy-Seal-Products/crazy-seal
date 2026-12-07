@@ -34,6 +34,15 @@ function textOf(node: React.ReactNode, fallback: string): string {
 export const BORDER = 'border-adm-line'
 export const DIVIDE = 'divide-adm-line-soft'
 
+/**
+ * Put this class on a bar stuck to the bottom of the screen (a sticky Save bar): while it is on
+ * the page, the round yellow feedback button in the bottom-right corner moves up above it
+ * instead of covering its buttons (see FeedbackButton).
+ */
+export const AVOID_FEEDBACK = 'adm-avoid-feedback'
+/** Right padding that keeps a full-width bottom bar's own controls clear of the feedback button, where moving it up won't do. */
+export const FEEDBACK_CLEARANCE = 'pr-16'
+
 export function Panel({
   title,
   meta,
@@ -68,16 +77,19 @@ export function Panel({
     >
       {tone && <span aria-hidden="true" className={twMerge('absolute inset-x-0 top-0 h-px', TONE_RULE[tone])} />}
       {(title || actions) && (
-        <header className={twMerge('flex min-h-9 items-center gap-2 border-b px-3 py-1.5', BORDER)}>
+        // The title keeps its width (it truncates only when it alone is wider than the panel); the
+        // grey meta takes whatever is left over (at least 3rem, or it moves under the title), and the
+        // actions drop to a second line when they don't fit beside them.
+        <header className={twMerge('flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5', BORDER)}>
           {title && (
-            <h2 className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-adm-ink">
+            <h2 className="flex min-w-0 max-w-full shrink-0 items-center gap-2 text-[13px] font-semibold text-adm-ink">
               <span aria-hidden="true" className={twMerge('h-3 w-[3px] shrink-0 rounded-full', TONE_TICK[tone ?? 'info'])} />
-              <span className="truncate">{title}</span>
-              {help && <InfoTip label={helpLabel ?? textOf(title, 'this panel')} help={help} className="-my-1 -ml-1.5" />}
+              <span className="min-w-0 truncate">{title}</span>
+              {help && <InfoTip label={helpLabel ?? textOf(title, 'this panel')} help={help} className="-my-1 -ml-1.5 shrink-0" />}
             </h2>
           )}
-          {meta && <span className="truncate text-[11.5px] text-adm-muted">{meta}</span>}
-          {actions && <div className="ml-auto flex shrink-0 items-center gap-1.5">{actions}</div>}
+          {meta && <span className="min-w-12 flex-1 basis-0 truncate text-[11.5px] text-adm-muted">{meta}</span>}
+          {actions && <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">{actions}</div>}
         </header>
       )}
       <div className={twMerge('min-w-0 flex-1', bodyClassName)}>{children}</div>
@@ -142,8 +154,44 @@ export function BackLink({ href, children }: { href: string; children: React.Rea
 
 // ─── Stats ────────────────────────────────────────────────────────────────
 
-export function StatGrid({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={twMerge('grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6', className)}>{children}</div>
+/** Columns for a row of `n` tiles, so no tile is left alone on a row (4 → 2×2, then 4 across). */
+const STAT_COLS: Record<number, string> = {
+  2: 'grid-cols-2',
+  3: 'grid-cols-2 sm:grid-cols-3',
+  4: 'grid-cols-2 md:grid-cols-4',
+  5: 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-5',
+  6: 'grid-cols-2 sm:grid-cols-3 xl:grid-cols-6',
+  8: 'grid-cols-2 md:grid-cols-4',
+}
+
+/** How many <Stat> tiles `children` holds (through fragments), or null if anything else is in there. */
+function countStats(children: React.ReactNode): number | null {
+  let n = 0
+  for (const child of React.Children.toArray(children)) {
+    if (!React.isValidElement(child)) return null
+    if (child.type === Stat) n++
+    else if (child.type === React.Fragment) {
+      const inner = countStats((child.props as { children?: React.ReactNode }).children)
+      if (inner == null) return null
+      n += inner
+    } else return null
+  }
+  return n
+}
+
+export function StatGrid({
+  children,
+  className,
+  count,
+}: {
+  children: React.ReactNode
+  className?: string
+  /** How many tiles, to pick columns that leave none alone on a row. Counted from the <Stat> children when left out. */
+  count?: number
+}) {
+  const n = count ?? countStats(children)
+  const cols = (n != null && STAT_COLS[n]) || 'grid-cols-2 md:grid-cols-3 xl:grid-cols-6'
+  return <div className={twMerge('grid gap-2', cols, className)}>{children}</div>
 }
 
 export function Stat({
@@ -176,18 +224,20 @@ export function Stat({
   return (
     <div className={twMerge('adm-glass relative overflow-hidden rounded-[10px] px-3 py-2.5', hero && 'adm-hero')}>
       <span aria-hidden="true" className={twMerge('absolute inset-x-0 top-0 h-px', hero ? TONE_RULE.dealers : TONE_RULE[tone])} />
+      {/* Label and sub-line take up to two lines on a narrow tile rather than cutting off; the value's
+          line is tall enough for commas and descenders (the margins make up the difference). */}
       <div className="flex items-center gap-0.5">
-        <p className={twMerge('min-w-0 truncate text-[11px] font-medium', hero ? 'text-adm-hero-text' : 'text-adm-muted')}>{label}</p>
+        <p className={twMerge('line-clamp-2 min-w-0 text-[11px] font-medium', hero ? 'text-adm-hero-text' : 'text-adm-muted')}>{label}</p>
         {help && <InfoTip label={label} help={help} size="xs" className={twMerge('-my-1', hero && 'text-adm-hero-soft')} />}
       </div>
-      <p className={twMerge('mt-1 truncate text-[20px] font-semibold leading-none tracking-tight tabular-nums', hero ? 'text-adm-hero-ink' : 'text-adm-ink')}>
+      <p className={twMerge('mt-0.5 truncate text-[20px] font-semibold leading-[1.2] tracking-tight tabular-nums', hero ? 'text-adm-hero-ink' : 'text-adm-ink')}>
         {value}
       </p>
-      <div className="mt-1.5 flex min-h-[14px] items-center gap-1.5 text-[11px] leading-none">
+      <div className="mt-1 flex min-h-[14px] items-center gap-1.5 text-[11px] leading-none">
         {hasDelta && (
           <span
             className={twMerge(
-              'inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-semibold',
+              'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-semibold',
               good
                 ? hero
                   ? 'bg-adm-hero-ink/12 text-adm-hero-ink'
@@ -199,7 +249,9 @@ export function Stat({
             {Math.abs(delta! * 100).toFixed(0)}%
           </span>
         )}
-        {(deltaLabel || sub) && <span className={twMerge('truncate', hero ? 'text-adm-hero-soft' : 'text-adm-muted')}>{hasDelta ? deltaLabel : sub}</span>}
+        {(deltaLabel || sub) && (
+          <span className={twMerge('line-clamp-2 min-w-0 leading-[1.3]', hero ? 'text-adm-hero-soft' : 'text-adm-muted')}>{hasDelta ? deltaLabel : sub}</span>
+        )}
       </div>
     </div>
   )
@@ -212,11 +264,36 @@ export function delta(current: number, previous: number | null | undefined): num
 
 // ─── Tables ───────────────────────────────────────────────────────────────
 
+/**
+ * A table wider than its panel scrolls sideways; the edge with more to see fades out, so it's
+ * clear there is more (right at the start, both in the middle, left at the end). Scroll-driven:
+ * only while the table can scroll, and only where the browser supports it (elsewhere: no fade,
+ * as before). The fade is a mask, so it works on any panel colour and doesn't block clicks.
+ */
+const SCROLL_FADE_CSS = `
+@keyframes adm-scroll-fade {
+  0% { mask-image: linear-gradient(to left, transparent, #000 2rem); }
+  2%, 98% { mask-image: linear-gradient(to right, transparent, #000 2rem, #000 calc(100% - 2rem), transparent); }
+  100% { mask-image: linear-gradient(to right, transparent, #000 2rem); }
+}
+@supports (animation-timeline: scroll()) {
+  .adm-scroll-fade {
+    animation: adm-scroll-fade linear both;
+    animation-timeline: scroll(self inline);
+  }
+}`
+
 export function Table({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className="overflow-x-auto">
-      <table className={twMerge('w-full border-collapse text-left text-[12.5px] text-adm-text', className)}>{children}</table>
-    </div>
+    <>
+      {/* React hoists this into <head> once, however many tables are on the page. */}
+      <style href="adm-scroll-fade" precedence="medium">
+        {SCROLL_FADE_CSS}
+      </style>
+      <div className="adm-scroll-fade overflow-x-auto">
+        <table className={twMerge('w-full border-collapse text-left text-[12.5px] text-adm-text', className)}>{children}</table>
+      </div>
+    </>
   )
 }
 
@@ -396,7 +473,8 @@ export function Segmented({
   className?: string
 }) {
   return (
-    <nav className={twMerge('flex max-w-full overflow-x-auto rounded-md border bg-adm-input p-0.5 scrollbar-none', BORDER, className)}>
+    // Tabs that don't fit on one row wrap onto a second rather than scrolling out of sight.
+    <nav className={twMerge('flex max-w-full flex-wrap gap-y-0.5 rounded-md border bg-adm-input p-0.5', BORDER, className)}>
       {options.map((o) => {
         const active = o.key === value
         return (
@@ -452,7 +530,7 @@ export function SearchBox({
         defaultValue={value}
         placeholder={placeholder}
         className={twMerge(
-          'h-8 w-full rounded-md border bg-adm-input pl-8 pr-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25',
+          'h-8 w-full rounded-md border bg-adm-input pl-8 pr-2.5 text-base text-adm-ink placeholder:text-adm-faint sm:text-[12.5px] focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25',
           BORDER,
         )}
       />
@@ -467,13 +545,17 @@ export function Pagination({
   base,
   params,
   noun,
+  singular,
 }: {
   page: number
   pages: number
   total: number
   base: string
   params: Record<string, string | undefined>
+  /** What's counted, plural ("orders"). */
   noun: string
+  /** The word for exactly one, when dropping the plural ending isn't it ("person"). */
+  singular?: string
 }) {
   const btn = (disabled: boolean) =>
     twMerge(
@@ -484,7 +566,7 @@ export function Pagination({
   return (
     <div className={twMerge('flex items-center justify-between gap-2 border-t px-3 py-1.5 text-[12px] text-adm-muted', BORDER)}>
       <span>
-        {total.toLocaleString()} {noun}
+        {total.toLocaleString()} {total === 1 ? (singular ?? singularOf(noun)) : noun}
         {pages > 1 && ` · page ${page} of ${pages}`}
       </span>
       {pages > 1 && (
@@ -499,6 +581,14 @@ export function Pagination({
       )}
     </div>
   )
+}
+
+/** "orders" → "order", "entries" → "entry", "addresses" → "address"; anything else is left alone. */
+function singularOf(noun: string): string {
+  if (/ies$/i.test(noun)) return noun.slice(0, -3) + 'y'
+  if (/(ss|x|ch|sh)es$/i.test(noun)) return noun.slice(0, -2)
+  if (/[^s]s$/i.test(noun)) return noun.slice(0, -1)
+  return noun
 }
 
 export function hrefWith(base: string, params: Record<string, string | undefined>, patch: Record<string, string | undefined>) {
@@ -532,9 +622,12 @@ export function KV({ rows, className }: { rows: [React.ReactNode, React.ReactNod
   return (
     <dl className={twMerge('divide-y text-[12.5px]', DIVIDE, className)}>
       {rows.map(([k, v], i) => (
-        <div key={i} className="flex items-baseline justify-between gap-3 px-3 py-1.5">
-          <dt className="shrink-0 text-adm-muted">{k}</dt>
-          <dd className="min-w-0 text-right text-adm-text">{v}</dd>
+        // When label and value don't fit side by side, the value moves under the label (still on the
+        // right) instead of both being squeezed; a value too long even for that (an email, a web
+        // address) wraps anywhere rather than spilling out.
+        <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-3 py-1.5">
+          <dt className="text-adm-muted">{k}</dt>
+          <dd className="ml-auto min-w-0 text-right text-adm-text [overflow-wrap:anywhere]">{v}</dd>
         </div>
       ))}
     </dl>

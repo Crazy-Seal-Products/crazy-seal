@@ -4,6 +4,10 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { PROJECT_CATEGORIES, type Project } from '@/lib/projects'
 import { ProjectCard } from '@/components/RealProjectsSection'
+import { Button } from '@/lib/design-system'
+
+// Cards shown at first, and added by each "Show more projects" (divides evenly into 1, 2 and 3 columns).
+const PAGE_SIZE = 12
 
 type ProjectCardRow = Pick<
   Project,
@@ -25,14 +29,26 @@ export function ProjectsGallery({
   // Only animate the grid after the visitor changes the filter; the first
   // paint is handled by the site-wide scroll reveal.
   const [filterChanges, setFilterChanges] = useState(0)
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  // Index of the first card added by the last "Show more projects", so only those fade in.
+  const [revealFrom, setRevealFrom] = useState<number | null>(null)
 
   const choose = (next: string | null) => {
     if (next === category) return
     setCategory(next)
     setFilterChanges((n) => n + 1)
+    setVisibleCount(PAGE_SIZE)
+    setRevealFrom(null)
+  }
+
+  const showMore = () => {
+    setRevealFrom(visibleCount)
+    setVisibleCount((n) => n + PAGE_SIZE)
   }
 
   const filtered = category ? projects.filter((p) => p.category === category) : projects
+  const shown = filtered.slice(0, visibleCount)
+  const remaining = filtered.length - shown.length
   const counts = new Map<string, number>()
   for (const p of projects) {
     if (p.category) counts.set(p.category, (counts.get(p.category) || 0) + 1)
@@ -66,16 +82,32 @@ export function ProjectsGallery({
         key={`${category ?? 'all'}-${filterChanges}`}
         className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6"
       >
-        {filtered.map((p, i) => (
-          <div
-            key={p.slug}
-            className={filterChanges > 0 ? 'animate-fade-up' : undefined}
-            style={filterChanges > 0 ? { animationDelay: `${Math.min(i, 8) * 55}ms` } : undefined}
-          >
-            <ProjectCard project={p} className="h-full" />
-          </div>
-        ))}
+        {shown.map((p, i) => {
+          const added = revealFrom !== null && i >= revealFrom
+          const animate = filterChanges > 0 || added
+          const step = added ? i - revealFrom : i
+          return (
+            <div
+              key={p.slug}
+              className={animate ? 'animate-fade-up' : undefined}
+              style={animate ? { animationDelay: `${Math.min(step, 8) * 55}ms` } : undefined}
+            >
+              <ProjectCard project={p} className="h-full" />
+            </div>
+          )
+        })}
       </div>
+
+      {remaining > 0 && (
+        <div className="mt-8 flex flex-col items-center gap-2 md:mt-10">
+          <Button type="button" variant="primary" size="md" onClick={showMore}>
+            Show more projects
+          </Button>
+          <p className="text-sm text-gray-500">
+            Showing {shown.length} of {filtered.length}
+          </p>
+        </div>
+      )}
 
       {filtered.length === 0 && (
         <p className="text-center text-gray-500 py-16">

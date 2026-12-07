@@ -37,13 +37,13 @@ import {
 } from '@/lib/portal/modules'
 import { TRAINING_LABEL } from '@/lib/contractor/nav'
 import { EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, ProgressRing, portalButton, portalGhostButton } from '@/components/portal/ui'
+import { InfoTip, Panel, ProgressRing, portalButton, portalGhostButton, type Help } from '@/components/portal/ui'
 import { useHydrated, useTraining } from './TrainingProvider'
 import { VideoFrame } from './VideoFrame'
 
 const KIND_META: Record<Lesson['kind'], { label: string; icon: LucideIcon }> = {
   video: { label: 'Video', icon: PlayCircle },
-  assets: { label: 'Assets', icon: LayoutGrid },
+  assets: { label: 'Materials', icon: LayoutGrid },
   checklist: { label: 'Checklist', icon: ClipboardCheck },
   quiz: { label: 'Quick check', icon: HelpCircle },
 }
@@ -54,6 +54,16 @@ const RESOURCE_ICONS: Record<LessonResource['type'], LucideIcon> = {
   video: Video,
   images: ImageIcon,
   folder: FolderOpen,
+}
+
+const MODULE_HELP: Help = {
+  what: 'One training module: its lessons, and the lesson you’re on now.',
+  points: [
+    'Watch or read the lesson, then tap Mark complete.',
+    'A checklist is done when every box is ticked, and a quick check when you pick the right answer.',
+    'The ring shows how many of this module’s lessons you’ve finished.',
+    'Your progress is saved in this web browser only.',
+  ],
 }
 
 /** One training module: its lessons, the lesson being watched, and this person's progress. */
@@ -143,7 +153,10 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
         <div className="absolute inset-0 bg-gradient-to-r from-[#15181C] via-[#15181C]/90 to-[#15181C]/40" />
         <div className="relative flex flex-col gap-5 p-5 md:flex-row md:items-center md:p-8">
           <div className="flex-1">
-            <h1 className="text-2xl font-extrabold tracking-tight md:text-4xl">{mod.title}</h1>
+            <h1 className="flex items-center gap-1.5 text-2xl font-extrabold tracking-tight md:text-4xl">
+              <span className="min-w-0">{mod.title}</span>
+              <InfoTip label={`Module ${mod.number}`} help={MODULE_HELP} size="md" />
+            </h1>
             <p className="mt-2 max-w-2xl text-sm text-blue-100/65 md:text-base">{mod.summary}</p>
             <p className="mt-3 text-xs text-blue-100/50">
               Module {mod.number} of {modules.length} · {mod.lessons.length} lessons · ~{moduleMinutes(mod)} min
@@ -168,7 +181,7 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
         </div>
       </motion.header>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* Lesson */}
         <AnimatePresence mode="wait">
           <motion.div
@@ -204,7 +217,7 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
                 <p className="text-base leading-relaxed text-blue-50/85">{lesson.summary}</p>
 
                 {lesson.points && (
-                  <ul className="grid gap-2 sm:grid-cols-2">
+                  <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {lesson.points.map((p, i) => (
                       <motion.li
                         key={p}
@@ -249,10 +262,16 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
                     </button>
                   ) : (
                     lesson.kind !== 'quiz' && (
-                      <button onClick={complete} className={portalButton}>
-                        <Check className="h-4 w-4" />
-                        Mark complete
-                      </button>
+                      <>
+                        <button onClick={complete} className={portalButton}>
+                          <Check className="h-4 w-4" />
+                          Mark complete
+                        </button>
+                        <InfoTip
+                          label="Mark complete"
+                          help="Ticks this lesson off as finished and opens the next one you haven’t done. To undo it, tap Mark as not done."
+                        />
+                      </>
                     )
                   )}
                   {index < mod.lessons.length - 1 ? (
@@ -273,9 +292,12 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
         </AnimatePresence>
 
         {/* Lesson list */}
-        <aside className="lg:sticky lg:top-24 lg:self-start">
+        <aside className="xl:sticky xl:top-24 xl:self-start">
           <Panel className="!p-3" delay={0.1}>
-            <p className="px-2 pb-2 pt-1 text-[11px] font-bold uppercase tracking-[0.22em] text-blue-100/45">Lessons</p>
+            <p className="flex items-center gap-0.5 px-2 pb-2 pt-1 text-[11px] font-bold uppercase tracking-[0.22em] text-blue-100/45">
+              Lessons
+              <InfoTip label="Lessons" help="Every lesson in this module, in order. A tick means you finished it. Tap one to open it." size="xs" className="-my-1.5" />
+            </p>
             <LayoutGroup id="lesson-list">
               <ol className="space-y-1">
                 {mod.lessons.map((l, i) => {
@@ -332,7 +354,10 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
           </Panel>
 
           <Panel className="mt-4 !p-4" delay={0.15}>
-            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-highlight">Outcome</p>
+            <p className="flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-[0.22em] text-highlight">
+              Outcome
+              <InfoTip label="Outcome" help="What you should be able to do once you finish this module." size="xs" className="-my-1.5" />
+            </p>
             <p className="mt-1.5 text-sm text-blue-50/80">{mod.outcome}</p>
           </Panel>
         </aside>
@@ -348,8 +373,16 @@ function Player({ mod, initialLesson }: { mod: PortalModule; initialLesson?: str
 function Resources({ resources, big }: { resources: LessonResource[]; big: boolean }) {
   return (
     <div>
-      <p className="mb-2.5 text-[11px] font-bold uppercase tracking-[0.22em] text-blue-100/45">Resources</p>
-      <div className={twMerge('grid gap-2.5', big ? 'sm:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-3')}>
+      <p className="mb-2.5 flex items-center gap-0.5 text-[11px] font-bold uppercase tracking-[0.22em] text-blue-100/45">
+        Resources
+        <InfoTip
+          label="Resources"
+          help="Papers, web pages, videos and pictures for this lesson. Tap one to open it; you’ll find them all again on the Resources page."
+          size="xs"
+          className="-my-1.5"
+        />
+      </p>
+      <div className={twMerge('grid grid-cols-1 gap-2.5', big ? 'sm:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-3')}>
         {resources.map((r, i) => {
           const Icon = RESOURCE_ICONS[r.type]
           const external = r.href.startsWith('http')
@@ -400,7 +433,15 @@ function Checklist({ items, done, onAllDone }: { items: string[]; done: boolean;
   return (
     <div>
       <div className="mb-2.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-[0.22em] text-blue-100/45">
-        Checklist
+        <span className="flex items-center gap-0.5">
+          Checklist
+          <InfoTip
+            label="Checklist"
+            help="Tap each step as you do it; when every box is ticked, the lesson counts as done. If you leave before ticking them all, the ticks clear."
+            size="xs"
+            className="-my-1.5"
+          />
+        </span>
         <span className="tabular-nums normal-case tracking-normal">
           {count}/{items.length}
         </span>

@@ -55,7 +55,9 @@ export function WhiteLabelShowcase() {
 
   return (
     <div className="relative">
-      <div className="relative mx-auto h-[25rem] max-w-xl sm:h-[27rem]">
+      {/* The sample page gets taller as it narrows (its text wraps; the split brand is the tallest),
+          so phones need a taller box or it pokes out the top over the buttons above. */}
+      <div className="relative mx-auto h-[39rem] max-w-xl min-[360px]:h-[34.5rem] min-[430px]:h-[29.5rem] sm:h-[27rem]">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.div
             key={`brochure-${i}`}

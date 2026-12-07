@@ -11,7 +11,7 @@ import type { CheckoutQuote, PortalOrder, ProjectOption } from '@/lib/contractor
 import { PROJECT_STAGE_LABEL, type ProjectStage } from '@/lib/contractor/types'
 import { dollars, shortDate } from '@/lib/contractor/dates'
 import { EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, PanelTitle, StatTile, StatusPill, ViewHeader } from '@/components/portal/ui'
+import { HelpLabel, InfoTip, Panel, PanelTitle, StatTile, StatusPill, ViewHeader } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
 
 const PAYMENT_PILL: Record<string, string> = {
@@ -62,7 +62,14 @@ const PILL_GOOD = 'bg-[color-mix(in_oklab,var(--p-primary)_15%,transparent)] tex
 const PILL_ACCENT = 'bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] text-[var(--p-accent)] ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)] hover:shadow-[0_8px_20px_-10px_var(--p-accent)]'
 const PILL_GLASS = 'bg-white/[0.05] text-[var(--p-ink)] ring-white/10 hover:bg-white/[0.1]'
 
-const HEAD = 'px-3 pb-3 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)]'
+/*
+ * Below xl the orders table is a list of cards: each row is a small grid with the order and its total on top, then
+ * the status, products, project and buttons, so the total, status and buttons are always on screen. The head row
+ * becomes a strip of the column names, keeping their "?" notes.
+ */
+const HEAD = 'block p-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] xl:table-cell xl:px-3 xl:pb-3 xl:pt-4'
+/** A card's name for a cell, shown only while rows are cards. */
+const CARD_LABEL = 'mb-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] xl:hidden'
 
 export interface OrderWithWarranty extends PortalOrder {
   /** The order's warranty certificate, when it has a registration. */
@@ -88,6 +95,7 @@ export function OrdersView({
   shopifyError: string | null
 }) {
   const live = orders.filter((o) => !o.cancelled)
+  const cancelled = orders.length - live.length
   const inProgress = live.filter((o) => o.fulfillmentStatus !== 'FULFILLED').length
   const spent = live.reduce((s, o) => s + (Number(o.total) || 0), 0)
   const title = !orders.length ? 'Orders' : inProgress ? `${inProgress} order${inProgress === 1 ? '' : 's'} in progress` : 'Everything has shipped'
@@ -98,6 +106,14 @@ export function OrdersView({
         kicker="Factory-direct orders"
         title={title}
         description="Your Crazy Seal orders, with what’s paid and shipped. Reorder a kit, register its warranty, or link it to the project it’s for."
+        help={{
+          what: 'What your company bought from the Crazy Seal store, newest first, and whether it’s paid and shipped.',
+          points: [
+            'It shows orders from your company’s store accounts, your team’s, and your own.',
+            'Quotes that went to checkout but aren’t paid yet are listed on their own, above the orders.',
+            'Don’t see an order? It may be under another email. Call Crazy Seal.',
+          ],
+        }}
       >
         <a href="/products/" target="_blank" rel="noopener noreferrer" className={portalButton}>
           <ShoppingBag className="h-4 w-4" /> Shop Crazy Seal
@@ -112,15 +128,47 @@ export function OrdersView({
 
       {orders.length > 0 && (
         <div className="mb-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <StatTile label="Orders" value={live.length} icon={Receipt} hint={`${orders.length} most recent`} />
-          <StatTile label="In progress" value={inProgress} icon={Truck} hint="Not fully shipped yet" delay={0.05} />
-          <StatTile label="Ordered" value={Math.round(spent)} prefix="$" icon={Package} hint="Across these orders" delay={0.1} />
+          <StatTile
+            label="Orders"
+            value={live.length}
+            icon={Receipt}
+            hint={cancelled ? `Not counting ${cancelled} cancelled` : `${orders.length} most recent`}
+            help="How many orders are in the list below, not counting cancelled ones."
+          />
+          <StatTile
+            label="In progress"
+            value={inProgress}
+            icon={Truck}
+            hint="Not fully shipped yet"
+            delay={0.05}
+            help="Orders in the list that haven’t fully shipped yet, including ones still waiting for payment. Cancelled orders aren’t counted."
+          />
+          <StatTile
+            label="Ordered"
+            value={Math.round(spent)}
+            prefix="$"
+            icon={Package}
+            hint="Across these orders"
+            delay={0.1}
+            help="The totals of the orders in the list, added up, with shipping and tax. Cancelled orders aren’t counted."
+          />
         </div>
       )}
 
       {quotes.length > 0 && (
         <Panel className="mb-5" delay={0.05}>
-          <PanelTitle>Waiting at checkout</PanelTitle>
+          <PanelTitle
+            help={{
+              what: 'Quotes where someone tapped Place order, but the payment isn’t done yet.',
+              points: [
+                'Tap Finish checkout to pay at the quote’s price.',
+                '“Price expired” means Crazy Seal no longer holds the price, so no payment link is coming. The quote needs Refresh my price first. Open it to see what to do.',
+                '“Checkout link on its way” means there’s no payment link right now. Open the quote to see what to do.',
+              ],
+            }}
+          >
+            Waiting at checkout
+          </PanelTitle>
           <ul className="grid gap-3 md:grid-cols-2">
             {quotes.map((q, i) => (
               <motion.li
@@ -158,6 +206,10 @@ export function OrdersView({
                   <a href={q.invoiceUrl} target="_blank" rel="noopener noreferrer" className={twMerge(portalButton, 'relative px-3.5 py-2 text-xs')}>
                     Finish checkout <ArrowUpRight className="h-3.5 w-3.5" />
                   </a>
+                ) : q.priceExpired ? (
+                  <Link href={`/portal/quotes/${q.id}/`} className="relative text-xs font-semibold text-[var(--p-accent)] hover:underline">
+                    Price expired: open the quote
+                  </Link>
                 ) : (
                   <span className="relative text-xs text-[var(--p-muted)]">Checkout link on its way</span>
                 )}
@@ -174,30 +226,62 @@ export function OrdersView({
         </div>
         {orders.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left text-sm text-[var(--p-ink)]">
-              <thead>
-                <tr className="border-b border-[var(--p-line)]">
-                  <th scope="col" className={twMerge(HEAD, 'pl-5')}>
-                    Order
+            <table className="block w-full text-left text-sm text-[var(--p-ink)] xl:table xl:min-w-[980px]">
+              <thead className="block xl:table-header-group">
+                <tr className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] px-5 py-3 xl:table-row xl:p-0">
+                  <th scope="col" className={twMerge(HEAD, 'xl:pl-5')}>
+                    <HelpLabel help="The store’s order number, the day it was placed, and who placed it.">Order</HelpLabel>
                   </th>
                   <th scope="col" className={HEAD}>
                     Products
                   </th>
                   <th scope="col" className={HEAD}>
-                    Project
+                    <HelpLabel
+                      help={
+                        canLink
+                          ? 'The job this order is for. To add it to a job, pick the job from the list. There’s no button to undo this, so pick carefully.'
+                          : 'The job this order is for. Orders made from a quote on a job are added to it.'
+                      }
+                    >
+                      Project
+                    </HelpLabel>
                   </th>
-                  <th scope="col" className={twMerge(HEAD, 'text-right')}>
-                    Total
+                  <th scope="col" className={twMerge(HEAD, 'xl:text-right')}>
+                    <HelpLabel help="The order’s total at the store, with shipping and tax.">Total</HelpLabel>
                   </th>
                   <th scope="col" className={HEAD}>
-                    Status
+                    <HelpLabel
+                      help={{
+                        what: 'Where the order is.',
+                        points: [
+                          'The bar has four steps: placed, paid, packing and shipped.',
+                          'The pill says if it has shipped: Not shipped yet, Partly shipped or Shipped. Cancelled orders are faded.',
+                          'The line under it is the payment. A green dot is paid, yellow is not finished, and grey is refunded or dropped.',
+                        ],
+                      }}
+                    >
+                      Status
+                    </HelpLabel>
                   </th>
-                  <th scope="col" className={twMerge(HEAD, 'pr-5 text-right')}>
-                    <span className="sr-only">Actions</span>
+                  <th scope="col" className={twMerge(HEAD, 'xl:pr-5 xl:text-right')}>
+                    <span className="xl:sr-only">Actions</span>
+                    <InfoTip
+                      label="Buttons"
+                      size="xs"
+                      className="-my-1.5"
+                      help={{
+                        what: 'What you can do with each order.',
+                        points: [
+                          ...(canRegister ? ['Register warranty opens the warranty form with this order filled in.'] : []),
+                          'Certificate opens the order’s warranty certificate, once it’s registered.',
+                          'Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay.',
+                        ],
+                      }}
+                    />
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="block xl:table-row-group">
                 {orders.map((o, i) => (
                   <OrderRow key={o.shopifyId} index={i} order={o} projects={projects} canLink={canLink} canRegister={canRegister} />
                 ))}
@@ -287,14 +371,18 @@ function OrderRow({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: o.cancelled ? 0.6 : 1, y: 0 }}
       transition={{ duration: 0.45, ease: EASE_OUT_EXPO, delay: Math.min(index, 12) * 0.035 }}
-      className="border-t border-white/[0.05] align-top transition-colors first:border-t-0 hover:bg-white/[0.03]"
+      className={twMerge(
+        'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-3 border-t border-white/[0.05] px-5 py-4 align-top transition-colors first:border-t-0 hover:bg-white/[0.03]',
+        'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] xl:table-row xl:p-0',
+      )}
     >
-      <td className="py-4 pl-5 pr-3">
+      <td className="col-[1/2] row-start-1 block xl:table-cell xl:py-4 xl:pl-5 xl:pr-3">
         <p className="font-mono text-xs font-semibold">{o.name}</p>
         <p className="mt-0.5 whitespace-nowrap text-xs text-[var(--p-muted)]">{shortDate(o.createdAt)}</p>
         {o.customerName && <p className="mt-0.5 max-w-[12rem] truncate text-xs text-[var(--p-muted)]">{o.customerName}</p>}
       </td>
-      <td className="max-w-[16rem] px-3 py-4 text-xs">
+      <td className="col-[1/-1] row-start-3 block text-xs sm:col-[1/2] sm:row-start-2 xl:table-cell xl:max-w-[16rem] xl:px-3 xl:py-4">
+        <span className={CARD_LABEL}>Products</span>
         {shownLines.length ? (
           <>
             {shownLines.map((li, i) => (
@@ -308,7 +396,8 @@ function OrderRow({
           <span className="text-[var(--p-muted)]">{o.itemCount ? `${o.itemCount} item${o.itemCount === 1 ? '' : 's'}` : '—'}</span>
         )}
       </td>
-      <td className="px-3 py-4">
+      <td className="col-[1/-1] row-start-4 block sm:col-[2/3] sm:row-start-2 xl:table-cell xl:px-3 xl:py-4">
+        <span className={CARD_LABEL}>Project</span>
         <div className="flex flex-col items-start gap-1.5">
           {o.projects.map((p) => (
             <Link key={p.id} href={`/portal/projects/${p.id}/`} className={twMerge(PILL_BTN, PILL_GLASS, 'max-w-[14rem]')}>
@@ -333,7 +422,7 @@ function OrderRow({
                       if (r.ok) router.refresh()
                     })
                   }}
-                  className="max-w-[14rem] cursor-pointer appearance-none rounded-full border border-dashed border-[var(--p-line)] bg-white/[0.03] py-1.5 pl-3 pr-7 text-xs font-semibold text-[var(--p-muted)] outline-none transition hover:border-[var(--p-primary)] hover:text-[var(--p-ink)] focus:border-[var(--p-primary)] disabled:opacity-50 [&>option]:text-gray-900"
+                  className="max-w-[14rem] cursor-pointer appearance-none rounded-full border border-dashed border-[var(--p-line)] bg-white/[0.03] py-1.5 pl-3 pr-7 text-base font-semibold sm:text-xs text-[var(--p-muted)] outline-none transition hover:border-[var(--p-primary)] hover:text-[var(--p-ink)] focus:border-[var(--p-primary)] disabled:opacity-50 [&>option]:text-gray-900"
                 >
                   <option value="">{o.projects.length ? '+ Link another project' : '+ Link to project'}</option>
                   {choices.map((p) => (
@@ -351,8 +440,8 @@ function OrderRow({
           {message && <span className={twMerge('text-xs font-medium', message.ok ? 'text-[var(--p-primary)]' : 'text-red-300')}>{message.text}</span>}
         </div>
       </td>
-      <td className="whitespace-nowrap px-3 py-4 text-right font-semibold tabular-nums">{dollars(o.total)}</td>
-      <td className="px-3 py-4">
+      <td className="col-[2/3] row-start-1 block whitespace-nowrap text-right font-semibold tabular-nums sm:col-[3/4] xl:table-cell xl:px-3 xl:py-4">{dollars(o.total)}</td>
+      <td className="col-[1/-1] row-start-2 block sm:col-[2/3] sm:row-start-1 xl:table-cell xl:px-3 xl:py-4">
         {o.cancelled ? (
           <StatusPill status="cancelled" label="Cancelled" />
         ) : o.fulfillmentStatus ? (
@@ -374,8 +463,8 @@ function OrderRow({
           </p>
         )}
       </td>
-      <td className="py-4 pl-3 pr-5">
-        <div className="flex flex-col items-end gap-1.5">
+      <td className="col-[1/-1] row-start-5 block sm:col-[3/4] sm:row-start-2 xl:table-cell xl:py-4 xl:pl-3 xl:pr-5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
           {o.certificateUrl ? (
             <a href={o.certificateUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_GOOD)}>
               <ShieldCheck className="h-3.5 w-3.5" /> Certificate

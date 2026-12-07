@@ -97,24 +97,26 @@ export function ProposalSheet({
       transition={{ duration: 0.7, ease: EASE_OUT_EXPO, delay: 0.08 }}
       className={twMerge(
         // portal-own-colors: a white document on the portal's light look too (see globals.css).
-        'portal-own-colors relative overflow-hidden rounded-3xl bg-white text-[#0F1A26] ring-1 ring-black/5',
+        // @container: it sits in columns of every width (a phone, beside the builder's form), so it fits itself to its own width.
+        'portal-own-colors @container relative overflow-hidden rounded-3xl bg-white text-[#0F1A26] ring-1 ring-black/5',
         'shadow-[0_50px_100px_-45px_rgba(0,0,0,0.95),0_24px_50px_-30px_rgba(0,0,0,0.7),0_0_0_1px_rgba(255,255,255,0.06)]',
         className,
       )}
     >
       {/* Navy brand band */}
-      <header className="relative overflow-hidden px-6 py-6 md:px-7" style={{ background: NAVY_BAND }}>
+      <header className="relative overflow-hidden px-6 py-6 md:px-7 @max-sm:px-4" style={{ background: NAVY_BAND }}>
         <div aria-hidden="true" className="pointer-events-none absolute -left-12 -top-20 h-48 w-48 rounded-full bg-[#6DC015]/25 blur-3xl" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-24 right-10 h-44 w-44 rounded-full bg-[#F9EA1C]/10 blur-3xl" />
-        <div className="relative flex items-start justify-between gap-4">
+        {/* Narrow: the name on its own lines, "Material proposal" under it. Wide: side by side. */}
+        <div className="relative flex flex-col gap-3 @md:flex-row @md:items-start @md:justify-between @md:gap-4">
           <div className="min-w-0">
-            <p className="truncate text-xl font-extrabold tracking-tight text-white md:text-2xl">{brandName}</p>
-            <p className="mt-1.5 flex items-center gap-2 text-[10px] font-medium uppercase tracking-[0.2em] text-white/55">
+            <p className="break-words text-xl font-extrabold tracking-tight text-white md:text-2xl">{brandName}</p>
+            <p className="mt-1.5 flex items-center gap-2 whitespace-nowrap text-[10px] font-medium uppercase tracking-[0.2em] text-white/55">
               Powered by
               <img src={CRAZY_SEAL_LOGO} alt="Crazy Seal" className="h-9 w-auto drop-shadow-[0_2px_6px_rgba(0,0,0,0.35)]" />
             </p>
           </div>
-          <div className="shrink-0 text-right text-[11px] leading-relaxed text-white/60">
+          <div className="shrink-0 text-[11px] leading-relaxed text-white/60 @md:text-right">
             <p className="text-sm font-bold text-white">Material proposal</p>
             {live && (
               <p className="mt-0.5 inline-flex items-center gap-1.5 font-semibold text-[#B6EB6E]">
@@ -140,7 +142,7 @@ export function ProposalSheet({
         transition={{ duration: 1.1, ease: EASE_OUT_EXPO, delay: 0.25 }}
       />
 
-      <div className="p-6 md:p-7">
+      <div className="p-6 md:p-7 @max-sm:p-4">
         <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-400">Prepared for</p>
         <p className="mt-1 text-xl font-bold tracking-tight md:text-2xl">{preparedFor}</p>
         {subtitle && <p className="mt-0.5 text-sm text-slate-500">{subtitle}</p>}
@@ -148,7 +150,8 @@ export function ProposalSheet({
         {priced && lines && totals ? (
           <>
             <div className="mt-6 overflow-x-auto">
-              <table className="w-full min-w-[420px] text-left text-sm">
+              {/* Unit price is its own column only when the sheet is wide enough; narrower, it sits under the product, so the total stays on screen. */}
+              <table className="w-full text-left text-sm">
                 <thead className="text-[10.5px] uppercase tracking-[0.14em] text-slate-400">
                   <tr>
                     <th scope="col" className="pb-2 font-semibold">
@@ -157,7 +160,7 @@ export function ProposalSheet({
                     <th scope="col" className="pb-2 text-right font-semibold">
                       Qty
                     </th>
-                    <th scope="col" className="hidden pb-2 text-right font-semibold sm:table-cell">
+                    <th scope="col" className="hidden pb-2 text-right font-semibold @md:table-cell">
                       Unit
                     </th>
                     <th scope="col" className="pb-2 text-right font-semibold">
@@ -180,13 +183,17 @@ export function ProposalSheet({
                         <td className="py-3 pr-3">
                           <div className="flex items-start gap-3">
                             {l.image ? (
-                              <img src={l.image} alt="" className="h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200" />
+                              <img src={l.image} alt="" className="hidden h-10 w-10 shrink-0 rounded-xl bg-white object-contain p-0.5 shadow-sm ring-1 ring-slate-200 @xs:block" />
                             ) : (
-                              <span className="h-10 w-10 shrink-0 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 ring-1 ring-slate-200" />
+                              <span className="hidden h-10 w-10 shrink-0 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200 ring-1 ring-slate-200 @xs:block" />
                             )}
                             <span className="min-w-0">
                               <span className="block font-semibold leading-snug">{l.product_title}</span>
                               <span className="block text-[11.5px] text-slate-500">{l.variant_title}</span>
+                              <span className="block text-[11.5px] tabular-nums text-slate-500 @md:hidden">
+                                {usd(l.unit_price)} each
+                                {l.unit_price < l.unit_full && <span className="ml-1.5 text-slate-400 line-through">{usd(l.unit_full)}</span>}
+                              </span>
                               {l.detail && <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">{l.detail}</span>}
                             </span>
                           </div>
@@ -196,11 +203,11 @@ export function ProposalSheet({
                             {l.quantity}
                           </motion.span>
                         </td>
-                        <td className="hidden py-3 pr-3 text-right tabular-nums text-slate-500 sm:table-cell">
+                        <td className="hidden py-3 pr-3 text-right tabular-nums text-slate-500 @md:table-cell">
                           {usd(l.unit_price)}
                           {l.unit_price < l.unit_full && <span className="block text-[11px] text-slate-400 line-through">{usd(l.unit_full)}</span>}
                         </td>
-                        <td className="py-3 text-right font-semibold tabular-nums">
+                        <td className="whitespace-nowrap py-3 text-right font-semibold tabular-nums">
                           <TweenMoney value={l.line_total} />
                         </td>
                       </motion.tr>
@@ -243,11 +250,11 @@ export function ProposalSheet({
               </div>
             </dl>
 
-            <div className="mt-4 flex items-end justify-between gap-4 border-t-2 border-[#6DC015] pt-4">
+            <div className="mt-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-t-2 border-[#6DC015] pt-4">
               <p className="text-[11px] leading-relaxed text-slate-400">
                 {lines.length} item{lines.length === 1 ? '' : 's'} · Crazy Seal roof system
               </p>
-              <p className="text-right">
+              <p className="ml-auto text-right">
                 <span className="block text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-400">Total</span>
                 <TweenMoney value={totals.total} className="text-3xl font-black tracking-tight tabular-nums text-[#001A33] md:text-[2.1rem]" />
               </p>

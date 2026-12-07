@@ -321,7 +321,7 @@ export async function refreshPortalQuote(id: string): Promise<QuoteActionResult>
   const quote = await ownQuote(g.viewer, id)
   if (!quote) return { ok: false, error: 'Quote not found.' }
   // The price is a live offer: it can be refreshed once it has ended.
-  if (!isExpired(quote)) return { ok: false, error: 'This offer is still live. You can refresh it once it ends.' }
+  if (!isExpired(quote)) return { ok: false, error: 'This price is still held. You can refresh it once the hold ends.' }
   try {
     const next = await repriceQuote(quote, { actor: actorOf(g.viewer), reason: 'Refreshed from the contractor portal after the offer ended.' })
     await logActivity(g.viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${g.viewer.name} refreshed prices on ${quote.number}: ${usd(next.total)}` })
@@ -329,7 +329,7 @@ export async function refreshPortalQuote(id: string): Promise<QuoteActionResult>
     return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'Couldn’t refresh prices. Try again.' }
   }
   revalidatePath(`/portal/quotes/${id}`)
-  return { ok: true, message: 'Price refreshed: a new live offer' }
+  return { ok: true, message: 'Price refreshed at today’s prices, and held again.' }
 }
 
 /**

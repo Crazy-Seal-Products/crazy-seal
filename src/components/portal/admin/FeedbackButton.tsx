@@ -64,7 +64,8 @@ export function FeedbackButton({ pageLabel, firstName }: { pageLabel: string; fi
         onClick={() => setOpen(true)}
         aria-label="Send feedback"
         title="Send feedback"
-        className="group fixed bottom-4 right-4 z-40 grid h-12 w-12 place-items-center rounded-full bg-gradient-to-b from-adm-gold-bright to-adm-gold text-adm-gold-ink shadow-[0_10px_28px_-8px_rgb(245_197_66/0.75),0_2px_6px_rgb(0_0_0/0.25)] ring-1 ring-black/10 transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_-8px_rgb(245_197_66/0.9),0_2px_6px_rgb(0_0_0/0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-blue-bright print:hidden sm:bottom-5 sm:right-5"
+        // Moves up above a sticky bottom bar marked with AVOID_FEEDBACK (ui.tsx), e.g. a Save bar.
+        className="group fixed bottom-4 right-4 z-40 grid h-12 w-12 place-items-center rounded-full bg-gradient-to-b from-adm-gold-bright to-adm-gold text-adm-gold-ink shadow-[0_10px_28px_-8px_rgb(245_197_66/0.75),0_2px_6px_rgb(0_0_0/0.25)] ring-1 ring-black/10 transition duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_32px_-8px_rgb(245_197_66/0.9),0_2px_6px_rgb(0_0_0/0.25)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-blue-bright print:hidden sm:bottom-5 sm:right-5 [body:has(.adm-avoid-feedback)_&]:bottom-20"
       >
         <MessageSquarePlus className="h-5 w-5 transition-transform duration-200 group-hover:scale-110" />
         {message.trim() && !open && <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 rounded-full bg-adm-blue-bright ring-2 ring-adm-bg" aria-hidden="true" />}

@@ -41,7 +41,7 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
   return (
     <form action={action} className="grid gap-3 p-3">
       <div className="grid gap-2 sm:grid-cols-2">
-        <Toggle name="public_builder_live" label="Public quote builder is live" hint="On: the store, Kit Builder and cart send everyone to /quote/. Off: the store stays, and /quote/ is a 404 for everyone but signed-in staff, who see a preview." checked={settings.public_builder_live} />
+        <Toggle name="public_builder_live" label="Public quote builder is live" hint="On: the store, Kit Builder and cart send everyone to /quote/. Off: the store stays, and /quote/ shows “page not found” to everyone but signed-in staff, who see a preview." checked={settings.public_builder_live} />
         <Toggle name="auto_reoffer" label="Re-offer expired quotes on their own" hint="On: once a public quote’s offer ends, the daily run refreshes it at today’s prices and emails the new offer (once). Off: the buyer refreshes it." checked={settings.auto_reoffer} />
       </div>
 
@@ -79,7 +79,7 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
         </HelpLabel>
       </p>
       <div className="grid gap-2 sm:grid-cols-3">
-        <Field name="free_shipping_over" label="Free shipping from" value={settings.free_shipping_over} suffix="$" hint={settings.has_price_list ? 'Below it the buyer pays shipping at checkout. Match Shopify’s free-shipping rate.' : 'Needs migration 036 to change.'} />
+        <Field name="free_shipping_over" label="Free shipping from" value={settings.free_shipping_over} suffix="$" hint={settings.has_price_list ? 'Below it the buyer pays shipping at checkout. Match Shopify’s free-shipping rate.' : 'Can’t change until a developer updates the database.'} />
         <Field name="free_shipping_under" label="Freight from" value={settings.free_shipping_under} suffix="$" hint="At or over this total, staff quote freight." />
         <Field name="capture_phone_at" label="Ask for a phone from" value={settings.capture_phone_at} suffix="$" />
         <Field name="capture_address_at" label="Ask for a ship-to address from" value={settings.capture_address_at} suffix="$" />
@@ -117,7 +117,7 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
             ],
           }}
         >
-          Rules{settings.has_rules ? '' : ' (need migration 043 to change)'}
+          Rules{settings.has_rules ? '' : ' (can’t change until a developer updates the database)'}
         </HelpLabel>
       </p>
       <div className="grid gap-2 sm:grid-cols-3">

@@ -61,8 +61,10 @@ export function CartDrawer() {
 
       {/* Drawer */}
       <aside
-        className={`fixed top-0 right-0 z-[61] h-full w-full max-w-md bg-white shadow-2xl flex flex-col transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:rounded-l-[1.75rem] sm:overflow-hidden ${
-          isOpen ? 'translate-x-0' : 'translate-x-full'
+        // Closed: no shadow (it bled a grey edge onto the screen's right side) and invisible, so Tab
+        // can't reach its buttons. visibility waits for the slide-out to finish before hiding.
+        className={`fixed top-0 right-0 z-[61] h-full w-full max-w-md bg-white flex flex-col transition-[translate,transform,box-shadow,visibility] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] sm:rounded-l-[1.75rem] sm:overflow-hidden ${
+          isOpen ? 'visible translate-x-0 shadow-2xl' : 'invisible translate-x-full shadow-none'
         }`}
         aria-label="Shopping cart"
       >

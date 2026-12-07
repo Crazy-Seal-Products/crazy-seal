@@ -63,7 +63,7 @@ function ReviewCard({ review, accentColor }: { review: ReviewData; accentColor: 
 
   const initialsAvatar = (
     <div
-      className="w-12 h-12 rounded-full flex items-center justify-center font-bold text-lg"
+      className="w-12 h-12 flex-shrink-0 rounded-full flex items-center justify-center font-bold text-lg"
       style={{ backgroundColor: `${accentColor}15`, color: accentColor }}
     >
       {review.reviewer.displayName.charAt(0).toUpperCase()}
@@ -71,13 +71,13 @@ function ReviewCard({ review, accentColor }: { review: ReviewData; accentColor: 
   )
 
   return (
-    <div className="bg-white rounded-2xl p-6 border border-gray-200 hover:shadow-lg transition-all duration-300 h-full flex flex-col">
+    <div className="bg-white rounded-2xl p-4 sm:p-6 border border-gray-200 hover:shadow-lg transition-all duration-300 h-full flex flex-col">
       <div className="flex items-center gap-3 mb-4">
         {photoUrl && !imageError ? (
           <img
             src={photoUrl}
             alt={review.reviewer.displayName}
-            className="w-12 h-12 rounded-full object-cover border-2"
+            className="w-12 h-12 flex-shrink-0 rounded-full object-cover border-2"
             style={{ borderColor: `${accentColor}30` }}
             onError={() => setImageError(true)}
           />
@@ -85,7 +85,8 @@ function ReviewCard({ review, accentColor }: { review: ReviewData; accentColor: 
           initialsAvatar
         )}
         <div className="flex-1 min-w-0">
-          <p className="font-semibold text-gray-900 truncate">
+          {/* Wraps to a second line rather than cutting a name short on narrow cards */}
+          <p className="font-semibold text-gray-900 line-clamp-2 break-words">
             {review.reviewer.displayName}
           </p>
           <p className="text-xs text-gray-500">
@@ -148,7 +149,8 @@ function ReviewCarousel({
     const getVisibleCount = () => {
       if (typeof window === 'undefined') return 3
       if (window.innerWidth < 640) return 1
-      if (window.innerWidth < 1024) return 2
+      // Three cards only from 1280: below that they were ~170px wide, cutting names to "Da…".
+      if (window.innerWidth < 1280) return 2
       return 3
     }
 
@@ -184,7 +186,7 @@ function ReviewCarousel({
       onMouseEnter={() => setIsAutoPlaying(false)}
       onMouseLeave={() => setIsAutoPlaying(true)}
     >
-      <div className="overflow-hidden mx-10">
+      <div className="overflow-hidden mx-8 sm:mx-10">
         <div
           className="flex transition-transform duration-500 ease-out"
           style={{ transform: `translateX(-${currentIndex * (100 / visibleCount)}%)` }}
@@ -192,7 +194,7 @@ function ReviewCarousel({
           {reviews.map((review) => (
             <div
               key={review.reviewId}
-              className="flex-shrink-0 px-3"
+              className="flex-shrink-0 px-2 sm:px-3"
               style={{ width: `${100 / visibleCount}%` }}
             >
               <ReviewCard review={review} accentColor={accentColor} />
@@ -309,8 +311,9 @@ export function GoogleReviews({
         />
       )}
       {(
-      <div className="flex flex-col lg:flex-row items-center gap-6 lg:gap-8">
-        <div className="flex flex-col items-center gap-1.5 flex-shrink-0 lg:w-[180px]">
+      <div className="flex flex-col xl:flex-row items-center gap-6 xl:gap-8">
+        {/* Summary beside the cards only from xl; below that it sits above them so the cards keep their width */}
+        <div className="flex flex-col items-center gap-1.5 flex-shrink-0 xl:w-[180px]">
           <p className="text-xl font-bold tracking-tight text-gray-900 uppercase">
             Excellent
           </p>

@@ -241,7 +241,7 @@ export default function FacilitiesPage() {
                     >
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src={`${MEDIA}/2020/07/Dealer-Video-Cover.jpg`}
+                        src={`${MEDIA}/2024/03/IFMA-Cover.jpg`}
                         alt="Crazy Seal professional facilities installation video"
                         className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                       />

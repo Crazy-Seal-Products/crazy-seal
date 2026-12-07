@@ -240,7 +240,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             <Th>{view === 'day' ? 'Day' : view === 'week' ? 'Week' : 'Month'}</Th>
             <Th align="right">Orders</Th>
             <Th align="right">Sales</Th>
-            <Th align="right" help="The average order: sales divided by the number of orders.">
+            <Th align="right" className="hidden @sm:table-cell" help="The average order: sales divided by the number of orders.">
               Avg. order
             </Th>
             <Th align="right" className="hidden @xl:table-cell">Units</Th>
@@ -261,13 +261,15 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
               <Tr key={m.key}>
                 <Td className="font-medium text-adm-ink">
                   {label(m.key)}
-                  {partial(m.key) && <span className="ml-1.5 text-[11px] font-normal text-adm-faint">{partial(m.key)}</span>}
+                  {partial(m.key) && <span className="block text-[11px] font-normal text-adm-faint @sm:ml-1.5 @sm:inline">{partial(m.key)}</span>}
                 </Td>
                 <Td align="right">{num(m.orders)}</Td>
                 <Td align="right" className="font-semibold text-adm-ink">
                   {money0(m.sales)}
                 </Td>
-                <Td align="right">{money0(m.aov)}</Td>
+                <Td align="right" className="hidden @sm:table-cell">
+                  {money0(m.aov)}
+                </Td>
                 <Td align="right" muted className="hidden @xl:table-cell">
                   {num(m.units)}
                 </Td>
@@ -286,7 +288,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         </Table>
       </Panel>
 
-      <div className="mt-2 grid gap-2 lg:grid-cols-3">
+      <div className="mt-2 grid items-start gap-2 lg:grid-cols-2 xl:grid-cols-3">
         <Panel
           title="Customers by year joined"
           meta="lifetime spend of each cohort"
@@ -328,9 +330,10 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         <Panel
           title="Top states"
           meta="by customer lifetime spend"
+          className="lg:col-span-2 xl:col-span-1"
           help="The states in our customers’ addresses, ranked by how much those customers have spent with us in total. Only customers who have bought are counted."
         >
-          <BarList rows={insights.states.map((s) => ({ key: s.key, label: s.label, value: s.spent, meta: `${num(s.customers)} customers` }))} limit={8} />
+          <BarList rows={insights.states.map((s) => ({ key: s.key, label: s.label, value: s.spent, meta: `${num(s.customers)} customer${s.customers === 1 ? '' : 's'}` }))} limit={8} />
         </Panel>
       </div>
 
@@ -351,23 +354,32 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             <Th>Customer</Th>
             <Th className="hidden @2xl:table-cell">Location</Th>
             <Th className="hidden @xl:table-cell">Type</Th>
-            <Th align="right">Orders</Th>
+            <Th align="right" className="hidden @sm:table-cell">
+              Orders
+            </Th>
             <Th align="right">Lifetime spend</Th>
           </THead>
           <TBody>
             {insights.top.map((c) => (
               <Tr key={c.shopify_id}>
-                <Td>
-                  <CellLink href={`/portal/admin/customers/${legacyId(c.shopify_id)}/`}>{customerName(c)}</CellLink>
-                  {c.company && <span className="ml-1.5 text-[11px] text-adm-muted">{c.company}</span>}
+                <Td className="max-w-[8rem] @md:max-w-[14rem]">
+                  <CellLink href={`/portal/admin/customers/${legacyId(c.shopify_id)}/`} className="block truncate">
+                    {customerName(c)}
+                  </CellLink>
+                  {c.company && <span className="block truncate text-[11px] text-adm-muted">{c.company}</span>}
                 </Td>
                 <Td muted className="hidden @2xl:table-cell">
                   {[c.city, c.province].filter(Boolean).join(', ') || '—'}
                 </Td>
                 <Td className="hidden @xl:table-cell">{c.is_dealer ? <Badge tone="gold">Dealer</Badge> : c.is_commercial ? <Badge tone="info">Commercial</Badge> : <span className="text-adm-faint">Retail</span>}</Td>
-                <Td align="right">{num(c.number_of_orders)}</Td>
+                <Td align="right" className="hidden @sm:table-cell">
+                  {num(c.number_of_orders)}
+                </Td>
                 <Td align="right" className="font-semibold text-adm-ink">
                   {money0(c.amount_spent)}
+                  <span className="block text-[11px] font-normal text-adm-muted @sm:hidden">
+                    {num(c.number_of_orders)} order{c.number_of_orders === 1 ? '' : 's'}
+                  </span>
                 </Td>
               </Tr>
             ))}

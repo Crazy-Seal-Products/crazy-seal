@@ -95,13 +95,16 @@ const KITS = [
   },
 ]
 
-/** Hero "shelf": packshots floating at staggered rhythms. */
+/**
+ * Hero "shelf": packshots floating at staggered rhythms. At lg the shelf shares the hero with the
+ * copy (about 430px wide at 1024), so it uses smaller packshots until xl.
+ */
 const SHELF = [
-  { src: `${MEDIA}/2019/05/Crazy-Clean-400x561.png`, className: 'h-24 sm:h-36 lg:h-40', delay: '-1.2s' },
-  { src: `${MEDIA}/2019/04/Crazy-Caulk-1-Tube.png`, className: 'h-28 sm:h-44 lg:h-48 -ml-2', delay: '-4.4s' },
-  { src: `${MEDIA}/2019/05/Crazy-Seal-5-Gal-Gray-Bottom-400x586.png`, className: 'h-36 sm:h-56 lg:h-64 -mx-1', delay: '0s' },
-  { src: `${MEDIA}/2019/05/Crazy-Patch-400x560.png`, className: 'h-24 sm:h-36 lg:h-40 -mr-1', delay: '-2.6s' },
-  { src: `${MEDIA}/2021/12/Crazy-Tape-1395x1395-1-768x768.png`, className: 'h-16 sm:h-24 lg:h-28', delay: '-5.6s' },
+  { src: `${MEDIA}/2019/05/Crazy-Clean-400x561.png`, className: 'h-24 sm:h-36 lg:h-28 xl:h-40', delay: '-1.2s' },
+  { src: `${MEDIA}/2019/04/Crazy-Caulk-1-Tube.png`, className: 'h-28 sm:h-44 lg:h-36 xl:h-48 -ml-2', delay: '-4.4s' },
+  { src: `${MEDIA}/2019/05/Crazy-Seal-5-Gal-Gray-Bottom-400x586.png`, className: 'h-36 sm:h-56 lg:h-52 xl:h-64 -mx-1', delay: '0s' },
+  { src: `${MEDIA}/2019/05/Crazy-Patch-400x560.png`, className: 'h-24 sm:h-36 lg:h-28 xl:h-40 -mr-1', delay: '-2.6s' },
+  { src: `${MEDIA}/2021/12/Crazy-Tape-1395x1395-1-768x768.png`, className: 'h-16 sm:h-24 lg:h-20 xl:h-28', delay: '-5.6s' },
 ]
 
 export default async function ProductsPage() {
@@ -155,7 +158,7 @@ export default async function ProductsPage() {
                     key={item.src}
                     src={item.src}
                     alt=""
-                    className={`${item.className} w-auto object-contain animate-float drop-shadow-[0_18px_24px_rgba(0,0,0,0.4)]`}
+                    className={`${item.className} w-auto min-w-0 object-contain animate-float drop-shadow-[0_18px_24px_rgba(0,0,0,0.4)]`}
                     style={{ animationDelay: item.delay }}
                   />
                 ))}
@@ -195,7 +198,7 @@ export default async function ProductsPage() {
                         />
                       </>
                     )}
-                    <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm ring-1 ring-primary/10 backdrop-blur">
+                    <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-primary shadow-sm ring-1 ring-primary/10 backdrop-blur">
                       {product.role}
                     </span>
                   </div>

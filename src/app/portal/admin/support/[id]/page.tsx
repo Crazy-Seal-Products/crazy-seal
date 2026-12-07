@@ -23,6 +23,9 @@ import { Transcript } from '@/components/portal/admin/support/Transcript'
 
 type Params = Promise<{ id: string }>
 
+/** "1 message", "3 messages". */
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`
+
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const t = await getTicket((await params).id)
   return { title: t ? `#${t.number} ${t.subject}` : 'Ticket' }
@@ -80,7 +83,7 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
           <Panel
             title="Conversation"
             tone="sales"
-            meta={`${thread.filter((m) => !m.internal).length} messages · ${thread.filter((m) => m.internal).length} notes`}
+            meta={`${plural(thread.filter((m) => !m.internal).length, 'message')} · ${plural(thread.filter((m) => m.internal).length, 'note')}`}
             help={{
               what: 'Every message on this ticket, oldest first.',
               points: [
@@ -128,7 +131,11 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
                 ],
               }}
               meta={`${conversation.model ?? ''} · prompt ${conversation.prompt_version ?? '—'}${hidePii ? ' · emails and phones hidden' : ''}`}
-              actions={<CellLink href={`/portal/admin/ai/conversations/${conversation.id}/`}>Full view</CellLink>}
+              actions={
+                <CellLink href={`/portal/admin/ai/conversations/${conversation.id}/`} className="text-[11.5px] font-medium">
+                  Full view
+                </CellLink>
+              }
             >
               <Transcript messages={transcript} hidePii={hidePii} />
             </Panel>

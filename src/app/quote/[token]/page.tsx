@@ -50,7 +50,7 @@ export default async function BuyerQuotePage({ params }: { params: Promise<{ tok
 
   return (
     <Container size="lg" className="py-8 sm:py-12">
-      <div className="mx-auto grid max-w-5xl gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="rounded-3xl bg-white p-5 shadow-[0_30px_60px_-30px_rgb(0_32_67/0.35)] ring-1 ring-black/5 sm:p-6">
           <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-accent">Crazy Seal quote {quote.number}</p>
           <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-primary sm:text-3xl">Materials for your roof</h1>
@@ -60,11 +60,11 @@ export default async function BuyerQuotePage({ params }: { params: Promise<{ tok
           </div>
         </section>
 
-        <aside className="grid content-start gap-4">
+        <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-4">
           <section className="rounded-3xl bg-white p-5 shadow-[0_30px_60px_-30px_rgb(0_32_67/0.35)] ring-1 ring-black/5">
             <p className="text-sm text-gray-500">Prepared for</p>
-            <p className="font-semibold text-gray-900">{quote.name}</p>
-            <p className="mb-3 text-sm text-gray-500">{quote.email}</p>
+            <p className="font-semibold text-gray-900 [overflow-wrap:anywhere]">{quote.name}</p>
+            <p className="mb-3 text-sm text-gray-500 [overflow-wrap:anywhere]">{quote.email}</p>
             {active && (
               <div className={`mb-4 rounded-2xl px-3.5 py-3 ring-1 ${expired ? 'bg-red-50 ring-red-200' : 'bg-accent/[0.08] ring-accent/25'}`}>
                 <p className={`text-[11px] font-bold uppercase tracking-[0.16em] ${expired ? 'text-red-700' : 'text-accent-dark'}`}>

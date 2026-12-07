@@ -281,7 +281,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             {data.rows.length ? (
               <Table>
                 <THead>
-                  <Th>Registered</Th>
+                  <Th className="hidden @md:table-cell">Registered</Th>
                   <Th>Customer</Th>
                   <Th className="hidden @5xl:table-cell">Order</Th>
                   <Th className="hidden @3xl:table-cell" help="“Pro” means a dealer or contractor did the job; their name is next to it. “DIY” (do it yourself) means the customer did it.">
@@ -309,14 +309,18 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 <TBody>
                   {data.rows.map((r) => (
                     <Tr key={r.id}>
-                      <Td muted title={dateTime(r.created_at)}>
+                      <Td muted title={dateTime(r.created_at)} className="hidden @md:table-cell">
                         {dateShort(r.created_at)}
                       </Td>
-                      <Td className="max-w-[15rem]">
+                      <Td className="max-w-[9rem] @sm:max-w-[12rem] @md:max-w-[10rem] @lg:max-w-[15rem]">
                         <CellLink href={`${BASE}${r.id}/`} className="block truncate">
                           {r.name || r.email}
                         </CellLink>
                         <span className="block truncate text-[11px] text-adm-muted">
+                          {/* Narrow panels hide the Registered column: the date leads this line instead. */}
+                          <span className="@md:hidden" title={dateTime(r.created_at)}>
+                            {dateShort(r.created_at)} ·{' '}
+                          </span>
                           {r.email}
                           {r.source === 'pro_hub' && ' · via Pro Hub'}
                           {r.gf_entry_id ? ' · WordPress import' : ''}

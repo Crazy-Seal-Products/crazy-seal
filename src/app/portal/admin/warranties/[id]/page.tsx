@@ -151,7 +151,16 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
                     '—'
                   ),
                 ],
-                ['Job details', r.customer_details || '—'],
+                [
+                  'Job details',
+                  r.customer_details ? (
+                    <span key="d" className="block whitespace-pre-line text-left">
+                      {r.customer_details}
+                    </span>
+                  ) : (
+                    '—'
+                  ),
+                ],
               ]}
             />
             {r.experience_notes && <p className="whitespace-pre-line border-t border-adm-line-soft px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">{r.experience_notes}</p>}

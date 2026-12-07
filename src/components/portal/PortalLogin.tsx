@@ -65,48 +65,51 @@ export function PortalLogin() {
         <GlowOrb className="-bottom-24 right-0 h-[24rem] w-[24rem]" color="rgb(91 164 17 / 0.3)" />
         <div aria-hidden="true" className="hairline-grid absolute inset-0 opacity-60 [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" />
 
-        <Link href="/" className="relative inline-flex w-fit items-center gap-2 text-sm font-semibold text-blue-100/70 hover:text-white">
-          ← crazyseal.com
-        </Link>
+        {/* Centered in its half, so on very wide screens it doesn't hug the left edge. */}
+        <div className="relative mx-auto flex w-full max-w-xl flex-1 flex-col justify-between">
+          <Link href="/" className="relative inline-flex w-fit items-center gap-2 text-sm font-semibold text-blue-100/70 hover:text-white">
+            ← crazyseal.com
+          </Link>
 
-        <div className="relative">
-          { }
-          <motion.img
-            src={BIG_LOGO}
-            alt="Crazy Seal"
-            className="h-28 w-auto drop-shadow-[0_20px_40px_rgba(0,0,0,0.45)]"
-            initial={{ opacity: 0, y: 20, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ type: 'spring', stiffness: 110, damping: 14 }}
-          />
-          <motion.h1
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.15, ease: EASE_OUT_EXPO }}
-            className="mt-8 max-w-lg text-4xl font-extrabold leading-[1.08] tracking-tight xl:text-5xl"
-          >
-            Your Crazy Seal business, <span className="text-shimmer-highlight">accelerated.</span>
-          </motion.h1>
-          <ul className="mt-10 grid max-w-xl gap-4 sm:grid-cols-2">
-            {FEATURES.map(({ icon: Icon, title, desc }, i) => (
-              <motion.li
-                key={title}
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.6, delay: 0.3 + i * 0.08, ease: EASE_OUT_EXPO }}
-                className="rounded-2xl bg-white/[0.05] p-4 ring-1 ring-white/10 backdrop-blur-sm"
-              >
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark shadow-glow-accent">
-                  <Icon className="h-4.5 w-4.5" />
-                </span>
-                <p className="mt-3 text-sm font-bold">{title}</p>
-                <p className="mt-1 text-xs leading-relaxed text-blue-100/60">{desc}</p>
-              </motion.li>
-            ))}
-          </ul>
+          <div className="relative">
+            { }
+            <motion.img
+              src={BIG_LOGO}
+              alt="Crazy Seal"
+              className="h-28 w-auto drop-shadow-[0_20px_40px_rgba(0,0,0,0.45)]"
+              initial={{ opacity: 0, y: 20, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ type: 'spring', stiffness: 110, damping: 14 }}
+            />
+            <motion.h1
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.8, delay: 0.15, ease: EASE_OUT_EXPO }}
+              className="mt-8 max-w-lg text-4xl font-extrabold leading-[1.08] tracking-tight xl:text-5xl"
+            >
+              Your Crazy Seal business, <span className="text-shimmer-highlight">accelerated.</span>
+            </motion.h1>
+            <ul className="mt-10 grid max-w-xl gap-4 sm:grid-cols-2">
+              {FEATURES.map(({ icon: Icon, title, desc }, i) => (
+                <motion.li
+                  key={title}
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.6, delay: 0.3 + i * 0.08, ease: EASE_OUT_EXPO }}
+                  className="rounded-2xl bg-white/[0.05] p-4 ring-1 ring-white/10 backdrop-blur-sm"
+                >
+                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark shadow-glow-accent">
+                    <Icon className="h-4.5 w-4.5" />
+                  </span>
+                  <p className="mt-3 text-sm font-bold">{title}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-blue-100/60">{desc}</p>
+                </motion.li>
+              ))}
+            </ul>
+          </div>
+
+          <p className="relative text-xs text-blue-100/40">U.S. Patent #12,146,061 · Made in the USA</p>
         </div>
-
-        <p className="relative text-xs text-blue-100/40">U.S. Patent #12,146,061 · Made in the USA</p>
       </div>
 
       {/* Form side */}

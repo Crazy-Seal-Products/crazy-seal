@@ -24,6 +24,7 @@ import { money0 } from '@/lib/portal/admin/format'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton } from '@/components/portal/ui'
 import { ChevronSelect, EmptyNote, Modal, OPTION_STYLE } from '../projects/kit'
+import { HelpLabel, InfoTip } from '../InfoTip'
 import { PlanForm } from './RoofForms'
 import { Bars, BigEmpty, ButtonLink, PLAN_COLOR, Pill, StatCell, StatStrip, StatusSelect, downloadText, planTone } from './roof-kit'
 
@@ -94,11 +95,27 @@ export function PlanningView({ workspace, perms }: { workspace: RoofWorkspace; p
         kicker="Budget & planning"
         title={plans.length ? `${compactMoney(fiveYear)} five-year roof need` : 'Budget & planning'}
         description="What each roof needs, year by year: inspections, maintenance, repairs, a restoration. Planned before the roof fails, not after."
+        helpLabel="Budget & planning"
+        help={{
+          what: 'A plan of the work each roof needs, year by year, and what it will cost. It helps your customers budget before a roof fails.',
+          points: [
+            ...(perms.edit ? ['Add plan item: pick a roof, a year, the work (like Repair or Restore) and a cost.'] : []),
+            'The title adds up the cost of everything planned for this year and the next four. Deferred items are left out.',
+            'The numbers and the grid follow the building, status and action menus.',
+            'Your customers don’t see this page. Export the plan to share it.',
+          ],
+        }}
       >
         {plans.length > 0 && (
-          <button type="button" onClick={exportCsv} className={portalGhostButton} disabled={!filtered.length}>
-            <Download className="h-4 w-4" /> Export budget CSV
-          </button>
+          <>
+            <button type="button" onClick={exportCsv} className={portalGhostButton} disabled={!filtered.length}>
+              <Download className="h-4 w-4" /> Export budget CSV
+            </button>
+            <InfoTip
+              label="Export budget CSV"
+              help="Saves the plan items that match the menus below as a CSV file (a spreadsheet you can open in Excel or Google Sheets), oldest year first."
+            />
+          </>
         )}
         {perms.edit && roofs.length > 0 && (
           <button type="button" onClick={() => setModal({ kind: 'add' })} className={portalButton}>
@@ -124,15 +141,42 @@ export function PlanningView({ workspace, perms }: { workspace: RoofWorkspace; p
       ) : (
         <>
           <StatStrip>
-            <StatCell label={`${year} plan`} display={compactMoney(thisYear)} icon={CalendarRange} />
-            <StatCell label="5-year need" display={compactMoney(fiveYear)} hint={`${year}–${year + YEARS - 1}`} icon={Landmark} delay={0.04} />
-            <StatCell label="Approved & funded" display={compactMoney(committed)} hint={`${compactMoney(proposed)} still proposed`} icon={Scale} delay={0.08} />
-            <StatCell label="Done" value={done.length} hint={money0(done.reduce((s, p) => s + p.est_cost, 0))} icon={CheckCircle2} tone="good" delay={0.12} />
+            <StatCell
+              label={`${year} plan`}
+              display={compactMoney(thisYear)}
+              icon={CalendarRange}
+              help={`The cost of all work planned for ${year}, except deferred items. “k” means a thousand, so $48k is $48,000.`}
+            />
+            <StatCell
+              label="5-year need"
+              display={compactMoney(fiveYear)}
+              hint={`${year}–${year + YEARS - 1}`}
+              icon={Landmark}
+              delay={0.04}
+              help={`The cost of all work planned for ${year} through ${year + YEARS - 1}, except deferred items.`}
+            />
+            <StatCell
+              label="Approved & funded"
+              display={compactMoney(committed)}
+              hint={`${compactMoney(proposed)} still proposed`}
+              icon={Scale}
+              delay={0.08}
+              help="The cost of items your customer has approved or set money aside for, in every year. The line below is what’s still only proposed."
+            />
+            <StatCell
+              label="Done"
+              value={done.length}
+              hint={money0(done.reduce((s, p) => s + p.est_cost, 0))}
+              icon={CheckCircle2}
+              tone="good"
+              delay={0.12}
+              help="How many plan items are marked done, in every year. The line below is what they cost."
+            />
           </StatStrip>
 
           <div className="mb-6 grid gap-5 xl:grid-cols-[1.5fr_1fr]">
             <Panel className="min-w-0" delay={0.05}>
-              <PanelTitle>Spend by year</PanelTitle>
+              <PanelTitle help="One bar for each year. The green and yellow part is work that’s approved, funded or done. The grey part is still only proposed.">Spend by year</PanelTitle>
               <p className="-mt-2 mb-4 text-xs text-[var(--p-muted,#9DA3AB)]">Each year’s planned cost, deferred items left out.</p>
               <Bars data={byYear} format={compactMoney} primaryLabel="Approved, funded or done" secondaryLabel="Proposed" />
             </Panel>
@@ -195,6 +239,16 @@ export function PlanningView({ workspace, perms }: { workspace: RoofWorkspace; p
               <label className="ml-auto inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">
                 <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} className="h-4 w-4 accent-[var(--p-primary,#6DC015)]" />
                 Show roofs with nothing planned
+                <InfoTip
+                  label="Show roofs with nothing planned"
+                  help={
+                    perms.edit
+                      ? 'Also list roofs that have no plan items yet, so you can tap a year and plan something for them.'
+                      : 'Also list roofs that have no plan items yet.'
+                  }
+                  size="xs"
+                  className="-my-1.5 -ml-1.5"
+                />
               </label>
             </div>
 
@@ -268,7 +322,18 @@ function PlanGrid({
         <thead>
           <tr>
             <th scope="col" className={twMerge(th, 'w-60')}>
-              Roof
+              <HelpLabel
+                help={{
+                  what: `Each row is a roof. Each column is a year, starting with ${years[0]}.`,
+                  points: [
+                    'Each box is one piece of work and its cost. The dot color is its status (see How the plan works).',
+                    'Faded, crossed-out boxes are deferred and left out of the totals.',
+                    ...(perms.edit ? ['Tap a box to change it. Tap + in a year to plan something there.'] : []),
+                  ],
+                }}
+              >
+                Roof
+              </HelpLabel>
             </th>
             {years.map((y, i) => (
               <th key={y} scope="col" className={twMerge(th, i === 0 && 'text-[var(--p-accent,#F9EA1C)]')}>
@@ -362,7 +427,16 @@ function PlanList({ plans, roofsById, perms, onEdit }: { plans: PlanItem[]; roof
   const groupYears = [...new Set(plans.map((p) => p.year))].sort((a, b) => a - b)
   return (
     <Panel className="mt-6" delay={0.15}>
-      <PanelTitle>Plan items</PanelTitle>
+      <PanelTitle
+        help={{
+          what: 'Every plan item that matches the menus above, by year. The amount next to each year leaves out deferred items.',
+          points: perms.edit
+            ? ['Pick from an item’s status menu to move it along. It saves right away, and you can change it back.', 'Edit changes the year, work, cost, status or notes, or removes the item.']
+            : [],
+        }}
+      >
+        Plan items
+      </PanelTitle>
       <div className="space-y-5">
         {groupYears.map((y) => {
           const rows = plans.filter((p) => p.year === y).sort((a, b) => PLAN_ACTIONS.indexOf(a.action) - PLAN_ACTIONS.indexOf(b.action))

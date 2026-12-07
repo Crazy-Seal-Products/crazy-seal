@@ -139,8 +139,8 @@ export async function linkAsOwner(user: Account, contractorId: string, via: 'sig
       action: 'create',
       summary:
         via === 'sign_in'
-          ? `${name} opened the contractor portal with their Pro Hub account`
-          : `${name}’s Pro Hub account was brought over to the portal as owner`,
+          ? `${name} opened the contractor portal with their Pro Portal account`
+          : `${name}’s Pro Portal account was brought over to the portal as owner`,
     })
   }
   return data

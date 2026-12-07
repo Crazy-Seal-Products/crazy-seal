@@ -69,7 +69,7 @@ export default async function AdminProductPage({ params }: { params: Params }) {
         }
       />
 
-      <StatGrid className="xl:grid-cols-4">
+      <StatGrid count={4}>
         <Stat
           label="Sales"
           value={money0(totals.sales)}
@@ -92,7 +92,7 @@ export default async function AdminProductPage({ params }: { params: Params }) {
           <Panel title="Sales by month" tone="sales" bodyClassName="pt-2" help="What this product sold for in each month. Point at a bar to see how many were sold that month.">
             {monthly.length ? (
               <ColumnChart
-                data={monthly.map((m) => ({ key: m.key, label: monthLabel(m.key), value: Math.round(m.sales * 100) / 100, detail: `${m.units} units` }))}
+                data={monthly.map((m) => ({ key: m.key, label: monthLabel(m.key), value: Math.round(m.sales * 100) / 100, detail: `${m.units} unit${m.units === 1 ? '' : 's'}` }))}
                 valueLabel="Product sales"
                 color={SERIES.revenue}
                 height={160}
@@ -116,9 +116,13 @@ export default async function AdminProductPage({ params }: { params: Params }) {
                 <Th className="hidden @xl:table-cell" help="SKU (stock code): the short code we use to tell each item apart.">
                   SKU
                 </Th>
-                <Th align="right">Price</Th>
+                <Th align="right" className="hidden @md:table-cell">
+                  Price
+                </Th>
                 <Th align="right" className="hidden @2xl:table-cell">Inventory</Th>
-                <Th align="right">Units sold</Th>
+                <Th align="right" className="hidden @md:table-cell">
+                  Units sold
+                </Th>
                 <Th align="right">Sales</Th>
               </THead>
               <TBody>
@@ -126,20 +130,27 @@ export default async function AdminProductPage({ params }: { params: Params }) {
                   const s = variantStats.get(v.id)
                   return (
                     <Tr key={v.id}>
-                      <Td className="font-medium text-adm-ink">{v.title === 'Default Title' ? p.title : v.title}</Td>
+                      <Td className="max-w-[9rem] font-medium text-adm-ink @3xl:max-w-[16rem]">
+                        <span className="block truncate">{v.title === 'Default Title' ? p.title : v.title}</span>
+                        <span className="block truncate text-[11px] font-normal text-adm-muted @md:hidden">
+                          {money(Number(v.price))} · {num(s?.units ?? 0)} unit{(s?.units ?? 0) === 1 ? '' : 's'}
+                        </span>
+                      </Td>
                       <Td muted className="hidden @xl:table-cell">
                         {v.sku || '—'}
                       </Td>
-                      <Td align="right">
+                      <Td align="right" className="hidden @md:table-cell">
                         {money(Number(v.price))}
                         {v.compareAtPrice && Number(v.compareAtPrice) > Number(v.price) && (
-                          <span className="ml-1 text-[11px] text-adm-faint line-through">{money(Number(v.compareAtPrice))}</span>
+                          <span className="block text-[11px] text-adm-faint line-through @xl:ml-1 @xl:inline">{money(Number(v.compareAtPrice))}</span>
                         )}
                       </Td>
                       <Td align="right" muted className="hidden @2xl:table-cell">
                         {p.tracksInventory ? num(v.inventoryQuantity) : '—'}
                       </Td>
-                      <Td align="right">{num(s?.units ?? 0)}</Td>
+                      <Td align="right" className="hidden @md:table-cell">
+                        {num(s?.units ?? 0)}
+                      </Td>
                       <Td align="right" className="font-semibold text-adm-ink">
                         {money0(s?.sales ?? 0)}
                       </Td>
@@ -159,10 +170,12 @@ export default async function AdminProductPage({ params }: { params: Params }) {
               <Table>
                 <THead>
                   <Th>Order</Th>
-                  <Th>Date</Th>
+                  <Th className="hidden @md:table-cell">Date</Th>
                   <Th>Customer</Th>
                   <Th className="hidden @2xl:table-cell">Variant</Th>
-                  <Th align="right">Units</Th>
+                  <Th align="right" className="hidden @md:table-cell">
+                    Units
+                  </Th>
                   <Th align="right">Sales</Th>
                 </THead>
                 <TBody>
@@ -170,15 +183,23 @@ export default async function AdminProductPage({ params }: { params: Params }) {
                     <Tr key={`${r.name}-${i}`}>
                       <Td>
                         <CellLink href={`/portal/admin/orders/${r.legacyId}/`}>{r.name}</CellLink>
+                        <span className="block text-[11px] text-adm-muted @md:hidden">{dateShort(r.created)}</span>
                       </Td>
-                      <Td muted>{dateShort(r.created)}</Td>
-                      <Td className="max-w-[12rem] truncate">{r.customer ?? '—'}</Td>
+                      <Td muted className="hidden @md:table-cell">
+                        {dateShort(r.created)}
+                      </Td>
+                      <Td className="max-w-[7rem] truncate @xs:max-w-[8rem] @xl:max-w-[12rem]">{r.customer ?? '—'}</Td>
                       <Td muted className="hidden max-w-[14rem] truncate @2xl:table-cell">
                         {r.variant && r.variant !== 'Default Title' ? r.variant : '—'}
                       </Td>
-                      <Td align="right">{num(r.units)}</Td>
+                      <Td align="right" className="hidden @md:table-cell">
+                        {num(r.units)}
+                      </Td>
                       <Td align="right" className="font-semibold text-adm-ink">
                         {money(r.sales)}
+                        <span className="block text-[11px] font-normal text-adm-muted @md:hidden">
+                          {num(r.units)} unit{r.units === 1 ? '' : 's'}
+                        </span>
                       </Td>
                     </Tr>
                   ))}
@@ -193,7 +214,7 @@ export default async function AdminProductPage({ params }: { params: Params }) {
         <div className="grid content-start gap-2">
           {images.length > 0 && (
             <Panel title="Media" meta={`${images.length}`}>
-              <div className="grid grid-cols-3 gap-1.5 p-2">
+              <div className="grid grid-cols-3 gap-1.5 p-2 @md:grid-cols-5 @2xl:grid-cols-6">
                 {images.map((src) => (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img key={src} src={`${src}${src.includes('?') ? '&' : '?'}width=240`} alt="" className="aspect-square w-full rounded border border-adm-line bg-white object-contain" loading="lazy" />

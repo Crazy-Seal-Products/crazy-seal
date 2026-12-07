@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { LayoutGrid, Table2 } from 'lucide-react'
 import { EASE_OUT_EXPO } from '@/components/motion'
+import { InfoTip } from '../InfoTip'
 import { Segmented } from '../Segmented'
 
 export type CatalogTab = 'catalog' | 'prices'
@@ -26,7 +27,12 @@ export function CatalogTabs({ initial, catalog, prices }: { initial: CatalogTab;
 
   return (
     <>
-      <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE_OUT_EXPO, delay: 0.04 }} className="mb-6">
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.6, ease: EASE_OUT_EXPO, delay: 0.04 }}
+        className="mb-6 flex items-center gap-1"
+      >
         <Segmented
           id="catalog-tab"
           label="Catalog or price list"
@@ -37,6 +43,10 @@ export function CatalogTabs({ initial, catalog, prices }: { initial: CatalogTab;
             { key: 'catalog', label: 'Catalog', icon: LayoutGrid },
             { key: 'prices', label: 'Price list', icon: Table2 },
           ]}
+        />
+        <InfoTip
+          label="Catalog or price list"
+          help="Catalog: each product with its picture, sizes, colors, and its technical and safety papers. Price list: every price in one list, with your discount and how to get a bigger one."
         />
       </motion.div>
       {/* Both stay mounted, so the catalog keeps its filters while the price list is open. */}

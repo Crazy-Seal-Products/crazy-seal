@@ -6,11 +6,21 @@ import { loadContractorPricing } from '@/lib/contractor/product-pricing'
 import { can } from '@/lib/contractor/roles'
 import { ROOF_SYSTEMS } from '@/lib/contractor/systems'
 import { discountLabel } from '@/lib/pricing/types'
+import { portalDiscountName } from '@/components/quotes/portal-quote-rows'
 import { SystemsView } from '@/components/contractor/systems/SystemsView'
-import { ViewHeader } from '@/components/portal/ui'
+import { ViewHeader, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 
 export const metadata: Metadata = { title: 'Systems' }
+
+const HELP: Help = {
+  what: 'Each way to put Crazy Seal on a roof, with the products it needs and what a job costs you.',
+  points: [
+    '“Over existing” goes over the old roof; “Direct to deck” goes onto bare wood boards.',
+    'Products are listed in the order they go on, with how far each one goes.',
+    'Sample job shows what the materials cost you for a roof size you type in.',
+  ],
+}
 
 /**
  * Crazy Seal's roof systems (/portal/systems/), Thermo's system master: each
@@ -30,6 +40,8 @@ export default async function SystemsPage() {
         kicker="Roof systems"
         title={`${ROOF_SYSTEMS.length} ways to install Crazy Seal`}
         description="One system, installed over the existing roof or straight onto a wood deck, on RVs and buildings. Each shows its components in order, the coverage your quotes use and what a job costs at your prices."
+        help={HELP}
+        helpLabel="Roof systems"
       >
         <Link href="/portal/catalog/" className={portalGhostButton}>
           <LayoutGrid className="h-4 w-4" /> Catalog
@@ -43,7 +55,7 @@ export default async function SystemsPage() {
       <SystemsView
         pricing={data.pricing}
         coverage={data.coverage}
-        discount={data.discount ? `${discountLabel(data.discount.name, data.discount.pct)} off` : null}
+        discount={data.discount ? `${discountLabel(portalDiscountName(data.discount.name), data.discount.pct)} off` : null}
         canQuote={canQuote}
       />
     </>

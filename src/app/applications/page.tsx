@@ -245,7 +245,7 @@ export default async function ApplicationsPage() {
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 pt-8">
             <Link
               href="/contact"
-              className="group inline-flex items-center gap-1.5 text-sm font-bold text-highlight"
+              className="group inline-flex min-h-10 items-center gap-1.5 text-sm font-bold text-highlight"
             >
               Another Application? Talk to Us
               <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
@@ -265,7 +265,7 @@ export default async function ApplicationsPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Crazy Reviews" heading="Photos & Reviews" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 2, desktop: 4 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, tablet: 2 }} gap="lg" className="xl:grid-cols-4">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}

@@ -63,7 +63,7 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
           }
         >
           {chats.length ? (
-            <ul className="max-h-[70vh] overflow-y-auto py-1">
+            <ul className="max-h-[40vh] overflow-y-auto py-1 xl:max-h-[70vh]">
               {chats.map((c) => (
                 <li key={c.id as string}>
                   <Link
@@ -81,7 +81,8 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
           )}
         </Panel>
 
-        <Panel className="h-[calc(100vh-180px)] min-h-[480px]" bodyClassName="flex min-h-0 flex-col">
+        {/* Below xl the chat comes first, and fits the screen (dvh follows the phone's real visible height). */}
+        <Panel className="order-first h-[calc(100dvh-180px)] min-h-[320px] xl:order-none" bodyClassName="flex min-h-0 flex-col">
           <AdminAssistant
             chatId={own?.id ?? null}
             messages={messages

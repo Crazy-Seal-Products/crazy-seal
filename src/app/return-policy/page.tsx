@@ -64,7 +64,7 @@ export default async function ReturnPolicyPage() {
           </h2>
 
           <div className="max-w-3xl mx-auto grid grid-cols-1 gap-4">
-            <div className="group flex items-start gap-4 rounded-3xl bg-gradient-to-b from-slate-50 to-white p-5 sm:p-6 shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:shadow-lg">
+            <div className="group flex flex-col items-start gap-4 sm:flex-row rounded-3xl bg-gradient-to-b from-slate-50 to-white p-5 sm:p-6 shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:shadow-lg">
               <span className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-white shadow-glow-accent transition-transform duration-500 group-hover:-rotate-6">
                 <MapPin className="h-5 w-5" />
               </span>
@@ -87,7 +87,7 @@ export default async function ReturnPolicyPage() {
               </div>
             </div>
 
-            <div className="group flex items-start gap-4 rounded-3xl bg-gradient-to-b from-slate-50 to-white p-5 sm:p-6 shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:shadow-lg">
+            <div className="group flex flex-col items-start gap-4 sm:flex-row rounded-3xl bg-gradient-to-b from-slate-50 to-white p-5 sm:p-6 shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:shadow-lg">
               <span className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-white shadow-glow-accent transition-transform duration-500 group-hover:-rotate-6">
                 <Percent className="h-5 w-5" />
               </span>
@@ -102,7 +102,7 @@ export default async function ReturnPolicyPage() {
               </div>
             </div>
 
-            <div className="group flex items-start gap-4 rounded-3xl bg-gradient-to-b from-slate-50 to-white p-5 sm:p-6 shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:shadow-lg">
+            <div className="group flex flex-col items-start gap-4 sm:flex-row rounded-3xl bg-gradient-to-b from-slate-50 to-white p-5 sm:p-6 shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:shadow-lg">
               <span className="grid h-12 w-12 flex-shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-white shadow-glow-accent transition-transform duration-500 group-hover:-rotate-6">
                 <Truck className="h-5 w-5" />
               </span>

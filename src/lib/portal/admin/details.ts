@@ -179,7 +179,8 @@ export interface CustomerDetail {
     synced_at: string | null
     payload: ShopifyCustomerNode
   }
-  orders: { shopify_id: string; legacy_resource_id: string | null; name: string; created: string; sales: number; financial_status: string | null; fulfillment_status: string | null; items: string; units: number; source_name: string | null }[]
+  orders: { shopify_id: string; legacy_resource_id: string | null; name: string; created: string; sales: number; cancelled: boolean; financial_status: string | null; fulfillment_status: string | null; items: string; units: number; source_name: string | null }[]
+  /** From the orders that weren't cancelled. */
   products: { title: string; units: number; sales: number }[]
   proUser: { id: string; email: string; last_login_at: string | null; created_at: string; password_hash: string | null; status_override: string | null } | null
   leads: { id: string; created_at: string; lead_type: string | null; project_type: string | null; business_name: string | null; status: string | null; message: string | null }[]
@@ -223,8 +224,11 @@ export const getCustomerDetail = cache(async (legacyId: string): Promise<Custome
   const byOrder = new Map<string, LineItemLite[]>()
   for (const li of lis) byOrder.set(li.order_shopify_id, [...(byOrder.get(li.order_shopify_id) ?? []), li])
 
+  // Products bought leaves cancelled orders out; the order list still shows them.
+  const cancelled = new Set(mine.filter((o) => o.cancelled_at).map((o) => o.shopify_id))
   const products = new Map<string, { title: string; units: number; sales: number }>()
   for (const li of lis) {
+    if (cancelled.has(li.order_shopify_id)) continue
     const title = li.product_title ?? li.title ?? 'Item'
     const p = products.get(title) ?? { title, units: 0, sales: 0 }
     p.units += lineUnits(li)
@@ -240,6 +244,7 @@ export const getCustomerDetail = cache(async (legacyId: string): Promise<Custome
       name: o.name,
       created: o.shopify_created_at,
       sales: orderSales(o),
+      cancelled: Boolean(o.cancelled_at),
       financial_status: o.financial_status,
       fulfillment_status: o.fulfillment_status,
       items: itemSummary(byOrder.get(o.shopify_id) ?? []),

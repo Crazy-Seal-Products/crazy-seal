@@ -16,6 +16,7 @@ import { Panel, PanelTitle } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { ProposalSheet } from '@/components/quotes/ProposalSheet'
 import { BrandMark } from '../BrandMark'
+import { InfoTip, type Help } from '../InfoTip'
 import { MiniLabel, tint } from '../projects/kit'
 import { Segmented } from '../Segmented'
 
@@ -54,13 +55,32 @@ type Device = 'desktop' | 'phone'
 export function CustomerView({ name, segment, page, brand, phone, place, proposal, canBrand, canQuote }: CustomerViewProps) {
   const [device, setDevice] = useState<Device>('desktop')
   const [loaded, setLoaded] = useState(false)
+  const pageHelp: Help = page.listed
+    ? {
+        what: 'Your live page on the Crazy Seal website, shown inside this page.',
+        points: [
+          'Tap Desktop or Phone to see it at that size.',
+          'The quote form can’t be sent from this preview; it works on your real page.',
+          'Open your page opens it in a new tab.',
+        ],
+      }
+    : 'A preview of the top of your page, in your logo and colors. Crazy Seal turns your page on; until then, the public can’t see it.'
+  const brandHelp: Help = {
+    what: 'Your logo, colors and tagline, as they show on your Crazy Seal page.',
+    points: [
+      'The code under each color (like #003365) is that color’s exact code.',
+      'Your logo and tagline also go on the proposals you print.',
+      'Printed proposals use only colors you picked yourself. A ready-made look’s colors don’t go on them: they get Crazy Seal’s colors instead.',
+      canBrand ? 'Change them in Brand studio.' : 'Only your company’s owner or an admin can change them, in Brand studio.',
+    ],
+  }
 
   return (
     <div className="space-y-6">
       <Panel className="overflow-hidden !p-0">
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-4 pt-5 md:px-6">
           <div className="min-w-0">
-            <MiniLabel>Your page</MiniLabel>
+            <MiniLabel help={pageHelp}>Your page</MiniLabel>
             <h2 className="mt-1 text-base font-bold text-[var(--p-ink,#fff)] md:text-lg">{page.listed ? 'What visitors see' : 'A preview of your page'}</h2>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -150,7 +170,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
         </div>
       </Panel>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
         <div className="min-w-0">
           {proposal ? (
             <>
@@ -164,6 +184,19 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
               />
               <p className="mt-3 text-center text-[11px] text-[var(--p-muted,#9DA3AB)]">
                 Sample materials at your price plus a {proposal.markupPct}% markup. Each quote’s proposal sets its own markup, labor and notes.
+                <InfoTip
+                  label="Sample proposal"
+                  help={{
+                    what: 'A sample proposal: the written price you give a customer for a job.',
+                    points: [
+                      `It prices a typical job at your Crazy Seal price plus a ${proposal.markupPct}% markup.`,
+                      'Your customer sees only the marked-up price, never what you pay Crazy Seal.',
+                      'On each real quote, you set your own markup, labor and notes.',
+                    ],
+                  }}
+                  size="xs"
+                  className="-my-1.5 ml-0.5"
+                />
               </p>
             </>
           ) : (
@@ -184,7 +217,10 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
               </li>
               <li className="flex gap-3">
                 <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent,#F9EA1C)]" />
-                <span>A printable proposal from any quote: your logo and colors, materials at your marked-up price, labor and notes. Crazy Seal’s prices to you never show.</span>
+                <span>
+                  A printable proposal from any quote: your logo, materials at your marked-up price, labor and notes. It uses your own colors if you picked them in Brand studio;
+                  otherwise Crazy Seal’s. Crazy Seal’s prices to you never show.
+                </span>
               </li>
               <li className="flex gap-3">
                 <Send className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent,#F9EA1C)]" />
@@ -205,6 +241,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
 
           <Panel delay={0.14}>
             <PanelTitle
+              help={brandHelp}
               action={
                 canBrand ? (
                   <Link href="/portal/brand/" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
@@ -229,7 +266,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
               <Swatch label="Accent" color={brand.accent} />
             </div>
             <p className="mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">
-              {brand.custom ? `Your own colors, on the ${brand.themeLabel} look.` : `The ${brand.themeLabel} look.`} {brand.logoUrl ? '' : 'No logo yet: your initials show instead.'}
+              {brand.custom ? `Your own colors, on the ${brand.themeLabel} look.` : `The ${brand.themeLabel} look. Printed proposals use Crazy Seal’s colors until you pick your own.`} {brand.logoUrl ? '' : 'No logo yet: your initials show instead.'}
             </p>
             {canBrand ? (
               <Link href="/portal/brand/" className={twMerge(portalGhostButton, 'mt-4 w-full')}>

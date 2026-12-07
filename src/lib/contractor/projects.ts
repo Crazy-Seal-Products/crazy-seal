@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { isExpired } from '@/lib/quotes/types'
 import { listActivity } from './activity'
 import { isUuid, repFilter, viewerSees } from './customers'
 import { can, ROLE_INFO } from './roles'
@@ -117,6 +118,8 @@ export interface ProjectQuote {
   status: string
   total: number
   created_at: string
+  /** Open or at checkout, but the held price has run out (worked out here, so server and browser agree). */
+  priceExpired: boolean
 }
 
 export interface ProjectOrder {
@@ -152,7 +155,7 @@ export interface ProjectDetail {
 async function projectQuotes(viewer: ContractorViewer, projectId: string): Promise<ProjectQuote[]> {
   let q = createAdminClient()
     .from('quotes')
-    .select('id, number, name, status, total, created_at')
+    .select('id, number, name, status, total, created_at, expires_at')
     .eq('project_id', projectId)
     .eq('contractor_id', viewer.contractor.id)
     .order('created_at', { ascending: false })
@@ -160,7 +163,13 @@ async function projectQuotes(viewer: ContractorViewer, projectId: string): Promi
   if (!can(viewer.role, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
   const { data, error } = await q
   if (error) throw new Error(`quotes: ${error.message}`)
-  return ((data ?? []) as ProjectQuote[]).map((q) => ({ ...q, total: Number(q.total) || 0 }))
+  const now = Date.now()
+  type Row = Omit<ProjectQuote, 'priceExpired' | 'total'> & { total: number | string; expires_at: string | null }
+  return ((data ?? []) as Row[]).map(({ expires_at, ...q }) => ({
+    ...q,
+    total: Number(q.total) || 0,
+    priceExpired: (q.status === 'open' || q.status === 'checkout') && expires_at != null && isExpired({ expires_at }, now),
+  }))
 }
 
 async function projectOrders(projectId: string): Promise<ProjectOrder[]> {

@@ -3,9 +3,11 @@
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 
-// Section cards, opt-in blocks, and the items of any grid inside a section.
+// Section cards, opt-in blocks, and the items of any column grid inside a section.
+// Only grids with grid-cols classes stagger their items, so small centring grids
+// (grid place-items-center and the like) fade in with their section instead.
 const BLOCK_SELECTOR = '.section-bleed, [data-reveal]'
-const ITEM_SELECTOR = '.section-bleed .grid > *, [data-reveal-stagger] > *'
+const ITEM_SELECTOR = '.section-bleed .grid[class*="grid-cols-"] > *, [data-reveal-stagger] > *'
 const STAGGER_MS = 90
 const SETTLE_MS = 1000
 
@@ -44,7 +46,9 @@ export function SiteMotion({ rootId }: { rootId: string }) {
           timers.push(window.setTimeout(() => settle(el), SETTLE_MS + delay))
         }
       },
-      { rootMargin: '0px 0px -6% 0px', threshold: 0.06 }
+      // threshold 0: reveal as soon as any part is on screen. A ratio threshold can never be met
+      // by an element many screens tall (6% of it would not fit in the viewport), leaving it hidden.
+      { rootMargin: '0px 0px -6% 0px', threshold: 0 }
     )
 
     const prepare = (el: HTMLElement, delay: number, item: boolean) => {

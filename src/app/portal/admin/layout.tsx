@@ -46,7 +46,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       sync={{ lastSyncedAt: shown.sync.lastSyncedAt, error: shown.sync.error }}
       activity={shown}
       railOpen={jar.get(RAIL_COOKIE)?.value !== '0'}
-      navCollapsed={jar.get(NAV_COOKIE)?.value === '1'}
+      // null until this browser picks: icons from 1024 to 1279px wide, the full sidebar above.
+      navCollapsed={jar.has(NAV_COOKIE) ? jar.get(NAV_COOKIE)?.value === '1' : null}
       // Light unless this browser picked dark.
       theme={jar.get(THEME_COOKIE)?.value === 'dark' ? 'dark' : 'light'}
     >

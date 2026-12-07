@@ -41,7 +41,7 @@ export function CustomerForm({ customer, team, canAssign, me, onDone, onCancel }
       <Field label="Customer name *" className="sm:col-span-2" hint="A person, a family, or a business.">
         <input name="name" required maxLength={160} defaultValue={customer?.name ?? ''} className={portalInput} />
       </Field>
-      <Field label="Type">
+      <Field label="Type" help="What kind of customer they are. It’s only a label to help you sort them.">
         <select name="type" defaultValue={customer?.type ?? 'RV owner'} className={portalInput}>
           <option value="" style={OPTION_STYLE}>
             —
@@ -53,7 +53,7 @@ export function CustomerForm({ customer, team, canAssign, me, onDone, onCancel }
           ))}
         </select>
       </Field>
-      <Field label="Contact name">
+      <Field label="Contact name" help="The person you deal with, if it’s not the customer, like a building’s manager. New proposals are made out to them.">
         <input name="contact_name" maxLength={120} defaultValue={customer?.contact_name ?? ''} className={portalInput} />
       </Field>
       <Field label="Email">
@@ -74,7 +74,11 @@ export function CustomerForm({ customer, team, canAssign, me, onDone, onCancel }
         </Field>
       </div>
       {canAssign && (
-        <Field label="Account owner" className="sm:col-span-2">
+        <Field
+          label="Account owner"
+          className="sm:col-span-2"
+          help="Who on your team looks after this customer. Sales reps see only the customers assigned to them or that they added."
+        >
           <select name="assigned_to" defaultValue={customer ? (customer.assigned_to ?? '') : (me ?? '')} className={portalInput}>
             <option value="" style={OPTION_STYLE}>
               Unassigned

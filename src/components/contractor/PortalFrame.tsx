@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
@@ -39,7 +39,10 @@ import type { NavGroup, NavIcon } from '@/lib/contractor/nav'
 import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
+import { InfoTip, type Help } from './InfoTip'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
+import { TourButton, TourProvider } from '@/components/onboarding/tour'
+import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
 
 const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-1000x800-400x320.png'
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -98,9 +101,18 @@ function normalize(path: string | null): string {
   return path.endsWith('/') ? path : `${path}/`
 }
 
-function isActive(pathname: string, href: string): boolean {
-  if (href === '/portal/') return pathname === '/portal/'
-  return pathname === href || pathname.startsWith(href)
+/**
+ * The menu link for this page: the longest one the address starts with, so a Roofs page lights only its own
+ * link (/portal/roofs/inspections/ is Inspections, not Roof assets too), and a page under one (a roof's
+ * record, a quote) lights the link it belongs to.
+ */
+function activeHref(pathname: string, hrefs: readonly string[]): string | null {
+  let best: string | null = null
+  for (const href of hrefs) {
+    const match = href === '/portal/' ? pathname === '/portal/' : pathname.startsWith(href)
+    if (match && (!best || href.length > best.length)) best = href
+  }
+  return best
 }
 
 function initials(name: string): string {
@@ -250,15 +262,62 @@ export function PortalFrame({
   // The main column's colors: the light look's white pages, or the sidebar's own.
   const m = t.content ?? t
   const flatNav = nav.flatMap((g) => g.items)
+  const current = activeHref(
+    pathname,
+    flatNav.map((i) => i.href),
+  )
+  // Phones: the welcome tour points at each menu group's first button in the row at the top.
+  const groupStarts = new Map(nav.map((g) => [g.items[0]?.href, navTourId(g.label)]))
+
+  // Phones and tablets: slide the row of menu buttons so this page's button is in view (Documents, Team or
+  // Support start off the right edge). Only the row scrolls sideways, never the page; a button already in
+  // view stays put, so the row doesn't move under the finger that just tapped it.
+  const pillRow = useRef<HTMLElement>(null)
+  const pillRowMoved = useRef(false)
+  useEffect(() => {
+    const row = pillRow.current
+    const pill = row?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!row || !pill || !row.clientWidth) return
+    const r = row.getBoundingClientRect()
+    const p = pill.getBoundingClientRect()
+    const edge = 16
+    if (p.left >= r.left + edge && p.right <= r.right - edge) return
+    row.scrollTo({ left: row.scrollLeft + (p.left - r.left) - (row.clientWidth - p.width) / 2, behavior: pillRowMoved.current ? 'smooth' : 'auto' })
+    pillRowMoved.current = true
+  }, [current])
+
+  // The welcome tour: opens by itself after the intro on a first visit to the Dashboard (never during
+  // View as); the Tour button in the top bar replays it.
+  const tourSteps = useMemo(
+    () =>
+      portalTourSteps({
+        firstName: viewer.firstName,
+        contractorName: viewer.contractorName,
+        company: Boolean(viewer.contractorId),
+        nav,
+        iconFor: (icon) => ICONS[icon],
+        hasPage: Boolean(viewer.slug),
+        supportPhone: SUPPORT_PHONE,
+      }),
+    [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav],
+  )
 
   return (
+    <TourProvider
+      id="portal"
+      userKey={viewer.introKey}
+      steps={tourSteps}
+      home={flatNav.some((i) => i.href === '/portal/') ? '/portal/' : null}
+      autoStart={phase === 'ready' && !viewer.viewAs}
+    >
     <div className="min-h-screen font-sans antialiased" style={themeStyle(t)}>
       <LayoutGroup id="portal">
         <AnimatePresence>{phase === 'intro' && <IntroOverlay key="intro" viewer={viewer} />}</AnimatePresence>
 
         <div className="flex min-h-screen">
           <aside
-            className="sticky top-0 hidden h-screen w-[17rem] shrink-0 flex-col border-r p-5 md:flex"
+            data-tour="portal-sidebar"
+            className="sticky top-0 hidden h-screen w-[17rem] shrink-0 flex-col border-r p-5 lg:flex"
             style={{
               borderColor: t.line,
               background: `linear-gradient(180deg, ${t.raised}f2 0%, ${t.surface}f2 100%)`,
@@ -272,15 +331,25 @@ export function PortalFrame({
 
             <nav aria-label="Portal" className="-mx-1 mt-3 flex-1 space-y-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {nav.map((group) => (
-                <div key={group.label ?? 'home'} className="pb-2">
+                <div key={group.label ?? 'home'} data-tour={`nav-${navTourId(group.label)}`} className="pb-2">
                   {group.label && (
-                    <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.25em] transition-opacity duration-500" style={{ color: t.muted, opacity: showContent ? 0.75 : 0 }}>
-                      {group.label}
-                    </p>
+                    <div className="flex items-center pl-3 pt-1 transition-opacity duration-500" style={{ opacity: showContent ? 1 : 0 }}>
+                      <p className="pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.25em]" style={{ color: t.muted, opacity: 0.75 }}>
+                        {group.label}
+                      </p>
+                      {group.help && (
+                        <InfoTip
+                          label={group.label}
+                          help={{ what: group.help, points: group.items.map((i) => `${i.label}: ${i.help}`) }}
+                          size="xs"
+                          className="ml-0.5"
+                        />
+                      )}
+                    </div>
                   )}
                   {group.items.map((item) => {
                     const Icon = ICONS[item.icon]
-                    const active = isActive(pathname, item.href)
+                    const active = item.href === current
                     const order = flatNav.indexOf(item)
                     return (
                       <motion.div
@@ -337,22 +406,27 @@ export function PortalFrame({
             {/* The pages, on the light look's white (the sidebar keeps the navy). */}
             <div className={t.content ? `${PORTAL_LIGHT_CLASS} flex-1` : 'flex-1'} style={t.content ? themeStyle(t.content) : undefined}>
             <header
-              className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b px-5 backdrop-blur-xl md:px-8"
+              className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b px-5 backdrop-blur-xl sm:gap-3 md:px-8"
               style={{ borderColor: m.line, background: `${m.surface}b3` }}
             >
-              <span className="md:hidden">
+              {/* Below lg the sidebar (and its brand corner) is hidden; the name shortens with "…" to fit. */}
+              <span className="min-w-0 lg:hidden">
                 <BrandMarkSmall name={viewer.contractorName} theme={t} />
               </span>
-              <p className="hidden truncate font-mono text-sm md:block" style={{ color: m.muted }}>
+              <p className="hidden min-w-0 truncate font-mono text-sm lg:block" style={{ color: m.muted }}>
                 {viewer.slug ? `crazyseal.com/contractor/${viewer.slug}` : 'crazyseal.com · Pro portal'}
               </p>
-              <div className="ml-auto flex items-center gap-2">
+              <span data-tour="portal-help" className="contents">
+                <InfoTip label="This portal" help={portalHelp(viewer)} className="-ml-1.5" />
+              </span>
+              <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {viewer.slug && (
                   <a
+                    data-tour="portal-your-page"
                     href={`/contractor/${viewer.slug}/`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 sm:inline-flex"
+                    className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 sm:inline-flex"
                     style={{ borderColor: m.line, color: m.ink }}
                   >
                     Your page <ExternalLink className="h-3.5 w-3.5" />
@@ -360,12 +434,18 @@ export function PortalFrame({
                 )}
                 <a
                   href={`tel:${SUPPORT_PHONE_TEL}`}
-                  className="hidden items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 lg:inline-flex"
+                  className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 lg:inline-flex"
                   style={{ borderColor: m.line, color: m.muted }}
                 >
                   <Phone className="h-3.5 w-3.5" /> {SUPPORT_PHONE}
                 </a>
+                <TourButton
+                  className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
+                  style={{ borderColor: m.line, color: m.ink }}
+                />
                 <LightToggle light={Boolean(t.content)} line={m.line} color={m.muted} />
+                {/* Phones: the menu with Sign out is hidden, so it sits here too. */}
+                {!viewer.viewAs && <SignOutIconButton line={m.line} color={m.muted} />}
                 <Link
                   href="/portal/account/"
                   title={`${viewer.name} · ${viewer.roleLabel}`}
@@ -378,13 +458,22 @@ export function PortalFrame({
             </header>
 
             {/* Mobile: Thermo's pill menu */}
-            <nav aria-label="Portal sections" className="flex gap-1 overflow-x-auto border-b px-4 py-2 md:hidden" style={{ borderColor: m.line }}>
+            <nav
+              ref={pillRow}
+              aria-label="Portal sections"
+              data-tour="portal-nav-mobile"
+              className="flex gap-1 overflow-x-auto border-b px-4 py-2 lg:hidden"
+              style={{ borderColor: m.line }}
+            >
               {flatNav.map((item) => {
-                const active = isActive(pathname, item.href)
+                const active = item.href === current
+                const startsGroup = groupStarts.get(item.href)
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={active ? 'page' : undefined}
+                    data-tour={startsGroup ? `nav-m-${startsGroup}` : undefined}
                     className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold"
                     style={active ? { background: `linear-gradient(180deg, ${m.primary}, ${m.primaryDeep})`, color: m.primaryInk } : { color: m.muted }}
                   >
@@ -394,7 +483,7 @@ export function PortalFrame({
               })}
             </nav>
 
-            <main className="px-5 py-8 md:px-8">
+            <main data-tour={pathname === '/portal/' ? 'portal-dashboard' : undefined} className="px-5 pb-24 pt-8 md:px-8 md:pb-8">
               <motion.div
                 className="mx-auto w-full max-w-7xl"
                 initial={false}
@@ -408,9 +497,32 @@ export function PortalFrame({
           </div>
         </div>
       </LayoutGroup>
-      <PortalFeedbackButton firstName={viewer.firstName} />
+      <div data-tour="portal-feedback" className="contents">
+        <PortalFeedbackButton firstName={viewer.firstName} />
+      </div>
     </div>
+    </TourProvider>
   )
+}
+
+/** The top bar's "?": how the portal is laid out, for someone who doesn't use computers much. */
+function portalHelp(viewer: FrameViewer): Help {
+  return {
+    what: viewer.contractorId
+      ? `This is ${viewer.contractorName}’s portal: your private part of the Crazy Seal website. Only you, your team and Crazy Seal can see it.`
+      : 'This is your Pro portal: your private part of the Crazy Seal website. Only you and Crazy Seal can see it.',
+    points: [
+      'The menu takes you to each part. On a big screen it is on the left. On a phone or tablet it is the row of buttons at the top; slide it sideways to see more.',
+      ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
+      'The sun or moon button makes the screen light or dark.',
+      'The Tour button, with the seal, walks you through the portal again.',
+      'The round button with your initials opens your account.',
+      'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
+      'The round button in the bottom corner sends a message to Crazy Seal, like a question or an idea.',
+      `Need help? Call Crazy Seal at ${SUPPORT_PHONE}.`,
+      'Anywhere you see a ?, tap it to read what that part means.',
+    ],
+  }
 }
 
 /** Top bar: switches between the light look and the navy one (Account → Look has every look). */
@@ -434,30 +546,55 @@ function LightToggle({ light, line, color }: { light: boolean; line: string; col
 
 function BrandMarkSmall({ name, theme }: { name: string; theme: PortalTheme }) {
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex min-w-0 items-center gap-2">
       <span
-        className="grid h-8 w-8 place-items-center rounded-xl text-[11px] font-black"
+        className="grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[11px] font-black"
         style={{ background: `linear-gradient(145deg, ${theme.primary}, ${theme.primaryDeep})`, color: theme.primaryInk }}
       >
         {initials(name)}
       </span>
-      <span className="max-w-[40vw] truncate text-sm font-bold">{name}</span>
+      <span className="min-w-0 max-w-[40vw] truncate text-sm font-bold">{name}</span>
     </span>
   )
 }
 
-function SignOutButton({ color }: { color: string }) {
+/** Signs out and goes to the sign-in page. */
+function useSignOut() {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
+  const signOut = async () => {
+    setBusy(true)
+    await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
+    router.replace('/pro/login/?next=/portal/')
+  }
+  return { busy, signOut }
+}
+
+/** Top bar, phones and tablets only: the sidebar's Sign out isn't shown there. */
+function SignOutIconButton({ line, color }: { line: string; color: string }) {
+  const { busy, signOut } = useSignOut()
+  return (
+    <button
+      type="button"
+      title="Sign out"
+      aria-label="Sign out"
+      disabled={busy}
+      onClick={signOut}
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-full border transition hover:bg-white/5 disabled:opacity-50 lg:hidden"
+      style={{ borderColor: line, color }}
+    >
+      <LogOut className="h-3.5 w-3.5" />
+    </button>
+  )
+}
+
+function SignOutButton({ color }: { color: string }) {
+  const { busy, signOut } = useSignOut()
   return (
     <button
       type="button"
       disabled={busy}
-      onClick={async () => {
-        setBusy(true)
-        await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
-        router.replace('/pro/login/?next=/portal/')
-      }}
+      onClick={signOut}
       className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition hover:bg-white/5 disabled:opacity-50"
       style={{ color }}
     >

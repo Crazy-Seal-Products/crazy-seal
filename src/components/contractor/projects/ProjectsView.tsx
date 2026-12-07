@@ -10,9 +10,10 @@ import type { ProjectListItem } from '@/lib/contractor/projects'
 import { BOARD_STAGES, INSTALL_STEP_LABEL, PROJECT_STAGE_LABEL, type ProjectStage } from '@/lib/contractor/types'
 import { dateShort, money0, num } from '@/lib/portal/admin/format'
 import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, ViewHeader, portalButton } from '@/components/portal/ui'
+import { InfoTip, Panel, ViewHeader, portalButton } from '@/components/portal/ui'
 import { DataTable, EmptyNote, INSTALL_COLOR, OwnerPill, STAGE_COLOR, SearchPill, StageDot, StagePill, cellCls, placeLine, rowCls, rowMotion, tint } from './kit'
 import { MoveStageSelect } from './MoveStageSelect'
+import { STAGE_HELP } from './StagePanel'
 
 export interface ProjectsViewProps {
   projects: ProjectListItem[]
@@ -39,7 +40,7 @@ function matches(p: ProjectListItem, q: string): boolean {
 type Filters = { view: 'board' | 'list'; who: 'all' | 'mine'; showLost: boolean }
 
 /**
- * The Projects page, on Thermo's pipeline board: the open pipeline as the
+ * The Pipeline page, on Thermo's pipeline board: the open pipeline as the
  * title, Mine / Everyone and Show lost in the header, then one glass column
  * per stage (or a table with ?view=list). Cards stagger in, and a card moved
  * to another stage glides to its new column.
@@ -91,20 +92,44 @@ export function ProjectsView({ projects, view, who, showLost, canEdit, canViewAl
             <CountUp value={Math.round(pipelineValue)} prefix="$" /> open
           </>
         }
-        description={`${pipeline.length} in sales · ${active} active roof${active === 1 ? '' : 's'} · ${installing} installing`}
+        description={`${pipeline.length} job${pipeline.length === 1 ? '' : 's'} in Lead, Quoted or Won · ${active} not done yet · ${installing} installing`}
+        helpLabel="your pipeline"
+        help={{
+          what: 'Every roof job you’re working, from the first ask to the finished roof. Each project is one roof job, and it moves through the steps from left to right.',
+          points: [
+            'The big number is the Value of all your jobs in Lead, Quoted and Won, added up.',
+            'Under it: how many jobs are in those three steps, how many aren’t done yet (every job except Complete and Lost), and how many your crew is installing now.',
+            'Use “Move to…” on a job to change its step. Your customer isn’t told.',
+            canViewAll
+              ? 'Quote requests from your Crazy Seal page show up here by themselves, as Leads.'
+              : 'You see only the jobs assigned to you or that you added.',
+          ],
+        }}
       >
         {canViewAll && (
-          <Segmented
-            id="who"
-            label="Whose projects"
-            items={[
-              { key: 'all', label: 'Everyone', icon: Users, href: href({ who: 'all' }), onClick: go({ who: 'all' }) },
-              { key: 'mine', label: 'Mine', icon: UserRound, href: href({ who: 'mine' }), onClick: go({ who: 'mine' }) },
-            ]}
-            active={shown.who}
-          />
+          <span className="inline-flex items-center gap-0.5">
+            <Segmented
+              id="who"
+              label="Whose projects"
+              items={[
+                { key: 'all', label: 'Everyone', icon: Users, href: href({ who: 'all' }), onClick: go({ who: 'all' }) },
+                { key: 'mine', label: 'Mine', icon: UserRound, href: href({ who: 'mine' }), onClick: go({ who: 'mine' }) },
+              ]}
+              active={shown.who}
+            />
+            <InfoTip
+              label="Everyone or Mine"
+              help="Everyone shows all your company’s jobs. Mine shows only the jobs assigned to you or that you added. The numbers at the top change to match."
+            />
+          </span>
         )}
-        <LostToggle on={shown.showLost} href={href({ showLost: !showLost })} onClick={go({ showLost: !showLost })} />
+        <span className="inline-flex items-center gap-0.5">
+          <LostToggle on={shown.showLost} href={href({ showLost: !showLost })} onClick={go({ showLost: !showLost })} />
+          <InfoTip
+            label="Show lost"
+            help="Jobs marked Lost are hidden until you turn this on. Then they show too, in their own column on the Board. Their Value never counts in the big number."
+          />
+        </span>
         {canEdit && (
           <Link href="/portal/projects/new/" className={portalButton}>
             <Plus className="h-4 w-4" /> New project
@@ -119,15 +144,21 @@ export function ProjectsView({ projects, view, who, showLost, canEdit, canViewAl
         className="mb-6 flex flex-wrap items-center gap-2"
       >
         <SearchPill value={query} onChange={setQuery} label="Search projects" placeholder="Search name, customer, city" className="w-full sm:w-80" />
-        <Segmented
-          id="view"
-          label="Layout"
-          items={[
-            { key: 'board', label: 'Board', icon: Columns3, href: href({ view: 'board' }), onClick: go({ view: 'board' }) },
-            { key: 'list', label: 'List', icon: List, href: href({ view: 'list' }), onClick: go({ view: 'list' }) },
-          ]}
-          active={shown.view}
-        />
+        <span className="inline-flex items-center gap-0.5">
+          <Segmented
+            id="view"
+            label="Layout"
+            items={[
+              { key: 'board', label: 'Board', icon: Columns3, href: href({ view: 'board' }), onClick: go({ view: 'board' }) },
+              { key: 'list', label: 'List', icon: List, href: href({ view: 'list' }), onClick: go({ view: 'list' }) },
+            ]}
+            active={shown.view}
+          />
+          <InfoTip
+            label="Board or List"
+            help="Board puts each step in its own column; swipe or scroll sideways to see them all. List shows every job in rows, one under the other."
+          />
+        </span>
         <span className="ml-auto text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">
           {q ? `${rows.length} of ${projects.length}` : projects.length} project{projects.length === 1 ? '' : 's'}
         </span>
@@ -249,7 +280,7 @@ function ProjectBoard({ rows, canEdit, showLost }: { rows: ProjectListItem[]; ca
     <LayoutGroup id="project-board">
       <motion.div
         layoutScroll
-        className="-mx-5 flex snap-x gap-4 overflow-x-auto overflow-y-hidden px-5 pb-6 pt-1 [color-scheme:dark] [mask-image:linear-gradient(to_right,transparent,black_1.25rem,black_calc(100%-1.25rem),transparent)] md:-mx-8 md:px-8 md:[mask-image:linear-gradient(to_right,transparent,black_2rem,black_calc(100%-2rem),transparent)]"
+        className="-mx-5 flex snap-x scroll-px-5 gap-4 overflow-x-auto overflow-y-hidden px-5 pb-6 pt-1 [color-scheme:dark] [mask-image:linear-gradient(to_right,transparent,black_1.25rem,black_calc(100%-1.25rem),transparent)] md:-mx-8 md:scroll-px-8 md:px-8 md:[mask-image:linear-gradient(to_right,transparent,black_2rem,black_calc(100%-2rem),transparent)]"
       >
         {stages.map((stage, i) => (
           <BoardColumn key={stage} stage={stage} items={rows.filter((p) => p.stage === stage)} index={i} canEdit={canEdit} intro={intro} />
@@ -269,7 +300,8 @@ function BoardColumn({ stage, items, index, canEdit, intro }: { stage: ProjectSt
       transition={{ duration: 0.6, ease: EASE_OUT_EXPO, delay: Math.min(index * 0.06, 0.36) }}
       aria-label={`${PROJECT_STAGE_LABEL[stage]}: ${items.length} project${items.length === 1 ? '' : 's'}`}
       className={twMerge(
-        'relative flex min-h-[32rem] w-72 shrink-0 snap-start flex-col rounded-3xl border border-[var(--p-line,rgba(255,255,255,0.08))] p-4 backdrop-blur-xl',
+        // 32rem tall, or less on a short screen (a phone held sideways) so an empty column fits on it.
+        'relative flex min-h-[min(32rem,calc(100dvh_-_8rem))] w-72 shrink-0 snap-start flex-col rounded-3xl border border-[var(--p-line,rgba(255,255,255,0.08))] p-4 backdrop-blur-xl',
         'bg-[image:var(--p-panel)] shadow-[var(--p-shadow)]',
         stage === 'lost' && 'opacity-85 saturate-[0.85]',
       )}
@@ -284,6 +316,12 @@ function BoardColumn({ stage, items, index, canEdit, intro }: { stage: ProjectSt
         <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold text-[var(--p-ink,#fff)]">
           <StageDot stage={stage} />
           <span className="truncate">{PROJECT_STAGE_LABEL[stage]}</span>
+          <InfoTip
+            label={PROJECT_STAGE_LABEL[stage]}
+            help={{ what: STAGE_HELP[stage], points: ['The numbers beside it: how many jobs are in this step, and their Value added up.'] }}
+            size="xs"
+            className="-my-1.5 -ml-1.5"
+          />
         </h2>
         <span className="shrink-0 text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">
           {items.length} · {money0(total)}
@@ -383,13 +421,18 @@ function ProjectList({ rows, canEdit }: { rows: ProjectListItem[]; canEdit: bool
         minWidth={canEdit ? 1040 : 880}
         head={[
           { label: 'Project' },
-          { label: 'Stage' },
-          { label: 'Value', align: 'right' },
+          {
+            label: 'Stage',
+            help: 'Where the job is: Lead, Quoted, Won, Materials ordered, Installing, then Complete. Lost means it fell through.',
+          },
+          { label: 'Value', align: 'right', help: 'The job’s price to your customer, as typed on the job. Quotes don’t change it.' },
           { label: 'Roof' },
           { label: 'Location' },
-          { label: 'Owner' },
-          { label: 'Updated' },
-          ...(canEdit ? [{ label: 'Move', className: 'w-44' }] : []),
+          { label: 'Owner', help: 'The person on your team this job is assigned to.' },
+          { label: 'Updated', help: 'The last day the job’s details or step changed.' },
+          ...(canEdit
+            ? [{ label: 'Move', className: 'w-44', help: 'Pick a step to move the job there right away. Your customer isn’t told.' }]
+            : []),
         ]}
       >
         {rows.map((p, i) => (

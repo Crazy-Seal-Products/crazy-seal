@@ -8,7 +8,7 @@ import { changeTeamRole, removeTeamMember, resendTeamInvite, setTeamAccess } fro
 import { ROLE_INFO, type ContractorRole } from '@/lib/contractor/roles'
 import type { TeamMember } from '@/lib/contractor/types'
 import { shortDate, sinceLabel } from '@/lib/contractor/dates'
-import { Panel, PanelTitle, StatusPill, ViewHeader, portalButton, portalInput } from '@/components/portal/ui'
+import { InfoTip, Panel, PanelTitle, StatusPill, ViewHeader, portalButton, portalInput } from '@/components/portal/ui'
 import { InviteForm } from './InviteForm'
 import { RoleLegend } from './RoleLegend'
 
@@ -47,7 +47,16 @@ export function TeamView({
       <ViewHeader
         kicker="Company"
         title="Team"
-        description={`Everyone at ${companyName} who can open this portal. Each person signs in with their own Pro Hub account, and their role decides what they see.`}
+        description={`Everyone at ${companyName} who can open this portal. Each person signs in with their own Pro Portal account, and their role decides what they see.`}
+        help={{
+          what: 'The people at your company who use this portal, and what each one can do.',
+          points: [
+            'Each person signs in with their own email and password, so Activity shows who did what.',
+            'A person’s role decides which pages they see and what they can change.',
+            'Only an owner or admin can invite people, change roles, or turn access off.',
+            'Owners, admins and sales managers can see this page.',
+          ],
+        }}
       >
         {canManage && !inviting && (
           <button type="button" onClick={() => setInviting(true)} className={portalButton}>
@@ -59,15 +68,40 @@ export function TeamView({
 
       {inviting && (
         <Panel className="mb-5">
-          <PanelTitle>Invite someone</PanelTitle>
+          <PanelTitle
+            help={{
+              what: 'Add someone from your company to this portal.',
+              points: [
+                'We email them a link to choose a password. The link works for 20 minutes.',
+                'When they open the portal, they tap Accept to join your team. Until then they show as Invited.',
+                'Link ran out? Tap Resend invite on their row, or they can use Forgot password when signing in.',
+              ],
+            }}
+          >
+            Invite someone
+          </PanelTitle>
           <InviteForm roles={assignable} onDone={() => setInviting(false)} />
         </Panel>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
         <Panel className="!p-0 overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-5 py-4">
-            <h2 className="text-base font-bold md:text-lg">People</h2>
+            <h2 className="flex items-center gap-1 text-base font-bold md:text-lg">
+              People
+              <InfoTip
+                label="People"
+                className="-my-1.5"
+                help={{
+                  what: 'Everyone on your team, with their role and status.',
+                  points: [
+                    'Status: Active means they can use the portal. Invited means they haven’t joined yet. Access off means they can’t open it.',
+                    'Last sign-in: when they last signed in. People stay signed in for up to 30 days, so they may have used the portal since.',
+                    'Password: Set means they chose one. Not yet means they’ve only used emailed links, or haven’t opened their invite.',
+                  ],
+                }}
+              />
+            </h2>
             <p className="text-xs text-blue-100/55">
               {active} active{invited ? ` · ${invited} invited` : ''}
             </p>
@@ -84,7 +118,17 @@ export function TeamView({
         </Panel>
 
         <Panel delay={0.1}>
-          <PanelTitle>Roles</PanelTitle>
+          <PanelTitle
+            help={{
+              what: 'What each role can see and do. Tap the ? by a role to see more.',
+              points: [
+                'Every role can use the Dashboard, Pipeline, Jobs, Customers, Roofs, Products, Training, Resources, Rewards, Support and Account.',
+                'Each person has one role. Nobody can change their own role.',
+              ],
+            }}
+          >
+            Roles
+          </PanelTitle>
           <RoleLegend />
           {!canManage && <p className="mt-4 text-xs text-blue-100/50">Your company’s owner or admin adds people and changes roles.</p>}
         </Panel>
@@ -114,8 +158,9 @@ function MemberItem({ member: m, isViewer, roles }: { member: TeamRow; isViewer:
 
   return (
     <li className="px-5 py-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      {/* Name and details side by side only on wide screens: below that, the details sit under the name so it isn't cut short. */}
+      <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-3 2xl:min-w-[10rem]">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-sm font-bold">
             {name
               .split(/[\s@]+/)
@@ -133,7 +178,7 @@ function MemberItem({ member: m, isViewer, roles }: { member: TeamRow; isViewer:
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4 lg:w-[34rem] lg:shrink-0">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-4 2xl:w-[34rem]">
           <div className="min-w-0">
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-blue-100/40">Role</p>
             {m.manageable ? (
@@ -142,7 +187,7 @@ function MemberItem({ member: m, isViewer, roles }: { member: TeamRow; isViewer:
                 value={m.role}
                 disabled={pending}
                 onChange={(e) => run(() => changeTeamRole(m.pro_user_id, e.target.value))}
-                className={twMerge(portalInput, 'mt-1 rounded-lg px-2 py-1.5 text-xs [&>option]:text-gray-900')}
+                className={twMerge(portalInput, 'mt-1 rounded-lg px-2 py-1.5 text-base sm:text-xs [&>option]:text-gray-900')}
               >
                 {roleOptions.map((r) => (
                   <option key={r} value={r}>
@@ -198,10 +243,25 @@ function MemberItem({ member: m, isViewer, roles }: { member: TeamRow; isViewer:
           <ItemButton
             danger
             disabled={pending}
-            onClick={() => run(() => removeTeamMember(m.pro_user_id), `Take ${name} off the team? Their Pro Hub account stays, and work assigned to them stays assigned.`)}
+            onClick={() => run(() => removeTeamMember(m.pro_user_id), `Take ${name} off the team? Their Pro Portal account stays, and work assigned to them stays assigned.`)}
           >
             <Trash2 className="h-3.5 w-3.5" /> Remove
           </ItemButton>
+          <InfoTip
+            label="These buttons"
+            size="xs"
+            help={{
+              what: `What you can change for ${name}. A team always keeps at least one active owner.`,
+              points: [
+                'Role: picking a new one in the Role box changes it right away.',
+                ...(m.status === 'invited' || (!m.has_password && m.status !== 'disabled') ? ['Resend invite: emails them a new link to choose a password.'] : []),
+                m.status === 'disabled'
+                  ? 'Turn access on: they can open your portal again. If they never joined, they show as Invited again.'
+                  : 'Turn access off: they can’t open your portal until you turn it back on. Nothing is deleted.',
+                'Remove: takes them off your team. Their own account stays, and work assigned to them stays assigned. To bring them back, invite them again.',
+              ],
+            }}
+          />
           {pending && <Loader2 className="h-4 w-4 animate-spin text-blue-100/60" />}
           {result && (
             <span role="status" className={twMerge('text-xs', result.ok ? 'text-accent-light' : 'text-red-300')}>

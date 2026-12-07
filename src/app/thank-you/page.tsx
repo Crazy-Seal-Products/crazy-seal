@@ -100,7 +100,7 @@ export default async function ThankYouPage({
             </span>
             <span>
               <span className="block text-sm text-gray-500">Need to talk sooner?</span>
-              <span className="block text-lg font-extrabold text-primary">(800) 963-0131</span>
+              <span className="block whitespace-nowrap text-base font-extrabold text-primary min-[360px]:text-lg">(800) 963-0131</span>
             </span>
           </a>
 

@@ -8,7 +8,7 @@ import type { CustomerOption } from '@/lib/contractor/customers'
 import type { PortalResult } from '@/lib/contractor/guard'
 import { createProject, updateProject } from '@/lib/contractor/project-actions'
 import { CUSTOMER_TYPES, PROJECT_SOURCES, ROOF_COLORS, ROOF_TYPES, type ProjectRow } from '@/lib/contractor/types'
-import { portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
+import { InfoTip, portalButton, portalGhostButton, portalInput, type Help } from '@/components/portal/ui'
 import { Field, FormNotice, OPTION_STYLE, teamFor, withCurrent, type TeamOption } from './kit'
 
 type CustomerMode = 'existing' | 'new' | 'none'
@@ -31,11 +31,18 @@ export interface ProjectFormProps {
   onCancel?: () => void
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, help, children }: { title: string; help?: Help; children: React.ReactNode }) {
   return (
     <fieldset className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
       <legend className="mb-3 flex w-full items-center gap-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--p-kicker,#F9EA1C)]">
-        {title}
+        {help ? (
+          <span className="inline-flex items-center gap-0.5">
+            {title}
+            <InfoTip label={title} help={help} size="xs" className="-my-1.5" />
+          </span>
+        ) : (
+          title
+        )}
         <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-[var(--p-line,rgba(255,255,255,0.1))] to-transparent" />
       </legend>
       {children}
@@ -99,32 +106,42 @@ export function ProjectForm({
       {project && <input type="hidden" name="id" value={project.id} />}
       <input type="hidden" name="customer_mode" value={customerMode} />
 
-      <Section title="Customer">
-        <div className="inline-flex w-fit flex-wrap gap-1 rounded-full border border-[var(--p-line,rgba(255,255,255,0.1))] bg-black/20 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:col-span-2">
-          {modes.map((m) => {
-            const on = customerMode === m.key
-            return (
-              <button
-                key={m.key}
-                type="button"
-                onClick={() => setCustomerMode(m.key)}
-                aria-pressed={on}
-                className={twMerge(
-                  'relative rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-300',
-                  on ? 'text-[var(--p-primary-ink,#fff)]' : 'text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]',
-                )}
-              >
-                {on && (
-                  <motion.span
-                    layoutId={`customer-mode-${formId}`}
-                    className="absolute inset-0 rounded-full bg-[var(--p-primary,#5BA411)] bg-[image:var(--p-primary-grad)] shadow-[var(--p-glow)]"
-                    transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                  />
-                )}
-                <span className="relative">{m.label}</span>
-              </button>
-            )
-          })}
+      <Section
+        title="Customer"
+        help={
+          canAddCustomer
+            ? 'Who the job is for. Pick a customer you have, add a new one here, or leave it for later. A new customer is saved to your Customers list too.'
+            : 'Who the job is for. Pick a customer you have, or leave it for later.'
+        }
+      >
+        {/* A pill row when the form has the room; narrower, equal boxes side by side, so it never wraps into a lumpy pill. */}
+        <div className="@container sm:col-span-2">
+          <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.1))] bg-black/20 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] @md:inline-flex @md:w-fit @md:rounded-full">
+            {modes.map((m) => {
+              const on = customerMode === m.key
+              return (
+                <button
+                  key={m.key}
+                  type="button"
+                  onClick={() => setCustomerMode(m.key)}
+                  aria-pressed={on}
+                  className={twMerge(
+                    'relative rounded-xl px-2 py-1.5 text-center text-xs font-semibold leading-tight transition-colors duration-300 @md:rounded-full @md:px-3.5 @md:leading-normal',
+                    on ? 'text-[var(--p-primary-ink,#fff)]' : 'text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]',
+                  )}
+                >
+                  {on && (
+                    <motion.span
+                      layoutId={`customer-mode-${formId}`}
+                      className="absolute inset-0 rounded-xl bg-[var(--p-primary,#5BA411)] bg-[image:var(--p-primary-grad)] shadow-[var(--p-glow)] @md:rounded-full"
+                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
+                    />
+                  )}
+                  <span className="relative">{m.label}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
         {customerMode === 'existing' && (
           <Field label="Customer" className="sm:col-span-2">
@@ -145,7 +162,7 @@ export function ProjectForm({
             <Field label="Customer name *">
               <input name="customer_name" required maxLength={160} value={newName} onChange={(e) => setNewName(e.target.value)} className={portalInput} />
             </Field>
-            <Field label="Type">
+            <Field label="Type" help="What kind of customer they are. It’s only a label to help you sort them.">
               <select name="customer_type" defaultValue="RV owner" className={portalInput}>
                 {CUSTOMER_TYPES.map((t) => (
                   <option key={t} value={t} style={OPTION_STYLE}>
@@ -154,7 +171,7 @@ export function ProjectForm({
                 ))}
               </select>
             </Field>
-            <Field label="Contact name">
+            <Field label="Contact name" help="The person you deal with, if it’s not the customer, like a building’s manager. New proposals are made out to them.">
               <input name="customer_contact_name" maxLength={120} className={portalInput} />
             </Field>
             <Field label="Email">
@@ -168,10 +185,15 @@ export function ProjectForm({
       </Section>
 
       <Section title="Project">
-        <Field label={mode === 'edit' ? 'Project name *' : 'Project name'} className="sm:col-span-2" hint={mode === 'create' ? 'Leave blank to use the customer and roof.' : undefined}>
+        <Field
+          label={mode === 'edit' ? 'Project name *' : 'Project name'}
+          className="sm:col-span-2"
+          hint={mode === 'create' ? 'Leave blank to use the customer and roof.' : undefined}
+          help="A short name you’ll know this job by. It shows on the board and in lists."
+        >
           <input name="name" maxLength={160} required={mode === 'edit'} defaultValue={project?.name ?? ''} placeholder={namePlaceholder} className={portalInput} />
         </Field>
-        <Field label="Roof type">
+        <Field label="Roof type" help="The kind of roof. A new materials quote for this job starts from it.">
           <select name="roof_type" value={roofType} onChange={(e) => setRoofType(e.target.value)} className={portalInput}>
             <option value="" style={OPTION_STYLE}>
               Not sure yet
@@ -183,7 +205,7 @@ export function ProjectForm({
             ))}
           </select>
         </Field>
-        <Field label="Color">
+        <Field label="Color" help="The color of the top coat. A new materials quote for this job starts with it.">
           <select name="color" defaultValue={project?.color ?? ''} className={portalInput}>
             <option value="" style={OPTION_STYLE}>
               Not picked yet
@@ -195,19 +217,23 @@ export function ProjectForm({
             ))}
           </select>
         </Field>
-        <Field label="Roof area (sq ft)">
+        <Field label="Roof area (sq ft)" help="How big the roof is, in square feet. A new materials quote for this job starts with it.">
           <input name="sqft" inputMode="numeric" min={0} type="number" defaultValue={project?.sqft ?? ''} className={portalInput} />
         </Field>
-        <Field label="Seams (ft)">
+        <Field label="Seams (ft)" help="How many feet of seams need sealing. A new materials quote for this job starts with it.">
           <input name="seams" inputMode="numeric" min={0} type="number" defaultValue={project?.seams ?? ''} className={portalInput} />
         </Field>
-        <Field label="Value ($)" hint="What the job is worth to you.">
+        <Field
+          label="Value ($)"
+          hint="The job’s price to your customer. Your Pipeline totals add it up."
+          help="The whole price you’re charging your customer for this job, in dollars. While the job is in Lead, Quoted or Won, it counts in the big number at the top of your Pipeline. Each step’s column adds up its jobs too. Quotes don’t change it."
+        >
           <input name="value" inputMode="decimal" min={0} step="0.01" type="number" defaultValue={project?.value || ''} className={portalInput} />
         </Field>
-        <Field label="Expected close">
+        <Field label="Expected close" help="The day you expect your customer to say yes. It shows on the job’s card while it’s in Lead, Quoted or Won.">
           <input name="expected_close" type="date" defaultValue={project?.expected_close ?? ''} className={portalInput} />
         </Field>
-        <Field label="Source">
+        <Field label="Source" help="How the job found you. “Crazy Seal page” means a quote request from your page on the Crazy Seal website.">
           <select name="source" defaultValue={project?.source ?? ''} className={portalInput}>
             <option value="" style={OPTION_STYLE}>
               —
@@ -220,7 +246,7 @@ export function ProjectForm({
           </select>
         </Field>
         {canAssign ? (
-          <Field label="Assigned to">
+          <Field label="Assigned to" help="Who on your team owns this job. Sales reps see only the jobs assigned to them or that they added.">
             <select name="assigned_to" defaultValue={mode === 'edit' ? (project?.assigned_to ?? '') : (me ?? '')} className={portalInput}>
               <option value="" style={OPTION_STYLE}>
                 Unassigned
@@ -237,13 +263,13 @@ export function ProjectForm({
         )}
         {mode === 'edit' && (
           <>
-            <Field label="Crew">
+            <Field label="Crew" help="Who’s doing the install: a crew name or the people on it. It shows on the Jobs page.">
               <input name="crew" maxLength={120} defaultValue={project?.crew ?? ''} className={portalInput} />
             </Field>
-            <Field label="Start date">
+            <Field label="Start date" help="The day the crew starts. It fills in by itself when the job moves to Installing, if it’s empty.">
               <input name="start_date" type="date" defaultValue={project?.start_date ?? ''} className={portalInput} />
             </Field>
-            <Field label="Operations lead">
+            <Field label="Operations lead" help="The person on your team who runs the install. Their name shows on the Jobs page.">
               <select name="ops_lead_id" defaultValue={project?.ops_lead_id ?? ''} className={portalInput}>
                 <option value="" style={OPTION_STYLE}>
                   —
@@ -262,7 +288,7 @@ export function ProjectForm({
         </Field>
       </Section>
 
-      <Section title="Site address">
+      <Section title="Site address" help="Where the roof is. A new materials quote for this job uses it as the ship-to address.">
         <Field label="Street" className="sm:col-span-2">
           <input name="site_street" maxLength={200} defaultValue={site?.street ?? ''} autoComplete="street-address" className={portalInput} />
         </Field>

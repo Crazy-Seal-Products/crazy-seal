@@ -75,22 +75,25 @@ export function ClickToPlayVideo({
             aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-t from-primary-dark/70 via-black/15 to-transparent transition-opacity duration-500 group-hover:opacity-75"
           />
-          <span className="absolute inset-0 flex items-center justify-center">
-            <span className="relative grid place-items-center">
-              <span
-                aria-hidden="true"
-                className="absolute h-20 w-20 rounded-full bg-white/40 animate-pulse-ring sm:h-24 sm:w-24"
-              />
-              <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-white shadow-2xl transition-transform duration-300 group-hover:scale-110 sm:h-20 sm:w-20">
-                <Play className="ml-1 h-7 w-7 fill-primary/10 text-primary sm:h-8 sm:w-8" />
+          {/* Bottom-left, so the button never covers a title printed in the middle of the poster. */}
+          <span className="absolute inset-0 flex items-end justify-start p-3 sm:p-4">
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="relative grid shrink-0 place-items-center">
+                <span
+                  aria-hidden="true"
+                  className="absolute h-14 w-14 rounded-full bg-white/40 animate-pulse-ring sm:h-16 sm:w-16"
+                />
+                <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-2xl transition-transform duration-300 group-hover:scale-110 sm:h-13 sm:w-13">
+                  <Play className="ml-0.5 h-5 w-5 fill-primary/10 text-primary sm:h-6 sm:w-6" />
+                </span>
               </span>
+              {caption && (
+                <span className="min-w-0 text-left text-xs font-semibold tracking-wide text-white drop-shadow sm:text-sm">
+                  {caption}
+                </span>
+              )}
             </span>
           </span>
-          {caption && (
-            <span className="absolute inset-x-0 bottom-3 px-4 text-center text-xs font-semibold tracking-wide text-white drop-shadow sm:text-sm">
-              {caption}
-            </span>
-          )}
         </button>
       ) : (
         <iframe

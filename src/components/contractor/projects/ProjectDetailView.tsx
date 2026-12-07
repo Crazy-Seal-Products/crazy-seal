@@ -28,9 +28,12 @@ import type { FeedItem } from '@/lib/contractor/dashboard'
 import type { MediaItem } from '@/lib/contractor/media-shared'
 import type { ProjectListItem, ProjectOrder, ProjectQuote, ProjectWarranty } from '@/lib/contractor/projects'
 import { PROJECT_STAGE_LABEL, type CustomerRow } from '@/lib/contractor/types'
+import { REGISTRATION_STATUS_HELP, registrationStatusLabel } from '@/lib/contractor/warranty-status'
 import { dateLong, dateShort, humanize, money, money0, num } from '@/lib/portal/admin/format'
+import { QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
+import { PRICE_EXPIRED_LABEL } from '@/components/quotes/portal-quote-rows'
 import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, PanelTitle, portalButton, portalGhostButton } from '@/components/portal/ui'
+import { InfoTip, Panel, PanelTitle, portalButton, portalGhostButton } from '@/components/portal/ui'
 import { ActivityFeed } from '../ActivityFeed'
 import { EmptyNote, MiniLabel, Modal, OwnerPill, Pill, STAGE_COLOR, initials, placeLine, rowMotion, siteLine, type TeamOption } from './kit'
 import { ProjectForm } from './ProjectForm'
@@ -72,10 +75,6 @@ const WARRANTY_TONE: Record<string, 'neutral' | 'good' | 'warn' | 'bad' | 'info'
   in_review: 'info',
   resolved: 'good',
   denied: 'bad',
-}
-
-function warrantyLabel(status: string): string {
-  return status === 'submitted' ? 'Awaiting review' : humanize(status)
 }
 
 const linkCls = 'inline-flex items-center gap-1 text-xs font-semibold text-[var(--p-accent,#F9EA1C)] transition hover:gap-1.5'
@@ -123,6 +122,12 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
   const site = siteLine(project.site)
   const place = placeLine(project.site)
   const color = STAGE_COLOR[project.stage]
+  const canQuote = perms.quotesCreate && project.stage !== 'complete' && project.stage !== 'lost'
+  const pageHelp = [
+    perms.edit ? 'Move it along with the buttons under Progress. Your customer isn’t told.' : null,
+    canQuote ? 'New materials quote prices the Crazy Seal materials for this roof, from the details here. A Lead moves to Quoted when you save it.' : null,
+    'Your customer can’t see this page.',
+  ].filter((p): p is string => Boolean(p))
 
   return (
     <div>
@@ -130,7 +135,7 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
         href="/portal/projects/"
         className="mb-5 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--p-muted,#9DA3AB)] transition hover:-translate-x-0.5 hover:text-[var(--p-ink,#fff)]"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> Projects
+        <ArrowLeft className="h-3.5 w-3.5" /> Pipeline
       </Link>
 
       {/* The big header: stage as the kicker, the project's name, and what it's worth. */}
@@ -153,7 +158,14 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
               <span className="h-2 w-2 rounded-full" style={{ background: color, boxShadow: `0 0 12px ${color}` }} />
               {PROJECT_STAGE_LABEL[project.stage]}
             </p>
-            <h1 className="mt-3 text-3xl font-extrabold leading-[1.08] tracking-tight text-[var(--p-ink,#fff)] md:text-5xl">{project.name}</h1>
+            <h1 className="mt-3 flex items-center gap-1.5 text-3xl font-extrabold leading-[1.08] tracking-tight text-[var(--p-ink,#fff)] md:text-5xl">
+              <span className="min-w-0">{project.name}</span>
+              <InfoTip
+                label="this job"
+                help={{ what: 'One roof job: where it is, its photos, details, customer, quotes, orders, warranty and history.', points: pageHelp }}
+                size="md"
+              />
+            </h1>
             <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-[var(--p-muted,#9DA3AB)]">
               {project.customer_name && <Fact icon={Users}>{project.customer_name}</Fact>}
               {project.roof_type && <Fact icon={FileText}>{project.roof_type}</Fact>}
@@ -165,7 +177,12 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
 
           <div className="flex shrink-0 flex-col gap-4 lg:items-end">
             <div className="lg:text-right">
-              <MiniLabel>Project value</MiniLabel>
+              <MiniLabel
+                help="The job’s price to your customer, as typed in Edit details. While the job is in Lead, Quoted or Won, it counts in your Pipeline total."
+                className="lg:justify-end"
+              >
+                Project value
+              </MiniLabel>
               <p className="mt-1 bg-[linear-gradient(120deg,var(--p-ink,#fff)_20%,var(--p-accent,#F9EA1C))] bg-clip-text text-4xl font-black tabular-nums text-transparent md:text-5xl">
                 <CountUp value={Math.round(project.value)} prefix="$" />
               </p>
@@ -206,7 +223,18 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <div className="min-w-0 space-y-6">
           <Panel delay={0.1}>
-            <PanelTitle>
+            <PanelTitle
+              helpLabel="Details"
+              help={{
+                what: `The facts about this job.${perms.edit ? ' Change them with Edit details.' : ''}`,
+                points: [
+                  'Source is how the job found you. “Crazy Seal page” means a quote request from your page on the Crazy Seal website.',
+                  'Start date fills in by itself when the job moves to Installing, if it’s empty.',
+                  'Crew, Operations lead and Start date also show on the Jobs page.',
+                  'A new materials quote starts with this roof’s type, size, seams, color and site address.',
+                ],
+              }}
+            >
               <Titled icon={FileText}>Details</Titled>
             </PanelTitle>
             <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
@@ -247,7 +275,20 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
 
           {quotes && (
             <Panel delay={0.15}>
-              <PanelTitle action={perms.quotesView !== false ? <MoreLink href="/portal/quotes/">All quotes</MoreLink> : undefined}>
+              <PanelTitle
+                action={perms.quotesView !== false ? <MoreLink href="/portal/quotes/">All quotes</MoreLink> : undefined}
+                helpLabel="Materials quotes"
+                help={{
+                  what: 'Prices for the Crazy Seal materials for this job. Tap one to open it.',
+                  points: [
+                    'The amount is your price for the materials, plus shipping when it’s known. Tax isn’t in it.',
+                    'Open: priced, not ordered yet. At checkout: someone tapped Place order, but it isn’t paid yet.',
+                    'Ordered: paid for. Lost or Cancelled: closed with no order.',
+                    'Price expired: Crazy Seal no longer holds the price. Open the quote to see what to do.',
+                    ...(perms.canAssign ? [] : ['You see only the quotes you made.']),
+                  ],
+                }}
+              >
                 <Titled icon={Calculator}>Materials quotes</Titled>
               </PanelTitle>
               {quotes.length === 0 ? (
@@ -267,11 +308,14 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                 <ul className="divide-y divide-[var(--p-line,rgba(255,255,255,0.06))]">
                   {quotes.map((q, i) => (
                     <motion.li key={q.id} {...rowMotion(i)}>
-                      <Link href={`/portal/quotes/${q.id}/`} className={listRow}>
-                        <span className="rounded-lg bg-white/[0.05] px-2 py-1 font-mono text-[11px] text-[var(--p-muted,#9DA3AB)]">{q.number}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-[var(--p-ink,#fff)]">{q.name}</span>
-                        <Pill tone={QUOTE_TONE[q.status] ?? 'neutral'}>{humanize(q.status)}</Pill>
-                        <span className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--p-ink,#fff)]">{money(q.total)}</span>
+                      {/* Narrow: the status and amount wrap under the name rather than squeeze it to nothing. */}
+                      <Link href={`/portal/quotes/${q.id}/`} className={`${listRow} flex-wrap gap-y-1.5`}>
+                        <span className="shrink-0 rounded-lg bg-white/[0.05] px-2 py-1 font-mono text-[11px] text-[var(--p-muted,#9DA3AB)]">{q.number}</span>
+                        <span className="min-w-[9rem] flex-1 truncate text-sm font-medium text-[var(--p-ink,#fff)]">{q.name}</span>
+                        <Pill tone={q.priceExpired ? 'neutral' : (QUOTE_TONE[q.status] ?? 'neutral')}>
+                          {q.priceExpired ? PRICE_EXPIRED_LABEL : (QUOTE_STATUS_LABEL[q.status as QuoteStatus] ?? humanize(q.status))}
+                        </Pill>
+                        <span className="ml-auto w-24 text-right text-sm font-semibold tabular-nums text-[var(--p-ink,#fff)]">{money(q.total)}</span>
                         <span className="hidden w-16 text-right text-xs text-[var(--p-muted,#9DA3AB)] sm:block">{dateShort(q.created_at)}</span>
                       </Link>
                     </motion.li>
@@ -283,11 +327,22 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
 
           {orders && (
             <Panel delay={0.2}>
-              <PanelTitle action={<MoreLink href="/portal/orders/">All orders</MoreLink>}>
+              <PanelTitle
+                action={<MoreLink href="/portal/orders/">All orders</MoreLink>}
+                helpLabel="Orders"
+                help={{
+                  what: 'Your Crazy Seal orders for this job. One paid from this job’s quote shows up here by itself.',
+                  points: [
+                    'Orders linked to this job from the Orders page show here too.',
+                    'The amount is the order’s full total now, with shipping and tax.',
+                    'Paid means it’s paid. Fulfilled means Crazy Seal has shipped it. Cancelled means the order was called off.',
+                  ],
+                }}
+              >
                 <Titled icon={Package}>Orders</Titled>
               </PanelTitle>
               {orders.length === 0 ? (
-                <EmptyNote>No orders yet. An order placed from one of this project’s quotes shows up here.</EmptyNote>
+                <EmptyNote>No orders yet. When an order from one of this job’s quotes is paid, it shows up here. So does an order linked to this job on the Orders page.</EmptyNote>
               ) : (
                 <ul className="divide-y divide-[var(--p-line,rgba(255,255,255,0.06))]">
                   {orders.map((o, i) => (
@@ -322,6 +377,12 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                     Open <ExternalLink className="h-3 w-3" />
                   </Link>
                 ) : undefined
+              }
+              helpLabel="Customer"
+              help={
+                customer
+                  ? `Who this job is for. Tap the email or phone number to write or call.${customerVisible ? ' Open shows their page, with all their jobs.' : ''}`
+                  : `Who this job is for. None is picked yet.${perms.edit ? ' Pick one with Edit details.' : ''}`
               }
             >
               <Titled icon={Users}>Customer</Titled>
@@ -369,6 +430,14 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                     <MoreLink href="/portal/warranties/">All warranties</MoreLink>
                   )
                 }
+                helpLabel="Warranty"
+                help={{
+                  what: 'The Crazy Seal warranty for this roof, and any claims on it. Register it once the roof is done.',
+                  points: [
+                    ...REGISTRATION_STATUS_HELP.points,
+                    'A claim is Submitted, then In review while Crazy Seal works on it, then Resolved (settled) or Denied (not covered).',
+                  ],
+                }}
               >
                 <Titled icon={ShieldCheck}>Warranty</Titled>
               </PanelTitle>
@@ -382,7 +451,7 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                     <motion.li key={r.id} {...rowMotion(i)} className={listRow}>
                       <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
                       <span className="min-w-0 flex-1 text-sm text-[var(--p-ink,#fff)]">Warranty registration{r.name ? ` · ${r.name}` : ''}</span>
-                      <Pill tone={WARRANTY_TONE[r.status] ?? 'neutral'}>{warrantyLabel(r.status)}</Pill>
+                      <Pill tone={WARRANTY_TONE[r.status] ?? 'neutral'}>{registrationStatusLabel(r.status)}</Pill>
                       <span className="hidden w-16 text-right text-xs text-[var(--p-muted,#9DA3AB)] sm:block">{dateShort(r.created_at)}</span>
                     </motion.li>
                   ))}
@@ -390,7 +459,7 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                     <motion.li key={c.id} {...rowMotion(warranty.registrations.length + i)} className={listRow}>
                       <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--p-accent,#F9EA1C)]" />
                       <span className="min-w-0 flex-1 truncate text-sm text-[var(--p-ink,#fff)]">Claim{c.summary ? `: ${c.summary}` : ''}</span>
-                      <Pill tone={WARRANTY_TONE[c.status] ?? 'neutral'}>{warrantyLabel(c.status)}</Pill>
+                      <Pill tone={WARRANTY_TONE[c.status] ?? 'neutral'}>{humanize(c.status)}</Pill>
                       <span className="hidden w-16 text-right text-xs text-[var(--p-muted,#9DA3AB)] sm:block">{dateShort(c.created_at)}</span>
                     </motion.li>
                   ))}
@@ -400,7 +469,7 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
           )}
 
           <Panel delay={0.22}>
-            <PanelTitle>
+            <PanelTitle helpLabel="Activity" help="Every change to this job, newest first: what changed, who did it, and when. Your customer can’t see this.">
               <Titled icon={History}>Activity</Titled>
             </PanelTitle>
             <ActivityFeed items={activity} people={people} emptyText="Nothing logged for this project yet." />

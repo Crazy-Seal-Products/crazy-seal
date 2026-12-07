@@ -36,6 +36,26 @@ function StatusBadge({ job }: { job: JobStatus }) {
   return <Badge tone="neutral">No run recorded</Badge>
 }
 
+/** How the last run went, and (where the Next scheduled column is hidden) when the next one is due. */
+function LastRun({ job }: { job: JobStatus }) {
+  return (
+    <>
+      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <StatusBadge job={job} />
+        {job.lastStartedAt ? (
+          <span title={dateTime(job.lastStartedAt)}>
+            {ago(job.lastStartedAt)}
+            {job.lastTrigger === 'manual' ? ` · by hand${job.lastRunBy ? ` (${job.lastRunBy})` : ''}` : job.lastTrigger === 'schedule' ? ' · on schedule' : ''}
+          </span>
+        ) : null}
+      </span>
+      {job.lastStatus === 'failed' && job.lastSucceededAt && <span className="mt-0.5 block text-[11.5px]">Last worked {ago(job.lastSucceededAt)}</span>}
+      {job.lastResult && <span className="mt-0.5 block break-words text-[11.5px] leading-snug">{summary(job.lastResult)}</span>}
+      <span className="mt-0.5 block text-[11.5px] @xl:hidden">Next {dateTime(job.nextScheduledAt)}</span>
+    </>
+  )
+}
+
 /**
  * The site's scheduled jobs, for Developers: when each last ran and what it
  * reported, when Vercel will start it next, and a button to run it now. The
@@ -111,8 +131,8 @@ export default async function AdminJobsPage() {
             <Table>
               <THead>
                 <Th>Job</Th>
-                <Th>Last run</Th>
-                <Th>Next scheduled</Th>
+                <Th className="hidden @md:table-cell">Last run</Th>
+                <Th className="hidden @xl:table-cell">Next scheduled</Th>
                 <Th align="right">
                   <InfoTip
                     label="Run now"
@@ -125,24 +145,18 @@ export default async function AdminJobsPage() {
               <TBody>
                 {jobs.map((job) => (
                   <Tr key={job.name}>
-                    <Td className="w-[34%] whitespace-normal align-top">
+                    <Td className="w-[34%] whitespace-normal align-top @md:min-w-[11rem]">
                       <span className="block font-medium text-adm-text">{job.title}</span>
                       <span className="block text-[11.5px] leading-snug text-adm-muted">{job.what}</span>
-                    </Td>
-                    <Td muted className="whitespace-normal align-top">
-                      <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <StatusBadge job={job} />
-                        {job.lastStartedAt ? (
-                          <span title={dateTime(job.lastStartedAt)}>
-                            {ago(job.lastStartedAt)}
-                            {job.lastTrigger === 'manual' ? ` · by hand${job.lastRunBy ? ` (${job.lastRunBy})` : ''}` : job.lastTrigger === 'schedule' ? ' · on schedule' : ''}
-                          </span>
-                        ) : null}
+                      {/* Narrow panels hide the Last run column: show it under the job instead. */}
+                      <span className="mt-1.5 block text-adm-muted @md:hidden">
+                        <LastRun job={job} />
                       </span>
-                      {job.lastStatus === 'failed' && job.lastSucceededAt && <span className="mt-0.5 block text-[11.5px]">Last worked {ago(job.lastSucceededAt)}</span>}
-                      {job.lastResult && <span className="mt-0.5 block break-words text-[11.5px] leading-snug">{summary(job.lastResult)}</span>}
                     </Td>
-                    <Td muted className="align-top">
+                    <Td muted className="hidden whitespace-normal align-top @md:table-cell">
+                      <LastRun job={job} />
+                    </Td>
+                    <Td muted className="hidden align-top @xl:table-cell">
                       {dateTime(job.nextScheduledAt)}
                     </Td>
                     <Td align="right" className="align-top">

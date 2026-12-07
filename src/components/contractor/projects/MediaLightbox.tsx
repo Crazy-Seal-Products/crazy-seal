@@ -7,6 +7,7 @@ import { ChevronLeft, ChevronRight, Download, ImageOff, ShieldCheck, Trash2, X }
 import { twMerge } from 'tailwind-merge'
 import { CAPTION_MAX, MEDIA_STAGE_LABEL, fileSize, isHeic, type MediaItem, type MediaStage } from '@/lib/contractor/media-shared'
 import { dateLong } from '@/lib/portal/admin/format'
+import { InfoTip } from '@/components/contractor/InfoTip'
 import { portalGhostButton, portalInput } from '@/components/portal/portal-styles'
 import { ChevronSelect, INSTALL_COLOR, OPTION_STYLE, STAGE_COLOR, THEME_VARS, tint, useIsClient } from './kit'
 
@@ -359,7 +360,7 @@ function Details({
             maxLength={CAPTION_MAX}
             placeholder="Add a caption: what it shows, where on the roof"
             aria-label="Caption"
-            className={twMerge(portalInput, 'pr-24')}
+            className={twMerge(portalInput, 'pr-24 text-base sm:text-sm')}
           />
           <AnimatePresence>
             {dirty && (
@@ -394,19 +395,26 @@ function Details({
         </div>
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
-            <ChevronSelect
-              value={item.stage}
-              onChange={(e) => onUpdate(item.id, { stage: e.target.value as MediaStage })}
-              aria-label="Move to another stage"
-              wrapperClassName="w-44"
-              className="!rounded-full !py-2 !text-xs font-semibold"
-            >
-              {targets.map((s) => (
-                <option key={s} value={s} style={OPTION_STYLE}>
-                  {s === item.stage ? `In ${MEDIA_STAGE_LABEL[s]}` : `Move to ${MEDIA_STAGE_LABEL[s]}`}
-                </option>
-              ))}
-            </ChevronSelect>
+            <span className="inline-flex items-center gap-0.5">
+              <ChevronSelect
+                value={item.stage}
+                onChange={(e) => onUpdate(item.id, { stage: e.target.value as MediaStage })}
+                aria-label="Move to another group"
+                wrapperClassName="w-52"
+                className="!rounded-full !py-2 !text-base font-semibold sm:!text-xs"
+              >
+                {targets.map((s) => (
+                  <option key={s} value={s} style={OPTION_STYLE}>
+                    {s === item.stage ? `In ${MEDIA_STAGE_LABEL[s]} group` : `Move to ${MEDIA_STAGE_LABEL[s]} group`}
+                  </option>
+                ))}
+              </ChevronSelect>
+              <InfoTip
+                label="Picture group"
+                help="Moves this picture to another group: Before, Progress or After, or Claim once the job has a warranty claim. It doesn’t change the job’s step."
+                size="xs"
+              />
+            </span>
             <AnimatePresence mode="wait" initial={false}>
               {confirming ? (
                 <motion.div key="confirm" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} className="flex items-center gap-1.5">
@@ -431,6 +439,12 @@ function Details({
                 </motion.button>
               )}
             </AnimatePresence>
+            <InfoTip
+              label="Delete"
+              help="Takes this picture off the job for good; you can’t undo it. You’re asked once more first. If it’s on a warranty, the warranty keeps its copy."
+              size="xs"
+              className="-ml-1.5"
+            />
           </div>
         )}
       </div>

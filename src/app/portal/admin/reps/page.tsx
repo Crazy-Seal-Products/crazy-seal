@@ -538,7 +538,7 @@ function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string;
           value={money0(t.sales)}
           delta={t.prevSales != null ? delta(t.sales, t.prevSales) : null}
           deltaLabel={vs}
-          sub={`${num(t.orders)} orders`}
+          sub={`${num(t.orders)} order${t.orders === 1 ? '' : 's'}`}
           help="All orders tagged with any rep’s name in the dates picked, added up. An order tagged with two reps counts once here."
         />
         <Stat label="Orders" value={num(t.orders)} sub={label} help="How many orders tagged with a rep’s name were placed in the dates picked." />
@@ -598,7 +598,7 @@ function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string;
           meta={`${label} · rep orders`}
           help="The products that brought in the most money on rep orders in the dates picked. Tax, shipping and discounts on the whole order are not included."
         >
-          <BarList rows={t.products.map((p) => ({ key: p.key, label: p.label, value: p.sales, meta: `${num(p.units ?? 0)} units` }))} color={SERIES.volume} />
+          <BarList rows={t.products.map((p) => ({ key: p.key, label: p.label, value: p.sales, meta: `${num(p.units ?? 0)} unit${p.units === 1 ? '' : 's'}` }))} color={SERIES.volume} />
         </Panel>
       </div>
     </>
@@ -648,7 +648,7 @@ function RepView({
           value={money0(t.sales)}
           delta={p ? delta(t.sales, p.sales) : null}
           deltaLabel={vs}
-          sub={`${num(t.orders)} orders`}
+          sub={`${num(t.orders)} order${t.orders === 1 ? '' : 's'}`}
           help="All orders tagged with this rep’s name in the dates picked, added up. After refunds, with tax and shipping."
         />
         <Stat
@@ -794,10 +794,10 @@ function RepView({
             meta={label}
             help="The products that brought in the most money on this rep’s orders in the dates picked. Tax, shipping and discounts on the whole order are not included."
           >
-            <BarList rows={rep.products.map((x) => ({ key: x.key, label: x.label, value: x.sales, meta: `${num(x.units ?? 0)} units` }))} color={SERIES.volume} limit={6} />
+            <BarList rows={rep.products.map((x) => ({ key: x.key, label: x.label, value: x.sales, meta: `${num(x.units ?? 0)} unit${x.units === 1 ? '' : 's'}` }))} color={SERIES.volume} limit={6} />
           </Panel>
           <Panel title="Ship-to states" meta={label} help="This rep’s sales in the dates picked, by the state each order is shipped to.">
-            <BarList rows={rep.states.map((x) => ({ key: x.key, label: x.label, value: x.sales, meta: `${x.orders} orders` }))} limit={6} />
+            <BarList rows={rep.states.map((x) => ({ key: x.key, label: x.label, value: x.sales, meta: `${x.orders} order${x.orders === 1 ? '' : 's'}` }))} limit={6} />
           </Panel>
         </div>
       </div>
@@ -872,7 +872,7 @@ function RepView({
 
       <Panel
         title="Orders"
-        meta={`${label} · ${num(rep.orders.total)} orders`}
+        meta={`${label} · ${num(rep.orders.total)} order${rep.orders.total === 1 ? '' : 's'}`}
         className="mt-2"
         help={{
           what: 'Every order tagged with this rep’s name in the dates picked, newest first. Click an order number to open it.',
@@ -907,7 +907,7 @@ function RepView({
                   <Td className="max-w-[12rem] truncate">{o.customer_display_name ?? o.email ?? '—'}</Td>
                   <Td muted className="hidden max-w-[16rem] truncate @4xl:table-cell">
                     {o.items}
-                    {o.units > 0 && <span className="text-adm-faint"> · {o.units} units</span>}
+                    {o.units > 0 && <span className="text-adm-faint"> · {o.units} unit{o.units === 1 ? '' : 's'}</span>}
                   </Td>
                   <Td className="hidden @3xl:table-cell">
                     <span className="flex flex-wrap gap-1">{o.types.length ? o.types.map((x) => <Tag key={x}>{x}</Tag>) : <span className="text-adm-faint">—</span>}</span>

@@ -62,6 +62,8 @@ import { InfoTip, type Help } from './InfoTip'
 import { FeedbackButton } from './FeedbackButton'
 import { RowLinks } from './RowLinks'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
+import { TourButton, TourProvider } from '@/components/onboarding/tour'
+import { adminTourSteps } from '@/components/onboarding/admin-tour'
 
 const LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 
@@ -235,8 +237,11 @@ export interface AdminShellProps {
   activity: Activity
   /** Activity rail shown on wide screens (remembered in a cookie). Its own button hides it; the top bar's shows it again. */
   railOpen: boolean
-  /** Desktop sidebar collapsed to icons (remembered in a cookie). */
-  navCollapsed: boolean
+  /**
+   * Desktop sidebar collapsed to icons (remembered in a cookie). null: this browser hasn't chosen,
+   * so it is icons from 1024 to 1279px wide (to leave the page room) and full from 1280px.
+   */
+  navCollapsed: boolean | null
   /** Colour theme for everything except the sidebar and the activity rail (remembered in a cookie; light unless dark was picked). */
   theme: AdminTheme
   children: React.ReactNode
@@ -251,7 +256,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
   const [activityPath, setActivityPath] = useState<string | null>(null)
   const [rail, setRail] = useState(railOpen)
-  const [collapsed, setCollapsed] = useState(navCollapsed)
+  const [collapsed, setCollapsed] = useState<boolean | null>(navCollapsed)
   const [theme, setTheme] = useState(initialTheme)
   const hasActivity = sections.includes('orders') || sections.includes('applications')
   const drawerOpen = drawerPath === pathname
@@ -262,8 +267,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
     setRail(next)
     remember(RAIL_COOKIE, next ? '1' : '0')
   }
-  const toggleNav = () => {
-    const next = !collapsed
+  const setNav = (next: boolean) => {
     setCollapsed(next)
     remember(NAV_COOKIE, next ? '1' : '0')
   }
@@ -273,29 +277,56 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
     remember(THEME_COOKIE, next)
   }
 
+  // The welcome tour: opens by itself on a first visit to Overview; the Tour button in the top bar replays it.
+  const firstName = admin.name.split(' ')[0] || 'there'
+  const tourSteps = useMemo(
+    () =>
+      adminTourSteps({
+        firstName,
+        groups: GROUPS.filter((g) => g.items.some((i) => sections.includes(i.section))).map((g) => ({
+          label: g.label,
+          help: g.help,
+          icon: g.items.find((i) => sections.includes(i.section))?.icon,
+        })),
+        sales: sections.includes('orders') || sections.includes('customers'),
+        overview: sections.includes('overview'),
+        activity: hasActivity,
+      }),
+    [firstName, sections, hasActivity],
+  )
+
   return (
+    <TourProvider id="admin" userKey={admin.email} steps={tourSteps} home={sections.includes('overview') ? '/portal/admin/' : null} autoStart>
     <div data-theme={theme} className="cs-admin min-h-screen bg-adm-bg text-adm-ink">
       <div aria-hidden="true" className="adm-aurora pointer-events-none fixed inset-0" />
 
       <div className="relative flex min-h-screen">
         <aside
+          data-tour="admin-sidebar"
           className={twMerge(
             'adm-sidebar sticky top-0 z-40 hidden h-screen shrink-0 border-r transition-[width] duration-200 lg:flex',
-            collapsed ? 'w-[68px]' : 'w-[240px]',
+            collapsed === null ? 'w-[68px] xl:w-[240px]' : collapsed ? 'w-[68px]' : 'w-[240px]',
           )}
         >
-          <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed={collapsed} />
-          {/* Sits on the sidebar's edge, level with the top bar. */}
-          <button
-            type="button"
-            onClick={toggleNav}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            aria-expanded={!collapsed}
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-            className="absolute -right-3 top-3 grid h-6 w-6 place-items-center rounded-full border border-[rgb(120_175_240/0.45)] bg-[#174a86] text-[#dbe6f3] shadow-[0_2px_10px_-2px_rgb(0_0_0/0.6)] transition hover:bg-[#2f80d8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
-          >
-            {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
-          </button>
+          {collapsed === null ? (
+            // Not chosen yet: icons below 1280px, full above (CSS picks; no flash on load). Using
+            // either button saves that choice for every width.
+            <>
+              <div className="flex h-full w-full min-w-0 xl:hidden">
+                <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed />
+              </div>
+              <div className="hidden h-full w-full min-w-0 xl:flex">
+                <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed={false} />
+              </div>
+              <NavToggle collapsed onClick={() => setNav(false)} className="xl:hidden" />
+              <NavToggle collapsed={false} onClick={() => setNav(true)} className="hidden xl:grid" />
+            </>
+          ) : (
+            <>
+              <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed={collapsed} />
+              <NavToggle collapsed={collapsed} onClick={() => setNav(!collapsed)} />
+            </>
+          )}
         </aside>
 
         <AnimatePresence>
@@ -339,18 +370,24 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
             <RowLinks root="#adm-main" />
             <div className="mx-auto w-full max-w-[1500px]">{children}</div>
           </main>
-          <footer className="px-5 pb-3 text-[11px] text-adm-faint">
-            Crazy Seal Admin · Shopify data via Supabase copy · {admin.email}
+          {/* Same centred width as the page; the email may break before its @. The bottom padding lets the
+              page scroll its last row (and, on phones, this line) up clear of the round feedback button. */}
+          <footer className="px-3 pb-20 text-[11px] text-adm-faint sm:px-4 sm:pb-12 lg:px-5">
+            <p className="mx-auto w-full max-w-[1500px]">
+              Crazy Seal Admin · Shopify data via Supabase copy · <EmailText email={admin.email} />
+            </p>
           </footer>
         </div>
 
         {rail && hasActivity && (
-          <aside aria-label="Activity" className="adm-activity sticky top-0 hidden h-screen w-[264px] shrink-0 border-l min-[1440px]:block">
+          <aside data-tour="admin-activity" aria-label="Activity" className="adm-activity sticky top-0 hidden h-screen w-[264px] shrink-0 border-l min-[1440px]:block">
             <ActivityRail activity={activity} sections={sections} close={{ label: 'Hide activity', icon: PanelRightClose, onClick: toggleRail }} />
           </aside>
         )}
 
-        <FeedbackButton pageLabel={crumbs(pathname).join(' › ')} firstName={admin.name.split(' ')[0]} />
+        <div data-tour="admin-feedback" className="contents">
+          <FeedbackButton pageLabel={crumbs(pathname).join(' › ')} firstName={admin.name.split(' ')[0]} />
+        </div>
 
         <AnimatePresence>
           {activityOpen && (
@@ -376,6 +413,39 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
         </AnimatePresence>
       </div>
     </div>
+    </TourProvider>
+  )
+}
+
+/** Expands or collapses the desktop sidebar. Sits on the sidebar's edge, level with the top bar. */
+function NavToggle({ collapsed, onClick, className }: { collapsed: boolean; onClick: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      aria-expanded={!collapsed}
+      title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      className={twMerge(
+        'absolute -right-3 top-3 grid h-6 w-6 place-items-center rounded-full border border-[rgb(120_175_240/0.45)] bg-[#174a86] text-[#dbe6f3] shadow-[0_2px_10px_-2px_rgb(0_0_0/0.6)] transition hover:bg-[#2f80d8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
+        className,
+      )}
+    >
+      {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
+    </button>
+  )
+}
+
+/** An email that may wrap before its @ (and nowhere else unless it must). */
+function EmailText({ email }: { email: string }) {
+  const at = email.indexOf('@')
+  if (at <= 0) return <span className="[overflow-wrap:anywhere]">{email}</span>
+  return (
+    <span className="[overflow-wrap:anywhere]">
+      {email.slice(0, at)}
+      <wbr />
+      {email.slice(at)}
+    </span>
   )
 }
 
@@ -615,12 +685,14 @@ function FoldingGroup({
         aria-expanded={open}
         aria-controls={open ? `${id}-panel` : undefined}
         className={twMerge(
-          'group/fold flex h-[clamp(28px,3.6vh,34px)] min-w-0 flex-1 items-center gap-2 rounded-lg pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] hover:text-white',
+          'group/fold flex min-h-[clamp(28px,3.6vh,34px)] min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] hover:text-white',
           'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
           hasActive ? 'text-white' : 'text-[#e2ecf8]',
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {/* A long name ("Warranties & projects") is set a touch smaller to fit on one line, and
+            wraps to a second rather than being cut off when it still doesn't. */}
+        <span className={twMerge('line-clamp-2 min-w-0 flex-1 leading-[1.15]', label.length > 18 && 'text-[14px] tracking-[-0.005em]')}>{label}</span>
         {hasActive && !open && (
           <span aria-hidden="true" title="You're on one of its pages" className="h-1.5 w-1.5 shrink-0 rounded-full bg-adm-gold shadow-[0_0_8px_rgb(245_197_66/0.9)]" />
         )}
@@ -782,30 +854,39 @@ function TopBar({
   const sales = sections.includes('orders') || sections.includes('customers')
   const iconBtn = 'grid h-8 w-8 shrink-0 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink'
   return (
-    <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-adm-line bg-adm-bg/70 px-3 backdrop-blur-xl sm:px-4 lg:px-5">
-      <button onClick={onMenu} className={twMerge(iconBtn, 'lg:hidden')} aria-label="Open menu">
+    <header className="sticky top-0 z-30 flex h-12 items-center gap-1.5 border-b border-adm-line bg-adm-bg/70 px-3 backdrop-blur-xl max-[359px]:gap-1 max-[359px]:px-2 sm:gap-2 sm:px-4 lg:px-5">
+      <button onClick={onMenu} data-tour="admin-menu" className={twMerge(iconBtn, 'lg:hidden')} aria-label="Open menu">
         <Menu className="h-4 w-4" />
       </button>
       <p className="min-w-0 truncate text-[13px] font-semibold">
         <span className="hidden text-adm-muted sm:inline">{section} / </span>
         {page}
       </p>
-      <InfoTip label="This admin" help={adminHelp(sales, hasActivity)} className="-ml-1" />
+      <span data-tour="admin-help" className="contents">
+        <InfoTip label="This admin" help={adminHelp(sales, hasActivity)} className="-ml-1" />
+      </span>
 
       {!sales && <span className="ml-auto" />}
+      {/* Below md there's no room for the box: a button opens the Search page, which has its own. */}
       {sales && (
-      <form action="/portal/admin/search/" method="get" role="search" className="relative ml-auto hidden w-64 md:block">
+        <Link href="/portal/admin/search/" data-tour="admin-search" className={twMerge(iconBtn, 'ml-auto md:hidden')} aria-label="Search orders and customers" title="Search">
+          <Search className="h-4 w-4" />
+        </Link>
+      )}
+      {sales && (
+      <form action="/portal/admin/search/" method="get" role="search" data-tour="admin-search" className="relative ml-auto hidden w-64 md:block">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-adm-faint" />
         <input
           type="search"
           name="q"
           placeholder="Search orders, customers…"
           aria-label="Search orders and customers"
-          className="h-8 w-full rounded-md border border-adm-line bg-adm-input pl-8 pr-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25"
+          className="h-8 w-full rounded-md border border-adm-line bg-adm-input pl-8 pr-2.5 text-base text-adm-ink placeholder:text-adm-faint sm:text-[12.5px] focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25"
         />
       </form>
       )}
       {sales && <SyncButton sync={sync} />}
+      <TourButton className="h-8 rounded-md border border-adm-line px-1 text-[12px] font-semibold text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink sm:pr-2.5" />
       <button
         onClick={onToggleTheme}
         className={iconBtn}
@@ -816,12 +897,12 @@ function TopBar({
       </button>
       {/* Wide screens: the rail hides itself (its own button); this brings it back. */}
       {hasActivity && !rail && (
-      <button onClick={onToggleRail} className={twMerge(iconBtn, 'hidden min-[1440px]:grid')} aria-label="Show activity" title="Show activity">
+      <button onClick={onToggleRail} data-tour="admin-activity-toggle" className={twMerge(iconBtn, 'hidden min-[1440px]:grid')} aria-label="Show activity" title="Show activity">
         <PanelRightOpen className="h-4 w-4" />
       </button>
       )}
       {hasActivity && (
-      <button onClick={onOpenActivity} className={twMerge(iconBtn, 'min-[1440px]:hidden')} aria-label="Show activity" title="Activity">
+      <button onClick={onOpenActivity} data-tour="admin-activity-toggle" className={twMerge(iconBtn, 'min-[1440px]:hidden')} aria-label="Show activity" title="Activity">
         <PanelRightOpen className="h-4 w-4" />
       </button>
       )}
@@ -844,6 +925,7 @@ function adminHelp(sales: boolean, activity: boolean): Help {
         : []),
       ...(activity ? ['Activity, on the right, shows what is happening now: orders to ship and new dealer applications.'] : []),
       'The sun or moon button switches between a light and a dark screen.',
+      'The Tour button, with the seal, walks you through the admin again.',
       'Anywhere you see a ?, point at it or tap it to read what that thing means.',
     ],
   }
@@ -856,8 +938,9 @@ function SyncButton({ sync }: { sync: AdminShellProps['sync'] }) {
   const label = pending ? 'Syncing…' : sync.lastSyncedAt ? `Synced ${ago(sync.lastSyncedAt)}` : 'Not synced'
 
   return (
-    <div className="ml-auto flex items-center gap-2 md:ml-0">
+    <div data-tour="admin-sync" className="flex shrink-0 items-center gap-2">
       {note && <span className="hidden text-[11px] text-adm-muted xl:inline">{note}</span>}
+      {/* Phones: just the icon (the dot on its corner), so the page name keeps its room; the words stay for screen readers and in the tooltip. */}
       <button
         onClick={() =>
           start(async () => {
@@ -867,15 +950,18 @@ function SyncButton({ sync }: { sync: AdminShellProps['sync'] }) {
           })
         }
         disabled={pending}
-        title={sync.error ? `Last sync error: ${sync.error}` : 'Pull the latest orders and customers from Shopify'}
+        title={sync.error ? `${label}. Last sync error: ${sync.error}` : `${label}. Pull the latest orders and customers from Shopify`}
+        suppressHydrationWarning
         className={twMerge(
-          'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition disabled:opacity-70',
+          'relative inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-md border text-[12px] font-medium transition disabled:opacity-70 sm:w-auto sm:px-2.5',
           sync.error ? 'border-red-400/40 text-adm-red' : 'border-adm-line text-adm-soft hover:border-adm-blue-bright/50 hover:text-adm-ink',
         )}
       >
-        <span aria-hidden="true" className={twMerge('h-1.5 w-1.5 rounded-full', sync.error ? 'bg-red-400' : 'bg-adm-green')} />
+        <span aria-hidden="true" className={twMerge('absolute right-1 top-1 h-1.5 w-1.5 rounded-full sm:static', sync.error ? 'bg-red-400' : 'bg-adm-green')} />
         <RefreshCw className={twMerge('h-3.5 w-3.5', pending && 'animate-spin')} />
-        <span className="whitespace-nowrap" suppressHydrationWarning>{label}</span>
+        <span className="sr-only whitespace-nowrap sm:not-sr-only" suppressHydrationWarning>
+          {label}
+        </span>
       </button>
     </div>
   )

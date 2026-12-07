@@ -17,6 +17,7 @@ import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
 import { ChevronSelect, EmptyNote, OPTION_STYLE, SearchPill, tint } from '../projects/kit'
+import { InfoTip, type Help } from '../InfoTip'
 import { Segmented } from '../Segmented'
 
 type Basis = Pick<PriceBasis, 'kind' | 'band'>
@@ -51,6 +52,9 @@ interface CatalogCard {
 }
 
 const COLOR_OPTION = /colou?r/i
+
+const CATEGORY_HELP =
+  'Show one kind of product: Coatings (Crazy Seal), Seam & repair (Crazy Patch, Caulk and Tape), Prep (Crazy Clean) or Bulk (Crazy Seal in big totes).'
 
 function sizeLabel(key: ProductKey, units: number): string {
   if (key === 'tote') return `${units.toLocaleString('en-US')} gal tote`
@@ -114,7 +118,7 @@ export function CatalogView({ pricing, priceList, coverage, discount, canQuote }
 
   const bases = useMemo(
     () => [
-      { key: 'retail', label: `Retail: RV roofs and under ${(priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')} sq ft`, basis: { kind: 'retail', band: null } as Basis },
+      { key: 'retail', label: `Small-roof price: RV roofs and under ${(priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')} sq ft`, basis: { kind: 'retail', band: null } as Basis },
       ...priceList.bands.map((b) => ({ key: `band-${b.minSqft}`, label: `Project: ${bandLabel(b)}`, basis: { kind: 'project', band: b } as Basis })),
     ],
     [priceList],
@@ -126,6 +130,22 @@ export function CatalogView({ pricing, priceList, coverage, discount, canQuote }
   const searched = cards.filter((c) => matches(c, q))
   const shown = category === 'all' ? searched : searched.filter((c) => c.item.category === category)
   const count = (cat: CatalogCategory) => searched.filter((c) => c.item.category === cat).length
+  const retailUnder = (priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')
+  const basisHelp: Help = {
+    what: 'Prices change with the size of the roof. Pick one to see its prices.',
+    points: [
+      `Small-roof price: RV roofs, and roofs under ${retailUnder} sq ft.`,
+      'Project: bigger roofs, priced by their size in square feet.',
+      'A quote picks the right one by itself from the roof you enter.',
+      'Every price here is what you pay Crazy Seal, not your customer’s price.',
+    ],
+  }
+  const discountHelp: Help = discount
+    ? {
+        what: 'The discount taken off Crazy Seal’s full price on this page. The crossed-out numbers are the full price.',
+        points: ['Your quotes get the single best discount you qualify for; discounts never add up.', 'The Price list tab says why you get it and how to get a bigger one.'],
+      }
+    : 'No discount applies to you right now, so these are Crazy Seal’s full prices. The Price list tab shows how to get one.'
 
   return (
     <div>
@@ -135,14 +155,18 @@ export function CatalogView({ pricing, priceList, coverage, discount, canQuote }
         transition={{ duration: 0.6, ease: EASE_OUT_EXPO, delay: 0.05 }}
         className="mb-4 flex flex-wrap items-center gap-2"
       >
-        <Segmented
-          id="catalog-category"
-          label="Category"
-          value={category}
-          onChange={setCategory}
-          options={[{ key: 'all', label: 'All products', count: searched.length }, ...CATALOG_CATEGORIES.map((c) => ({ key: c, label: CATEGORY_INFO[c].name, count: count(c) }))]}
-        />
-        <SearchPill value={query} onChange={setQuery} label="Search products" placeholder="Search products" className="w-full sm:ml-auto sm:w-64" />
+        <div className="flex min-w-0 max-w-full items-center gap-1">
+          <Segmented
+            id="catalog-category"
+            label="Category"
+            value={category}
+            onChange={setCategory}
+            options={[{ key: 'all', label: 'All products', count: searched.length }, ...CATALOG_CATEGORIES.map((c) => ({ key: c, label: CATEGORY_INFO[c].name, count: count(c) }))]}
+            className="min-w-0"
+          />
+          <InfoTip label="Kinds of product" help={CATEGORY_HELP} size="xs" />
+        </div>
+        <SearchPill value={query} onChange={setQuery} label="Search products" placeholder="Search products" className="w-full text-base sm:ml-auto sm:w-64 sm:text-sm" />
       </motion.div>
 
       <motion.div
@@ -152,8 +176,11 @@ export function CatalogView({ pricing, priceList, coverage, discount, canQuote }
         className="mb-6 flex flex-wrap items-center gap-3"
       >
         <label className="flex w-full items-center gap-2 text-xs font-semibold text-[var(--p-muted,#9DA3AB)] sm:w-auto">
-          <span className="shrink-0">Price at</span>
-          <ChevronSelect value={basisKey} onChange={(e) => setBasisKey(e.target.value)} wrapperClassName="min-w-0 flex-1 sm:w-80 sm:flex-none" className="!rounded-full !py-2 !text-sm">
+          <span className="flex shrink-0 items-center gap-0.5">
+            Price at
+            <InfoTip label="Price at" help={basisHelp} size="xs" className="-my-1.5" />
+          </span>
+          <ChevronSelect value={basisKey} onChange={(e) => setBasisKey(e.target.value)} wrapperClassName="min-w-0 flex-1 sm:w-80 sm:flex-none" className="!rounded-full !py-2 text-base sm:text-sm">
             {bases.map((b) => (
               <option key={b.key} value={b.key} style={OPTION_STYLE}>
                 {b.label}
@@ -161,9 +188,12 @@ export function CatalogView({ pricing, priceList, coverage, discount, canQuote }
             ))}
           </ChevronSelect>
         </label>
-        <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1" style={tint('var(--p-primary, #6DC015)')}>
-          <BadgePercent className="h-3.5 w-3.5" />
-          {discount ? `Your prices: ${discount.label}` : 'Full price'}
+        <span className="inline-flex items-center gap-1">
+          <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold ring-1" style={tint('var(--p-primary, #6DC015)')}>
+            <BadgePercent className="h-3.5 w-3.5" />
+            {discount ? `Your prices: ${discount.label}` : 'Full price'}
+          </span>
+          <InfoTip label={discount ? 'Your prices' : 'Full price'} help={discountHelp} size="xs" />
         </span>
         {!pricing && <span className="text-xs text-[var(--p-muted,#9DA3AB)]">The store’s sizes aren’t available right now; per-unit prices still apply.</span>}
       </motion.div>
@@ -227,20 +257,25 @@ function ProductCard({
         'bg-[image:var(--p-panel)] shadow-[var(--p-shadow)] transition-[border-color,transform] duration-300 hover:-translate-y-1 hover:border-[color-mix(in_oklab,var(--p-primary)_40%,transparent)]',
       )}
     >
-      <div className="relative grid h-44 place-items-center overflow-hidden border-b border-[var(--p-line,rgba(255,255,255,0.06))] bg-[radial-gradient(ellipse_at_50%_80%,color-mix(in_oklab,var(--p-primary)_22%,transparent),transparent_65%)]">
-        <span aria-hidden="true" className="absolute bottom-5 h-5 w-1/2 rounded-full bg-black/40 blur-xl" />
-        <img
-          src={card.image}
-          alt={item.name}
-          loading="lazy"
-          className="relative max-h-36 w-auto max-w-[62%] object-contain drop-shadow-[0_16px_20px_rgba(0,0,0,0.45)] transition-transform duration-700 ease-out group-hover:-rotate-2 group-hover:scale-105"
-        />
-        <span className="absolute left-3 top-3 rounded-full border border-[var(--p-line,rgba(255,255,255,0.12))] bg-black/30 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--p-muted,#9DA3AB)] backdrop-blur">
-          {CATEGORY_INFO[item.category].short}
-        </span>
-        {sizes && sizes.length > 0 && (
-          <span className="absolute right-3 top-3 font-mono text-[11px] text-[var(--p-accent,#F9EA1C)]">{sizes.map((s) => s.label).join(' / ')}</span>
-        )}
+      <div className="relative overflow-hidden border-b border-[var(--p-line,rgba(255,255,255,0.06))] bg-[radial-gradient(ellipse_at_50%_80%,color-mix(in_oklab,var(--p-primary)_22%,transparent),transparent_65%)]">
+        {/* The tags sit in a row above the packshot, so they never cover it or each other. */}
+        <div className="relative z-10 flex items-start justify-between gap-2 px-3 pt-3">
+          <span className="shrink-0 rounded-full border border-[var(--p-line,rgba(255,255,255,0.12))] bg-black/30 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--p-muted,#9DA3AB)] backdrop-blur">
+            {CATEGORY_INFO[item.category].short}
+          </span>
+          {sizes && sizes.length > 0 && (
+            <span className="min-w-0 pt-1 text-right font-mono text-[11px] leading-snug text-[var(--p-accent,#F9EA1C)]">{sizes.map((s) => s.label).join(' / ')}</span>
+          )}
+        </div>
+        <div className="relative grid h-36 place-items-center">
+          <span aria-hidden="true" className="absolute bottom-3 h-5 w-1/2 rounded-full bg-black/40 blur-xl" />
+          <img
+            src={card.image}
+            alt={item.name}
+            loading="lazy"
+            className="relative max-h-32 w-auto max-w-[62%] object-contain drop-shadow-[0_16px_20px_rgba(0,0,0,0.45)] transition-transform duration-700 ease-out group-hover:-rotate-2 group-hover:scale-105"
+          />
+        </div>
       </div>
 
       <div className="flex flex-1 flex-col p-5">
@@ -249,7 +284,7 @@ function ProductCard({
             <h3 className="text-lg font-bold leading-snug text-[var(--p-ink,#fff)]">{item.name}</h3>
             <p className="text-xs font-semibold text-[var(--p-kicker,#F9EA1C)]">{item.role}</p>
           </div>
-          <p className="shrink-0 text-right tabular-nums">
+          <p className="shrink-0 whitespace-nowrap text-right tabular-nums">
             <span className="block text-base font-bold text-[var(--p-ink,#fff)]">{usd(card.unitYours)}</span>
             <span className="block text-[11px] text-[var(--p-muted,#9DA3AB)]">
               {pct > 0 && <span className="mr-1 line-through">{usd(card.unitFull)}</span>}/ {unit}
@@ -278,13 +313,14 @@ function ProductCard({
           <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/15">
             {sizes.map((s) => (
               <div key={s.units} className="flex items-center justify-between gap-3 border-t border-white/[0.05] px-3 py-2 text-sm first:border-t-0">
-                <span className="font-medium text-[var(--p-ink,#fff)]">{s.label}</span>
-                <span className="text-right tabular-nums">
-                  <span className="font-bold text-[var(--p-ink,#fff)]">
+                <span className="shrink-0 font-medium text-[var(--p-ink,#fff)]">{s.label}</span>
+                {/* On a narrow card the struck-through full price drops under yours instead of running off the edge. */}
+                <span className="flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 text-right tabular-nums">
+                  <span className="whitespace-nowrap font-bold text-[var(--p-ink,#fff)]">
                     {s.varies ? 'from ' : ''}
                     {usd(s.yours)}
                   </span>
-                  {pct > 0 && <span className="ml-1.5 text-[11px] text-[var(--p-muted,#9DA3AB)] line-through">{usd(s.full)}</span>}
+                  {pct > 0 && <span className="whitespace-nowrap text-[11px] text-[var(--p-muted,#9DA3AB)] line-through">{usd(s.full)}</span>}
                 </span>
               </div>
             ))}
@@ -303,7 +339,7 @@ function ProductCard({
                 ))}
               </span>
             )}
-            {noRetail && <span>No retail price: retail quotes use the project price.</span>}
+            {noRetail && <span>No small-roof price: small roofs get the project price.</span>}
             {item.key === 'tote' && <span>Same price on every job.</span>}
           </div>
         )}
@@ -334,7 +370,7 @@ function ProductCard({
           )}
           {canQuote && !notInStore && (
             <Link href="/portal/quotes/new/" className={twMerge(portalButton, 'ml-auto px-3.5 py-2 text-xs')}>
-              <Calculator className="h-3.5 w-3.5" /> Add to a quote
+              <Calculator className="h-3.5 w-3.5" /> Start a quote
             </Link>
           )}
         </div>

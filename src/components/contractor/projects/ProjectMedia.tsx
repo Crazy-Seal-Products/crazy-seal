@@ -277,13 +277,23 @@ export function ProjectMedia({
             </span>
           ) : undefined
         }
+        helpLabel="Photos & videos"
+        help={{
+          what: 'Pictures and videos of this roof, in groups: Before, Progress and After.',
+          points: [
+            ...(canEdit ? ['Tap Add to take or pick them on your phone, or drag files onto a group on a computer.'] : []),
+            'Tap a picture to see it big, play a video, or read its caption.',
+            'Before and After photos can go on the warranty registration. A shield on a picture means it’s on a warranty or a claim.',
+            'A Claim group shows once the job has a warranty claim.',
+          ],
+        }}
       >
         {title}
       </PanelTitle>
 
       {canEdit && (
         <p className="-mt-2 mb-4 text-xs text-[var(--p-muted,#9DA3AB)]">
-          Drag photos and videos onto a stage, or tap Add. Photos up to {fileSize(MAX_BYTES.photo)}, videos up to {fileSize(MAX_BYTES.video)}. Before and after photos fill in the warranty registration.
+          Drag photos and videos onto a group, or tap Add. Photos up to {fileSize(MAX_BYTES.photo)}, videos up to {fileSize(MAX_BYTES.video)}. Before and after photos fill in the warranty registration.
         </p>
       )}
 

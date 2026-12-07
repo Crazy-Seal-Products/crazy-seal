@@ -6,7 +6,7 @@ import { twMerge } from 'tailwind-merge'
  */
 
 export const inputCls =
-  'h-8 w-full rounded-md border border-adm-line bg-adm-input px-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25'
+  'h-8 w-full rounded-md border border-adm-line bg-adm-input px-2.5 text-base sm:text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25'
 
 export const textareaCls = twMerge(inputCls, 'h-auto min-h-[4.5rem] py-1.5 leading-snug')
 

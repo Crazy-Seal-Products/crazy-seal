@@ -88,7 +88,7 @@ export default async function AdminPortalAccountsPage() {
           </span>
         }
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             label="Pro Hub accounts"
             value={num(summary.total)}
@@ -131,19 +131,21 @@ export default async function AdminPortalAccountsPage() {
           <Table>
             <THead>
               <Th>Account</Th>
-              <Th help={PORTAL_STATE_HELP}>Status</Th>
-              <Th className="hidden @2xl:table-cell" help={PRO_STATUS_HELP}>
+              <Th className="hidden @md:table-cell" help={PORTAL_STATE_HELP}>
+                Status
+              </Th>
+              <Th className="hidden @5xl:table-cell" help={PRO_STATUS_HELP}>
                 Pro status
               </Th>
-              <Th>Last sign-in</Th>
-              <Th align="right" className="hidden @xl:table-cell">Orders</Th>
-              <Th align="right" className="hidden @xl:table-cell" help="What their customer record in Shopify has spent with us, back to 2019.">
+              <Th className="hidden @xl:table-cell">Last sign-in</Th>
+              <Th align="right" className="hidden @4xl:table-cell">Orders</Th>
+              <Th align="right" className="hidden @3xl:table-cell" help="What their customer record in Shopify has spent with us, back to 2019.">
                 Lifetime
               </Th>
-              <Th className="hidden @6xl:table-cell" help="How they sign in: with a password they set, or with a link we email them.">
+              <Th className="hidden @7xl:table-cell" help="How they sign in: with a password they set, or with a link we email them.">
                 Sign-in
               </Th>
-              <Th className="hidden @6xl:table-cell">Joined</Th>
+              <Th className="hidden @7xl:table-cell">Joined</Th>
               {canViewAs && (
                 <Th align="right">
                   <span className="sr-only">View as</span>
@@ -153,7 +155,7 @@ export default async function AdminPortalAccountsPage() {
             <TBody>
               {rows.map((r) => (
                 <Tr key={r.id}>
-                  <Td className="max-w-[15rem]">
+                  <Td className="max-w-[10rem] @2xl:max-w-[15rem]">
                     {r.customerLegacyId ? (
                       <CellLink href={`/portal/admin/customers/${r.customerLegacyId}/`} className="block truncate">
                         {r.name}
@@ -165,11 +167,18 @@ export default async function AdminPortalAccountsPage() {
                       {r.email}
                       {r.location !== '—' && ` · ${r.location}`}
                     </span>
+                    {/* Narrow panels hide the Status and Lifetime columns: show them here instead. */}
+                    <span className="mt-1 flex items-center gap-1.5 text-[11px] @3xl:hidden">
+                      <span className="shrink-0 @md:hidden">
+                        <Badge tone={PORTAL_BADGE[r.state].tone}>{PORTAL_BADGE[r.state].label}</Badge>
+                      </span>
+                      <span className="min-w-0 truncate font-semibold text-adm-ink tabular-nums">{money0(r.spent)} lifetime</span>
+                    </span>
                   </Td>
-                  <Td>
+                  <Td className="hidden @md:table-cell">
                     <Badge tone={PORTAL_BADGE[r.state].tone}>{PORTAL_BADGE[r.state].label}</Badge>
                   </Td>
-                  <Td className="hidden @2xl:table-cell">
+                  <Td className="hidden @5xl:table-cell">
                     <span className="flex gap-1">
                       {r.statuses.map((s) => (
                         <Badge key={s} tone={s === 'Member' ? 'neutral' : 'gold'} dot={false}>
@@ -178,17 +187,19 @@ export default async function AdminPortalAccountsPage() {
                       ))}
                     </span>
                   </Td>
-                  <Td muted>{r.last_login_at ? `${dateShort(r.last_login_at)} · ${ago(r.last_login_at)}` : '—'}</Td>
-                  <Td align="right" className="hidden @xl:table-cell">
+                  <Td muted className="hidden @xl:table-cell">
+                    {r.last_login_at ? `${dateShort(r.last_login_at)} · ${ago(r.last_login_at)}` : '—'}
+                  </Td>
+                  <Td align="right" className="hidden @4xl:table-cell">
                     {num(r.orders)}
                   </Td>
-                  <Td align="right" className="hidden font-semibold text-adm-ink @xl:table-cell">
+                  <Td align="right" className="hidden font-semibold text-adm-ink @3xl:table-cell">
                     {money0(r.spent)}
                   </Td>
-                  <Td muted className="hidden @6xl:table-cell">
+                  <Td muted className="hidden @7xl:table-cell">
                     {r.has_password ? 'Password' : 'Email link'}
                   </Td>
-                  <Td muted className="hidden @6xl:table-cell">
+                  <Td muted className="hidden @7xl:table-cell">
                     {dateShort(r.created_at)}
                   </Td>
                   {canViewAs && (

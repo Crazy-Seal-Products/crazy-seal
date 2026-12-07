@@ -175,7 +175,7 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
         <Panel
           title="Details"
           meta="the public page shows name, phone, email, city and state"
-          bodyClassName="grid gap-3 p-3 sm:grid-cols-2"
+          bodyClassName="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2"
           help="Their name, how to reach them, and where they work. Fields marked “admin only” never show to the public. What you change here is kept when our dealer list is loaded in again."
         >
           <label className={twMerge(labelCls, 'sm:col-span-2')}>
@@ -187,7 +187,9 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
               Page address
             </HelpLabel>
             <span className="flex items-center overflow-hidden rounded-md border border-adm-line bg-adm-input focus-within:border-adm-blue-bright focus-within:ring-2 focus-within:ring-adm-blue-bright/25">
-              <span className="pl-2.5 text-[12.5px] text-adm-faint">crazyseal.com/contractor/</span>
+              <span className="shrink-0 whitespace-nowrap pl-2.5 text-[12.5px] text-adm-faint">
+                <span className="hidden sm:inline">crazyseal.com</span>/contractor/
+              </span>
               <input
                 id={slugId}
                 className="h-8 min-w-0 flex-1 bg-transparent pr-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:outline-none"
@@ -199,7 +201,11 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
                 }}
               />
             </span>
-            {slugChanged && <span className="text-adm-warn">Changing it breaks links already shared to their old page address.</span>}
+            {slugChanged && (
+              <span className="text-adm-warn">
+                Links to their old address keep working: they lead to the new one. Nobody else can take the old address. While “Listed publicly” is off, neither address opens their page.
+              </span>
+            )}
           </label>
           <label className={labelCls}>
             <span>First name</span>
@@ -240,7 +246,7 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
             <span>City</span>
             <input className={inputCls} value={form.city} onChange={(e) => set('city', e.target.value)} />
           </label>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid min-w-0 grid-cols-2 gap-3">
             <label className={labelCls}>
               <span>State</span>
               <input className={inputCls} value={form.state} maxLength={2} placeholder="TX" onChange={(e) => set('state', e.target.value.toUpperCase())} />

@@ -51,7 +51,13 @@ export function ProductCard({ product, compact = false }: { product: StoreProduc
           />
         )}
         {product.badge && (
-          <span className="absolute left-3 top-3 z-10 rounded-full bg-highlight px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm">
+          <span
+            className={twMerge(
+              'absolute left-3 top-3 z-10 rounded-full bg-highlight px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm',
+              // One line in the narrow shop grid, so the badge never wraps over the packshot.
+              compact && 'max-w-[calc(100%-1.5rem)] truncate',
+            )}
+          >
             {product.badge}
           </span>
         )}
@@ -68,10 +74,11 @@ export function ProductCard({ product, compact = false }: { product: StoreProduc
         <h3 className={twMerge('text-base font-extrabold leading-snug text-primary', compact && 'text-[15px] leading-tight')}>
           {product.displayTitle}
         </h3>
-        <p className={twMerge('mt-1.5 flex-1 text-sm leading-relaxed text-gray-500 line-clamp-2', compact && 'mt-1 text-[13px] leading-snug line-clamp-1')}>
+        {/* No flex-1 here: a clamped paragraph taller than its lines shows the cut-off lines below the "…". */}
+        <p className={twMerge('mt-1.5 mb-4 text-sm leading-relaxed text-gray-500 line-clamp-2', compact && 'mt-1 mb-2 text-[13px] leading-snug line-clamp-1')}>
           {product.blurb}
         </p>
-        <div className={twMerge('mt-4 flex items-end justify-between gap-3 border-t border-primary/[0.06] pt-4', compact && 'mt-2 flex-wrap gap-2 pt-2')}>
+        <div className={twMerge('mt-auto flex items-end justify-between gap-3 border-t border-primary/[0.06] pt-4', compact && 'flex-wrap gap-2 pt-2')}>
           <div>
             <span className="text-lg font-extrabold text-primary font-[family-name:var(--font-display)]">
               {priceLabel}

@@ -263,14 +263,26 @@ export function WarrantyRegistrationForm() {
         >
         <FormSection step={1} title="Your details">
           <div className="grid grid-cols-2 gap-3">
-            <Input name="first_name" size="md" required placeholder="First name *" aria-label="First name" autoComplete="given-name" className={fieldClass} />
-            <Input name="last_name" size="md" required placeholder="Last name *" aria-label="Last name" autoComplete="family-name" className={fieldClass} />
+            <div className="min-w-0">
+              <FieldLabel required>First name</FieldLabel>
+              <Input name="first_name" size="md" required aria-label="First name" autoComplete="given-name" className={fieldClass} />
+            </div>
+            <div className="min-w-0">
+              <FieldLabel required>Last name</FieldLabel>
+              <Input name="last_name" size="md" required aria-label="Last name" autoComplete="family-name" className={fieldClass} />
+            </div>
           </div>
 
-          {/* Phone & Email */}
-          <div className="grid grid-cols-2 gap-3">
-            <Input name="phone" size="md" type="tel" required placeholder="Phone *" aria-label="Phone" autoComplete="tel" className={fieldClass} />
-            <Input name="email" size="md" type="email" required placeholder="Email *" aria-label="Email" autoComplete="email" className={fieldClass} />
+          {/* Phone & Email: one per row on the narrowest phones (side by side they were ~134px each at 320) */}
+          <div className="grid grid-cols-1 min-[400px]:grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <FieldLabel required>Phone</FieldLabel>
+              <Input name="phone" size="md" type="tel" required aria-label="Phone" autoComplete="tel" className={fieldClass} />
+            </div>
+            <div className="min-w-0">
+              <FieldLabel required>Email</FieldLabel>
+              <Input name="email" size="md" type="email" required aria-label="Email" autoComplete="email" className={fieldClass} />
+            </div>
           </div>
 
           {/* Customer details + Order number */}

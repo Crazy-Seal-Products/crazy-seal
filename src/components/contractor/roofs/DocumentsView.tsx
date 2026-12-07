@@ -61,6 +61,16 @@ export function DocumentsView({ workspace, projects, perms }: { workspace: RoofW
         kicker="Documents"
         title={documents.length ? `${documents.length} document${documents.length === 1 ? '' : 's'} · ${fileSize(totalBytes)}` : 'Documents'}
         description="Warranties, inspection reports, photos, specs and invoices, filed under the building, roof or project they belong to."
+        helpLabel="Documents"
+        help={{
+          what: 'Files you keep for your buildings, roofs and projects, like warranties, inspection reports, photos and invoices.',
+          points: [
+            ...(canUpload ? ['Upload document: pick a file, give it a title and a kind, and file it under a roof, building or project.'] : []),
+            'Photos, PDFs, Word, Excel, PowerPoint, videos and more, up to 100 MB each.',
+            'Tap a file’s name to open it. Use the tabs, search and menus to find one.',
+            'Your customers don’t see this page. To share a file, download it and send it to them.',
+          ],
+        }}
       >
         {canUpload && (
           <button type="button" onClick={() => setModal({ kind: 'upload' })} className={portalButton}>
@@ -97,7 +107,13 @@ export function DocumentsView({ workspace, projects, perms }: { workspace: RoofW
             <StatCell label="Documents" value={documents.length} icon={FolderOpen} />
             <StatCell label="Inspection reports" value={count('Inspection report')} icon={FileText} delay={0.04} onClick={() => setKind('Inspection report')} />
             <StatCell label="Warranties" value={count('Warranty')} icon={FileCheck2} tone="good" delay={0.08} onClick={() => setKind('Warranty')} />
-            <StatCell label="Stored" display={fileSize(totalBytes)} icon={HardDrive} delay={0.12} />
+            <StatCell
+              label="Stored"
+              display={fileSize(totalBytes)}
+              icon={HardDrive}
+              delay={0.12}
+              help="How much space all these files take up together. Each file can be up to 100 MB."
+            />
           </StatStrip>
 
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE_OUT_EXPO, delay: 0.08 }} className="mb-4 overflow-x-auto pb-1 [color-scheme:dark] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

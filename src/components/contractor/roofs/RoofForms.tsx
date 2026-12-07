@@ -43,7 +43,6 @@ import {
   docContentType,
   docProblem,
   fileSize,
-  isOpenDeficiency,
   roofLabel,
   suggestedAmount,
   suggestedPlanCost,
@@ -65,8 +64,10 @@ import { CUSTOMER_TYPES, ROOF_TYPES } from '@/lib/contractor/types'
 import { money0 } from '@/lib/portal/admin/format'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
+import { InfoTip, type Help } from '../InfoTip'
 import { Field, FormNotice, OPTION_STYLE, teamFor, withCurrent } from '../projects/kit'
 import { RunButton, ScoreRing, SeverityBadge } from './roof-kit'
+import { CONDITION_POINTS, CONDITION_SCORE_HELP, PROBLEM_STATUS_HELP, SEVERITY_SCALE_HELP } from './RoofTables'
 
 /**
  * The Roofs forms (each shown in the portal's Modal): building, roof,
@@ -77,6 +78,18 @@ import { RunButton, ScoreRing, SeverityBadge } from './roof-kit'
  */
 
 type FormAction = (prev: PortalResult | null, fd: FormData) => Promise<PortalResult>
+
+/** A note's points (the shared notes in RoofTables are typed as any Help). */
+function pointsOf(help: Help): readonly string[] {
+  return typeof help === 'string' ? [] : (help.points ?? [])
+}
+
+/** What each plan status means; they're set by hand. */
+export const PLAN_STATUS_POINTS = [
+  'Proposed: suggested, not agreed yet. Approved: agreed to go ahead.',
+  'Funded: the money is set aside. Done: the work is finished.',
+  'Deferred: put off for now. It’s left out of the totals.',
+] as const
 
 /** A server action as a form submit handler that keeps the fields on an error. */
 function useSave(action: FormAction, onDone?: (r: PortalResult) => void) {
@@ -93,15 +106,29 @@ function useSave(action: FormAction, onDone?: (r: PortalResult) => void) {
   return { state, onSubmit, pending }
 }
 
-function Section({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
+function Section({ title, children, className, help }: { title: string; children: ReactNode; className?: string; help?: Help }) {
   return (
     <fieldset className={twMerge('grid grid-cols-1 gap-3.5 sm:grid-cols-2', className)}>
-      <legend className="mb-3 flex w-full items-center gap-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--p-kicker,#F9EA1C)]">
-        {title}
-        <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-[var(--p-line,rgba(255,255,255,0.1))] to-transparent" />
-      </legend>
+      <Legend title={title} help={help} />
       {children}
     </fieldset>
+  )
+}
+
+/** A form section's title, with an optional "?" after it. */
+function Legend({ title, help }: { title: string; help?: Help }) {
+  return (
+    <legend className="mb-3 flex w-full items-center gap-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--p-kicker,#F9EA1C)]">
+      {help ? (
+        <span className="flex items-center gap-0.5">
+          {title}
+          <InfoTip label={title} help={help} size="xs" className="-my-1.5" />
+        </span>
+      ) : (
+        title
+      )}
+      <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-[var(--p-line,rgba(255,255,255,0.1))] to-transparent" />
+    </legend>
   )
 }
 
@@ -214,9 +241,21 @@ function Segment<T extends string>({ value, onChange, options, id }: { value: T;
   )
 }
 
-function AssigneeField({ options, current, defaultValue, label = 'Assigned to' }: { options: RoofFormOptions; current?: string | null; defaultValue: string; label?: string }) {
+function AssigneeField({
+  options,
+  current,
+  defaultValue,
+  label = 'Assigned to',
+  help,
+}: {
+  options: RoofFormOptions
+  current?: string | null
+  defaultValue: string
+  label?: string
+  help?: Help
+}) {
   return (
-    <Field label={label}>
+    <Field label={label} help={help}>
       <select name="assigned_to" defaultValue={defaultValue} className={portalInput}>
         <option value="" style={OPTION_STYLE}>
           Unassigned
@@ -258,7 +297,7 @@ export function FacilityForm({
   const modes: { key: OwnerMode; label: string }[] = [
     { key: 'existing', label: 'Existing customer' },
     ...(perms.addCustomer ? [{ key: 'new' as const, label: 'New customer' }] : []),
-    { key: 'none', label: 'No owner yet' },
+    { key: 'none', label: 'No customer yet' },
   ]
 
   return (
@@ -266,7 +305,13 @@ export function FacilityForm({
       {facility && <input type="hidden" name="id" value={facility.id} />}
       <input type="hidden" name="customer_mode" value={mode} />
 
-      <Section title="Owner">
+      <Section
+        title="Customer"
+        help={{
+          what: 'The customer who owns or runs this building. Pick one of your customers, or pick “No customer yet” and add one later.',
+          points: perms.addCustomer ? ['“New customer” also adds them to your Customers list.'] : [],
+        }}
+      >
         <div className="sm:col-span-2">
           <Segment id={`owner-${formId}`} value={mode} onChange={setMode} options={modes} />
         </div>
@@ -289,12 +334,12 @@ export function FacilityForm({
             <Field label="Customer name *">
               <input name="customer_name" required maxLength={160} className={portalInput} />
             </Field>
-            <Field label="Type">
+            <Field label="Type" help="What kind of customer this is, like a building owner, a property manager or a homeowner.">
               <select name="customer_type" defaultValue="Building owner" className={portalInput}>
                 <Options items={CUSTOMER_TYPES} />
               </select>
             </Field>
-            <Field label="Contact name">
+            <Field label="Contact name" help="The person you deal with, when the customer is a company. For example, the building manager.">
               <input name="customer_contact_name" maxLength={120} className={portalInput} />
             </Field>
             <Field label="Email">
@@ -325,7 +370,14 @@ export function FacilityForm({
             <input name="zip" maxLength={20} defaultValue={facility?.zip ?? ''} autoComplete="postal-code" className={portalInput} />
           </Field>
         </div>
-        {perms.assign ? <AssigneeField options={options} current={facility?.assigned_to} defaultValue={facility ? (facility.assigned_to ?? '') : (options.me ?? '')} /> : null}
+        {perms.assign ? (
+          <AssigneeField
+            options={options}
+            current={facility?.assigned_to}
+            defaultValue={facility ? (facility.assigned_to ?? '') : (options.me ?? '')}
+            help="The person on your team in charge of this building. A sales rep sees a building, and all its roofs, when it’s assigned to them or they added it."
+          />
+        ) : null}
         <Field label="Notes" className="sm:col-span-2">
           <textarea name="notes" rows={3} maxLength={4000} defaultValue={facility?.notes ?? ''} placeholder="Access, contacts on site, hours…" className={portalInput} />
         </Field>
@@ -370,7 +422,7 @@ export function RoofForm({
     <form onSubmit={onSubmit} className="space-y-7">
       {roof && <input type="hidden" name="id" value={roof.id} />}
       <Section title="Roof">
-        <Field label="Building *" className="sm:col-span-2">
+        <Field label="Building *" className="sm:col-span-2" help="The building this roof is on. If it isn’t in the list, add the building first.">
           <select name="facility_id" defaultValue={initialFacility} required className={portalInput}>
             <option value="" disabled style={OPTION_STYLE}>
               {choices.length ? 'Pick a building' : 'Add a building first'}
@@ -385,31 +437,38 @@ export function RoofForm({
         <Field label="Roof name *" hint="The section, when a building has more than one.">
           <input name="name" required maxLength={160} defaultValue={roof?.name ?? 'Main roof'} className={portalInput} />
         </Field>
-        <Field label="Asset tag" hint={roof ? undefined : 'Leave blank to number it for you (R-1001…).'}>
+        <Field
+          label="Asset tag"
+          hint={roof ? undefined : 'Leave blank to number it for you (R-1001…).'}
+          help="A short ID for this roof, like R-1001, so you can tell roofs apart. No two of your roofs can have the same tag."
+        >
           <input name="tag" maxLength={40} defaultValue={roof?.tag ?? ''} placeholder={roof ? undefined : 'Automatic'} className={twMerge(portalInput, 'font-mono')} />
         </Field>
-        <Field label="Roof type">
+        <Field label="Roof type" help="What the roof is now, like metal, TPO, EPDM or shingle. Pick “Not sure yet” if you don’t know.">
           <select name="roof_type" defaultValue={roof?.roof_type ?? ''} className={portalInput}>
             <Options items={ROOF_TYPES} current={roof?.roof_type} none="Not sure yet" />
           </select>
         </Field>
-        <Field label="System on it now">
+        <Field label="System on it now" help="What covers the roof today: a Crazy Seal system, or the original roof if it hasn’t been coated yet.">
           <select name="system" defaultValue={roof?.system ?? ''} className={portalInput}>
             <Options items={ROOF_SYSTEMS} current={roof?.system} none="Not sure yet" />
           </select>
         </Field>
-        <Field label="Roof area (sq ft)">
+        <Field
+          label="Roof area (sq ft)"
+          help="The size of the roof in square feet, as a whole number. A 40 by 50 foot roof is 2,000. It’s used for suggested prices."
+        >
           <input name="area_sqft" type="number" inputMode="numeric" min={0} defaultValue={roof?.area_sqft ?? ''} className={portalInput} />
         </Field>
-        <Field label="Year installed">
+        <Field label="Year installed" help="The year this roof was put on, like 2009. The roof’s page shows its age from it.">
           <input name="year_installed" type="number" inputMode="numeric" min={1900} max={2100} defaultValue={roof?.year_installed ?? ''} className={portalInput} />
         </Field>
-        <Field label="Slope">
+        <Field label="Slope" help="Low slope is flat or nearly flat, like most commercial roofs. Steep slope is pitched, like most house roofs.">
           <select name="slope" defaultValue={roof?.slope ?? ''} className={portalInput}>
             <Options items={ROOF_SLOPES} current={roof?.slope} none="—" />
           </select>
         </Field>
-        <Field label="Deck">
+        <Field label="Deck" help="What the roof is built on: steel, concrete, wood or gypsum boards. Pick Unknown if you can’t tell.">
           <select name="deck" defaultValue={roof?.deck ?? ''} className={portalInput}>
             <Options items={ROOF_DECKS} current={roof?.deck} none="—" />
           </select>
@@ -417,20 +476,33 @@ export function RoofForm({
       </Section>
 
       <Section title="Condition & inspections">
-        <Field label="Condition score (0–100)" hint="Usually set by recording an inspection. Leave blank until the first one.">
+        <Field label="Condition score (0–100)" hint="Usually set by recording an inspection. Leave blank until the first one." help={CONDITION_SCORE_HELP}>
           <input name="condition_score" type="number" inputMode="numeric" min={0} max={100} defaultValue={roof?.condition_score ?? ''} className={portalInput} />
         </Field>
-        <Field label="Last inspected">
+        <Field label="Last inspected" help="The day of the roof’s last check-up. Recording an inspection fills this in for you.">
           <input name="last_inspected_on" type="date" defaultValue={roof?.last_inspected_on ?? ''} className={portalInput} />
         </Field>
-        <Field label="Next inspection">
+        <Field label="Next inspection" help="When the next check-up is due. Once that day has passed, the roof shows “Inspection overdue”.">
           <input name="next_inspection_on" type="date" defaultValue={roof?.next_inspection_on ?? ''} className={portalInput} />
         </Field>
-        {perms.assign ? <AssigneeField options={options} current={roof?.assigned_to} defaultValue={roof ? (roof.assigned_to ?? '') : (options.me ?? '')} /> : <div className="hidden sm:block" />}
+        {perms.assign ? (
+          <AssigneeField
+            options={options}
+            current={roof?.assigned_to}
+            defaultValue={roof ? (roof.assigned_to ?? '') : (options.me ?? '')}
+            help="The person on your team in charge of this roof. A sales rep sees a roof when it’s assigned to them, they added it, or its building is theirs."
+          />
+        ) : (
+          <div className="hidden sm:block" />
+        )}
       </Section>
 
-      <Section title="Linked records">
-        <Field label="Project" hint="The job that did (or will do) the work on this roof.">
+      <Section title="Linked records" help="Connect this roof to its job and its warranty. They then show on the roof’s Project & warranty tab.">
+        <Field
+          label="Project"
+          hint="The job that did (or will do) the work on this roof."
+          help="Pick the job from your Projects. Its Crazy Seal materials quotes then show on this roof, and Price materials starts a quote on that job."
+        >
           <select name="project_id" defaultValue={roof?.project_id ?? ''} className={portalInput}>
             <option value="" style={OPTION_STYLE}>
               No project
@@ -443,7 +515,7 @@ export function RoofForm({
           </select>
         </Field>
         {perms.warranties ? (
-          <Field label="Warranty registration">
+          <Field label="Warranty registration" help="The Crazy Seal warranty registered for this roof. The list shows your company’s registrations, newest first.">
             <select name="warranty_registration_id" defaultValue={roof?.warranty_registration_id ?? ''} className={portalInput}>
               <option value="" style={OPTION_STYLE}>
                 No warranty
@@ -510,7 +582,17 @@ export function InspectionForm({
   return (
     <form onSubmit={onSubmit} className="space-y-7">
       <input type="hidden" name="request_id" value={requestId} />
-      <Section title="Inspection">
+      <Section
+        title="Inspection"
+        help={{
+          what: 'A check-up of the roof: when, who, how good it is, and what’s wrong.',
+          points: [
+            'If it’s the roof’s newest inspection, saving sets the roof’s condition score and last inspected date.',
+            'Each problem you add below is saved on the roof as Open.',
+            'You can’t change or delete an inspection once it’s saved, so check it first.',
+          ],
+        }}
+      >
         <RoofPicker
           roofs={roofs}
           value={roofId}
@@ -521,12 +603,12 @@ export function InspectionForm({
             if (r?.condition_score !== null && r?.condition_score !== undefined) setScore(r.condition_score)
           }}
         />
-        <Field label="Type">
+        <Field label="Type" help="Why you went up: a routine check, a leak call, before a job (Pre-job), after a job (Closeout), or for a warranty.">
           <select name="kind" defaultValue="Routine" className={portalInput}>
             <Options items={INSPECTION_KINDS} />
           </select>
         </Field>
-        <Field label="Inspected on">
+        <Field label="Inspected on" help="The day you were on the roof. It can’t be a day in the future.">
           <input
             name="inspected_on"
             type="date"
@@ -552,7 +634,7 @@ export function InspectionForm({
             ))}
           </select>
         </Field>
-        <Field label="Next inspection" hint="A year out by default.">
+        <Field label="Next inspection" hint="A year out by default." help="When the roof should be checked again. It has to be after this inspection’s date.">
           <input
             name="next_inspection_on"
             type="date"
@@ -565,15 +647,24 @@ export function InspectionForm({
           />
         </Field>
         <div className="rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.1))] bg-black/15 p-4 sm:col-span-2">
-          <div className="flex items-center gap-4">
-            <ScoreRing score={score} size={60} />
-            <div className="min-w-0 flex-1">
-              <label htmlFor="roof-score" className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">
+          {/* On phones the slider runs the full width under the ring and the score, so the band names have room. */}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 sm:gap-y-2">
+            <ScoreRing score={score} size={60} className="sm:row-span-2" />
+            <label htmlFor="roof-score" className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">
+              <span className="inline-flex items-center gap-0.5">
                 Condition score
-                <span className="text-sm font-bold" style={{ color: `color-mix(in oklab, ${CONDITION_COLOR[condition]} 85%, white)` }}>
-                  {score} · {CONDITION_LABEL[condition]}
-                </span>
-              </label>
+                <InfoTip
+                  label="Condition score"
+                  help={{ what: 'Slide to score how good the roof is, from 0 to 100. Higher is better.', points: CONDITION_POINTS }}
+                  size="xs"
+                  className="-my-1.5"
+                />
+              </span>
+              <span className="text-sm font-bold" style={{ color: `color-mix(in oklab, ${CONDITION_COLOR[condition]} 85%, white)` }}>
+                {score} · {CONDITION_LABEL[condition]}
+              </span>
+            </label>
+            <div className="col-span-2 sm:col-span-1">
               <input
                 id="roof-score"
                 name="condition_score"
@@ -582,29 +673,36 @@ export function InspectionForm({
                 max={100}
                 value={score}
                 onChange={(e) => setScore(Number(e.target.value))}
-                className="mt-2 w-full cursor-pointer"
+                className="w-full cursor-pointer"
                 style={{ accentColor: CONDITION_COLOR[condition] }}
               />
-              {/* The bands start at 0, 40, 60 and 80. */}
-              <div aria-hidden="true" className="relative mt-1 h-3 text-[10px] uppercase tracking-[0.14em] text-[var(--p-muted,#9DA3AB)] opacity-70">
-                <span className="absolute left-0">Critical</span>
-                <span className="absolute left-[40%]">Poor</span>
-                <span className="absolute left-[60%]">Fair</span>
-                <span className="absolute left-[80%]">Good</span>
+              {/* The bands start at 0, 40, 60 and 80: columns in those proportions, with a gap so the names never run together. */}
+              <div aria-hidden="true" className="mt-1 grid grid-cols-[2fr_1fr_1fr_1fr] gap-x-1 text-[10px] uppercase leading-3 tracking-[0.08em] text-[var(--p-muted,#9DA3AB)] opacity-70 sm:tracking-[0.14em]">
+                <span className="truncate">Critical</span>
+                <span className="truncate">Poor</span>
+                <span className="truncate">Fair</span>
+                <span className="truncate">Good</span>
               </div>
             </div>
           </div>
         </div>
-        <Field label="Findings" className="sm:col-span-2">
+        <Field
+          label="Findings"
+          className="sm:col-span-2"
+          help="What you saw and what to do next. For example: “Seams open on the north side. Drains clear. Coat within a year.”"
+        >
           <textarea name="summary" rows={3} maxLength={4000} placeholder="Membrane, seams, flashing, drains, what to do next…" className={portalInput} />
         </Field>
       </Section>
 
       <fieldset>
-        <legend className="mb-3 flex w-full items-center gap-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--p-kicker,#F9EA1C)]">
-          Problems found
-          <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-[var(--p-line,rgba(255,255,255,0.1))] to-transparent" />
-        </legend>
+        <Legend
+          title="Problems found"
+          help={{
+            what: 'One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open.',
+            points: pointsOf(SEVERITY_SCALE_HELP),
+          }}
+        />
         {problems.length === 0 && <p className="mb-3 text-xs text-[var(--p-muted,#9DA3AB)]">None added. Add each leak, open seam, flashing or drain problem with where it is.</p>}
         <div className="space-y-2.5">
           {problems.map((p, i) => (
@@ -623,7 +721,7 @@ export function InspectionForm({
                   </option>
                 ))}
               </select>
-              <input name="def_location" maxLength={200} aria-label="Where" placeholder="Where (NE corner, RTU curb…)" className={portalInput} />
+              <input name="def_location" maxLength={200} aria-label="Where" placeholder="Where (NE corner, by the AC unit…)" className={portalInput} />
               <input name="def_cost" inputMode="decimal" aria-label="Estimated cost" placeholder="Est. $" className={portalInput} />
               <button
                 type="button"
@@ -666,15 +764,18 @@ export function DeficiencyForm({
   return (
     <form onSubmit={onSubmit} className="space-y-6">
       {deficiency && <input type="hidden" name="id" value={deficiency.id} />}
-      <Section title={deficiency ? 'Problem' : 'Log a problem'}>
+      <Section
+        title={deficiency ? 'Problem' : 'Log a problem'}
+        help={deficiency ? undefined : 'A leak, damaged spot or worn area on the roof. It’s saved as Open, and you can price it in an estimate later.'}
+      >
         {!deficiency && <RoofPicker roofs={roofs} value={roofId} onChange={setRoofId} disabled={Boolean(fixedRoofId)} />}
         <Field label="What’s wrong *" className="sm:col-span-2">
           <input name="title" required maxLength={160} defaultValue={deficiency?.title ?? ''} placeholder="e.g. Open seam at the parapet" className={portalInput} />
         </Field>
-        <Field label="Where">
+        <Field label="Where" help="Where it is on the roof, so the crew can find it. For example: NE corner, by the AC unit.">
           <input name="location" maxLength={200} defaultValue={deficiency?.location ?? ''} placeholder="NE corner, above suite 120…" className={portalInput} />
         </Field>
-        <Field label="Severity">
+        <Field label="Severity" help={SEVERITY_SCALE_HELP}>
           <select name="severity" defaultValue={deficiency?.severity ?? 'medium'} className={portalInput}>
             {SEVERITIES.map((s) => (
               <option key={s} value={s} style={OPTION_STYLE}>
@@ -683,11 +784,17 @@ export function DeficiencyForm({
             ))}
           </select>
         </Field>
-        <Field label="Estimated cost ($)">
+        <Field label="Estimated cost ($)" help="A rough price to fix it, if you know. An estimate can add up its problems’ costs for you.">
           <input name="est_cost" inputMode="decimal" type="number" min={0} step="0.01" defaultValue={deficiency?.est_cost ?? ''} className={portalInput} />
         </Field>
         {deficiency ? (
-          <Field label="Status">
+          <Field
+            label="Status"
+            help={{
+              what: 'Where this problem stands. Here you can pick Open, Resolved or Monitoring. The other two follow the roof’s estimates.',
+              points: pointsOf(PROBLEM_STATUS_HELP),
+            }}
+          >
             <select name="status" defaultValue={deficiency.status} className={portalInput}>
               {/* "In an estimate" and "Scheduled" follow the roof's estimates, so they aren't offered by hand. */}
               {DEFICIENCY_STATUSES.filter((s) => (s !== 'scoped' && s !== 'scheduled') || s === deficiency.status).map((s) => (
@@ -725,7 +832,7 @@ export function EstimateForm({
   onCancel,
 }: {
   roofs: RoofItem[]
-  /** The deficiencies of the roofs (any status); the form offers the open ones and those already covered. */
+  /** The deficiencies of the roofs (any status); the form offers the Open ones and those this estimate already covers. */
   deficiencies: DeficiencyItem[]
   fixedRoofId?: string
   estimate?: EstimateItem
@@ -744,13 +851,16 @@ export function EstimateForm({
   const roofArea = roof?.area_sqft ?? 0
   const start: EstimateScenario = estimate?.scenario ?? initialScenario ?? (initialDeficiencyIds?.length ? 'repair' : 'restore')
   const [scenario, setScenario] = useState<EstimateScenario>(start)
-  const [covered, setCovered] = useState<string[]>(estimate?.deficiency_ids ?? initialDeficiencyIds ?? [])
+  // What saveEstimate accepts: an Open problem, or one this estimate already covers. Any other is
+  // in another estimate (In an estimate, Scheduled) or dealt with, and saving it would fail.
+  const addable = (d: DeficiencyItem) => d.status === 'open' || Boolean(estimate?.deficiency_ids.includes(d.id))
+  const [covered, setCovered] = useState<string[]>(estimate?.deficiency_ids ?? (initialDeficiencyIds ?? []).filter((id) => deficiencies.some((d) => d.id === id && addable(d))))
   const [area, setArea] = useState(start === 'repair' ? defaultRepairArea(roofArea) : roofArea)
   const [amount, setAmount] = useState<string>(String(estimate ? estimate.amount : suggestedAmount(start, start === 'repair' ? defaultRepairArea(roofArea) : roofArea, roofArea)))
   const [assumptions, setAssumptions] = useState(estimate?.assumptions ?? SCENARIO_ASSUMPTIONS[start])
   const [budgetYear, setBudgetYear] = useState(String(estimate?.budget_year ?? (start === 'repair' ? year : year + 1)))
 
-  const offered = deficiencies.filter((d) => d.roof_asset_id === roofId && (isOpenDeficiency(d) || covered.includes(d.id)))
+  const offered = deficiencies.filter((d) => d.roof_asset_id === roofId && addable(d))
   const coveredCost = offered.filter((d) => covered.includes(d.id)).reduce((s, d) => s + (d.est_cost ?? 0), 0)
   const suggestion = suggestedAmount(scenario, area, roofArea)
   const years = Array.from(new Set([...Array.from({ length: 10 }, (_, i) => year + i), ...(estimate?.budget_year ? [estimate.budget_year] : [])])).sort((a, b) => a - b)
@@ -772,7 +882,16 @@ export function EstimateForm({
         <input key={id} type="hidden" name="deficiency_ids" value={id} />
       ))}
 
-      <Section title="Estimate">
+      <Section
+        title="Estimate"
+        help={{
+          what: estimate ? 'Your price for work on this roof. Only your team sees it in the portal.' : 'Your price for work on this roof. It’s saved as a Draft that only your team sees.',
+          points: [
+            'The portal doesn’t send it to your customer. Give it to them yourself.',
+            'Then open it from the list and tap Mark as sent. When your customer answers, record approved or declined there.',
+          ],
+        }}
+      >
         {!estimate && (
           <RoofPicker
             roofs={roofs}
@@ -786,10 +905,33 @@ export function EstimateForm({
           />
         )}
         <div className="sm:col-span-2">
-          <span className="mb-1.5 block text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">Scenario</span>
+          <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">
+            Scenario
+            <InfoTip
+              label="Scenario"
+              help={{
+                what: 'The kind of work you’re pricing. Picking one fills in a suggested price and scope that you can change.',
+                points: [
+                  'Repair: fix the problems you tick below. Buys 2–5 years.',
+                  'Restore: Crazy Seal over the existing roof, with no tear-off. Adds 15–20+ years.',
+                  'Replace: tear off to the deck and put on a new roof. Lasts 20–30 years.',
+                ],
+              }}
+              size="xs"
+              className="-my-1.5"
+            />
+          </span>
           <Segment id={`scenario-${formId}`} value={scenario} onChange={(s) => pickScenario(s)} options={ESTIMATE_SCENARIOS.map((s) => ({ key: s, label: SCENARIO_LABEL[s] }))} />
         </div>
-        <Field label={scenario === 'repair' ? 'Repair area (sq ft)' : 'Roof area (sq ft)'} hint="Only used for the suggested price.">
+        <Field
+          label={scenario === 'repair' ? 'Repair area (sq ft)' : 'Roof area (sq ft)'}
+          hint="Only used for the suggested price."
+          help={
+            scenario === 'repair'
+              ? 'How many square feet need repair. It starts at 8% of the roof, and at least 100.'
+              : 'The size of the roof in square feet. A 40 by 50 foot roof is 2,000.'
+          }
+        >
           <input
             type="number"
             inputMode="numeric"
@@ -799,7 +941,11 @@ export function EstimateForm({
             className={portalInput}
           />
         </Field>
-        <Field label="Amount ($)" hint={`Suggested ${money0(suggestion)}${scenario === 'repair' ? ' ($18 a sq ft + $2,500)' : scenario === 'restore' ? ' ($3.10 a sq ft)' : ' ($10.50 a sq ft)'}`}>
+        <Field
+          label="Amount ($)"
+          hint={`Suggested ${money0(suggestion)}${scenario === 'repair' ? ' ($18 a sq ft + $2,500)' : scenario === 'restore' ? ' ($3.10 a sq ft)' : ' ($10.50 a sq ft)'}`}
+          help="Your price to your customer for this work, in dollars. The suggested price is only a rough guide. Tap Use to fill it in."
+        >
           <div className="flex gap-2">
             <input name="amount" required inputMode="decimal" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={portalInput} />
             <button type="button" onClick={() => setAmount(String(suggestion))} className="shrink-0 rounded-xl border border-[var(--p-line,rgba(255,255,255,0.12))] px-3 text-xs font-semibold text-[var(--p-muted,#9DA3AB)] transition hover:bg-white/[0.06] hover:text-[var(--p-ink,#fff)]">
@@ -807,7 +953,7 @@ export function EstimateForm({
             </button>
           </div>
         </Field>
-        <Field label="Budget year">
+        <Field label="Budget year" help="The year your customer would set money aside for this work.">
           <select name="budget_year" value={budgetYear} onChange={(e) => setBudgetYear(e.target.value)} className={portalInput}>
             {years.map((y) => (
               <option key={y} value={y} style={OPTION_STYLE}>
@@ -816,21 +962,40 @@ export function EstimateForm({
             ))}
           </select>
         </Field>
-        {perms.assign ? <AssigneeField options={options} current={estimate?.assigned_to} defaultValue={estimate ? (estimate.assigned_to ?? '') : (options.me ?? '')} /> : <div className="hidden sm:block" />}
-        <Field label="Scope & assumptions" className="sm:col-span-2">
+        {perms.assign ? (
+          <AssigneeField
+            options={options}
+            current={estimate?.assigned_to}
+            defaultValue={estimate ? (estimate.assigned_to ?? '') : (options.me ?? '')}
+            help="The person on your team handling this estimate. It shows as the estimate’s Owner."
+          />
+        ) : (
+          <div className="hidden sm:block" />
+        )}
+        <Field
+          label="Scope & assumptions"
+          className="sm:col-span-2"
+          help="What the price includes and what it doesn’t. It starts with a standard line for the work you picked. Change it to fit the job."
+        >
           <textarea name="assumptions" rows={3} maxLength={4000} value={assumptions} onChange={(e) => setAssumptions(e.target.value)} className={portalInput} />
         </Field>
       </Section>
 
       <fieldset>
-        <legend className="mb-3 flex w-full items-center gap-3 text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--p-kicker,#F9EA1C)]">
-          Problems covered
-          <span aria-hidden="true" className="h-px flex-1 bg-gradient-to-r from-[var(--p-line,rgba(255,255,255,0.1))] to-transparent" />
-        </legend>
+        <Legend
+          title="Problems covered"
+          help={{
+            what: 'Tick the problems this estimate will fix. Leave them all unticked if it covers the whole roof.',
+            points: [
+              'Ticked problems move to “In an estimate”. When the estimate is approved, they move to “Scheduled”.',
+              'A problem can be in only one estimate at a time, so only problems marked Open are listed, plus the ones already in this estimate.',
+            ],
+          }}
+        />
         {!roofId ? (
-          <p className="text-xs text-[var(--p-muted,#9DA3AB)]">Pick a roof to see its open problems.</p>
+          <p className="text-xs text-[var(--p-muted,#9DA3AB)]">Pick a roof to see the problems you can add.</p>
         ) : offered.length === 0 ? (
-          <p className="text-xs text-[var(--p-muted,#9DA3AB)]">No open problems on this roof. The estimate covers the whole roof.</p>
+          <p className="text-xs text-[var(--p-muted,#9DA3AB)]">This roof has no problems marked Open, so the estimate covers the whole roof.</p>
         ) : (
           <ul className="space-y-1.5">
             {offered.map((d) => {
@@ -904,7 +1069,10 @@ export function PlanForm({
   return (
     <form onSubmit={onSubmit} className="space-y-6">
       {item && <input type="hidden" name="id" value={item.id} />}
-      <Section title={item ? 'Plan item' : 'Add to the plan'}>
+      <Section
+        title={item ? 'Plan item' : 'Add to the plan'}
+        help="One job planned for this roof in a given year, with about what it will cost. A plan helps your customer budget before the roof fails."
+      >
         {!item && (
           <RoofPicker
             roofs={roofs}
@@ -925,7 +1093,16 @@ export function PlanForm({
             ))}
           </select>
         </Field>
-        <Field label="Action">
+        <Field
+          label="Action"
+          help={{
+            what: item ? 'The kind of work planned.' : 'The kind of work planned. Picking one fills in a suggested cost.',
+            points: [
+              'Inspect: a check-up. Maintain: routine upkeep. Monitor: keep an eye on it.',
+              'Repair: fix problem spots. Restore: Crazy Seal over the existing roof. Replace: a new roof.',
+            ],
+          }}
+        >
           <select
             name="action"
             value={action}
@@ -943,7 +1120,11 @@ export function PlanForm({
             ))}
           </select>
         </Field>
-        <Field label="Estimated cost ($)" hint={roof?.area_sqft ? `Suggested ${money0(suggestion)} for ${roof.area_sqft.toLocaleString('en-US')} sq ft` : `Suggested ${money0(suggestion)}`}>
+        <Field
+          label="Estimated cost ($)"
+          hint={roof?.area_sqft ? `Suggested ${money0(suggestion)} for ${roof.area_sqft.toLocaleString('en-US')} sq ft` : `Suggested ${money0(suggestion)}`}
+          help="About what this work will cost, in dollars. Most suggestions are worked out from the roof’s size. Tap Use to fill one in."
+        >
           <div className="flex gap-2">
             <input name="est_cost" inputMode="decimal" type="number" min={0} step="0.01" value={cost} onChange={(e) => setCost(e.target.value)} className={portalInput} />
             <button type="button" onClick={() => setCost(String(suggestion))} className="shrink-0 rounded-xl border border-[var(--p-line,rgba(255,255,255,0.12))] px-3 text-xs font-semibold text-[var(--p-muted,#9DA3AB)] transition hover:bg-white/[0.06] hover:text-[var(--p-ink,#fff)]">
@@ -951,7 +1132,7 @@ export function PlanForm({
             </button>
           </div>
         </Field>
-        <Field label="Status">
+        <Field label="Status" help={{ what: 'Where this item stands. You change it yourself.', points: PLAN_STATUS_POINTS }}>
           <select name="status" defaultValue={item?.status ?? 'proposed'} className={portalInput}>
             {PLAN_STATUSES.map((s) => (
               <option key={s} value={s} style={OPTION_STYLE}>
@@ -972,9 +1153,12 @@ export function PlanForm({
         disabled={!roofId}
         extra={
           item ? (
-            <RunButton action={deletePlanItem} fields={{ id: item.id }} confirm="Remove this item from the plan?" onDone={() => onDone?.({ ok: true })} className="text-[#FF9C8F] hover:text-[#FFC2B8]">
-              <Trash2 className="h-3.5 w-3.5" /> Remove
-            </RunButton>
+            <span className="inline-flex items-center gap-0.5">
+              <RunButton action={deletePlanItem} fields={{ id: item.id }} confirm="Remove this item from the plan?" onDone={() => onDone?.({ ok: true })} className="text-[#FF9C8F] hover:text-[#FFC2B8]">
+                <Trash2 className="h-3.5 w-3.5" /> Remove
+              </RunButton>
+              <InfoTip label="Remove" help="Takes this item off the plan for good. You can’t undo it. To keep it but put it off, set the status to Deferred." size="xs" />
+            </span>
           ) : null
         }
       />
@@ -983,6 +1167,8 @@ export function PlanForm({
 }
 
 /* ============================================================ documents */
+
+const DOC_KIND_HELP = 'What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details), an invoice, or other.'
 
 function guessKind(fileName: string): DocumentKind {
   const type = docContentType(fileName) ?? ''
@@ -1035,7 +1221,7 @@ function DocLinks({
   const roofChoices = sortedRoofs(facilityId ? roofs.filter((r) => r.facility_id === facilityId) : roofs)
   return (
     <>
-      <Field label="Building">
+      <Field label="Building" help="The building this file is for.">
         <select name="facility_id" value={facilityId} onChange={(e) => onFacility(e.target.value)} className={portalInput}>
           <option value="" style={OPTION_STYLE}>
             None
@@ -1047,7 +1233,7 @@ function DocLinks({
           ))}
         </select>
       </Field>
-      <Field label="Roof">
+      <Field label="Roof" help="The roof this file is for. Pick “The whole building” if it’s for all of the building’s roofs. A file on a roof is on its building too.">
         <select name="roof_id" value={roofId} onChange={(e) => onRoof(e.target.value)} className={portalInput}>
           <option value="" style={OPTION_STYLE}>
             {facilityId ? 'The whole building' : 'None'}
@@ -1059,7 +1245,7 @@ function DocLinks({
           ))}
         </select>
       </Field>
-      <Field label="Project" className="sm:col-span-2">
+      <Field label="Project" className="sm:col-span-2" help="The job this file belongs to, if any, from your Projects.">
         <select name="project_id" value={projectId} onChange={(e) => onProject(e.target.value)} className={portalInput}>
           <option value="" style={OPTION_STYLE}>
             None
@@ -1217,10 +1403,10 @@ export function DocumentUploadForm({
       )}
 
       <Section title="Details">
-        <Field label="Title *" className="sm:col-span-2">
+        <Field label="Title *" className="sm:col-span-2" help="The name shown in the list of documents. It starts as the file’s name. Change it to something clearer if you like.">
           <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} className={portalInput} />
         </Field>
-        <Field label="Kind" className="sm:col-span-2">
+        <Field label="Kind" className="sm:col-span-2" help={`${DOC_KIND_HELP} It’s guessed from the file. Change it if it’s wrong.`}>
           <select value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)} className={portalInput}>
             {DOCUMENT_KINDS.map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
@@ -1262,7 +1448,7 @@ export function DocumentEditForm({
         <Field label="Title *" className="sm:col-span-2">
           <input name="title" defaultValue={doc.title} required maxLength={200} className={portalInput} />
         </Field>
-        <Field label="Kind" className="sm:col-span-2">
+        <Field label="Kind" className="sm:col-span-2" help={DOC_KIND_HELP}>
           <select name="kind" defaultValue={doc.kind} className={portalInput}>
             {DOCUMENT_KINDS.map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
@@ -1279,15 +1465,18 @@ export function DocumentEditForm({
         label="Save"
         onCancel={onCancel}
         extra={
-          <RunButton
-            action={deleteRoofDocument}
-            fields={{ id: doc.id }}
-            confirm={`Delete “${doc.title}”? It comes off every building, roof and project it’s filed under.`}
-            onDone={() => onDone?.({ ok: true })}
-            className="text-[#FF9C8F] hover:text-[#FFC2B8]"
-          >
-            <Trash2 className="h-3.5 w-3.5" /> Delete
-          </RunButton>
+          <span className="inline-flex items-center gap-0.5">
+            <RunButton
+              action={deleteRoofDocument}
+              fields={{ id: doc.id }}
+              confirm={`Delete “${doc.title}”? It comes off every building, roof and project it’s filed under.`}
+              onDone={() => onDone?.({ ok: true })}
+              className="text-[#FF9C8F] hover:text-[#FFC2B8]"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </RunButton>
+            <InfoTip label="Delete" help="Takes this file off your portal: off every building, roof and project it’s filed under. You can’t undo it." size="xs" />
+          </span>
         }
       />
     </form>

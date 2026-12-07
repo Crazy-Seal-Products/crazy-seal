@@ -192,13 +192,15 @@ export function ProposalDocument({ number, backHref, inputs, proposal: p, breakd
                     {!lp && <p className="text-base font-bold tabular-nums text-slate-900">{usd(comp.subtotal)}</p>}
                   </div>
                   <p className="mt-2 text-[13px] leading-relaxed text-slate-500">{comp.summary}</p>
+                  {/* On phones the unit price column is left out and nothing has a fixed width, so the amounts
+                      stay on the page; from sm, and in print, the table is unchanged. */}
                   <table className="mt-2 w-full text-[13px]">
                     <thead>
                       <tr className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">
                         <th className="py-1.5 text-left font-bold">Item</th>
-                        <th className="w-24 py-1.5 text-right font-bold">Qty</th>
-                        {lp && <th className="w-28 py-1.5 text-right font-bold">Unit price</th>}
-                        {lp && <th className="w-28 py-1.5 text-right font-bold">Amount</th>}
+                        <th className="py-1.5 text-right font-bold sm:w-24 print:w-24">Qty</th>
+                        {lp && <th className="hidden py-1.5 text-right font-bold sm:table-cell sm:w-28 print:table-cell print:w-28">Unit price</th>}
+                        {lp && <th className="py-1.5 pl-3 text-right font-bold sm:w-28 sm:pl-0 print:w-28 print:pl-0">Amount</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -209,15 +211,18 @@ export function ProposalDocument({ number, backHref, inputs, proposal: p, breakd
                             {r.detail && <p className="text-xs text-slate-500">{r.detail}</p>}
                           </td>
                           <td className="py-2 text-right tabular-nums text-slate-600">{qtyLabel(r.quantity, r.unit)}</td>
-                          {lp && <td className="py-2 text-right tabular-nums text-slate-600">{r.amount ? usd(r.unitPrice) : ''}</td>}
-                          {lp && <td className="py-2 text-right font-semibold tabular-nums text-slate-900">{r.amount ? usd(r.amount) : <span className="font-medium text-slate-500">Included</span>}</td>}
+                          {lp && <td className="hidden py-2 text-right tabular-nums text-slate-600 sm:table-cell print:table-cell">{r.amount ? usd(r.unitPrice) : ''}</td>}
+                          {lp && <td className="py-2 pl-3 text-right font-semibold tabular-nums text-slate-900 sm:pl-0 print:pl-0">{r.amount ? usd(r.amount) : <span className="font-medium text-slate-500">Included</span>}</td>}
                         </tr>
                       ))}
                     </tbody>
                     {lp && (
                       <tfoot>
                         <tr className="border-t border-slate-200">
-                          <td colSpan={3} className="pt-2 text-right text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
+                          <td colSpan={3} className="hidden pt-2 text-right text-xs font-semibold uppercase tracking-[0.12em] text-slate-400 sm:table-cell print:table-cell">
+                            {comp.title} subtotal
+                          </td>
+                          <td colSpan={2} className="pt-2 text-right text-xs font-semibold uppercase tracking-[0.12em] text-slate-400 sm:hidden print:hidden">
                             {comp.title} subtotal
                           </td>
                           <td className="pt-2 text-right font-bold tabular-nums text-slate-900">{usd(comp.subtotal)}</td>
@@ -345,7 +350,7 @@ function SectionLabel({ children, color }: { children: React.ReactNode; color: s
 
 function InfoCell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="border-slate-200 px-4 py-3.5 text-[13px] leading-relaxed text-slate-500 [&:not(:first-child)]:border-t sm:[&:not(:first-child)]:border-l sm:[&:not(:first-child)]:border-t-0">
+    <div className="break-words border-slate-200 px-4 py-3.5 text-[13px] leading-relaxed text-slate-500 [&:not(:first-child)]:border-t sm:[&:not(:first-child)]:border-l sm:[&:not(:first-child)]:border-t-0">
       <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">{label}</p>
       {children}
     </div>

@@ -21,7 +21,7 @@ import { twMerge } from 'tailwind-merge'
 import { deleteModule, saveModule, setModulePublished } from '@/lib/portal/admin/accelerator-actions'
 import type { LessonDraft, ModuleDraft, ResourceDraft } from '@/lib/portal/admin/accelerator'
 import { LESSON_KINDS, MODULE_ICON_NAMES, RESOURCE_TYPES, type LessonKind } from '@/lib/portal/modules'
-import { Badge, PageHeader, Panel } from '../ui'
+import { AVOID_FEEDBACK, Badge, FEEDBACK_CLEARANCE, PageHeader, Panel } from '../ui'
 import { BUTTON, inputCls, labelCls, textareaCls } from '../styles'
 import { MODULE_ICON_META } from './icons'
 
@@ -51,6 +51,9 @@ function blankLesson(): LessonDraft {
     explain: '',
   }
 }
+
+/** "1 lesson", "3 lessons". */
+const lessonCount = (n: number) => `${n} ${n === 1 ? 'lesson' : 'lessons'}`
 
 function looksLikeImage(src: string) {
   return /^(https?:\/\/|\/)\S+$/.test(src.trim())
@@ -124,7 +127,7 @@ export function ModuleEditor({
     })
 
   const remove = () => {
-    if (!window.confirm(`Delete “${saved.title}” and its ${saved.lessons.length} lessons? This can’t be undone.`)) return
+    if (!window.confirm(`Delete “${saved.title}” and its ${lessonCount(saved.lessons.length)}? This can’t be undone.`)) return
     start(async () => {
       const r = await deleteModule(slug)
       if (r.ok) router.push('/portal/admin/dealers/accelerator/')
@@ -155,8 +158,8 @@ export function ModuleEditor({
         }}
         description={
           published
-            ? `${draft.lessons.length} lessons · ${minutes} min · contractors see this under Training in their portal`
-            : `${draft.lessons.length} lessons · ${minutes} min · hidden from contractors until you publish it`
+            ? `${lessonCount(draft.lessons.length)} · ${minutes} min · contractors see this under Training in their portal`
+            : `${lessonCount(draft.lessons.length)} · ${minutes} min · hidden from contractors until you publish it`
         }
         actions={
           <>
@@ -235,7 +238,7 @@ export function ModuleEditor({
             </label>
             {looksLikeImage(draft.thumbnail) && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={draft.thumbnail} alt="" className="aspect-video w-full rounded-md object-cover ring-1 ring-adm-line" />
+              <img src={draft.thumbnail} alt="" className="aspect-video w-full max-w-sm rounded-md object-cover ring-1 ring-adm-line" />
             )}
             <label className={labelCls}>
               <span>
@@ -293,7 +296,8 @@ export function ModuleEditor({
         </Panel>
       </div>
 
-      <div className="sticky bottom-2 z-10 mt-2">
+      {/* The feedback button moves up while this Save bar is on the page (AVOID_FEEDBACK), and pr-16 keeps them apart. */}
+      <div className={`sticky bottom-2 z-10 mt-2 ${FEEDBACK_CLEARANCE} ${AVOID_FEEDBACK}`}>
         <div className="adm-glass flex flex-wrap items-center gap-2 rounded-[10px] px-3 py-2 shadow-lg">
           <p role="status" className={twMerge('min-w-0 flex-1 text-[12px]', status ? (status.ok ? 'text-adm-green' : 'text-adm-red') : 'text-adm-muted')}>
             {status?.text ?? (dirty ? 'You have unsaved changes.' : 'All changes saved.')}

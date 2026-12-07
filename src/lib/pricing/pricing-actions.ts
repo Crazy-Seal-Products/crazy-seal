@@ -24,7 +24,7 @@ const UUID_RE = /^[0-9a-f-]{36}$/i
 
 /** The error when a save needs 036's columns and the database doesn't have them yet. */
 const NEEDS_036 =
-  'Apply migration 036 (supabase/migrations/036_price_list.sql) to the database first: the price list, job discounts and free-shipping line are saved in its new columns. Until then quotes use the built-in 2027 price list.'
+  'This can’t be saved until our database gets an update, so ask a developer. Until then quotes use the built-in 2027 price list, order discounts and free-shipping amount. (For the developer: apply supabase/migrations/036_price_list.sql.)'
 
 /** PostgREST / Postgres saying a column doesn't exist. */
 function missingColumn(error: { code?: string; message?: string } | null): boolean {
@@ -80,7 +80,7 @@ const SETTING_LABEL: Record<string, string> = {
 
 /** The error when a save needs 043's columns and the database doesn't have them yet. */
 const NEEDS_043 =
-  'Apply migration 043 (supabase/migrations/043_quote_rules.sql) to the database first: the sales rep limit, who can change tiers and terms, and closing expired invoices are saved in its new columns. Until then those three work as they always have.'
+  'This can’t be saved until our database gets an update, so ask a developer. Until then the sales rep limit, who can change tiers and terms, and closing invoices when the offer ends work as they always have. (For the developer: apply supabase/migrations/043_quote_rules.sql.)'
 
 export async function savePricingSettings(_prev: ActionResult | null, form: FormData): Promise<ActionResult> {
   const admin = await requirePortalAdmin('pricing')

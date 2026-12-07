@@ -168,7 +168,7 @@ export default async function AdminRedirectsPage({ searchParams }: { searchParam
         <Panel
           title={
             <>
-              <Lock className="h-3 w-3 text-adm-muted" /> Code-defined redirects
+              <Lock className="inline h-3 w-3 align-[-1px] text-adm-muted" /> Code-defined redirects
             </>
           }
           meta={`${num(code.length)} · read-only`}

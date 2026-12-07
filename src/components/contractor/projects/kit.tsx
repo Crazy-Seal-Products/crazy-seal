@@ -10,6 +10,7 @@ import type { ProjectSite, ProjectStage } from '@/lib/contractor/types'
 import { PROJECT_STAGE_LABEL } from '@/lib/contractor/types'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { portalInput } from '@/components/portal/ui'
+import { InfoTip, type Help } from '../InfoTip'
 
 /**
  * Small pieces the contractor portal's project and customer screens share,
@@ -32,15 +33,25 @@ export function Field({
   hint,
   className,
   children,
+  help,
 }: {
   label: string
   hint?: string
   className?: string
   children: React.ReactNode
+  /** What to put in the field, behind a "?" after its name. Clicking the name still goes to the field. */
+  help?: Help
 }) {
   return (
     <label className={twMerge('block', className)}>
-      <span className={labelCls}>{label}</span>
+      {help ? (
+        <span className={twMerge(labelCls, 'flex items-center gap-0.5')}>
+          {label}
+          <InfoTip label={label} help={help} size="xs" className="-my-1.5" />
+        </span>
+      ) : (
+        <span className={labelCls}>{label}</span>
+      )}
       {children}
       {hint && <span className="mt-1.5 block text-[11px] text-[var(--p-muted,#9DA3AB)] opacity-75">{hint}</span>}
     </label>
@@ -175,8 +186,10 @@ export function Modal({
                   aria-modal="true"
                   aria-label={title}
                   tabIndex={-1}
+                  // The title and Close stay put and only the body scrolls, so they're always in reach (a phone
+                  // held sideways, iOS's moving toolbars: dvh is the height actually on screen).
                   className={twMerge(
-                    'relative max-h-[92vh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border border-[var(--p-line,rgba(255,255,255,0.1))] p-6 text-[var(--p-ink,#F5F1EC)] outline-none sm:rounded-3xl md:p-7',
+                    'relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[var(--p-line,rgba(255,255,255,0.1))] text-[var(--p-ink,#F5F1EC)] outline-none sm:rounded-3xl',
                     'shadow-[0_1px_0_rgba(255,255,255,0.08)_inset,0_50px_120px_-30px_rgba(0,0,0,0.95),0_0_0_1px_rgba(0,0,0,0.2)]',
                     wide ? 'max-w-3xl' : 'max-w-lg',
                   )}
@@ -194,8 +207,8 @@ export function Modal({
                     aria-hidden="true"
                     className="pointer-events-none absolute -top-24 left-1/2 h-40 w-72 -translate-x-1/2 rounded-full bg-[var(--p-primary,#6DC015)] opacity-[0.12] blur-3xl"
                   />
-                  <div className="relative mb-6 flex items-center justify-between gap-4">
-                    <h2 className="text-lg font-bold md:text-xl">{title}</h2>
+                  <div className="relative flex shrink-0 items-center justify-between gap-4 px-6 pb-4 pt-6 md:px-7 md:pt-7">
+                    <h2 className="min-w-0 text-lg font-bold md:text-xl">{title}</h2>
                     <button
                       type="button"
                       onClick={onClose}
@@ -205,7 +218,7 @@ export function Modal({
                       <X className="h-4 w-4" />
                     </button>
                   </div>
-                  <div className="relative">{children}</div>
+                  <div className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-2 md:px-7 md:pb-7">{children}</div>
                 </motion.div>
               </motion.div>
             )}
@@ -387,7 +400,8 @@ export function SearchPill({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full min-w-0 bg-transparent text-[var(--p-ink,#fff)] outline-none placeholder:text-[var(--p-muted,#9DA3AB)] placeholder:opacity-60"
+        // 16px on phones, so iPhones don't zoom in when it's tapped.
+        className="w-full min-w-0 bg-transparent text-base text-[var(--p-ink,#fff)] outline-none placeholder:text-[var(--p-muted,#9DA3AB)] placeholder:opacity-60 sm:text-sm"
       />
       {value && (
         <button
@@ -419,7 +433,8 @@ export function DataTable({
   children,
   minWidth = 640,
 }: {
-  head: { label: string; align?: 'right'; className?: string; srOnly?: boolean }[]
+  /** `help`: what the column means, behind a "?" after its heading. */
+  head: { label: string; align?: 'right'; className?: string; srOnly?: boolean; help?: Help }[]
   children: React.ReactNode
   minWidth?: number
 }) {
@@ -430,7 +445,16 @@ export function DataTable({
           <tr className="text-[11px] uppercase tracking-[0.14em] text-[var(--p-muted,#9DA3AB)]">
             {head.map((h, i) => (
               <th key={i} scope="col" className={twMerge('pb-3 pr-4 font-semibold last:pr-0', h.align === 'right' && 'text-right', h.className)}>
-                {h.srOnly ? <span className="sr-only">{h.label}</span> : h.label}
+                {h.srOnly ? (
+                  <span className="sr-only">{h.label}</span>
+                ) : h.help ? (
+                  <span className="inline-flex items-center gap-0.5">
+                    {h.label}
+                    <InfoTip label={h.label} help={h.help} size="xs" className="-my-1.5" />
+                  </span>
+                ) : (
+                  h.label
+                )}
               </th>
             ))}
           </tr>
@@ -453,8 +477,13 @@ export function rowMotion(i: number) {
 }
 
 /** A little uppercase label, for definition lists and sub-sections. */
-export function MiniLabel({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <p className={twMerge('text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--p-muted,#9DA3AB)]', className)}>{children}</p>
+export function MiniLabel({ children, className, help }: { children: React.ReactNode; className?: string; help?: Help }) {
+  return (
+    <p className={twMerge('text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--p-muted,#9DA3AB)]', help && 'flex items-center gap-0.5', className)}>
+      {children}
+      {help && <InfoTip label={typeof children === 'string' ? children : 'this'} help={help} size="xs" className="-my-1.5" />}
+    </p>
+  )
 }
 
 export function EmptyNote({ children, className }: { children: React.ReactNode; className?: string }) {

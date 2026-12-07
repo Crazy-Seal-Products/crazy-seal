@@ -4,6 +4,8 @@ import { useEffect, useState, useTransition } from 'react'
 import { usePathname } from 'next/navigation'
 import { CircleCheck, Loader2, MapPin, MessageSquarePlus, X } from 'lucide-react'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
+import { InfoTip } from './InfoTip'
 
 const MAX = 4000
 
@@ -93,6 +95,20 @@ export function PortalFeedbackButton({ firstName }: { firstName: string }) {
             <div className="mb-4 flex items-center justify-between gap-4">
               <h2 className="flex items-center gap-2 text-lg font-bold">
                 <MessageSquarePlus className="h-5 w-5 text-[#F5C542]" /> Send feedback
+                {!sent && (
+                  <InfoTip
+                    label="Send feedback"
+                    className="-my-1.5 -ml-1"
+                    help={{
+                      what: 'A quick note to the Crazy Seal team about this portal. Only Crazy Seal sees it, not your teammates.',
+                      points: [
+                        'We also get the page you’re on (shown by the pin) and your screen size, so we can see what you mean.',
+                        'When we answer, it shows up under Support and comes by email.',
+                        `Need help right now? Call ${SUPPORT_PHONE} instead.`,
+                      ],
+                    }}
+                  />
+                )}
               </h2>
               <button type="button" onClick={close} aria-label="Close" className="rounded-full p-1.5 text-[var(--p-muted)] hover:bg-white/10">
                 <X className="h-5 w-5" />

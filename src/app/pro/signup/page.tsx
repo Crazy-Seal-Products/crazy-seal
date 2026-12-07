@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ProAuthLayout, authInputClass, authPrimaryButtonClass } from '@/components/pro-hub/ProAuthLayout'
+import { InfoTip } from '@/components/contractor/InfoTip'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { useProTurnstile } from '@/components/pro-hub/useProTurnstile'
 
 // Sign-up emails a link; the password is chosen on /pro/reset/ once the link is opened.
@@ -53,10 +55,35 @@ export default function ProSignupPage() {
   }
 
   return (
-    <ProAuthLayout subtitle="Create an account with the email on your Crazy Seal orders.">
+    <ProAuthLayout
+      subtitle="Create an account with the email on your Crazy Seal orders."
+      help={{
+        what: 'Make your Pro Portal account. All it takes is your email.',
+        points: [
+          'Use the email on your Crazy Seal orders. Then your orders and warranties show up in the portal.',
+          'We email you a link instead of asking for a password here. That proves the email is yours.',
+          'Open the link and choose your password. The link works once, for 20 minutes.',
+          'Joining your company’s team? Its owner or an admin can invite you from the Team page instead.',
+        ],
+      }}
+    >
       {sent ? (
         <div className="text-center py-4" role="status">
-          <h2 className="text-lg font-bold text-white mb-2">Check your email</h2>
+          <h2 className="text-lg font-bold text-white mb-2 flex items-center justify-center gap-1">
+            Check your email
+            <InfoTip
+              label="Check your email"
+              className="-my-1.5"
+              help={{
+                what: 'We sent you an email. Open the link in it to choose your password.',
+                points: [
+                  'Look for an email from Crazy Seal. Check your spam or junk folder too.',
+                  'The link works once, for 20 minutes.',
+                  `Nothing after a few minutes? Check the email is spelled right and try again. Or call ${SUPPORT_PHONE}.`,
+                ],
+              }}
+            />
+          </h2>
           <p className="text-sm text-white/70">
             We sent a link to <strong>{email}</strong>. Open it to choose your password. It expires in 20 minutes.
           </p>

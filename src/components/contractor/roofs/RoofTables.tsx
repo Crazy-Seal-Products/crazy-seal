@@ -24,16 +24,19 @@ import {
 import { twMerge } from 'tailwind-merge'
 import { deleteEstimate, linkEstimateQuote, setDeficiencyStatus, setEstimateStatus } from '@/lib/contractor/roof-actions'
 import {
+  CONDITION_HELP,
   DEFICIENCY_STATUS_LABEL,
   DEFICIENCY_STATUSES,
   ESTIMATE_STATUS_LABEL,
   SCENARIO_LABEL,
+  SEVERITY_HELP,
   dayLong,
   fileSize,
   roofLabel,
   type DeficiencyItem,
   type DocumentItem,
   type EstimateItem,
+  type EstimateStatus,
   type FacilityItem,
   type InspectionItem,
   type LinkedQuote,
@@ -44,6 +47,7 @@ import { dateShort, humanize, money0 } from '@/lib/portal/admin/format'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
 import { DataTable, EmptyNote, MiniLabel, OPTION_STYLE, OwnerPill, cellCls, rowCls, rowMotion } from '../projects/kit'
+import { HelpLabel, InfoTip, type Help } from '../InfoTip'
 import { Pill, RunButton, ScoreRing, SeverityBadge, StatusSelect, deficiencyTone, estimateTone } from './roof-kit'
 
 /**
@@ -52,6 +56,86 @@ import { Pill, RunButton, ScoreRing, SeverityBadge, StatusSelect, deficiencyTone
  * estimates table with an estimate's detail and status flow, and the
  * documents table.
  */
+
+/* ------------------------------------------------------------------ help */
+
+/** The condition scale (conditionOf in roof-shared: 80 good, 60 fair, 40 poor, below that critical), one line each. */
+export const CONDITION_POINTS: readonly string[] = [
+  `80 to 100 is Good (green). ${CONDITION_HELP.good}`,
+  `60 to 79 is Fair (yellow). ${CONDITION_HELP.fair}`,
+  `40 to 59 is Poor (orange). ${CONDITION_HELP.poor}`,
+  `0 to 39 is Critical (red). ${CONDITION_HELP.critical}`,
+]
+
+/** For a "?" by a roof's condition score. */
+export const CONDITION_SCORE_HELP: Help = {
+  what: 'A score from 0 to 100 for how good the roof is, from its latest inspection. Higher is better. “Not inspected” means it has no score yet.',
+  points: CONDITION_POINTS,
+}
+
+/** For a "?" by a problem's severity. */
+export const SEVERITY_SCALE_HELP: Help = {
+  what: 'How bad a problem is. You pick it when you log or edit the problem.',
+  points: [
+    `Critical (red): ${SEVERITY_HELP.critical}`,
+    `High (orange): ${SEVERITY_HELP.high}`,
+    `Medium (yellow): ${SEVERITY_HELP.medium}`,
+    `Low (blue): ${SEVERITY_HELP.low}`,
+  ],
+}
+
+/** For a "?" by a problem's status (setDeficiencyStatus, and the estimate moves in roof-actions). */
+export const PROBLEM_STATUS_HELP: Help = {
+  what: 'Where each problem stands.',
+  points: [
+    'Open (red): found, but not in an estimate yet.',
+    'In an estimate (blue): a draft or sent estimate includes it. This is set for you.',
+    'Scheduled (yellow): your customer approved an estimate that includes it. Also set for you.',
+    'Resolved (green): it’s fixed. Monitoring (grey): not fixing it now, just keeping an eye on it.',
+  ],
+}
+
+/** For a "?" by an estimate's status (setEstimateStatus). */
+export const ESTIMATE_STATUS_HELP: Help = {
+  what: 'Where each estimate stands.',
+  points: [
+    'Draft (grey): you’re still working on it. Only drafts can be deleted.',
+    'Awaiting approval (yellow): you marked it sent and are waiting for your customer’s answer.',
+    'Approved (green): your customer said yes. The problems it covers move to Scheduled.',
+    'Declined (red): your customer said no. The problems it covers go back to Open.',
+  ],
+}
+
+/** What the buttons under an estimate do, for each status it can be in. */
+const ESTIMATE_STEP_HELP: Record<EstimateStatus, Help> = {
+  draft: {
+    what: 'This estimate is a draft. Nothing has gone to your customer.',
+    points: [
+      'Edit: change the price, the work or the problems it covers.',
+      'Mark as sent: only records that you gave your customer the price, and moves it to Awaiting approval. The portal doesn’t email or text anyone, so send it to your customer yourself first.',
+      'Delete draft: removes it for good, and its problems go back to Open. This can’t be undone.',
+    ],
+  },
+  sent: {
+    what: 'You’re waiting for your customer’s answer.',
+    points: [
+      'When they answer, type what they said in the box if you like. Then tap Customer approved or Customer declined.',
+      'Approved moves its problems to Scheduled. Declined puts them back to Open.',
+      'Back to draft takes it back so you can work on it. You can undo an answer later, too.',
+    ],
+  },
+  approved: {
+    what: 'Your customer approved this estimate, so its problems are Scheduled.',
+    points: ['Reopen: if they change their mind, this puts it back to Awaiting approval. Its problems go back to In an estimate.'],
+  },
+  declined: {
+    what: 'Your customer said no to this estimate.',
+    points: [
+      'Back to draft: work on it again. Its problems move back to In an estimate.',
+      'If another estimate has taken those problems since, take them off there first.',
+    ],
+  },
+}
 
 /** The quote builder for a roof: on its project when it has one (roof and site filled in), else blank. */
 export function priceMaterialsHref(roof: Pick<RoofItem, 'project_id' | 'area_sqft'>): string {
@@ -153,20 +237,29 @@ export function DeficiencyTable({
       minWidth={showRoof ? 980 : 820}
       head={[
         ...(selectable ? [{ label: 'Select', srOnly: true, className: 'w-8' }] : []),
-        { label: 'Severity' },
+        { label: 'Severity', help: SEVERITY_SCALE_HELP },
         { label: 'Problem' },
         ...(showRoof ? [{ label: 'Roof' }] : []),
-        { label: 'Est. cost', align: 'right' as const },
-        { label: 'Status' },
+        { label: 'Est. cost', align: 'right' as const, help: 'A rough price to fix this problem, if one was typed in. It can help you price an estimate.' },
+        { label: 'Status', help: PROBLEM_STATUS_HELP },
         { label: 'Logged' },
-        ...(perms.edit ? [{ label: 'Change', className: 'w-44' }] : []),
+        ...(perms.edit
+          ? [
+              {
+                label: 'Change',
+                className: 'w-44',
+                help: 'Pick a new status from the menu. It saves right away, and you can change it back the same way. In an estimate and Scheduled aren’t in the menu: they follow the roof’s estimates.',
+              },
+            ]
+          : []),
       ]}
     >
       {rows.map((d, i) => (
         <motion.tr key={d.id} {...rowMotion(i)} className={rowCls}>
           {selectable && (
             <td className={cellCls}>
-              {d.status === 'open' || d.status === 'scoped' ? (
+              {/* Only an Open problem can go in a new estimate: the others are in one already, or dealt with. */}
+              {d.status === 'open' ? (
                 <input
                   type="checkbox"
                   aria-label={`Select ${d.title}`}
@@ -242,13 +335,23 @@ export function EstimateTable({
     <DataTable
       minWidth={showRoof ? 960 : 760}
       head={[
-        { label: 'Estimate' },
+        { label: 'Estimate', help: 'The estimate’s number, like E-1001. Tap a row to open the estimate.' },
         ...(showRoof ? [{ label: 'Roof' }] : []),
-        { label: 'Scenario' },
-        { label: 'Amount', align: 'right' as const },
-        { label: 'Budget year' },
-        { label: 'Status' },
-        { label: 'Materials quote' },
+        {
+          label: 'Scenario',
+          help: {
+            what: 'What kind of work the estimate prices.',
+            points: [
+              'Repair: fix the problems listed. Buys about 2–5 years.',
+              'Restore: Crazy Seal over the old roof, with no tear-off. Adds 15–20+ years.',
+              'Replace: tear off to the deck and put on a new roof. Lasts 20–30 years.',
+            ],
+          },
+        },
+        { label: 'Amount', align: 'right' as const, help: 'The price for this work that you give your customer.' },
+        { label: 'Budget year', help: 'The year your customer would set money aside for this work. It’s optional.' },
+        { label: 'Status', help: ESTIMATE_STATUS_HELP },
+        { label: 'Materials quote', help: 'The Crazy Seal materials quote linked to this estimate: its number and total. Open the estimate to link one.' },
         { label: 'Created' },
       ]}
     >
@@ -286,10 +389,10 @@ export function EstimateTable({
   )
 }
 
-function Info({ label, children }: { label: string; children: React.ReactNode }) {
+function Info({ label, children, help }: { label: string; children: React.ReactNode; help?: Help }) {
   return (
     <div className="rounded-xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.02] px-3 py-2.5">
-      <p className="text-[11px] text-[var(--p-muted,#9DA3AB)]">{label}</p>
+      <p className="text-[11px] text-[var(--p-muted,#9DA3AB)]">{help ? <HelpLabel help={help}>{label}</HelpLabel> : label}</p>
       <p className="mt-0.5 text-sm font-semibold text-[var(--p-ink,#fff)]">{children}</p>
     </div>
   )
@@ -348,7 +451,9 @@ export function EstimateDetail({
       <div className="grid gap-2.5 sm:grid-cols-3">
         <Info label="Budget year">{e.budget_year ?? '—'}</Info>
         <Info label="Prepared">{dateShort(e.created_at)}</Info>
-        <Info label="Owner">{e.owner_name ?? 'Unassigned'}</Info>
+        <Info label="Owner" help="The person on your team in charge of this estimate.">
+          {e.owner_name ?? 'Unassigned'}
+        </Info>
       </div>
 
       {e.assumptions && (
@@ -359,7 +464,9 @@ export function EstimateDetail({
       )}
 
       <div>
-        <MiniLabel className="mb-2">Problems covered</MiniLabel>
+        <MiniLabel className="mb-2" help="The problems on this roof that this estimate would fix. When none are picked, it covers the whole roof.">
+          Problems covered
+        </MiniLabel>
         {covered.length === 0 ? (
           <p className="text-sm text-[var(--p-muted,#9DA3AB)]">The whole roof.</p>
         ) : (
@@ -387,7 +494,19 @@ export function EstimateDetail({
 
       {/* The Crazy Seal materials quote */}
       <div className="rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.1))] bg-black/15 p-4">
-        <MiniLabel className="mb-2">Materials quote</MiniLabel>
+        <MiniLabel
+          className="mb-2"
+          help={{
+            what: 'A quote for the Crazy Seal products this job needs, made in the quote builder.',
+            points: [
+              ...(perms.quotes ? ['Price materials opens the quote builder for this roof.'] : []),
+              'To link a quote here, the roof must be linked to a project, and the quote made on that project.',
+              ...(perms.edit ? ['Unlink only takes the quote off this estimate. The quote itself stays.'] : []),
+            ],
+          }}
+        >
+          Materials quote
+        </MiniLabel>
         {e.quote ? (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <Calculator className="h-4 w-4 text-[var(--p-accent,#F9EA1C)]" />
@@ -420,7 +539,7 @@ export function EstimateDetail({
               )}
               {perms.edit && roof?.project_id && quotes.length > 0 && (
                 <>
-                  <select value={quoteId} onChange={(ev) => setQuoteId(ev.target.value)} aria-label="Quote to link" className={twMerge(portalInput, '!w-auto !py-2 text-xs')}>
+                  <select value={quoteId} onChange={(ev) => setQuoteId(ev.target.value)} aria-label="Quote to link" className={twMerge(portalInput, '!w-auto !py-2 text-base sm:text-xs')}>
                     <option value="" style={OPTION_STYLE}>
                       Pick a quote…
                     </option>
@@ -461,7 +580,7 @@ export function EstimateDetail({
             )}
             {e.status === 'draft' && (
               <RunButton action={setEstimateStatus} fields={fields('sent')} className={twMerge(portalButton, '!py-2 text-xs')}>
-                <Send className="h-3.5 w-3.5" /> Mark sent to customer
+                <Send className="h-3.5 w-3.5" /> Mark as sent
               </RunButton>
             )}
             {e.status === 'sent' && (
@@ -487,6 +606,7 @@ export function EstimateDetail({
                 <RotateCcw className="h-3.5 w-3.5" /> Back to draft
               </RunButton>
             )}
+            <InfoTip label="Estimate buttons" help={ESTIMATE_STEP_HELP[e.status]} />
           </div>
         </div>
       )}
@@ -524,7 +644,17 @@ export function DocumentTable({
   return (
     <DataTable
       minWidth={showLinks ? 900 : 700}
-      head={[{ label: 'Document' }, { label: 'Kind' }, ...(showLinks ? [{ label: 'Filed under' }] : []), { label: 'Size', align: 'right' as const }, { label: 'Uploaded' }, { label: 'Actions', srOnly: true }]}
+      head={[
+        { label: 'Document', help: 'Tap a name to open the file. Tap the down arrow at the end of its row to download (save) it.' },
+        {
+          label: 'Kind',
+          help: 'What sort of file it is: warranty, inspection report, photo set, spec (job or product details), invoice or other. You pick it when you upload.',
+        },
+        ...(showLinks ? [{ label: 'Filed under', help: 'The roof, building or project this file belongs to. “Not filed” means it isn’t attached to any of them.' }] : []),
+        { label: 'Size', align: 'right' as const },
+        { label: 'Uploaded' },
+        { label: 'Actions', srOnly: true },
+      ]}
     >
       {rows.map((d, i) => {
         const roof = d.roof_asset_id ? roofsById.get(d.roof_asset_id) : undefined

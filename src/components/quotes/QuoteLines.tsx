@@ -67,7 +67,8 @@ export function QuoteLines({ lines, totals, theme = 'light', showFull = true, cl
               <p className={t.num}>{usd(l.line_total)}</p>
               <p className={t.sub}>
                 {l.quantity} × {usd(l.unit_price)}
-                {showFull && l.unit_price < l.unit_full && <span className="ml-1 line-through">{usd(l.unit_full)}</span>}
+                {/* Its own line on phones, so the price column stays narrow and the product name gets the room. */}
+                {showFull && l.unit_price < l.unit_full && <span className="block line-through sm:ml-1 sm:inline">{usd(l.unit_full)}</span>}
               </p>
             </div>
           </li>

@@ -2,9 +2,9 @@ import type { Metadata } from 'next'
 import { requirePortal } from '@/lib/contractor/guard'
 import { BrandEditor } from '@/components/contractor/brand/BrandEditor'
 
-export const metadata: Metadata = { title: 'Your page' }
+export const metadata: Metadata = { title: 'Brand studio' }
 
-/** Your page: the contractor's public Crazy Seal page, in their brand. */
+/** Brand studio: the contractor's public Crazy Seal page, in their brand. */
 export default async function BrandPage() {
   const viewer = await requirePortal('brand.manage')
   const c = viewer.contractor

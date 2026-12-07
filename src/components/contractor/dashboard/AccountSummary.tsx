@@ -61,14 +61,27 @@ export function AccountSummary({ summary, compact = false }: { summary: Summary;
 
       {!compact && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <StatTile label="Orders this year" value={summary.stats.orderCountThisYear} icon={Package} hint={`${summary.stats.orderCount} all time`} />
-          <StatTile label="Warranties filed" value={summary.stats.warrantiesFiled} icon={ShieldCheck} delay={0.05} />
+          <StatTile
+            label="Orders this year"
+            value={summary.stats.orderCountThisYear}
+            icon={Package}
+            hint={`${summary.stats.orderCount} all time`}
+            help="Crazy Seal orders on the email you sign in with, since January 1. The small line counts all of them, ever."
+          />
+          <StatTile
+            label="Warranties filed"
+            value={summary.stats.warrantiesFiled}
+            icon={ShieldCheck}
+            delay={0.05}
+            help="Warranty sign-ups linked to you: ones you filed, ones with your email on them, and ones for your orders."
+          />
           <StatTile
             label="Orders missing a warranty"
             value={summary.stats.warrantiesMissing}
             icon={FileCheck}
             hint={summary.stats.warrantiesMissing ? 'File these from Orders' : 'You’re caught up'}
             delay={0.1}
+            help="Orders on your email that have no warranty filed yet."
           />
         </div>
       )}
@@ -107,9 +120,9 @@ export function AccountSummary({ summary, compact = false }: { summary: Summary;
         <div className="space-y-5">
           {summary.rebate && summary.rebate.remaining > 0 && (
             <Panel>
-              <PanelTitle>Rebates</PanelTitle>
+              <PanelTitle help="This bar counts your orders toward the next rebate step, at 5, 10, 25 and 50 orders. Reaching a step doesn’t pay you by itself: talk to Crazy Seal about your rebate.">Rebates</PanelTitle>
               <p className="text-sm text-white/80">
-                {summary.rebate.remaining} more kit {summary.rebate.remaining === 1 ? 'order' : 'orders'} until your next rebate conversation
+                {summary.rebate.remaining} more {summary.rebate.remaining === 1 ? 'order' : 'orders'} until your next rebate conversation
               </p>
               <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/10">
                 <div className="h-full rounded-full bg-gradient-to-r from-secondary to-highlight" style={{ width: `${rebatePct}%` }} />

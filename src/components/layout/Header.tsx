@@ -60,9 +60,9 @@ const TOP_NAV_QUOTE = [
 ]
 
 const GREEN_CTA =
-  'btn-sheen flex items-center gap-2 rounded-full bg-gradient-to-b from-accent-light to-accent px-5 py-2 text-sm font-semibold text-white transition-all shadow-[0_6px_16px_-6px_rgba(91,164,17,0.7)] hover:shadow-[0_12px_24px_-10px_rgba(91,164,17,0.75)] hover:-translate-y-0.5 cursor-pointer'
+  'btn-sheen flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-gradient-to-b from-accent-light to-accent px-5 py-2 text-sm font-semibold text-white transition-all shadow-[0_6px_16px_-6px_rgba(91,164,17,0.7)] hover:shadow-[0_12px_24px_-10px_rgba(91,164,17,0.75)] hover:-translate-y-0.5 cursor-pointer'
 const OUTLINE_CTA =
-  'flex items-center gap-2 rounded-full border border-accent/60 bg-white px-4 py-2 text-sm font-semibold text-accent-dark hover:bg-accent/10 hover:border-accent transition-all hover:-translate-y-0.5 cursor-pointer'
+  'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-accent/60 bg-white px-4 py-2 text-sm font-semibold text-accent-dark hover:bg-accent/10 hover:border-accent transition-all hover:-translate-y-0.5 cursor-pointer'
 const MOBILE_GREEN =
   'btn-sheen flex items-center justify-center gap-2 w-full text-center rounded-full bg-gradient-to-b from-accent-light to-accent px-5 py-3 text-base font-semibold text-white shadow-[0_8px_20px_-8px_rgba(91,164,17,0.7)] cursor-pointer'
 const MOBILE_OUTLINE =
@@ -110,7 +110,7 @@ function DesktopDropdown({ label, links, active, pathname }: DropdownProps) {
       <button
         onClick={() => setOpen(!open)}
         className={clsx(
-          'relative flex items-center gap-1 px-3 py-2 text-sm font-semibold rounded-full transition-all duration-200 cursor-pointer',
+          'relative flex items-center gap-1 whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-full transition-all duration-200 cursor-pointer',
           active || open
             ? 'text-primary bg-primary/[0.06]'
             : 'text-gray-700 hover:text-primary hover:bg-primary/[0.04]'
@@ -249,8 +249,8 @@ export function Header() {
       )}
     >
       <div className="mx-auto max-w-[1600px] px-4 sm:px-6 lg:px-8">
-        <div className="flex h-16 items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
+        <div className="flex h-16 items-center justify-between gap-2">
+          <Link href="/" className="flex shrink-0 items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png"
@@ -259,8 +259,8 @@ export function Header() {
             />
           </Link>
 
-          {/* Desktop Nav — the logo covers Home */}
-          <nav className="hidden lg:flex items-center gap-1">
+          {/* Desktop Nav — the logo covers Home. From xl only: at 1024 the links and buttons don't fit on one line. */}
+          <nav className="hidden xl:flex items-center gap-1">
             <DesktopDropdown label="Crazy Seal" links={SYSTEM_DROPDOWN} active={isSystemActive} pathname={pathname} />
             <DesktopDropdown label="Applications" links={APPLICATIONS_DROPDOWN} active={isApplicationsActive} pathname={pathname} />
             <DesktopDropdown label="Professionals" links={PROFESSIONALS_DROPDOWN} active={isProfessionalsActive} pathname={pathname} />
@@ -270,7 +270,7 @@ export function Header() {
                 key={link.label}
                 href={link.href}
                 className={clsx(
-                  'relative px-3 py-2 text-sm font-semibold rounded-full transition-all duration-200',
+                  'relative whitespace-nowrap px-3 py-2 text-sm font-semibold rounded-full transition-all duration-200',
                   isActive(pathname, link.href)
                     ? 'text-primary bg-primary/[0.06]'
                     : 'text-gray-700 hover:text-primary hover:bg-primary/[0.04]'
@@ -281,16 +281,16 @@ export function Header() {
             ))}
           </nav>
 
-          {/* CTA + Phone */}
-          <div className="hidden md:flex items-center gap-3">
-            {/* Full number only on wide screens; icon still tappable below xl */}
+          {/* CTA + Phone: beside the menu button until the desktop nav shows (xl) */}
+          <div className="ml-auto hidden md:flex items-center gap-3 xl:ml-0">
+            {/* Full number only where it fits beside the desktop nav; the icon alone keeps a 40px tap target */}
             <a
               href="tel:8009630131"
-              className="flex items-center gap-2 text-sm font-medium text-gray-700 hover:text-[#003365] transition-colors"
+              className="flex h-10 min-w-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium text-gray-700 hover:text-[#003365] transition-colors"
               aria-label="Call (800) 963-0131"
             >
               <Phone className="w-4 h-4" />
-              <span className="hidden xl:inline">(800) 963-0131</span>
+              <span className="hidden min-[1360px]:inline">(800) 963-0131</span>
             </a>
             {builderLive ? (
               <>
@@ -319,11 +319,11 @@ export function Header() {
           </div>
 
           {/* Mobile cart (or Get a quote once the builder is live) + menu button */}
-          <div className="lg:hidden flex items-center gap-1 md:hidden">
+          <div className="ml-auto flex items-center gap-1 md:hidden">
             {builderLive ? (
               <Link
                 href={QUOTE_HREF}
-                className="btn-sheen flex items-center gap-1.5 rounded-full bg-gradient-to-b from-accent-light to-accent px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_6px_16px_-6px_rgba(91,164,17,0.7)]"
+                className="btn-sheen flex items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-b from-accent-light to-accent px-3.5 py-1.5 text-sm font-semibold text-white shadow-[0_6px_16px_-6px_rgba(91,164,17,0.7)]"
               >
                 <Calculator className="w-4 h-4" />
                 Get a quote
@@ -334,7 +334,7 @@ export function Header() {
           </div>
           <button
             type="button"
-            className="lg:hidden grid h-10 w-10 place-items-center rounded-full text-gray-700 hover:bg-primary/[0.05] transition-colors"
+            className="xl:hidden grid h-10 w-10 shrink-0 place-items-center rounded-full text-gray-700 hover:bg-primary/[0.05] transition-colors"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             aria-label="Toggle menu"
             aria-expanded={mobileMenuOpen}
@@ -362,9 +362,10 @@ export function Header() {
           animate={{ height: 'auto', opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
           transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-          className="lg:hidden overflow-hidden border-t border-primary/[0.08] bg-white"
+          className="xl:hidden overflow-hidden border-t border-primary/[0.08] bg-white"
         >
-          <div className="px-4 py-4 space-y-1 max-h-[calc(100dvh-4rem)] overflow-y-auto">
+          {/* Fits below the 65px header and the USA banner above it (two lines, 50px, on phones; 36px from sm) */}
+          <div className="px-4 py-4 space-y-1 max-h-[calc(100dvh-7.25rem)] sm:max-h-[calc(100dvh-6.375rem)] overflow-y-auto overscroll-contain">
             <Link
               href="/"
               onClick={() => setMobileMenuOpen(false)}

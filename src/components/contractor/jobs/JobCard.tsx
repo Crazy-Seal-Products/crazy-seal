@@ -12,7 +12,8 @@ import { dateLong } from '@/lib/portal/admin/format'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { FormNotice, INSTALL_COLOR, OwnerPill, StagePill, placeLine } from '../projects/kit'
-import { JOB_STEPS, jobProgress, nextMove, statusLine, stepStates, type JobState } from './job-steps'
+import { InfoTip, type Help } from '../InfoTip'
+import { JOB_STEPS, jobProgress, nextMove, statusLine, stepStates, type JobState, type NextMove } from './job-steps'
 
 const DT = 'text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--p-muted,#9DA3AB)]'
 
@@ -41,6 +42,29 @@ function TweenPercent({ value }: { value: number }) {
     return () => controls.stop()
   }, [value, reduce])
   return <span className="tabular-nums">{reduce ? value : shown}%</span>
+}
+
+/** What the card's one button does, for the "?" beside it. */
+function moveHelp(move: NextMove): Help {
+  if (move.kind === 'warranty') {
+    return {
+      what: 'Opens the warranty form for this job.',
+      points: [
+        'Your customer, roof, order and photos are filled in when the job has them. Check them before you save.',
+        'When you save, your customer gets an email with their 50 year warranty certificate.',
+      ],
+    }
+  }
+  const undo = 'Tapped it by mistake? Open the job to move it back.'
+  if (move.kind === 'step') return `Tap when the crew moves on to ${move.label.replace(/^Mark /, '')}. The steps before it get a green tick. ${undo}`
+  if (move.stage === 'ordered') {
+    return {
+      what: 'Tap once you’ve ordered the Crazy Seal products for this job. It only moves the job to Materials ordered. It doesn’t place an order.',
+      points: ['A job also moves to Materials ordered by itself when a quote made for it is paid.', undo],
+    }
+  }
+  if (move.stage === 'in_progress') return `Tap when the crew starts on the roof. The job moves to Installing. If it has no start date yet, today becomes its start date. ${undo}`
+  return `Tap when the roof is finished. The job moves to Complete, with today as its finish date. Then register the warranty. ${undo}`
 }
 
 /**
@@ -175,7 +199,15 @@ export function JobCard({ job, canEdit, canWarranty, delay }: { job: JobSummary;
           )
         })}
       </ol>
-      <p className="relative mt-4 text-xs text-[var(--p-muted,#9DA3AB)]">{statusLine(shown)}</p>
+      <p className="relative mt-4 text-xs text-[var(--p-muted,#9DA3AB)]">
+        {statusLine(shown)}{' '}
+        <InfoTip
+          label="Job steps"
+          help="Green ticks are steps done. The blinking dot is the step the crew is on. The percent counts the done steps, plus half of the current one."
+          size="xs"
+          className="-my-1.5"
+        />
+      </p>
 
       <dl className="relative mt-4 grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/15 p-3.5 text-xs shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] sm:grid-cols-4">
         <Meta label="Crew" icon={HardHat}>
@@ -204,9 +236,12 @@ export function JobCard({ job, canEdit, canWarranty, delay }: { job: JobSummary;
       <footer className="relative mt-auto flex flex-wrap items-center gap-2 pt-5">
         {move?.kind === 'warranty' ? (
           canWarranty && (
-            <Link href={`/portal/warranties/new/?project=${encodeURIComponent(job.id)}`} className={portalButton}>
-              <ShieldCheck className="h-4 w-4" /> Register warranty
-            </Link>
+            <>
+              <Link href={`/portal/warranties/new/?project=${encodeURIComponent(job.id)}`} className={portalButton}>
+                <ShieldCheck className="h-4 w-4" /> Register warranty
+              </Link>
+              <InfoTip label="Register warranty" help={moveHelp(move)} className="-ml-1" />
+            </>
           )
         ) : (
           move &&
@@ -227,14 +262,23 @@ export function JobCard({ job, canEdit, canWarranty, delay }: { job: JobSummary;
                   <input type="hidden" name="stage" value={move.stage} />
                 </>
               )}
-              <button type="submit" disabled={pending} className={portalButton}>
+              <button type="submit" disabled={pending} className={twMerge(portalButton, 'whitespace-nowrap')}>
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {move.label}
+                {/* The longest label is shortened on phones so the button stays on one line beside its "?". */}
+                {move.kind === 'stage' && move.stage === 'ordered' ? (
+                  <>
+                    <span className="sm:hidden">Materials ordered</span>
+                    <span className="hidden sm:inline">{move.label}</span>
+                  </>
+                ) : (
+                  move.label
+                )}
                 {!pending && <ChevronRight className="h-4 w-4" />}
               </button>
             </form>
           )
         )}
+        {move && move.kind !== 'warranty' && canEdit && <InfoTip label={move.label} help={moveHelp(move)} className="-ml-1" />}
         <Link href={`/portal/projects/${job.id}/`} className={twMerge(portalGhostButton, 'ml-auto')}>
           Open job <ArrowUpRight className="h-4 w-4" />
         </Link>

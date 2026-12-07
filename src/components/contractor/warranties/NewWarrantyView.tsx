@@ -5,9 +5,30 @@ import { motion } from 'framer-motion'
 import { AlertTriangle, ChevronRight, Info, ShieldCheck } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { WarrantyPrefill } from '@/lib/contractor/warranties'
-import { Panel, ViewHeader } from '@/components/portal/ui'
+import { InfoTip, Panel, ViewHeader, type Help } from '@/components/portal/ui'
 import { portalGhostButton } from '@/components/portal/portal-styles'
 import { ClaimForm, RegisterWarrantyForm, type OrderChoice, type ProjectChoice } from './WarrantyForms'
+
+/** The page's "?": what each form is for and what happens when you save it. */
+const PAGE_HELP: Record<'registration' | 'claim', Help> = {
+  registration: {
+    what: 'Register a finished Crazy Seal roof for its 50 year warranty. Fill in each numbered step, then tap Register this warranty.',
+    points: [
+      'You fill it in for the roof or RV owner (your customer). The certificate is in their name.',
+      'When you save, your customer gets an email with their certificate. Crazy Seal gets a copy and checks it.',
+      'Each job can have only one warranty.',
+      'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Support.',
+    ],
+  },
+  claim: {
+    what: 'Tell Crazy Seal about a problem with a Crazy Seal roof you installed.',
+    points: [
+      'When you save, Crazy Seal’s warranty team gets it, and your customer gets an email saying we got it.',
+      'Your customer gets another email when Crazy Seal starts on it, and when it’s resolved or denied.',
+      'You can’t change a claim here after you save. To add something, ask Crazy Seal through Support.',
+    ],
+  },
+}
 
 /** Register a warranty or file a claim, with a switch between the two. */
 export function NewWarrantyView({
@@ -56,32 +77,39 @@ export function NewWarrantyView({
             ? 'Tell Crazy Seal what’s wrong with a roof you installed. Photos help the warranty team answer faster.'
             : 'Register every finished roof: the owner gets their 50 year certificate by email.'
         }
+        help={PAGE_HELP[type]}
       >
-        <div className="relative flex rounded-full border border-[var(--p-line)] bg-black/20 p-1 shadow-[inset_0_1px_3px_rgba(0,0,0,0.35)]">
-          {(['registration', 'claim'] as const).map((t) => {
-            const Icon = t === 'claim' ? AlertTriangle : ShieldCheck
-            return (
-              <Link
-                key={t}
-                href={query(t)}
-                aria-current={type === t ? 'page' : undefined}
-                className={twMerge(
-                  'relative inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors',
-                  type === t ? 'text-[var(--p-primary-ink,#fff)]' : 'text-[var(--p-muted)] hover:text-[var(--p-ink)]',
-                )}
-              >
-                {type === t && (
-                  <motion.span
-                    layoutId="warranty-type-pill"
-                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    className="absolute inset-0 rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] shadow-[var(--p-glow)]"
-                  />
-                )}
-                <Icon className="relative h-3.5 w-3.5" />
-                <span className="relative">{t === 'claim' ? 'Claim' : 'Registration'}</span>
-              </Link>
-            )
-          })}
+        <div className="flex items-center gap-0.5">
+          <div className="relative flex rounded-full border border-[var(--p-line)] bg-black/20 p-1 shadow-[inset_0_1px_3px_rgba(0,0,0,0.35)]">
+            {(['registration', 'claim'] as const).map((t) => {
+              const Icon = t === 'claim' ? AlertTriangle : ShieldCheck
+              return (
+                <Link
+                  key={t}
+                  href={query(t)}
+                  aria-current={type === t ? 'page' : undefined}
+                  className={twMerge(
+                    'relative inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold transition-colors',
+                    type === t ? 'text-[var(--p-primary-ink,#fff)]' : 'text-[var(--p-muted)] hover:text-[var(--p-ink)]',
+                  )}
+                >
+                  {type === t && (
+                    <motion.span
+                      layoutId="warranty-type-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                      className="absolute inset-0 rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] shadow-[var(--p-glow)]"
+                    />
+                  )}
+                  <Icon className="relative h-3.5 w-3.5" />
+                  <span className="relative">{t === 'claim' ? 'Claim' : 'Registration'}</span>
+                </Link>
+              )
+            })}
+          </div>
+          <InfoTip
+            label="Registration or Claim"
+            help="Registration: sign up a finished roof for its warranty. Claim: report a problem with a roof that’s already done. Tap one to switch forms."
+          />
         </div>
       </ViewHeader>
 

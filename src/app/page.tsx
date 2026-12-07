@@ -238,7 +238,7 @@ export default function HomePage() {
                           </span>
                         </span>
                       </div>
-                      <p className="absolute bottom-3 left-0 right-0 text-center text-white text-sm font-semibold tracking-wide">
+                      <p className="absolute bottom-3 left-0 right-0 text-center text-white text-sm font-semibold tracking-wide lg:max-xl:pr-5 lg:max-xl:text-right">
                         Watch the full overview
                       </p>
                     </button>
@@ -454,7 +454,7 @@ export default function HomePage() {
             heading="Why is Crazy Seal Better?"
             subheading="Built from thousands of flat roof installs — and designed with you in mind."
           />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, desktop: 3 }} gap="lg">
             <FeatureCard
               image={`${MEDIA}/2022/03/09-Rebar-768x432.jpg`}
               title="Fiber Infusion"
@@ -473,7 +473,7 @@ export default function HomePage() {
           </Grid>
 
           {/* Advantages strip */}
-          <div className="mt-8 md:mt-12 grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-3 ring-1 ring-primary/[0.06]">
+          <div className="mt-8 md:mt-12 grid grid-cols-1 lg:grid-cols-3 gap-3 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-3 ring-1 ring-primary/[0.06]">
             {[
               { icon: DollarSign, title: 'Save Money', desc: 'Factory-direct, no routine maintenance.' },
               { icon: Timer, title: 'Quick Install', desc: 'A new roof within hours of delivery.' },
@@ -651,7 +651,7 @@ export default function HomePage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Crazy Reviews" heading="What Customers Are Saying" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, wide: 3 }} gap="lg">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}
@@ -667,14 +667,14 @@ export default function HomePage() {
           <Reveal className="mt-10 md:mt-12">
             <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-primary to-secondary p-5 sm:p-6 md:p-8 shadow-xl">
               <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-highlight/20 blur-3xl" />
-              <div className="relative flex flex-col sm:flex-row items-center gap-5 sm:gap-8">
+              <div className="relative flex flex-col md:flex-row items-center gap-5 md:gap-8">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`${MEDIA}/2020/04/Trailer-Life-May-2020-Cover-Large-600x800.jpg`}
                   alt="Trailer Life Magazine May 2020 cover"
                   className="h-40 sm:h-44 w-auto rounded-xl shadow-2xl ring-1 ring-white/20 -rotate-3 transition-transform duration-500 hover:rotate-0"
                 />
-                <div className="flex-1 text-center sm:text-left">
+                <div className="flex-1 text-center md:text-left">
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-highlight mb-2">As featured in Trailer Life Magazine</p>
                   <h2 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
                     Read the feature article

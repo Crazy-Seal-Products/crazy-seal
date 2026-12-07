@@ -5,7 +5,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { ArrowUpRight, Download, FileText, FolderOpen, Image as ImageIcon, Search, Video, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { LessonResource, PortalModule } from '@/lib/portal/modules'
-import { Panel, ViewHeader, portalInput } from '@/components/portal/ui'
+import { InfoTip, Panel, ViewHeader, portalInput, type Help } from '@/components/portal/ui'
 
 const TYPE_META: Record<LessonResource['type'], { label: string; icon: LucideIcon }> = {
   pdf: { label: 'PDFs', icon: FileText },
@@ -14,6 +14,17 @@ const TYPE_META: Record<LessonResource['type'], { label: string; icon: LucideIco
   images: { label: 'Images', icon: ImageIcon },
   folder: { label: 'Folders', icon: FolderOpen },
 }
+
+const PAGE_HELP: Help = {
+  what: 'Every paper, web page, video and picture pack your training links to, in one list.',
+  points: [
+    'Tap one to open it; PDFs are papers like brochures and guides to save, print or send.',
+    'The line under each name says which training module it comes from.',
+  ],
+}
+
+const FILTER_HELP =
+  'Show one kind only. PDFs: papers to save or print. Pages: web pages to read or show customers. Video: ready-made videos. Images: picture packs. Folders: groups of files.'
 
 interface LibraryItem extends LessonResource {
   module: string
@@ -36,7 +47,7 @@ function libraryOf(modules: PortalModule[]): LibraryItem[] {
   return out
 }
 
-/** The resource library: every asset the training lessons link to, by type, searchable. */
+/** The resource library: every material the training lessons link to, by type, searchable. */
 export function ResourcesView({ modules }: { modules: PortalModule[] }) {
   const library = useMemo(() => libraryOf(modules), [modules])
   const [type, setType] = useState<LessonResource['type'] | 'all'>('all')
@@ -50,35 +61,41 @@ export function ResourcesView({ modules }: { modules: PortalModule[] }) {
     <>
       <ViewHeader
         kicker="Resources"
-        title="Every asset, one place"
+        title="Your training materials, one place"
         description="Brochures, presentation pages, video packages and install guides from across your training."
+        help={PAGE_HELP}
+        helpLabel="Resources"
       />
       <Panel>
         <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <LayoutGroup id="resource-filter">
-            <div className="flex flex-wrap gap-1 rounded-full bg-white/[0.05] p-1 ring-1 ring-white/10">
-              {(['all', ...types] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setType(t)}
-                  className={twMerge('relative rounded-full px-3 py-1.5 text-xs font-semibold transition-colors', type === t ? 'text-primary' : 'text-blue-100/70 hover:text-white')}
-                >
-                  {type === t && <motion.span layoutId="res-pill" className="absolute inset-0 rounded-full bg-[#fff] shadow-sm" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
-                  <span className="relative">{t === 'all' ? 'All' : TYPE_META[t].label}</span>
-                </button>
-              ))}
-            </div>
-          </LayoutGroup>
-          <label className="relative block md:w-72">
+          <div className="flex items-center gap-1 md:shrink-0">
+            <LayoutGroup id="resource-filter">
+              {/* A grid of tabs on a phone (a pill that wraps looks broken), one pill row from sm up. */}
+              <div className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-2xl bg-white/[0.05] p-1 ring-1 ring-white/10 sm:inline-flex sm:flex-none sm:flex-wrap sm:rounded-full">
+                {(['all', ...types] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setType(t)}
+                    className={twMerge('relative rounded-full px-3 py-1.5 text-xs font-semibold transition-colors', type === t ? 'text-primary' : 'text-blue-100/70 hover:text-white')}
+                  >
+                    {type === t && <motion.span layoutId="res-pill" className="absolute inset-0 rounded-full bg-[#fff] shadow-sm" transition={{ type: 'spring', stiffness: 420, damping: 34 }} />}
+                    <span className="relative">{t === 'all' ? 'All' : TYPE_META[t].label}</span>
+                  </button>
+                ))}
+              </div>
+            </LayoutGroup>
+            <InfoTip label="Kinds of resources" help={FILTER_HELP} size="xs" />
+          </div>
+          <label className="relative block md:w-72 md:min-w-0">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-blue-100/40" />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search assets" className={twMerge(portalInput, 'rounded-full pl-10')} />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search materials" className={twMerge(portalInput, 'rounded-full pl-10')} />
           </label>
         </div>
 
         {!items.length && (
           <p className="py-8 text-center text-sm text-blue-100/55">{library.length ? 'Nothing matches that search.' : 'No resources yet.'}</p>
         )}
-        <motion.div layout className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <motion.div layout className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <AnimatePresence>
             {items.map((r) => {
               const Icon = TYPE_META[r.type].icon

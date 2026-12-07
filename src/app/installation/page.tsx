@@ -61,7 +61,7 @@ export default function InstallationPage() {
       {/* ─── HERO ─── */}
       <Container size="xl">
         <HeroShell>
-          <div className="grid grid-cols-1 md:grid-cols-[3fr_1fr] gap-8 items-center">
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-8 items-center">
             <div className="text-center md:text-left">
               <h1 className={HERO_H1} style={fadeDelay(80)}>
                 Installation Instructions
@@ -108,7 +108,7 @@ export default function InstallationPage() {
               <img
                 src={`${MEDIA}/2019/05/SEAL-with-Hat-and-Brush.png`}
                 alt="Crazy Seal mascot with a hat and brush"
-                className="relative h-44 sm:h-56 lg:h-72 w-auto animate-float drop-shadow-[0_24px_30px_rgba(0,0,0,0.4)]"
+                className="relative h-44 sm:h-56 md:h-40 lg:h-56 xl:h-72 w-auto max-w-none shrink-0 animate-float drop-shadow-[0_24px_30px_rgba(0,0,0,0.4)]"
               />
             </div>
           </div>
@@ -157,7 +157,7 @@ export default function InstallationPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className={SECTION_WHITE}>
           <SectionHeading eyebrow="Crazy Reviews" heading="Photos & Reviews" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1 }} gap="lg" className="mx-auto max-w-3xl lg:max-w-none lg:grid-cols-3">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}

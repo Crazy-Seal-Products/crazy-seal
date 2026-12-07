@@ -16,31 +16,41 @@ function DeliveryTable({ rows, failed }: { rows: DeliveryRow[]; failed: boolean 
     <Table>
       <THead>
         <Th>What</Th>
-        <Th>For</Th>
-        <Th className="hidden @md:table-cell">{failed ? 'Why it failed' : 'Last problem'}</Th>
-        <Th align="right" help="How many times we tried to send it, out of the most we will try.">
+        <Th className="hidden @2xl:table-cell">For</Th>
+        <Th className="hidden @xl:table-cell">{failed ? 'Why it failed' : 'Last problem'}</Th>
+        <Th align="right" className="hidden @md:table-cell" help="How many times we tried to send it, out of the most we will try.">
           Tries
         </Th>
-        <Th align="right">{failed ? 'Since' : 'Next try'}</Th>
+        <Th align="right" className="hidden @md:table-cell">
+          {failed ? 'Since' : 'Next try'}
+        </Th>
         <Th />
       </THead>
       <TBody>
         {rows.map((r) => {
           const href = subjectHref(r.subject)
+          const when = failed ? ago(r.createdAt) : r.status === 'sending' ? 'sending now' : dateTime(r.nextAttemptAt)
           return (
             <Tr key={r.id}>
-              <Td>{href ? <CellLink href={href}>{TOPIC_LABEL[r.topic] ?? r.topic}</CellLink> : (TOPIC_LABEL[r.topic] ?? r.topic)}</Td>
-              <Td muted className="break-all">
+              <Td className="whitespace-normal">
+                {href ? <CellLink href={href}>{TOPIC_LABEL[r.topic] ?? r.topic}</CellLink> : (TOPIC_LABEL[r.topic] ?? r.topic)}
+                {/* Narrow panels hide the For, Tries and Since columns: show them here instead. */}
+                <span className="block break-all text-[11px] text-adm-muted @2xl:hidden">{r.to ?? '—'}</span>
+                <span className="block text-[11px] text-adm-faint @md:hidden">
+                  {r.attempts} of {r.maxAttempts} tries · {failed || r.status === 'sending' ? when : `next try ${when}`}
+                </span>
+              </Td>
+              <Td muted className="hidden whitespace-normal break-all @2xl:table-cell">
                 {r.to ?? '—'}
               </Td>
-              <Td muted className="hidden max-w-[28rem] @md:table-cell">
+              <Td muted className="hidden max-w-[28rem] whitespace-normal @xl:table-cell">
                 <span className="line-clamp-2 break-words">{r.lastError ?? '—'}</span>
               </Td>
-              <Td align="right" muted>
+              <Td align="right" muted className="hidden @md:table-cell">
                 {r.attempts} of {r.maxAttempts}
               </Td>
-              <Td align="right" muted>
-                {failed ? ago(r.createdAt) : r.status === 'sending' ? 'sending now' : dateTime(r.nextAttemptAt)}
+              <Td align="right" muted className="hidden @md:table-cell">
+                {when}
               </Td>
               <Td align="right">
                 <span className="inline-flex flex-wrap justify-end gap-1.5">
@@ -171,24 +181,29 @@ export default async function AdminDeliveriesPage() {
               <Table>
                 <THead>
                   <Th>Lead</Th>
-                  <Th>Email</Th>
-                  <Th className="hidden @md:table-cell">What Zoho said</Th>
-                  <Th align="right">Received</Th>
+                  <Th className="hidden @xl:table-cell">Email</Th>
+                  <Th className="hidden @2xl:table-cell">What Zoho said</Th>
+                  <Th align="right" className="hidden @md:table-cell">
+                    Received
+                  </Th>
                   <Th />
                 </THead>
                 <TBody>
                   {missingLeads.map((l) => (
                     <Tr key={l.id}>
-                      <Td>
+                      <Td className="whitespace-normal">
                         <CellLink href={`/portal/admin/leads/${l.id}/`}>{l.name}</CellLink>
+                        {/* Narrow panels hide the Email and Received columns: show them here instead. */}
+                        <span className="block break-all text-[11px] text-adm-muted @xl:hidden">{l.email}</span>
+                        <span className="block text-[11px] text-adm-faint @md:hidden">received {ago(l.createdAt)}</span>
                       </Td>
-                      <Td muted className="break-all">
+                      <Td muted className="hidden whitespace-normal break-all @xl:table-cell">
                         {l.email}
                       </Td>
-                      <Td muted className="hidden max-w-[28rem] @md:table-cell">
+                      <Td muted className="hidden max-w-[28rem] whitespace-normal @2xl:table-cell">
                         <span className="line-clamp-2 break-words">{l.error ?? 'Not tried, or the reason wasn’t recorded'}</span>
                       </Td>
-                      <Td align="right" muted>
+                      <Td align="right" muted className="hidden @md:table-cell">
                         {ago(l.createdAt)}
                       </Td>
                       <Td align="right">
@@ -245,11 +260,11 @@ export default async function AdminDeliveriesPage() {
               <TBody>
                 {errors.map((e) => (
                   <Tr key={e.fingerprint}>
-                    <Td className="max-w-[34rem]">
+                    <Td className="max-w-[34rem] whitespace-normal">
                       <span className="line-clamp-2 break-words text-adm-ink">{e.message}</span>
                       {e.digest && <span className="block text-[11px] text-adm-faint">Reference shown to the visitor: {e.digest}</span>}
                     </Td>
-                    <Td muted className="hidden break-all @md:table-cell">
+                    <Td muted className="hidden whitespace-normal break-all @md:table-cell">
                       {e.route ?? e.path ?? '—'}
                       <span className="block text-[11px] text-adm-faint">{e.source === 'client' ? 'in a visitor’s browser' : 'on the server'}</span>
                     </Td>

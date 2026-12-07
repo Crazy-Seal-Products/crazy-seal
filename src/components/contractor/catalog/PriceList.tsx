@@ -4,7 +4,7 @@ import { twMerge } from 'tailwind-merge'
 import { jobDiscountFor, listUnitPrice, nextJobDiscount, round2, type Discount } from '@/lib/pricing/engine'
 import { bandLabel, PRODUCT_INFO, type PriceList as PriceListData, type ProductKey } from '@/lib/pricing/price-list-2027'
 import { usd, type PricingSettings } from '@/lib/pricing/types'
-import { Panel, ProgressBar, StatusPill } from '@/components/portal/ui'
+import { HelpLabel, InfoTip, Panel, ProgressBar, StatusPill, type Help } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
 
 const fmt = (n: number) => n.toLocaleString('en-US')
@@ -21,12 +21,32 @@ const ROWS: Array<{ product: ProductKey; sizes: string }> = [
   { product: 'tote', sizes: '275 gallon tote' },
 ]
 
+const DISCOUNT_HELP: Help = {
+  what: 'How much comes off Crazy Seal’s full price for you, and why.',
+  points: [
+    'You get the single best one of: the sale for everyone, your order-count level, or a price level Crazy Seal gave your company.',
+    'Discounts never add up.',
+  ],
+}
+
+const LEVELS_HELP: Help = {
+  what: 'The more Crazy Seal orders your company places, the bigger your discount.',
+  points: [
+    'We count orders from your company and everyone on your team; cancelled orders don’t count.',
+    'Your Rewards page counts something else: only the orders under your own email. So the two numbers can be different.',
+    'The sale is a discount anyone buying from Crazy Seal gets.',
+    'If a box has a colored edge, that’s the discount you get now.',
+  ],
+}
+
+const QUOTES_HELP = 'How Crazy Seal prices the materials on a quote you build here. This is what you pay Crazy Seal, before your own markup and labor.'
+
 function why(d: Discount | null, orders: number | null): string {
   if (!d) return 'Full price on every quote.'
-  if (d.kind === 'jobs') return `You have ${fmt(orders ?? 0)} Crazy Seal orders: ${d.pct}% off.`
-  if (d.kind === 'tier') return `Your ${d.name} pricing: ${d.pct}% off${orders != null ? ` (you have ${fmt(orders)} orders)` : ''}.`
+  if (d.kind === 'jobs') return `Your company has ${fmt(orders ?? 0)} Crazy Seal orders: ${d.pct}% off.`
+  if (d.kind === 'tier') return `Your ${d.name} pricing: ${d.pct}% off${orders != null ? ` (your company has ${fmt(orders)} orders)` : ''}.`
   if (d.kind === 'volume') return `${d.name}: ${d.pct}% off.`
-  return `The live offer: ${d.pct}% off for everyone${orders != null ? ` (you have ${fmt(orders)} orders)` : ''}.`
+  return `The sale: ${d.pct}% off for everyone${orders != null ? ` (your company has ${fmt(orders)} orders)` : ''}.`
 }
 
 /**
@@ -60,28 +80,39 @@ export function PriceList({
   const progress = next && orders != null ? ((orders - from) / Math.max(1, next.minOrders - from)) * 100 : 100
 
   const columns: Column[] = [
-    { key: 'retail', title: 'Retail', sub: `RV roofs and under ${fmt(list.bands[0]?.minSqft ?? 1500)} sq ft`, basis: { kind: 'retail', band: null } },
+    { key: 'retail', title: 'Small-roof price', sub: `RV roofs and under ${fmt(list.bands[0]?.minSqft ?? 1500)} sq ft`, basis: { kind: 'retail', band: null } },
     ...list.bands.map((b) => ({ key: `band-${b.minSqft}`, title: 'Project', sub: bandLabel(b), basis: { kind: 'project' as const, band: b } })),
   ]
   const tote = list.tote
+  const pricesHelp: Help = {
+    what: 'Your price for one unit of each product (a gallon, a tube or a 25 ft roll), with your discount taken off.',
+    points: [
+      'Each column is a roof size; one quote uses one column, picked by the roof’s size.',
+      'Small-roof price is Crazy Seal’s price to you for RV roofs and small roofs. It isn’t a price for your customer.',
+      ...(pct ? ['The crossed-out number is Crazy Seal’s full price.'] : []),
+      'For totes, you also see the price of a whole tote.',
+    ],
+  }
 
   return (
     <>
       <p className="mb-5 max-w-3xl text-sm text-[var(--p-muted)]">
-        Retail for RV roofs and roofs under {fmt(list.bands[0]?.minSqft ?? 1500)} sq ft, project pricing by roof size above. Your discount comes off the full price on every
-        quote.
+        What you pay Crazy Seal, not your customer’s price: the small-roof price for RV roofs and roofs under {fmt(list.bands[0]?.minSqft ?? 1500)} sq ft, project
+        pricing by roof size above. Your discount comes off the full price on every quote.
       </p>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Panel className="overflow-hidden">
           <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-[var(--p-primary)] opacity-20 blur-3xl" />
           <div className="relative flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">Your discount</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">
+                <HelpLabel help={DISCOUNT_HELP}>Your discount</HelpLabel>
+              </p>
               <p className="mt-1 text-4xl font-black tabular-nums text-[var(--p-ink)] md:text-5xl">{pct ? `${pct}% off` : 'Full price'}</p>
               <p className="mt-2 max-w-md text-sm text-[var(--p-ink)]">{why(discount, orders)}</p>
-              {orders == null && <p className="mt-1 text-xs text-[var(--p-muted)]">We couldn’t count your orders just now; quotes count them again when you save one.</p>}
+              {orders == null && <p className="mt-1 text-xs text-[var(--p-muted)]">We couldn’t count your company’s orders just now; quotes count them again when you save one.</p>}
             </div>
-            {discount && <StatusPill status="won" label={discount.kind === 'jobs' ? `${reached?.minOrders}+ orders` : discount.kind === 'tier' ? discount.name : 'Live offer'} />}
+            {discount && <StatusPill status="won" label={discount.kind === 'jobs' ? `${reached?.minOrders}+ company orders` : discount.kind === 'tier' ? discount.name : 'Sale'} />}
           </div>
 
           {levels.length > 0 && (
@@ -89,9 +120,9 @@ export function PriceList({
               {nextHelps && orders != null ? (
                 <>
                   <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
-                    <span className="font-semibold text-[var(--p-ink)]">
-                      {fmt(next.minOrders - orders)} more order{next.minOrders - orders === 1 ? '' : 's'} to {next.pct}% off
-                    </span>
+                    <HelpLabel help={LEVELS_HELP} label="Order levels" className="font-semibold text-[var(--p-ink)]">
+                      {fmt(next.minOrders - orders)} more company order{next.minOrders - orders === 1 ? '' : 's'} to {next.pct}% off
+                    </HelpLabel>
                     <span className="font-mono text-xs text-[var(--p-muted)]">
                       {fmt(orders)} / {fmt(next.minOrders)}
                     </span>
@@ -99,7 +130,15 @@ export function PriceList({
                   <ProgressBar pct={progress} />
                 </>
               ) : (
-                <p className="text-sm font-semibold text-[var(--p-ink)]">{reached && !next ? 'You’re at the top order level.' : 'Your discount already beats the next order level.'}</p>
+                <p className="text-sm font-semibold text-[var(--p-ink)]">
+                  <HelpLabel help={LEVELS_HELP} label="Order levels">
+                    {orders == null
+                      ? 'Your order level shows once we can count your company’s orders.'
+                      : reached && !next
+                        ? 'You’re at the top order level.'
+                        : 'Your discount already beats the next order level.'}
+                  </HelpLabel>
+                </p>
               )}
               <ol className="mt-4 grid gap-2 sm:grid-cols-3">
                 <li
@@ -109,7 +148,7 @@ export function PriceList({
                   )}
                 >
                   <span className="block text-lg font-bold text-[var(--p-ink)]">{settings.offer_discount_pct}%</span>
-                  <span className="text-[var(--p-muted)]">Everyone (live offer)</span>
+                  <span className="text-[var(--p-muted)]">Everyone (sale)</span>
                 </li>
                 {levels.map((l) => (
                   <li
@@ -122,7 +161,7 @@ export function PriceList({
                     )}
                   >
                     <span className="block text-lg font-bold text-[var(--p-ink)]">{l.pct}%</span>
-                    <span className="text-[var(--p-muted)]">{fmt(l.minOrders)}+ orders</span>
+                    <span className="text-[var(--p-muted)]">{fmt(l.minOrders)}+ company orders</span>
                   </li>
                 ))}
               </ol>
@@ -132,7 +171,9 @@ export function PriceList({
         </Panel>
 
         <Panel delay={0.06}>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">How quotes work</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">
+            <HelpLabel help={QUOTES_HELP}>How quotes work</HelpLabel>
+          </p>
           <ul className="mt-3 space-y-3 text-sm text-[var(--p-ink)]">
             <li className="flex gap-3">
               <BadgePercent className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
@@ -140,7 +181,7 @@ export function PriceList({
             </li>
             <li className="flex gap-3">
               <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
-              <span>A saved quote’s price is a live offer for {settings.offer_hours} hours. After that, refresh it at the day’s prices.</span>
+              <span>A saved quote’s price is held for {settings.offer_hours} hours. After that, refresh it at the day’s prices.</span>
             </li>
             <li className="flex gap-3">
               <Truck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
@@ -168,7 +209,10 @@ export function PriceList({
       <Panel className="mt-5 overflow-hidden !p-0" delay={0.1}>
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--p-line)] px-5 py-4">
           <div>
-            <h2 className="text-base font-bold text-[var(--p-ink)] md:text-lg">Your prices</h2>
+            <h2 className="flex items-center gap-1 text-base font-bold text-[var(--p-ink)] md:text-lg">
+              Your prices
+              <InfoTip label="Your prices" help={pricesHelp} className="-my-1.5" />
+            </h2>
             <p className="text-xs text-[var(--p-muted)]">{pct ? `With your ${pct}% off; the full price is struck through.` : 'Full price.'} Per unit.</p>
           </div>
         </div>
@@ -216,7 +260,7 @@ export function PriceList({
           </table>
         </div>
         <p className="border-t border-[var(--p-line)] px-5 py-3 text-[11px] text-[var(--p-muted)]">
-          Project prices are by the roof’s size, so one quote uses one column. Crazy Clean and Crazy Tape have no retail price: retail quotes use the project price. Totes
+          Project prices are by the roof’s size, so one quote uses one column. Crazy Clean and Crazy Tape have no small-roof price: small roofs get their project price. Totes
           appear once a job needs {fmt(tote.gallons)} gallons.
         </p>
       </Panel>

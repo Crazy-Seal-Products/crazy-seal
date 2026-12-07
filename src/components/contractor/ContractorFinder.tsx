@@ -173,7 +173,7 @@ export function ContractorFinder({ contractors }: { contractors: PublicContracto
           <span className="h-1.5 w-1.5 rounded-full bg-accent" />
           Certified installers
         </p>
-        <h1 className="mt-3 animate-fade-up text-3xl font-extrabold leading-[1.08] tracking-tight text-primary [animation-delay:60ms] sm:text-[2.6rem]">
+        <h1 className="mt-3 animate-fade-up text-balance text-3xl font-extrabold leading-[1.08] tracking-tight text-primary [animation-delay:60ms] sm:text-[2.6rem]">
           Find a contractor near you
         </h1>
         <p className="mx-auto mt-3 max-w-lg animate-fade-up text-base text-gray-600 [animation-delay:120ms] sm:text-lg">
@@ -184,7 +184,8 @@ export function ContractorFinder({ contractors }: { contractors: PublicContracto
           onSubmit={submit}
           className="mx-auto mt-6 flex max-w-md animate-fade-up items-center gap-1 rounded-full bg-white p-1.5 shadow-lg ring-1 ring-primary/10 transition [animation-delay:180ms] focus-within:ring-2 focus-within:ring-secondary/40"
         >
-          <MapPin aria-hidden="true" className="ml-3 h-5 w-5 shrink-0 text-gray-400" />
+          {/* Left out on small phones, where the ZIP box needs the room. */}
+          <MapPin aria-hidden="true" className="ml-3 hidden h-5 w-5 shrink-0 text-gray-400 sm:block" />
           <label className="min-w-0 flex-1">
             <span className="sr-only">ZIP code</span>
             <input
@@ -192,8 +193,8 @@ export function ContractorFinder({ contractors }: { contractors: PublicContracto
               onChange={(e) => setZip(e.target.value.replace(/\D/g, '').slice(0, 5))}
               inputMode="numeric"
               autoComplete="postal-code"
-              placeholder="Your ZIP code"
-              className="h-11 w-full bg-transparent px-2 text-base font-semibold text-gray-900 outline-none placeholder:font-medium placeholder:text-gray-400"
+              placeholder="ZIP code"
+              className="h-11 w-full bg-transparent pl-4 pr-2 text-base font-semibold text-gray-900 outline-none placeholder:font-medium placeholder:text-gray-400"
             />
           </label>
           <button
@@ -253,7 +254,7 @@ export function ContractorFinder({ contractors }: { contractors: PublicContracto
               origin={origin}
               focus={focus}
               selected={hover}
-              className={origin ? 'h-[360px] sm:h-[440px] lg:h-[640px]' : 'h-[62vh] min-h-[420px] max-h-[760px]'}
+              className={origin ? 'h-[360px] sm:h-[min(440px,85svh)] lg:h-[640px]' : 'h-[62vh] min-h-[min(420px,75svh)] max-h-[760px]'}
             />
             <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-3 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-gray-600 shadow-sm backdrop-blur">
               {(['rv', 'commercial'] as const).map((s) => (
@@ -264,7 +265,10 @@ export function ContractorFinder({ contractors }: { contractors: PublicContracto
               ))}
             </div>
           </div>
-          <p className="mt-2 text-center text-xs text-gray-400">Pins show each contractor’s area, not their address. Click one to see their page.</p>
+          <p className="mt-2 text-center text-xs text-gray-400">
+            Pins show each contractor’s area, not their address. <span className="pointer-coarse:hidden">Click</span>
+            <span className="hidden pointer-coarse:inline">Tap</span> one to see their page.
+          </p>
         </div>
       </div>
     </div>
@@ -357,13 +361,14 @@ function Featured({ r, active, onHover }: { r: Ranked<PublicContractor>; active:
     >
       <div aria-hidden="true" className="absolute -right-16 -top-16 -z-10 h-56 w-56 rounded-full bg-(--cb-accent) opacity-25 blur-3xl" />
       <p className="text-[11px] font-bold uppercase tracking-[0.22em] opacity-70">Closest to you</p>
-      <div className="mt-3 flex items-center gap-4">
-        <BrandMark name={c.name} logoUrl={c.brand.logoUrl} />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-xl font-extrabold tracking-tight sm:text-2xl">{c.name}</h3>
+      {/* On phones the name takes its own line under the logo and distance, so it isn't cut to a few letters. */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-3 sm:flex-nowrap">
+        <BrandMark name={c.name} logoUrl={c.brand.logoUrl} className="max-w-20 sm:max-w-[9rem]" />
+        <div className="order-last min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-auto">
+          <h3 className="line-clamp-2 break-words text-xl font-extrabold tracking-tight sm:text-2xl">{c.name}</h3>
           {meta && <p className="truncate text-sm opacity-75">{meta}</p>}
         </div>
-        <p className="shrink-0 text-right text-3xl font-extrabold tabular-nums">
+        <p className="ml-auto shrink-0 text-right text-3xl font-extrabold tabular-nums sm:ml-0">
           {miles(r.miles)}
           <span className="ml-0.5 text-sm font-bold opacity-60">mi</span>
         </p>
@@ -397,9 +402,9 @@ function Compact({ r, active, onHover }: { r: Ranked<PublicContractor>; active: 
         active && 'ring-2 ring-(--cb-primary)/40',
       )}
     >
-      <BrandMark name={c.name} logoUrl={c.brand.logoUrl} size="sm" />
+      <BrandMark name={c.name} logoUrl={c.brand.logoUrl} size="sm" className="max-w-20 sm:max-w-[9rem]" />
       <div className="min-w-0 flex-1">
-        <Link href={`/contractor/${c.slug}/`} className="block truncate font-extrabold tracking-tight text-gray-900 after:absolute after:inset-0 after:content-['']">
+        <Link href={`/contractor/${c.slug}/`} className="line-clamp-2 break-words font-extrabold tracking-tight text-gray-900 after:absolute after:inset-0 after:content-['']">
           {c.name}
         </Link>
         <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-gray-500">

@@ -52,7 +52,7 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
           ],
         }}
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             label="Active discounts"
             value={num(all.filter((d) => d.status === 'ACTIVE').length)}
@@ -96,10 +96,10 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
               >
                 Type
               </Th>
-              <Th>Status</Th>
-              <Th className="hidden @3xl:table-cell">What it does</Th>
-              <Th className="hidden @xl:table-cell">Runs</Th>
-              <Th align="right" help="How many times the discount was used, all time, as Shopify counts it.">
+              <Th className="hidden @lg:table-cell">Status</Th>
+              <Th className="hidden @5xl:table-cell">What it does</Th>
+              <Th className="hidden @4xl:table-cell">Runs</Th>
+              <Th align="right" className="hidden @md:table-cell" help="How many times the discount was used, all time, as Shopify counts it.">
                 Uses
               </Th>
               <Th align="right">Orders</Th>
@@ -108,32 +108,41 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
               </Th>
             </THead>
             <TBody>
-              {rows.map((d) => (
-                <Tr key={d.id}>
-                  <Td className="max-w-[16rem]">
-                    <span className="block truncate font-semibold text-adm-ink">{d.codes[0] ?? d.title}</span>
-                    {d.codes[0] && d.codes[0] !== d.title && <span className="block truncate text-[11px] text-adm-muted">{d.title}</span>}
-                    {d.kind === 'automatic' && <span className="block text-[11px] text-adm-muted">Automatic</span>}
-                  </Td>
-                  <Td muted className="hidden @2xl:table-cell">
-                    {d.type}
-                  </Td>
-                  <Td>
-                    <Badge tone={d.status === 'ACTIVE' ? 'good' : d.status === 'SCHEDULED' ? 'info' : 'neutral'}>{humanize(d.status)}</Badge>
-                  </Td>
-                  <Td muted className="hidden max-w-[18rem] truncate @3xl:table-cell">
-                    {d.summary ?? '—'}
-                  </Td>
-                  <Td muted className="hidden @xl:table-cell">
-                    {dateShort(d.startsAt)} – {d.endsAt ? dateShort(d.endsAt) : 'no end'}
-                  </Td>
-                  <Td align="right">{d.usageCount == null ? '—' : num(d.usageCount)}</Td>
-                  <Td align="right">{num(d.orders)}</Td>
-                  <Td align="right" className="font-semibold text-adm-ink">
-                    {money0(d.sales)}
-                  </Td>
-                </Tr>
-              ))}
+              {rows.map((d) => {
+                const status = <Badge tone={d.status === 'ACTIVE' ? 'good' : d.status === 'SCHEDULED' ? 'info' : 'neutral'}>{humanize(d.status)}</Badge>
+                return (
+                  <Tr key={d.id}>
+                    <Td className="max-w-[7rem] @xs:max-w-[9rem] @2xl:max-w-[12rem] @4xl:max-w-[16rem]">
+                      <span className="block truncate font-semibold text-adm-ink">{d.codes[0] ?? d.title}</span>
+                      {d.codes[0] && d.codes[0] !== d.title && <span className="block truncate text-[11px] text-adm-muted">{d.title}</span>}
+                      {d.kind === 'automatic' && <span className="block text-[11px] text-adm-muted">Automatic</span>}
+                      <span className="mt-0.5 block @lg:hidden">{status}</span>
+                    </Td>
+                    <Td muted className="hidden @2xl:table-cell">
+                      {d.type}
+                    </Td>
+                    <Td className="hidden @lg:table-cell">{status}</Td>
+                    <Td muted className="hidden max-w-[14rem] truncate @5xl:table-cell @6xl:max-w-[18rem]">
+                      {d.summary ?? '—'}
+                    </Td>
+                    <Td muted className="hidden @4xl:table-cell">
+                      {dateShort(d.startsAt)} – {d.endsAt ? dateShort(d.endsAt) : 'no end'}
+                    </Td>
+                    <Td align="right" className="hidden @md:table-cell">
+                      {d.usageCount == null ? '—' : num(d.usageCount)}
+                    </Td>
+                    <Td align="right">{num(d.orders)}</Td>
+                    <Td align="right" className="font-semibold text-adm-ink">
+                      {money0(d.sales)}
+                      {d.usageCount != null && (
+                        <span className="block text-[11px] font-normal text-adm-muted @md:hidden">
+                          {num(d.usageCount)} use{d.usageCount === 1 ? '' : 's'}
+                        </span>
+                      )}
+                    </Td>
+                  </Tr>
+                )
+              })}
             </TBody>
           </Table>
         ) : (

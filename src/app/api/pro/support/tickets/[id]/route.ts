@@ -43,7 +43,7 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
       createdAt: ticket.created_at,
     },
     messages: messages.map((m) => ({
-      from: m.author_type === 'staff' ? m.author_name || 'Crazy Seal Support' : m.author_type === 'pro' ? 'You' : m.author_name || 'Pro Hub assistant',
+      from: m.author_type === 'staff' ? m.author_name || 'Crazy Seal Support' : m.author_type === 'pro' ? 'You' : m.author_name || 'Support agent',
       mine: m.author_type === 'pro',
       staff: m.author_type === 'staff',
       body: m.body,

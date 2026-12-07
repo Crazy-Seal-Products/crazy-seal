@@ -11,6 +11,7 @@ import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { ChevronSelect, EmptyNote, OPTION_STYLE, STAGE_COLOR, SearchPill } from '../projects/kit'
+import { InfoTip, type Help } from '../InfoTip'
 import { Segmented } from '../Segmented'
 import { JobCard } from './JobCard'
 
@@ -28,12 +29,15 @@ export interface JobsViewProps {
 
 const NO_CREW = '__none__'
 
-const TILES: { stage: Exclude<JobStageFilter, 'all'>; label: string; icon: LucideIcon; hint: string }[] = [
-  { stage: 'in_progress', label: 'Installing', icon: HardHat, hint: 'Crews on the roof' },
-  { stage: 'ordered', label: 'Materials ordered', icon: PackageCheck, hint: 'Ready to start' },
-  { stage: 'won', label: 'Won', icon: Trophy, hint: 'To order and schedule' },
-  { stage: 'complete', label: 'Complete', icon: CheckCircle2, hint: '' },
+const TILES: { stage: Exclude<JobStageFilter, 'all'>; label: string; icon: LucideIcon; hint: string; help: string }[] = [
+  { stage: 'in_progress', label: 'Installing', icon: HardHat, hint: 'Crews on the roof', help: 'Jobs where your crew is working on the roof now.' },
+  { stage: 'ordered', label: 'Materials ordered', icon: PackageCheck, hint: 'Ready to start', help: 'Jobs with the Crazy Seal products ordered, waiting for the crew to start.' },
+  { stage: 'won', label: 'Won', icon: Trophy, hint: 'To order and schedule', help: 'Jobs your customer said yes to. Next, order the products.' },
+  { stage: 'complete', label: 'Complete', icon: CheckCircle2, hint: '', help: '' },
 ]
+
+/** After each box's own note: what tapping it does. */
+const TILE_TAP = 'Tap the box to show only these jobs. Tap it again to show all.'
 
 function matches(j: JobSummary, q: string): boolean {
   if (!q) return true
@@ -95,18 +99,34 @@ export function JobsView({ jobs, canViewAll, canEdit, canWarranty, recentDays, i
         kicker="Jobs"
         title={`${inMotion} roof${inMotion === 1 ? '' : 's'} in motion`}
         description={`Won through installed and registered. Complete jobs stay here for ${recentDays} days; every job lives on in your pipeline.`}
+        helpLabel="the Jobs page"
+        help={{
+          what: `Every job you’ve won, from ordering the products to the finished roof and its warranty.${canViewAll ? '' : ' You see only jobs given to you, or that you added.'}`,
+          points: [
+            'A job shows up here once you move it to Won in your Pipeline.',
+            'Each card shows the 4 steps on the roof, then the warranty. Tap the green button when the crew moves on.',
+            'Ops lead is the person on your team in charge of the job. Set it, the crew and the start date on the job’s page.',
+            `Complete jobs stay here ${recentDays} days. You can always find them in your Pipeline.`,
+          ],
+        }}
       >
         {canViewAll && (
-          <Segmented
-            id="jobs-who"
-            label="Whose jobs"
-            value={who}
-            onChange={(v) => update({ who: v })}
-            options={[
-              { key: 'all', label: 'Everyone', icon: Users },
-              { key: 'mine', label: 'Mine', icon: UserRound },
-            ]}
-          />
+          <div className="flex items-center gap-0.5">
+            <Segmented
+              id="jobs-who"
+              label="Whose jobs"
+              value={who}
+              onChange={(v) => update({ who: v })}
+              options={[
+                { key: 'all', label: 'Everyone', icon: Users },
+                { key: 'mine', label: 'Mine', icon: UserRound },
+              ]}
+            />
+            <InfoTip
+              label="Everyone or Mine"
+              help="Everyone shows all your company’s jobs. Mine shows only jobs given to you, that you added, or that you lead."
+            />
+          </div>
         )}
         <Link href="/portal/projects/" className={portalGhostButton}>
           <FolderKanban className="h-4 w-4" /> Pipeline
@@ -126,6 +146,7 @@ export function JobsView({ jobs, canViewAll, canEdit, canWarranty, recentDays, i
                 icon={t.icon}
                 value={count(t.stage)}
                 color={STAGE_COLOR[t.stage]}
+                help={`${t.stage === 'complete' ? `Jobs marked complete in the last ${recentDays} days.` : t.help} ${TILE_TAP}`}
                 active={stage === t.stage}
                 delay={0.04 + i * 0.05}
                 onClick={() => update({ stage: stage === t.stage ? 'all' : t.stage })}
@@ -141,32 +162,35 @@ export function JobsView({ jobs, canViewAll, canEdit, canWarranty, recentDays, i
           >
             <SearchPill value={query} onChange={setQuery} label="Search jobs" placeholder="Search job, customer, crew, city" className="w-full sm:w-80" />
             {(crews.length > 0 || hasNoCrew) && (
-              <ChevronSelect
-                aria-label="Crew"
-                value={crew}
-                onChange={(e) => update({ crew: e.target.value })}
-                wrapperClassName="w-full sm:w-52"
-                className="!rounded-full !py-2 !text-sm"
-              >
-                <option value="" style={OPTION_STYLE}>
-                  All crews
-                </option>
-                {crews.map((c) => (
-                  <option key={c} value={c} style={OPTION_STYLE}>
-                    {c}
+              <div className="flex w-full items-center gap-0.5 sm:w-auto">
+                <ChevronSelect
+                  aria-label="Crew"
+                  value={crew}
+                  onChange={(e) => update({ crew: e.target.value })}
+                  wrapperClassName="w-full sm:w-52"
+                  className="!rounded-full !py-2 !text-sm"
+                >
+                  <option value="" style={OPTION_STYLE}>
+                    All crews
                   </option>
-                ))}
-                {hasNoCrew && (
-                  <option value={NO_CREW} style={OPTION_STYLE}>
-                    No crew set
-                  </option>
-                )}
-                {crew && crew !== NO_CREW && !crews.includes(crew) && (
-                  <option value={crew} style={OPTION_STYLE}>
-                    {crew}
-                  </option>
-                )}
-              </ChevronSelect>
+                  {crews.map((c) => (
+                    <option key={c} value={c} style={OPTION_STYLE}>
+                      {c}
+                    </option>
+                  ))}
+                  {hasNoCrew && (
+                    <option value={NO_CREW} style={OPTION_STYLE}>
+                      No crew set
+                    </option>
+                  )}
+                  {crew && crew !== NO_CREW && !crews.includes(crew) && (
+                    <option value={crew} style={OPTION_STYLE}>
+                      {crew}
+                    </option>
+                  )}
+                </ChevronSelect>
+                <InfoTip label="Crew" help="Show only one crew’s jobs. You set a job’s crew on the job’s own page." />
+              </div>
             )}
             {filtered && (
               <button
@@ -226,6 +250,7 @@ function StageTile({
   active,
   delay,
   onClick,
+  help,
 }: {
   label: string
   hint: string
@@ -235,37 +260,61 @@ function StageTile({
   active: boolean
   delay: number
   onClick: () => void
+  /** What the box counts, behind a "?" after its label. */
+  help?: Help
 }) {
   return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
+    // The tile moves as one, its "?" with it; the "?" sits outside the button (one button can't hold another).
+    <motion.div
+      className="relative"
       initial={{ opacity: 0, y: 14, scale: 0.98 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       whileHover={{ y: -3 }}
       transition={{ duration: 0.55, delay, ease: EASE_OUT_EXPO }}
-      className={twMerge(
-        'group relative overflow-hidden rounded-2xl border bg-[image:var(--p-panel)] p-4 text-left shadow-[var(--p-shadow)] outline-none transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]',
-        active ? 'border-[color-mix(in_oklab,var(--p-primary)_60%,transparent)]' : 'border-[var(--p-line,rgba(255,255,255,0.08))]',
-      )}
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-40 blur-2xl transition-opacity duration-500 group-hover:opacity-70"
-        style={{ background: color }}
-      />
-      <span className="relative flex items-center justify-between text-[11px] font-medium text-[var(--p-muted,#9DA3AB)]">
-        {label}
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-white/[0.06] ring-1 ring-white/10">
-          <Icon className="h-3.5 w-3.5" style={{ color }} />
+      <button
+        type="button"
+        onClick={onClick}
+        aria-pressed={active}
+        className={twMerge(
+          'group relative block h-full w-full overflow-hidden rounded-2xl border bg-[image:var(--p-panel)] p-4 text-left shadow-[var(--p-shadow)] outline-none transition-colors duration-300 focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]',
+          active ? 'border-[color-mix(in_oklab,var(--p-primary)_60%,transparent)]' : 'border-[var(--p-line,rgba(255,255,255,0.08))]',
+        )}
+      >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -top-6 h-20 w-20 rounded-full opacity-40 blur-2xl transition-opacity duration-500 group-hover:opacity-70"
+          style={{ background: color }}
+        />
+        <span className="relative flex items-center justify-between text-[11px] font-medium text-[var(--p-muted,#9DA3AB)]">
+          <span className="flex min-w-0 items-center gap-0.5">
+            {label}
+            {/* Keeps the label's room; the real "?" is laid over it, outside the button (below). */}
+            {help && <span aria-hidden="true" className="inline-block h-6 w-6 shrink-0" />}
+          </span>
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/[0.06] ring-1 ring-white/10">
+            <Icon className="h-3.5 w-3.5" style={{ color }} />
+          </span>
         </span>
-      </span>
-      <span className="relative mt-2 block text-2xl font-bold text-[var(--p-ink,#F5F1EC)] md:text-[1.7rem]">
-        <CountUp value={value} />
-      </span>
-      <span className="relative mt-0.5 block text-xs text-[var(--p-muted,#9DA3AB)]">{active ? 'Showing only these' : hint}</span>
-    </motion.button>
+        <span className="relative mt-2 block text-2xl font-bold text-[var(--p-ink,#F5F1EC)] md:text-[1.7rem]">
+          <CountUp value={value} />
+        </span>
+        <span className="relative mt-0.5 block text-xs text-[var(--p-muted,#9DA3AB)]">{active ? 'Showing only these' : hint}</span>
+      </button>
+      {help && (
+        // Over the gap the label leaves (inside the button's 1px border and p-4), with invisible
+        // copies of the label and icon so it lines up even when the label wraps on a phone.
+        <span className="pointer-events-none absolute left-[17px] right-[17px] top-[17px] flex items-center justify-between text-[11px] font-medium">
+          <span className="flex min-w-0 items-center gap-0.5">
+            <span aria-hidden="true" className="invisible">
+              {label}
+            </span>
+            <InfoTip label={label} help={help} size="xs" className="pointer-events-auto" />
+          </span>
+          <span aria-hidden="true" className="invisible h-7 w-7 shrink-0" />
+        </span>
+      )}
+    </motion.div>
   )
 }
 

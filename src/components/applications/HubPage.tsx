@@ -146,18 +146,18 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
             <nav
               {...enter(0)}
               aria-label="Breadcrumb"
-              className="animate-fade-up mb-6 flex flex-wrap items-center justify-center lg:justify-start gap-1.5 text-sm text-white/60"
+              className="animate-fade-up mb-6 flex flex-wrap items-center justify-center xl:justify-start gap-1.5 text-sm text-white/60"
             >
-              <Link href="/applications" className="hover:text-white font-medium transition-colors">
+              <Link href="/applications" className="-my-2.5 py-2.5 hover:text-white font-medium transition-colors">
                 Applications
               </Link>
               <ChevronRight className="w-4 h-4 text-white/35" />
               <span className="text-white font-semibold">{family.hubLabel}</span>
             </nav>
 
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-x-12 gap-y-8 items-start">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-12 gap-y-8 items-start">
               {/* Headline */}
-              <div className="text-center lg:text-left lg:col-start-1 lg:row-start-1">
+              <div className="mx-auto w-full max-w-3xl text-center xl:max-w-none xl:text-left xl:col-start-1 xl:row-start-1">
                 <h1
                   {...enter(120)}
                   className="animate-fade-up text-4xl sm:text-5xl lg:text-[3.4rem] font-extrabold text-white tracking-tight leading-[1.06] mb-4 text-balance"
@@ -166,7 +166,7 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
                 </h1>
                 <div
                   {...enter(180)}
-                  className="animate-fade-up flex flex-wrap items-center justify-center lg:justify-start gap-2 mb-4"
+                  className="animate-fade-up flex flex-wrap items-center justify-center xl:justify-start gap-2 mb-4"
                 >
                   <Stars />
                   <span className="text-sm font-medium text-white/70">{config.installsLine}</span>
@@ -180,7 +180,7 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
               </div>
 
               {/* Media: video + before/after evidence */}
-              <div {...enter(200)} className="animate-fade-up relative lg:col-start-2 lg:row-start-1 lg:row-span-2">
+              <div {...enter(200)} className="animate-fade-up relative mx-auto w-full max-w-3xl xl:max-w-none xl:col-start-2 xl:row-start-1 xl:row-span-2">
                 <div
                   aria-hidden="true"
                   className="absolute -inset-3 rounded-[1.75rem] bg-gradient-to-br from-highlight/30 via-secondary/20 to-accent/30 blur-2xl"
@@ -203,7 +203,7 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
                 <p className="relative text-center text-white/70 text-sm font-medium mt-3 mb-5">
                   {config.video.caption}
                 </p>
-                <div className="relative grid grid-cols-2 gap-3">
+                <div className="relative grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
                   {family.transformations.slice(0, 2).map((t) => (
                     <figure
                       key={t.label}
@@ -213,6 +213,7 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
                         beforeSrc={t.before}
                         afterSrc={t.after}
                         aspectRatio={t.aspect ?? '16/9'}
+                        compact
                       />
                       <figcaption className="text-center text-[11px] sm:text-xs font-semibold text-white/65 mt-1.5 mb-0.5">
                         {t.label} — slide to compare
@@ -223,11 +224,11 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
               </div>
 
               {/* The offer */}
-              <div className="lg:col-start-1 lg:row-start-2">
+              <div className="@container mx-auto w-full max-w-3xl xl:max-w-none xl:col-start-1 xl:row-start-2">
                 {config.pitch.map((paragraph) => (
                   <p
                     key={paragraph.slice(0, 40)}
-                    className="text-white/75 text-base sm:text-lg leading-relaxed mb-3 text-center lg:text-left"
+                    className="text-white/75 text-base sm:text-lg leading-relaxed mb-3 text-center xl:text-left"
                   >
                     {paragraph}
                   </p>
@@ -250,7 +251,7 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
                 </div>
 
                 {/* CTAs */}
-                <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="mt-5 grid grid-cols-1 @min-[36rem]:grid-cols-2 gap-3">
                   <LinkButton href={shop(config.primaryCta.href)} variant="accent" size="lg" className="w-full py-3.5">
                     {config.primaryCta.label}
                     <ArrowRight className="w-4 h-4" />
@@ -261,7 +262,7 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
                 </div>
 
                 {/* Assurances */}
-                <ul className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3">
+                <ul className="mt-6 grid grid-cols-1 @min-[30rem]:grid-cols-2 gap-x-5 gap-y-3">
                   {assurances.map((a) => (
                     <li key={a.strong} className="flex items-center gap-3 text-sm text-white/65">
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/20 ring-1 ring-accent/40">
@@ -398,13 +399,13 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
             />
             <Link
               href="/reviews"
-              className="group inline-flex shrink-0 items-center gap-1.5 text-sm font-bold text-accent-dark hover:text-accent transition-colors"
+              className="group -my-2.5 inline-flex shrink-0 items-center gap-1.5 py-2.5 text-sm font-bold text-accent-dark hover:text-accent transition-colors"
             >
               See More Photos &amp; Reviews
               <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {testimonials.map((t) => (
               <TestimonialCard
                 key={t.name}
@@ -445,9 +446,11 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
             ))}
           </div>
           <div className="flex justify-center mt-8">
-            <LinkButton href={REASONS_PDF_URL} variant="white" size="md" external>
-              <Download className="w-4 h-4" />
-              Download Our 21&frac12; Reasons PDF
+            <LinkButton href={REASONS_PDF_URL} variant="white" size="md" external className="px-5 min-[380px]:px-6">
+              <Download className="w-4 h-4 shrink-0" />
+              <span>
+                Download <span className="hidden min-[380px]:inline">Our </span>21&frac12; Reasons PDF
+              </span>
             </LinkButton>
           </div>
         </div>
@@ -490,10 +493,13 @@ export async function HubPage({ config }: { config: HubPageConfig }) {
             </div>
           </div>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <LinkButton href="/installation/membrane-roof" variant="outline" size="md" className="border-primary/25 text-primary">
-              <Sparkles className="w-4 h-4 text-accent" />
-              Watch the Full Installation Guide
-              <ArrowRight className="w-4 h-4" />
+            <LinkButton href="/installation/membrane-roof" variant="outline" size="md" className="border-primary/25 px-5 text-primary min-[400px]:px-6">
+              <Sparkles className="w-4 h-4 shrink-0 text-accent" />
+              <span>
+                Watch the <span className="hidden min-[400px]:inline">Full Installation</span>
+                <span className="min-[400px]:hidden">Install</span> Guide
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
             </LinkButton>
           </div>
         </div>

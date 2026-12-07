@@ -105,7 +105,7 @@ export function dealerTools(user: ProUser, conversationId: () => string | null):
           kind: 'dealer_support',
           subject,
           body: summary,
-          author: { type: 'system', name: 'Pro Portal assistant' },
+          author: { type: 'system', name: 'Support agent' },
           conversationId: conversationId(),
           proUserId: user.id,
           contact: { name: user.business_name || user.display_name, email: user.email, phone: user.phone },

@@ -182,7 +182,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
           <Stat
             label={`Last ${recentDays} days`}
             value={money0(s.recentSales)}
-            sub={`${num(s.orderedRecently)} contractors ordered · ${pct(s.recentShare)} of sales`}
+            sub={`${num(s.orderedRecently)} ${s.orderedRecently === 1 ? 'contractor' : 'contractors'} ordered · ${pct(s.recentShare)} of sales`}
             help={`Contractors’ orders in the last ${recentDays} days, added up the same way. Below: how many contractors ordered, and their share of all sales.`}
           />
           <Stat
@@ -262,7 +262,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
             <TBody>
               {compare.map(([label, theirs, all]) => (
                 <Tr key={label}>
-                  <Td>{label}</Td>
+                  <Td className="whitespace-normal">{label}</Td>
                   <Td align="right" className="font-semibold text-adm-ink">
                     {money0(theirs)}
                   </Td>
@@ -285,7 +285,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
           tone="dealers"
           help={`Sales from orders our team marked “Dealer” in Shopify since ${since}, split by the sales rep named on each order. “No rep tag” means no rep was named. An order that names two reps counts for both.`}
         >
-          <BarList rows={reps.map((r) => ({ key: r.key, label: r.label, value: r.sales, meta: `${num(r.orders)} orders` }))} color={SERIES.volume} limit={6} empty="No orders tagged Dealer yet." />
+          <BarList rows={reps.map((r) => ({ key: r.key, label: r.label, value: r.sales, meta: `${num(r.orders)} ${r.orders === 1 ? 'order' : 'orders'}` }))} color={SERIES.volume} limit={6} empty="No orders tagged Dealer yet." />
         </Panel>
       </div>
 

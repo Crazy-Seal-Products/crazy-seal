@@ -52,7 +52,7 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files) addFiles(e.dataTransfer.files) }}
         className={`
-          group relative w-full cursor-pointer rounded-lg border border-dashed transition-all duration-300
+          group @container relative w-full cursor-pointer rounded-lg border border-dashed transition-all duration-300
           ${dragging
             ? 'border-accent bg-accent/[0.06] ring-4 ring-accent/15'
             : 'border-primary/15 bg-gradient-to-b from-slate-50/80 to-white hover:border-accent/60 hover:bg-accent/[0.03]'
@@ -86,10 +86,13 @@ export function PhotoUploadField({ label, hint, files, onChange, inputLabel, fol
           >
             <Upload className="h-4 w-4" />
           </span>
-          <p className="min-w-0 flex-1 text-left text-xs text-gray-600 sm:text-sm">
-            Drag and drop photos here, or <span className="font-semibold text-accent-dark underline decoration-accent/40 underline-offset-2">browse</span>
-          </p>
-          <p className="hidden max-w-[45%] truncate text-[11px] text-gray-400 sm:block" title={hint}>{hint || 'JPG, PNG, or HEIC'}</p>
+          {/* In a narrow box (two side by side) the hint goes under the words instead of squeezing them. */}
+          <div className="flex min-w-0 flex-1 flex-col @md:flex-row @md:items-center @md:gap-3">
+            <p className="min-w-0 text-left text-xs text-gray-600 @md:flex-1 sm:text-sm">
+              Drag and drop photos here, or <span className="font-semibold text-accent-dark underline decoration-accent/40 underline-offset-2">browse</span>
+            </p>
+            <p className="hidden truncate text-[11px] text-gray-400 sm:block @md:max-w-[45%]" title={hint}>{hint || 'JPG, PNG, or HEIC'}</p>
+          </div>
         </div>
       </div>
 

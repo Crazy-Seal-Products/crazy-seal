@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile'
 import { useFinalStepVisible } from '@/components/forms/form-ui'
 import { UploadHumanCheck } from '@/components/forms/UploadHumanCheck'
@@ -13,6 +13,9 @@ type FormTurnstileProps = {
   theme?: 'light' | 'dark' | 'auto'
   appearance?: 'always' | 'execute' | 'interaction-only'
 }
+
+/** The flexible widget is at least this wide; a narrower spot gets the compact one (150px). */
+const FLEXIBLE_MIN_WIDTH = 300
 
 /** Widgets currently showing the "Verify you are human" checkbox. */
 const awaitingTap = new WeakSet<TurnstileInstance>()
@@ -39,6 +42,28 @@ export function FormTurnstile({
   const [shown, setShown] = useState(visible)
   if (visible && !shown) setShown(true)
 
+  // The flexible widget never gets narrower than 300px, which widened forms on phones under 380px
+  // (and the whole column ran off screen). Measure the spot first, then pick the size once:
+  // changing it later would restart the check.
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState<'flexible' | 'compact' | null>(null)
+  useEffect(() => {
+    const el = box.current
+    if (!shown || size || !el) return
+    const pick = () => {
+      const width = el.clientWidth
+      if (width > 0) setSize(width < FLEXIBLE_MIN_WIDTH ? 'compact' : 'flexible')
+    }
+    const observer = new ResizeObserver(pick)
+    observer.observe(el)
+    // Never leave the form without its check if the spot can't be measured.
+    const fallback = window.setTimeout(() => setSize((s) => s ?? 'flexible'), 1500)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(fallback)
+    }
+  }, [shown, size])
+
   if (!siteKey) {
     return (
       <p className="text-sm text-red-600 text-center">
@@ -63,28 +88,32 @@ export function FormTurnstile({
         then. It renders nothing unless an upload asks for it.
       */}
       <UploadHumanCheck placement="submit" theme={theme} />
-      <Turnstile
-        id={id}
-        ref={(w: TurnstileInstance | null) => {
-          instance.current = w
-          assignRef(turnstileRef, w)
-        }}
-        siteKey={siteKey}
-        onSuccess={(token) => {
-          markTap(false)
-          onToken(token)
-        }}
-        onExpire={() => onToken(null)}
-        onError={() => onToken(null)}
-        onTimeout={() => onToken(null)}
-        onBeforeInteractive={() => markTap(true)}
-        onAfterInteractive={() => markTap(false)}
-        options={{
-          theme,
-          size: 'flexible',
-          ...(appearance ? { appearance } : {}),
-        }}
-      />
+      <div ref={box} className={`w-full max-w-full overflow-hidden ${size === 'compact' ? 'flex justify-center' : ''}`}>
+        {size && (
+          <Turnstile
+            id={id}
+            ref={(w: TurnstileInstance | null) => {
+              instance.current = w
+              assignRef(turnstileRef, w)
+            }}
+            siteKey={siteKey}
+            onSuccess={(token) => {
+              markTap(false)
+              onToken(token)
+            }}
+            onExpire={() => onToken(null)}
+            onError={() => onToken(null)}
+            onTimeout={() => onToken(null)}
+            onBeforeInteractive={() => markTap(true)}
+            onAfterInteractive={() => markTap(false)}
+            options={{
+              theme,
+              size,
+              ...(appearance ? { appearance } : {}),
+            }}
+          />
+        )}
+      </div>
     </>
   )
 }

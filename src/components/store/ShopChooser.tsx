@@ -64,7 +64,7 @@ export function ShopChooser({ catalog }: { catalog: KitBuilderCatalog }) {
                 <Hammer className="h-7 w-7" />
               </span>
               <span className="min-w-0">
-                <span className="block text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-[1.75rem]">Build my own kit</span>
+                <span className="block text-2xl font-extrabold leading-tight tracking-tight text-balance text-white sm:text-[1.75rem]">Build my own kit</span>
                 <span className="mt-1 inline-flex items-center gap-1.5 text-sm font-bold text-accent-light">
                   <Clock className="h-4 w-4" /> About 60 seconds · order online
                 </span>
@@ -88,7 +88,7 @@ export function ShopChooser({ catalog }: { catalog: KitBuilderCatalog }) {
                 <Headset className="h-7 w-7" />
               </span>
               <span className="min-w-0">
-                <span className="block text-2xl font-extrabold leading-tight tracking-tight text-white sm:text-[1.75rem]">Build it with a rep</span>
+                <span className="block text-2xl font-extrabold leading-tight tracking-tight text-balance text-white sm:text-[1.75rem]">Build it with a rep</span>
                 <span className="mt-1 inline-flex items-center gap-1.5 text-sm font-bold text-[#ffd95a]">
                   <Phone className="h-4 w-4" /> Call or get a call back
                 </span>

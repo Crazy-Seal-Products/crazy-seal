@@ -29,7 +29,8 @@ export function MoveStageSelect({ projectId, projectName, stage, className }: { 
             if (e.target.value) formRef.current?.requestSubmit()
           }}
           className={twMerge(
-            '!rounded-xl !bg-black/25 !py-1.5 !pl-3 !text-xs font-semibold text-[var(--p-muted,#9DA3AB)]',
+            // 16px on phones, so iPhones don't zoom in when it's tapped.
+            '!rounded-xl !bg-black/25 !py-1.5 !pl-3 !text-base font-semibold text-[var(--p-muted,#9DA3AB)] sm:!text-xs',
             'hover:border-[color-mix(in_oklab,var(--p-primary)_45%,transparent)] hover:text-[var(--p-ink,#fff)] disabled:opacity-60',
           )}
         >

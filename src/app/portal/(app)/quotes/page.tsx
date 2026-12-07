@@ -29,6 +29,7 @@ export default async function PortalQuotesPage() {
   const projects = await projectNames(viewer.contractor.id, quotes.map((q) => q.project_id ?? ''))
   // Staff in View as get the builder too and save quotes as the account they view.
   const canCreate = can(viewer.role, 'quotes.create')
+  const canOrder = can(viewer.role, 'orders.create')
   const now = new Date().getTime()
 
   const live = quotes.filter((q) => (q.status === 'open' || q.status === 'checkout') && !isExpired(q, now))
@@ -40,7 +41,22 @@ export default async function PortalQuotesPage() {
       <ViewHeader
         kicker="Material quotes"
         title={live.length ? `${live.length} open quote${live.length === 1 ? '' : 's'}` : 'All quotes'}
-        description="Crazy Seal’s price for the materials on each roof, at your tier. Order straight from a quote."
+        description={
+          canOrder
+            ? 'Crazy Seal’s price for the materials on each roof, with your discount. Order straight from a quote.'
+            : 'Crazy Seal’s price for the materials on each roof, with your discount. Your owner, an admin or operations can order from a quote.'
+        }
+        help={{
+          what: 'Your price quotes from Crazy Seal for the materials on each roof. The prices are what you pay Crazy Seal, not what your customer pays you.',
+          points: [
+            ...(canCreate ? ['Tap New quote to price the materials for a roof.'] : []),
+            canOrder
+              ? 'Tap a quote to see it, order the materials, or make a proposal for your customer.'
+              : 'Tap a quote to see it or make a proposal for your customer. Your owner, an admin or operations places the order.',
+            'Each price is held for a set time. After that you can refresh it at today’s prices.',
+            mine ? 'You see the quotes you made.' : 'You see every quote your company made.',
+          ],
+        }}
       >
         {canCreate && (
           <Link href="/portal/quotes/new/" className={portalButton}>
@@ -59,7 +75,7 @@ export default async function PortalQuotesPage() {
         <PortalQuotesTable
           rows={quoteListRows(quotes, projects, now, { canDelete: canCreate })}
           empty={
-            <QuotesEmpty canCreate={canCreate}>
+            <QuotesEmpty canCreate={canCreate} canOrder={canOrder}>
               {canCreate && (
                 <Link href="/portal/quotes/new/" className={portalButton}>
                   <Plus className="h-4 w-4" /> New quote

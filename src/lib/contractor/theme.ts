@@ -106,7 +106,7 @@ export const PORTAL_THEMES: Record<PortalThemeKey, { label: string; description:
   },
   charcoal: {
     label: 'Charcoal',
-    description: 'Neutral charcoal, like the Thermo portal.',
+    description: 'Dark charcoal grey with Crazy Seal green and yellow.',
     theme: {
       primary: '#6DC015',
       primaryDeep: '#3F7F0C',

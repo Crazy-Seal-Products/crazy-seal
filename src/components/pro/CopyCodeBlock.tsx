@@ -68,7 +68,7 @@ export function CopyCodeBlock({
           <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-accent-light to-accent-dark text-white">
             <Icon className="h-3.5 w-3.5" />
           </span>
-          <span className="truncate text-xs font-bold uppercase tracking-wide text-primary">{label}</span>
+          <span className="line-clamp-2 min-w-0 text-xs leading-tight font-bold uppercase tracking-wide text-primary">{label}</span>
         </span>
         <button
           type="button"

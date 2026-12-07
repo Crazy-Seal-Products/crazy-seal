@@ -25,7 +25,9 @@ import { ROOF_TYPES } from '@/lib/contractor/types'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader, portalButton, portalGhostButton } from '@/components/portal/ui'
 import { ChevronSelect, DataTable, EmptyNote, Modal, OPTION_STYLE, SearchPill, cellCls, rowCls, rowMotion } from '../projects/kit'
+import { InfoTip } from '../InfoTip'
 import { RoofForm } from './RoofForms'
+import { CONDITION_SCORE_HELP } from './RoofTables'
 import { BigEmpty, ButtonLink, ConditionMeter, downloadText } from './roof-kit'
 
 type SortKey = 'condition' | 'area' | 'next' | 'tag'
@@ -48,6 +50,14 @@ function SortHead({ label, k, sort, onSort }: { label: string; k: SortKey; sort:
   )
 }
 
+/** The list's order in words, for the line under the title. */
+function sortWords({ key, dir }: { key: SortKey; dir: 1 | -1 }): string {
+  if (key === 'condition') return dir === 1 ? 'worst condition first' : 'best condition first'
+  if (key === 'area') return dir === -1 ? 'biggest first' : 'smallest first'
+  if (key === 'next') return dir === 1 ? 'next inspection soonest first' : 'next inspection latest first'
+  return dir === 1 ? 'in tag order' : 'in reverse tag order'
+}
+
 /** The values in use, in `order`'s order, then any others. */
 function present(order: readonly string[], values: Array<string | null>): string[] {
   const used = new Set(values.filter((v): v is string => Boolean(v)))
@@ -65,8 +75,8 @@ function matches(r: RoofItem, q: string): boolean {
 
 /**
  * Roof assets: every roof the viewer can see, as Thermo's sortable roof
- * table (tag, building, type, system, area, condition, inspections, open
- * problems) with filters and a CSV export. A row opens the roof's record.
+ * table (tag, building, type, system, area, condition, inspections, problems
+ * to fix) with filters and a CSV export. A row opens the roof's record.
  */
 export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofWorkspace; options: RoofFormOptions; perms: RoofPerms }) {
   const router = useRouter()
@@ -111,7 +121,7 @@ export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofW
   const toggleSort = (key: SortKey) => setSort((s) => (s.key === key ? { key, dir: s.dir === 1 ? -1 : 1 } : { key, dir: key === 'area' ? -1 : 1 }))
 
   function exportCsv() {
-    const head = ['tag', 'building', 'roof', 'owner', 'roof_type', 'system', 'area_sqft', 'slope', 'deck', 'year_installed', 'condition_score', 'last_inspected', 'next_inspection', 'open_problems']
+    const head = ['tag', 'building', 'roof', 'customer', 'roof_type', 'system', 'area_sqft', 'slope', 'deck', 'year_installed', 'condition_score', 'last_inspected', 'next_inspection', 'problems_to_fix']
     const body = rows.map((r) => [
       r.tag,
       r.facility_name,
@@ -136,12 +146,28 @@ export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofW
       <ViewHeader
         kicker="Roof assets"
         title={roofs.length ? `${rows.length} roof${rows.length === 1 ? '' : 's'} · ${sqftLabel(totalArea)}` : 'Roof assets'}
-        description="Every roof you look after, worst condition first. Open one for its inspections, problems, estimates, plan and documents."
+        description={`Every roof you look after, ${sortWords(sort)}. Open one for its inspections, problems, estimates, plan and documents.`}
+        helpLabel="Roof assets"
+        help={{
+          what: 'Every roof you look after, one row per roof. It starts with the worst roofs at the top and roofs not inspected yet at the bottom. Use the Sort buttons to change the order.',
+          points: [
+            'Tap a row to open that roof: its inspections, problems, estimates, plan and files.',
+            'The title counts the roofs in the list and adds up their size in square feet.',
+            ...(perms.edit ? ['Add roof puts a new roof on one of your buildings. Add the building in Portfolio first.'] : []),
+            'A sales rep only sees roofs assigned to them or that they added, and the roofs on their buildings.',
+          ],
+        }}
       >
         {roofs.length > 0 && (
-          <button type="button" onClick={exportCsv} className={portalGhostButton} disabled={!rows.length}>
-            <Download className="h-4 w-4" /> Export CSV
-          </button>
+          <>
+            <button type="button" onClick={exportCsv} className={portalGhostButton} disabled={!rows.length}>
+              <Download className="h-4 w-4" /> Export CSV
+            </button>
+            <InfoTip
+              label="Export CSV"
+              help="Saves the roofs in the list as a CSV file (a spreadsheet you can open in Excel or Google Sheets). Only the roofs that match your search and menus are saved."
+            />
+          </>
         )}
         {perms.edit && facilities.length > 0 && (
           <button type="button" onClick={() => setAdding(true)} className={portalButton} disabled={!editableFacilities.length}>
@@ -182,7 +208,7 @@ export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofW
             transition={{ duration: 0.6, ease: EASE_OUT_EXPO, delay: 0.08 }}
             className="mb-5 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5"
           >
-            <SearchPill value={query} onChange={setQuery} label="Search roofs" placeholder="Search tag, building, owner" />
+            <SearchPill value={query} onChange={setQuery} label="Search roofs" placeholder="Search tag, building, customer" />
             <ChevronSelect value={condition} onChange={(e) => setCondition(e.target.value as Condition | 'none' | 'all')} aria-label="Condition" className="!rounded-full !py-2">
               <option value="all" style={OPTION_STYLE}>
                 All conditions
@@ -231,7 +257,10 @@ export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofW
           <Panel delay={0.1}>
             {rows.length > 0 && (
               <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] font-semibold text-[var(--p-muted,#9DA3AB)]">
-                <span className="uppercase tracking-[0.14em] opacity-70">Sort</span>
+                <span className="inline-flex items-center gap-0.5">
+                  <span className="uppercase tracking-[0.14em] opacity-70">Sort</span>
+                  <InfoTip label="Sort" help="Tap a button to put the list in that order. Tap the same button again to flip the order." size="xs" className="-my-1.5" />
+                </span>
                 <SortHead label="Condition" k="condition" sort={sort} onSort={toggleSort} />
                 <SortHead label="Area" k="area" sort={sort} onSort={toggleSort} />
                 <SortHead label="Next inspection" k="next" sort={sort} onSort={toggleSort} />
@@ -247,15 +276,15 @@ export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofW
               <DataTable
                 minWidth={1080}
                 head={[
-                  { label: 'Tag' },
+                  { label: 'Tag', help: 'The roof’s short ID, like R-1001. It tells roofs apart; you can search by it.' },
                   { label: 'Roof' },
                   { label: 'Type' },
-                  { label: 'System' },
+                  { label: 'System', help: 'What’s on the roof now: a Crazy Seal system, or the roof as it was built.' },
                   { label: 'Area', align: 'right' },
-                  { label: 'Condition' },
+                  { label: 'Condition', help: CONDITION_SCORE_HELP },
                   { label: 'Last inspected' },
-                  { label: 'Next inspection' },
-                  { label: 'Open problems', align: 'right' },
+                  { label: 'Next inspection', help: 'When the roof is due for its next inspection. Orange with “overdue” means that date has passed.' },
+                  { label: 'Problems to fix', align: 'right', help: 'Problems on this roof not fixed yet: the ones marked Open, In an estimate or Scheduled. Orange when there are any.' },
                 ]}
               >
                 {rows.map((r, i) => {

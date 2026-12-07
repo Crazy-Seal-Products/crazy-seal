@@ -15,6 +15,9 @@ const PAGE = 25
 
 const faint = <span className="font-normal text-adm-faint">—</span>
 
+/** "1 order", "3 orders". */
+const orderCount = (n: number) => `${num(n)} ${n === 1 ? 'order' : 'orders'}`
+
 /**
  * Contractors: the map and the list in sync. The map has every
  * listed contractor's pin; the list shows 25 at a time with each contractor's
@@ -65,11 +68,12 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
             <THead>
               <Th>Contractor</Th>
               <Th className="hidden @xl:table-cell">Type</Th>
-              <Th className="hidden @lg:table-cell">Location</Th>
-              <Th className="hidden @xl:table-cell" help="The Crazy Seal sales rep who looks after them. You set it on their page, under Pricing & account.">
+              <Th className="hidden @3xl:table-cell">Location</Th>
+              <Th className="hidden @6xl:table-cell" help="The Crazy Seal sales rep who looks after them. You set it on their page, under Pricing & account.">
                 Rep
               </Th>
               <Th
+                className="hidden @md:table-cell"
                 help={{
                   what: 'Their team on the contractor portal (their own side of our website).',
                   points: [
@@ -82,7 +86,7 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
                 Portal
               </Th>
               <Th
-                className="hidden @sm:table-cell"
+                className="hidden @lg:table-cell"
                 help="Their Pro Hub login (the account they sign in with). “Active”: signed in within 30 days. “Idle 30d+”: longer ago. “Never signed in”: they have a login but never used it."
               >
                 Pro Hub
@@ -92,19 +96,19 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
               </Th>
               <Th
                 align="right"
-                className="hidden @2xl:table-cell"
+                className="hidden @4xl:table-cell"
                 help={`Their orders since ${since}, when our order history starts. Includes tax and shipping, minus refunds.`}
               >
                 {`Since ${since}`}
               </Th>
-              <Th align="right" className="hidden @3xl:table-cell" help="Their orders in the last 90 days, added up the same way.">
+              <Th align="right" className="hidden @5xl:table-cell" help="Their orders in the last 90 days, added up the same way.">
                 90 days
               </Th>
-              <Th className="hidden @5xl:table-cell">Last order</Th>
-              <Th className="hidden @4xl:table-cell" help="“Listed”: they have a public page and a pin on our map. “Hidden”: they don’t.">
+              <Th className="hidden @min-[88rem]:table-cell">Last order</Th>
+              <Th className="hidden @7xl:table-cell" help="“Listed”: they have a public page and a pin on our map. “Hidden”: they don’t.">
                 Status
               </Th>
-              <Th align="right" className="hidden @md:table-cell">
+              <Th align="right" className="hidden @7xl:table-cell">
                 Page
               </Th>
             </THead>
@@ -117,7 +121,7 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
                   onMouseLeave={() => setHover((h) => (h === c.id ? null : h))}
                   className="transition-colors hover:bg-adm-ink/[0.03]"
                 >
-                  <Td className="max-w-[16rem]">
+                  <Td className="max-w-[10rem] @4xl:max-w-[13rem] @6xl:max-w-[16rem]">
                     <CellLink href={`/portal/admin/dealers/contractors/${c.id}/`} className="block truncate">
                       {c.name}
                     </CellLink>
@@ -125,55 +129,57 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
                       {[c.contact, c.email].filter(Boolean).join(' · ') || '—'}
                       {c.statuses.length > 0 && ` · ${c.statuses.join(', ')}`}
                     </span>
-                    {(c.origin === 'shopify' || c.customerCount === 0) && (
-                      <span className="mt-0.5 flex flex-wrap gap-1">
-                        {c.origin === 'shopify' && (
-                          <Badge tone="info" dot={false}>
-                            From Shopify
-                          </Badge>
-                        )}
-                        {c.customerCount === 0 && (
-                          <Badge tone="neutral" dot={false}>
-                            No Shopify match
-                          </Badge>
-                        )}
+                    {/* Narrow panels hide the Portal column: its badge joins this row instead. */}
+                    <span className={`mt-0.5 flex flex-wrap gap-1 ${c.origin === 'shopify' || c.customerCount === 0 ? '' : '@md:hidden'}`}>
+                      <span className="@md:hidden" title={TEAM_BADGE[c.team].title}>
+                        <Badge tone={TEAM_BADGE[c.team].tone}>{TEAM_BADGE[c.team].label}</Badge>
                       </span>
-                    )}
+                      {c.origin === 'shopify' && (
+                        <Badge tone="info" dot={false}>
+                          From Shopify
+                        </Badge>
+                      )}
+                      {c.customerCount === 0 && (
+                        <Badge tone="neutral" dot={false}>
+                          No Shopify match
+                        </Badge>
+                      )}
+                    </span>
                   </Td>
                   <Td className="hidden @xl:table-cell">
                     <Badge tone={c.segment === 'rv' ? 'good' : 'gold'} dot={false}>
                       {SEGMENT_LABEL[c.segment]}
                     </Badge>
                   </Td>
-                  <Td muted className="hidden @lg:table-cell">
+                  <Td muted className="hidden @3xl:table-cell">
                     {placeLabel(c) || '—'}
                     {c.lat === null && <span className="block text-[11px] text-adm-warn">Not on the map: {c.zip ? 'unknown ZIP' : 'no ZIP'}</span>}
                   </Td>
-                  <Td muted className="hidden @xl:table-cell" title={c.reps.length ? `On their dealer orders: ${c.reps.join(', ')}` : undefined}>
+                  <Td muted className="hidden @6xl:table-cell" title={c.reps.length ? `On their dealer orders: ${c.reps.join(', ')}` : undefined}>
                     {c.repName ?? faint}
                   </Td>
-                  <Td title={TEAM_BADGE[c.team].title}>
+                  <Td className="hidden @md:table-cell" title={TEAM_BADGE[c.team].title}>
                     <Badge tone={TEAM_BADGE[c.team].tone}>{TEAM_BADGE[c.team].label}</Badge>
                   </Td>
-                  <Td className="hidden @sm:table-cell" title={c.lastLoginAt ? `Last sign-in ${dateShort(c.lastLoginAt)}` : undefined}>
+                  <Td className="hidden @lg:table-cell" title={c.lastLoginAt ? `Last sign-in ${dateShort(c.lastLoginAt)}` : undefined}>
                     <Badge tone={PORTAL_BADGE[c.portal].tone}>{PORTAL_BADGE[c.portal].label}</Badge>
                   </Td>
-                  <Td align="right" className="font-semibold text-adm-ink" title={c.customerCount ? `${num(c.lifetimeOrders)} orders since 2019` : undefined}>
+                  <Td align="right" className="font-semibold text-adm-ink" title={c.customerCount ? `${orderCount(c.lifetimeOrders)} since 2019` : undefined}>
                     {c.lifetime ? money0(c.lifetime) : faint}
                   </Td>
-                  <Td align="right" muted className="hidden @2xl:table-cell" title={c.historyOrders ? `${num(c.historyOrders)} orders` : undefined}>
+                  <Td align="right" muted className="hidden @4xl:table-cell" title={c.historyOrders ? orderCount(c.historyOrders) : undefined}>
                     {c.historySales ? money0(c.historySales) : faint}
                   </Td>
-                  <Td align="right" muted className="hidden @3xl:table-cell" title={c.recentOrders ? `${num(c.recentOrders)} orders` : undefined}>
+                  <Td align="right" muted className="hidden @5xl:table-cell" title={c.recentOrders ? orderCount(c.recentOrders) : undefined}>
                     {c.recentSales ? money0(c.recentSales) : faint}
                   </Td>
-                  <Td muted className="hidden @5xl:table-cell" title={c.lastOrderAt ?? undefined}>
+                  <Td muted className="hidden @min-[88rem]:table-cell" title={c.lastOrderAt ?? undefined}>
                     {c.lastOrderAt ? `${dateShort(c.lastOrderAt)} · ${ago(c.lastOrderAt)}` : '—'}
                   </Td>
-                  <Td className="hidden @4xl:table-cell">
+                  <Td className="hidden @7xl:table-cell">
                     <Badge tone={c.isListed ? 'good' : 'neutral'}>{c.isListed ? 'Listed' : 'Hidden'}</Badge>
                   </Td>
-                  <Td align="right" className="hidden @md:table-cell">
+                  <Td align="right" className="hidden @7xl:table-cell">
                     {c.isListed ? (
                       <a
                         href={`/contractor/${c.slug}/`}

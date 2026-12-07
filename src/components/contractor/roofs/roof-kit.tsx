@@ -25,6 +25,7 @@ import {
 import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader, portalButton } from '@/components/portal/ui'
 import { ChevronSelect, OPTION_STYLE, Pill, tint } from '../projects/kit'
+import { InfoTip, type Help } from '../InfoTip'
 
 /**
  * The Roofs pages' building blocks, ported from Thermo's roofKit (condition
@@ -300,8 +301,11 @@ export function StatCell({
   tone,
   onClick,
   delay = 0,
+  help,
 }: {
   label: string
+  /** How the number is worked out, behind a "?" after the label. */
+  help?: Help
   /** A number counts up; use `display` for text values. */
   value?: number
   display?: ReactNode
@@ -321,6 +325,8 @@ export function StatCell({
           <Icon className="h-3.5 w-3.5" />
         </span>
         <span className="min-w-0 text-[12px] font-medium leading-snug text-[var(--p-muted,#9DA3AB)]">{label}</span>
+        {/* Keeps the label's room; the real "?" sits above the cell's button, outside it (see below). */}
+        {help && <span aria-hidden="true" className="-ml-1.5 inline-block h-6 w-6 shrink-0" />}
       </span>
       <span
         className="mt-2.5 block text-[1.7rem] font-bold leading-none tracking-[-0.02em] tabular-nums"
@@ -334,7 +340,7 @@ export function StatCell({
   )
   const cls = 'group relative block h-full w-full min-w-0 px-5 py-4 text-left'
   return (
-    <motion.div className="min-w-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.45, delay: 0.1 + delay }}>
+    <motion.div className="relative min-w-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.45, delay: 0.1 + delay }}>
       {onClick ? (
         <button type="button" onClick={onClick} className={twMerge(cls, 'transition-colors hover:bg-white/[0.03]')}>
           {body}
@@ -342,7 +348,25 @@ export function StatCell({
       ) : (
         <div className={cls}>{body}</div>
       )}
+      {/* Outside the cell's button (one button can't hold another), laid over the space kept after the label. */}
+      {help && <StatCellHelp label={label} help={help} />}
     </motion.div>
+  )
+}
+
+/**
+ * A StatCell's "?", placed over the gap its label leaves for it. The label's
+ * width isn’t known ahead, so an invisible copy of the icon and label holds its place.
+ */
+function StatCellHelp({ label, help }: { label: string; help: Help }) {
+  return (
+    <span className="pointer-events-none absolute left-5 right-5 top-4 flex items-center gap-2">
+      <span aria-hidden="true" className="invisible h-7 w-7 shrink-0" />
+      <span aria-hidden="true" className="invisible min-w-0 text-[12px] font-medium leading-snug">
+        {label}
+      </span>
+      <InfoTip label={label} help={help} size="xs" className="pointer-events-auto -ml-1.5" />
+    </span>
   )
 }
 
@@ -440,11 +464,27 @@ export function ButtonLink({ href, children, className }: { href: string; childr
 }
 
 /** A small card with an uppercase title, for the roof record. */
-export function Card({ title, children, className, action }: { title: string; children: ReactNode; className?: string; action?: ReactNode }) {
+export function Card({
+  title,
+  children,
+  className,
+  action,
+  help,
+}: {
+  title: string
+  children: ReactNode
+  className?: string
+  action?: ReactNode
+  /** Plain-language note behind a "?" after the title. */
+  help?: Help
+}) {
   return (
     <section className={twMerge('rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.025] p-4', className)}>
       <div className="mb-3 flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--p-muted,#9DA3AB)]">{title}</h3>
+        <h3 className="flex items-center gap-0.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--p-muted,#9DA3AB)]">
+          {title}
+          {help && <InfoTip label={title} help={help} size="xs" className="-my-1.5" />}
+        </h3>
         {action}
       </div>
       {children}
@@ -452,13 +492,16 @@ export function Card({ title, children, className, action }: { title: string; ch
   )
 }
 
-/** Label / value rows. Empty values show as a dash. */
-export function Facts({ rows }: { rows: [string, ReactNode][] }) {
+/** Label / value rows. Empty values show as a dash. A third item is a "?" note for the label. */
+export function Facts({ rows }: { rows: [string, ReactNode, Help?][] }) {
   return (
     <dl className="space-y-2 text-sm">
-      {rows.map(([k, v]) => (
+      {rows.map(([k, v, help]) => (
         <div key={k} className="flex justify-between gap-4">
-          <dt className="shrink-0 text-[var(--p-muted,#9DA3AB)]">{k}</dt>
+          <dt className="flex shrink-0 items-center gap-0.5 text-[var(--p-muted,#9DA3AB)]">
+            {k}
+            {help && <InfoTip label={k} help={help} size="xs" className="-my-1.5" />}
+          </dt>
           <dd className="min-w-0 text-right font-medium text-[var(--p-ink,#F5F1EC)]">{v === undefined || v === null || v === '' ? '—' : v}</dd>
         </div>
       ))}
@@ -512,7 +555,7 @@ export function StatusSelect({
           onChange={(e) => {
             if (e.target.value) formRef.current?.requestSubmit()
           }}
-          className="!rounded-xl !bg-black/25 !py-1.5 !pl-3 !text-xs font-semibold text-[var(--p-muted,#9DA3AB)] hover:border-[color-mix(in_oklab,var(--p-primary)_45%,transparent)] hover:text-[var(--p-ink,#fff)] disabled:opacity-60"
+          className="!rounded-xl !bg-black/25 !py-1.5 !pl-3 !text-base sm:!text-xs font-semibold text-[var(--p-muted,#9DA3AB)] hover:border-[color-mix(in_oklab,var(--p-primary)_45%,transparent)] hover:text-[var(--p-ink,#fff)] disabled:opacity-60"
         >
           <option value="" disabled style={OPTION_STYLE}>
             {placeholder}
@@ -607,7 +650,11 @@ export function downloadText(filename: string, text: string, type = 'text/csv;ch
 export function RoofsSetup({ kicker, title }: { kicker: string; title: string }) {
   return (
     <div>
-      <ViewHeader kicker={kicker} title={title} />
+      <ViewHeader
+        kicker={kicker}
+        title={title}
+        help="Roofs is where you’ll keep track of the buildings and roofs you look after: how good they are, check-ups, prices and plans. This page opens as soon as Crazy Seal finishes setting it up."
+      />
       <BigEmpty icon={Hammer} title="Roofs is being set up">
         Crazy Seal is finishing the Roofs section of your portal: buildings, roof records, inspections, estimates, budget plans and documents. Check back soon. There’s nothing
         you need to do.

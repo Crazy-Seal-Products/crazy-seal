@@ -414,7 +414,7 @@ export function AdminQuoteBuilder({
           </Panel>
         </div>
 
-        <div className="grid min-w-0 content-start gap-2 xl:sticky xl:top-3">
+        <div className="grid min-w-0 content-start gap-2 xl:sticky xl:top-[60px]">
           <Panel
             title="Live price"
             meta={result && preview.inputs ? `${result.basis.label}${showCost ? ' · cost and margin for Pricing roles' : ''}` : undefined}

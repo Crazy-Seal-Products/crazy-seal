@@ -33,11 +33,11 @@ export async function FlaggedSignups({ accounts }: { accounts: PortalAccountRow[
       <Table>
         <THead>
           <Th>Account</Th>
-          <Th>Why it was flagged</Th>
-          <Th className="hidden @2xl:table-cell" help="Whether anyone has signed in with this account, and whether it has a password.">
+          <Th className="hidden @xl:table-cell">Why it was flagged</Th>
+          <Th className="hidden @5xl:table-cell" help="Whether anyone has signed in with this account, and whether it has a password.">
             Used it?
           </Th>
-          <Th align="right" className="hidden @xl:table-cell" help="Orders and warranties under this email, which this account can see on our website.">
+          <Th align="right" className="hidden @4xl:table-cell" help="Orders and warranties under this email, which this account can see on our website.">
             Can see
           </Th>
           <Th align="right">
@@ -49,7 +49,7 @@ export async function FlaggedSignups({ accounts }: { accounts: PortalAccountRow[
             const a = byId.get(f.id)
             return (
               <Tr key={f.id}>
-                <Td className="max-w-[16rem]">
+                <Td className="max-w-[10rem] @md:max-w-[13rem] @3xl:max-w-[16rem]">
                   {a?.customerLegacyId ? (
                     <CellLink href={`/portal/admin/customers/${a.customerLegacyId}/`} className="block truncate">
                       {a.name}
@@ -61,21 +61,30 @@ export async function FlaggedSignups({ accounts }: { accounts: PortalAccountRow[
                     {f.email} · signed up {dateShort(f.created_at)}
                     {f.signup_ip && ` · IP ${f.signup_ip}`}
                   </span>
+                  {/* Narrow panels hide the "Why it was flagged" column: the reasons show here instead. */}
+                  <ul className="mt-1 list-disc space-y-0.5 whitespace-normal pl-4 text-[11.5px] text-adm-text @xl:hidden">
+                    {f.reasons.map((r) => (
+                      <li key={r}>{signupFlagLabel(r)}</li>
+                    ))}
+                  </ul>
                 </Td>
-                <Td>
+                <Td className="hidden min-w-[12rem] whitespace-normal @xl:table-cell">
                   <ul className="list-disc space-y-0.5 pl-4 text-[12px] text-adm-text">
                     {f.reasons.map((r) => (
                       <li key={r}>{signupFlagLabel(r)}</li>
                     ))}
                   </ul>
                 </Td>
-                <Td muted className="hidden @2xl:table-cell">
+                <Td muted className="hidden @5xl:table-cell">
                   {f.last_login_at ? `Signed in ${ago(f.last_login_at)}` : 'Never opened its link'}
                   {f.has_password && <span className="block text-[11px]">Has a password</span>}
                 </Td>
-                <Td align="right" muted className="hidden @xl:table-cell">
+                <Td align="right" muted className="hidden @4xl:table-cell">
                   {a && (a.orders || a.warranties)
-                    ? [a.orders && `${num(a.orders)} orders`, a.warranties && `${num(a.warranties)} warranties`].filter(Boolean).join(' · ')
+                    ? [
+                        a.orders && `${num(a.orders)} ${a.orders === 1 ? 'order' : 'orders'}`,
+                        a.warranties && `${num(a.warranties)} ${a.warranties === 1 ? 'warranty' : 'warranties'}`,
+                      ].filter(Boolean).join(' · ')
                     : 'Nothing'}
                 </Td>
                 <Td align="right">

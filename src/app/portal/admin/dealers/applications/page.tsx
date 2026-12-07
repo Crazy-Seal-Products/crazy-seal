@@ -29,7 +29,7 @@ export default async function AdminApplicationsPage() {
           ],
         }}
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat label="Applications" value={num(summary.total)} tone="dealers" help="All the “Become a dealer” forms in the list below." />
           <Stat label="Last 30 days" value={num(summary.last30)} help="Forms we received in the last 30 days." />
           <Stat
@@ -63,16 +63,18 @@ export default async function AdminApplicationsPage() {
                 >
                   Heard via
                 </Th>
-                <Th className="hidden @3xl:table-cell">Message</Th>
+                <Th className="hidden @6xl:table-cell">Message</Th>
                 <Th help="Where you are with this business: New, Contacted, Qualified (a good fit), Closed or Spam. A change saves right away.">Status</Th>
-                <Th>Received</Th>
+                <Th className="hidden @md:table-cell">Received</Th>
               </THead>
               <TBody>
                 {rows.map((r) => (
                   <Tr key={r.id}>
-                    <Td className="max-w-[15rem]">
+                    <Td className="max-w-[9rem] @sm:max-w-[12rem] @lg:max-w-[15rem]">
                       <CellLink href={`/portal/admin/leads/${r.id}/`} className="block truncate">{r.business_name || r.name || 'Unnamed'}</CellLink>
                       <span className="block truncate text-[11px] text-adm-muted">
+                        {/* Narrow panels hide the Received column: the date leads this line instead. */}
+                        <span className="@md:hidden">{dateShort(r.created_at)} · </span>
                         {[r.business_name ? r.name : null, r.email, r.phone].filter(Boolean).join(' · ')}
                       </span>
                     </Td>
@@ -85,13 +87,15 @@ export default async function AdminApplicationsPage() {
                     <Td muted className="hidden @4xl:table-cell">
                       {r.how_heard ?? r.first_utm_source ?? '—'}
                     </Td>
-                    <Td muted className="hidden max-w-[18rem] truncate @3xl:table-cell" title={r.message ?? undefined}>
+                    <Td muted className="hidden max-w-[18rem] truncate @6xl:table-cell" title={r.message ?? undefined}>
                       {r.message ?? '—'}
                     </Td>
                     <Td>
                       <StatusSelect value={leadStatus(r)} options={LEAD_STATUSES} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.business_name || r.name || 'applicant'}`} />
                     </Td>
-                    <Td muted>{dateShort(r.created_at)}</Td>
+                    <Td muted className="hidden @md:table-cell">
+                      {dateShort(r.created_at)}
+                    </Td>
                   </Tr>
                 ))}
               </TBody>

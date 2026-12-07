@@ -43,6 +43,17 @@ export function CustomersView({ customers, canEdit, canAssign, viewAll, team, me
         kicker={viewAll ? 'All customers' : 'My customers'}
         title={`${customers.length} customer${customers.length === 1 ? '' : 's'}`}
         description={`Homeowners, RV owners, building owners and property managers you work for · ${openTotal} open project${openTotal === 1 ? '' : 's'}`}
+        helpLabel="your customers"
+        help={{
+          what: 'The people and businesses you do roofs for. Tap a name to see their jobs and how to reach them.',
+          points: [
+            viewAll
+              ? 'Quote requests from your Crazy Seal page are added here by themselves, each with a new Lead job.'
+              : 'You see only the customers assigned to you or that you added.',
+            'Open projects are their jobs that aren’t Complete or Lost yet.',
+            canEdit ? 'Adding or editing a customer doesn’t send them anything.' : 'Your role can look at customers but not add or change them.',
+          ],
+        }}
       >
         <SearchPill value={query} onChange={setQuery} label="Search customers" placeholder="Search" className="w-full sm:w-64" />
         {canEdit && (
@@ -72,8 +83,17 @@ export function CustomersView({ customers, canEdit, canAssign, viewAll, team, me
               { label: 'Customer' },
               { label: 'Contact' },
               { label: 'Location' },
-              { label: 'Owner' },
-              { label: 'Open projects', align: 'right' },
+              {
+                label: 'Owner',
+                help: viewAll
+                  ? 'Who on your team looks after this customer. Customers from your Crazy Seal page start out with the company owner.'
+                  : 'Who on your team looks after this customer.',
+              },
+              {
+                label: 'Open projects',
+                align: 'right',
+                help: 'Their jobs that aren’t Complete or Lost yet. The small number under it counts all their jobs.',
+              },
               { label: 'Added' },
               ...(canEdit ? [{ label: 'Edit', srOnly: true }] : []),
             ]}

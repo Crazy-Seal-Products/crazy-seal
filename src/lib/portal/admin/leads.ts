@@ -79,7 +79,9 @@ export function leadInterest(r: LeadRow): string {
   if (leadType(r) === 'business') return [r.business_name, r.business_type].filter(Boolean).join(' · ') || 'Dealer inquiry'
   const rv = [r.rv_year, r.rv_make, r.rv_model].filter(Boolean).join(' ')
   if (rv) return `${rv}${r.rv_length ? ` · ${r.rv_length} ft` : ''}`
-  return [r.project_type, r.square_footage ? `${r.square_footage} sq ft` : null].filter(Boolean).join(' · ') || '—'
+  // Some forms send the size with its unit already ("600-700 SQ FT"): add “sq ft” only when it isn't there.
+  const size = r.square_footage ? (/sq\.?\s*f(ee)?t|square|ft²/i.test(r.square_footage) ? r.square_footage : `${r.square_footage} sq ft`) : null
+  return [r.project_type, size].filter(Boolean).join(' · ') || '—'
 }
 
 function allLeads(): Promise<LeadRow[]> {

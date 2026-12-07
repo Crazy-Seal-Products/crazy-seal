@@ -59,14 +59,15 @@ export function DealerNetworkIntro() {
         {/* ── Copy ── */}
         <div className="order-2 text-center lg:order-1 lg:text-left">
 
-          <div className="dn-copy flex items-end justify-center gap-3 lg:justify-start" style={{ '--dn-delay': '0.15s' } as React.CSSProperties}>
+          {/* Phones put JOIN on its own line above the number, so the row fits a 320px screen. */}
+          <div className="dn-copy flex flex-wrap items-end justify-center gap-x-2 gap-y-1 sm:flex-nowrap sm:gap-3 lg:justify-start" style={{ '--dn-delay': '0.15s' } as React.CSSProperties}>
             <span className="sr-only">Join 100+ dealers</span>
-            <span aria-hidden="true" className="text-sm font-bold uppercase tracking-[0.2em] text-white/60 pb-3">Join</span>
-            <span aria-hidden="true" className="flex items-start font-[family-name:var(--font-display)] text-7xl font-extrabold leading-none tracking-tight sm:text-8xl">
+            <span aria-hidden="true" className="w-full text-sm font-bold uppercase tracking-[0.2em] text-white/60 sm:w-auto sm:pb-3">Join</span>
+            <span aria-hidden="true" className="flex items-start font-[family-name:var(--font-display)] text-6xl font-extrabold leading-none tracking-tight min-[380px]:text-7xl sm:text-8xl">
               <span className="dn-count inline-block min-w-[3ch] text-right text-shimmer-highlight tabular-nums" />
               <span className="dn-plus text-highlight">+</span>
             </span>
-            <span aria-hidden="true" className="pb-3 text-left text-sm font-bold uppercase leading-tight tracking-[0.14em] text-white/60">
+            <span aria-hidden="true" className="pb-3 text-left text-sm font-bold uppercase leading-tight tracking-[0.08em] text-white/60 sm:tracking-[0.14em]">
               dealers
               <br />
               nationwide

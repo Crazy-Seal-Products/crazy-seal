@@ -77,6 +77,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
   const discounts = (p.discountApplications?.nodes ?? []) as OrderDiscountApplication[]
   const attributes = (p.customAttributes ?? []).filter((a) => a.key && a.value)
   const net = o.cancelled_at ? 0 : o.current_total_price ?? o.total_price
+  const units = items.reduce((n, i) => n + Number(i.current_quantity ?? i.quantity ?? 0), 0)
 
   return (
     <>
@@ -107,7 +108,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
         <div className="grid min-w-0 content-start gap-2">
           <Panel
             title="Items"
-            meta={`${num(items.reduce((n, i) => n + Number(i.current_quantity ?? i.quantity ?? 0), 0))} units`}
+            meta={`${num(units)} unit${units === 1 ? '' : 's'}`}
             tone="sales"
             help={{
               what: 'What the customer bought, and how the order total adds up.',
@@ -121,7 +122,9 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                   SKU
                 </Th>
                 <Th align="right">Qty</Th>
-                <Th align="right">Unit</Th>
+                <Th align="right" className="hidden @sm:table-cell">
+                  Unit
+                </Th>
                 <Th align="right">Total</Th>
               </THead>
               <TBody>
@@ -138,6 +141,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                         {li.variant_title && li.variant_title !== 'Default Title' && (
                           <span className="block text-[11.5px] text-adm-muted">{li.variant_title}</span>
                         )}
+                        <span className="block text-[11.5px] text-adm-muted @sm:hidden">{money(li.discounted_unit_price ?? li.original_unit_price)} each</span>
                       </Td>
                       <Td muted className="hidden @xl:table-cell">
                         {li.sku ?? '—'}
@@ -149,7 +153,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                           <span className="block text-[10.5px] text-adm-warn">{li.unfulfilled_quantity} to ship</span>
                         )}
                       </Td>
-                      <Td align="right" muted>
+                      <Td align="right" muted className="hidden @sm:table-cell">
                         {money(li.discounted_unit_price ?? li.original_unit_price)}
                         {li.original_unit_price != null && li.discounted_unit_price != null && li.discounted_unit_price < li.original_unit_price && (
                           <span className="block text-[10.5px] line-through">{money(li.original_unit_price)}</span>
@@ -251,27 +255,37 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                   >
                     Kind
                   </Th>
-                  <Th help="The company that handled the payment, like a card payment service.">Gateway</Th>
-                  <Th>Status</Th>
+                  <Th className="hidden @xl:table-cell" help="The company that handled the payment, like a card payment service.">
+                    Gateway
+                  </Th>
+                  <Th className="hidden @sm:table-cell">Status</Th>
                   <Th align="right">Amount</Th>
                 </THead>
                 <TBody>
-                  {transactions.map((t) => (
-                    <Tr key={t.id}>
-                      <Td muted>{dateTime(t.processedAt)}</Td>
-                      <Td>{humanize(t.kind)}</Td>
-                      <Td muted>{t.formattedGateway ?? humanize(t.gateway)}</Td>
-                      <Td>
-                        <Badge tone={t.status === 'SUCCESS' ? 'good' : t.status === 'FAILURE' || t.status === 'ERROR' ? 'bad' : 'warn'}>
-                          {humanize(t.status)}
-                        </Badge>
-                      </Td>
-                      <Td align="right" className={t.kind === 'REFUND' ? 'text-adm-red' : 'text-adm-ink'}>
-                        {t.kind === 'REFUND' ? '−' : ''}
-                        {money(amount(t.amountSet))}
-                      </Td>
-                    </Tr>
-                  ))}
+                  {transactions.map((t) => {
+                    const status = (
+                      <Badge tone={t.status === 'SUCCESS' ? 'good' : t.status === 'FAILURE' || t.status === 'ERROR' ? 'bad' : 'warn'}>{humanize(t.status)}</Badge>
+                    )
+                    return (
+                      <Tr key={t.id}>
+                        <Td muted className="whitespace-normal @md:whitespace-nowrap">
+                          {dateTime(t.processedAt)}
+                        </Td>
+                        <Td>
+                          {humanize(t.kind)}
+                          <span className="mt-0.5 block @sm:hidden">{status}</span>
+                        </Td>
+                        <Td muted className="hidden @xl:table-cell">
+                          {t.formattedGateway ?? humanize(t.gateway)}
+                        </Td>
+                        <Td className="hidden @sm:table-cell">{status}</Td>
+                        <Td align="right" className={t.kind === 'REFUND' ? 'text-adm-red' : 'text-adm-ink'}>
+                          {t.kind === 'REFUND' ? '−' : ''}
+                          {money(amount(t.amountSet))}
+                        </Td>
+                      </Tr>
+                    )
+                  })}
                 </TBody>
               </Table>
             ) : (

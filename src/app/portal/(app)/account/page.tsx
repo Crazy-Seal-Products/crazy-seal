@@ -21,6 +21,8 @@ export default async function AccountPage() {
       hasPassword={Boolean(account.user.password_hash)}
       // Staff in View as never set someone's password (the route refuses it too).
       passwordEditable={!account.viewAs}
+      // Staff in View as leave with Back to admin, as in the menu.
+      signOutVisible={!account.viewAs}
       theme={isPortalThemeKey(look) ? look : 'crazy-seal'}
     />
   )

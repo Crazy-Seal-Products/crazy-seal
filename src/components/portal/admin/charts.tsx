@@ -120,7 +120,7 @@ export function ColumnChart({
               return (
                 <g key={t}>
                   <line x1={m.left} x2={width - m.right} y1={y} y2={y} className="stroke-adm-line-soft" strokeWidth={1} shapeRendering="crispEdges" />
-                  <text x={m.left - 6} y={y} dy="0.32em" textAnchor="end" className="fill-adm-muted text-[10px] tabular-nums">
+                  <text x={m.left - 6} y={y} dy="0.32em" textAnchor="end" className="fill-adm-muted text-[11px] tabular-nums">
                     {fmtAxis(t, format)}
                   </text>
                 </g>
@@ -150,7 +150,7 @@ export function ColumnChart({
                     onPointerDown={() => setActive(i)}
                   />
                   {i % every === 0 && (
-                    <text x={m.left + slot * i + slot / 2} y={height - 5} textAnchor="middle" className="fill-adm-muted text-[10px]">
+                    <text x={m.left + slot * i + slot / 2} y={height - 5} textAnchor="middle" className="fill-adm-muted text-[11px]">
                       {d.label}
                     </text>
                   )}

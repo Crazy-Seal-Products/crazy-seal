@@ -90,7 +90,7 @@ const TRANSFORMATIONS = [
     label: 'Winnebago Roof',
     before: `${MEDIA}/2019/07/Winnebago-Arial-Before-1024x512.jpg`,
     after: `${MEDIA}/2019/07/Winnebago-Arial-After-1024x512.jpg`,
-    aspect: '2/1',
+    aspect: '3/2',
   },
   {
     label: 'Roof Vent',
@@ -318,7 +318,7 @@ export default function CrazySealSystemPage() {
               <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.18em] text-primary/60">
                 For decades, there has been a huge gap in roofing
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6 text-left">
+              <div className="grid grid-cols-1 sm:grid-cols-3 md:grid-cols-1 xl:grid-cols-3 gap-3 mb-6 text-left">
                 {[
                   { title: 'Low-grade coatings', desc: 'Temporary at best', good: false },
                   { title: 'Inferior membranes', desc: 'Often fail within 3-5 years', good: false },
@@ -579,7 +579,7 @@ export default function CrazySealSystemPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className={SECTION_WHITE}>
           <SectionHeading eyebrow="Crazy Reviews" heading="Photos & Reviews" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 2, desktop: 4 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, tablet: 2 }} gap="lg" className="xl:grid-cols-4">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}

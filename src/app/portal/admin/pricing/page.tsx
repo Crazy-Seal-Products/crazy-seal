@@ -122,7 +122,7 @@ export default async function PricingPage() {
       <div className="mb-2">
         <Panel
           title="Price list"
-          meta={settings.has_price_list ? 'pricing_settings.price_list and job_discounts' : 'Built-in 2027 sheet (migration 036 not applied)'}
+          meta={settings.has_price_list ? 'retail and project prices, costs and order discounts' : 'built-in 2027 prices: can’t be changed until a developer updates the database'}
           tone="sales"
           help="The main prices and costs every quote uses. Change the boxes, check the margin table at the bottom, then press Save price list."
         >
@@ -130,7 +130,7 @@ export default async function PricingPage() {
         </Panel>
       </div>
 
-      <div className="grid gap-2 2xl:grid-cols-2">
+      <div className="grid items-start gap-2 2xl:grid-cols-2">
         <Panel
           title="Settings"
           meta={settings.updated_at ? `Last changed ${dateTime(settings.updated_at)}${settings.updated_by ? ` by ${settings.updated_by}` : ''}` : undefined}
@@ -150,7 +150,6 @@ export default async function PricingPage() {
         <div className="grid content-start gap-2">
           <Panel
             title="Tiers"
-            meta="Contractor: set on the contractor (e.g. Military 20%). Public: when the full subtotal reaches it. A quote gets the best discount."
             tone="dealers"
             help={{
               what: 'Named discounts, like “Military 20%”.',

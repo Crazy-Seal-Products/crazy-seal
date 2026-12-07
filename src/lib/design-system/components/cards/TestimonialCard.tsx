@@ -45,24 +45,25 @@ export function TestimonialCard({
           <img
             src={photo}
             alt={name}
-            className="w-14 h-14 rounded-full object-cover ring-2 ring-primary/10"
+            className="w-14 h-14 shrink-0 rounded-full object-cover ring-2 ring-primary/10"
           />
         ) : (
           <div
             className={twMerge(
-              'w-14 h-14 rounded-full flex items-center justify-center font-bold text-lg ring-2 ring-primary/10',
+              'w-14 h-14 shrink-0 rounded-full flex items-center justify-center font-bold text-lg ring-2 ring-primary/10',
               isLight ? 'bg-primary/10 text-primary' : 'bg-white/20 text-white'
             )}
           >
             {name.charAt(0)}
           </div>
         )}
-        <div>
-          <p className={twMerge('font-semibold', isLight ? 'text-gray-900' : 'text-white')}>
+        {/* pr-10 keeps long names clear of the quote mark in the corner */}
+        <div className="min-w-0 pr-10">
+          <p className={twMerge('font-semibold break-words', isLight ? 'text-gray-900' : 'text-white')}>
             {name}
           </p>
           {rating > 0 && (
-            <div className="flex gap-0.5 mt-1">
+            <div className="flex flex-wrap gap-0.5 mt-1">
               {Array.from({ length: rating }).map((_, i) => (
                 <Star key={i} className="w-4 h-4 text-amber-400 fill-amber-400" />
               ))}

@@ -16,15 +16,16 @@ export function ModuleRoadmap() {
 
   return (
     <div ref={ref} className="relative">
-      {/* Rail: vertical beside the cards on phones, horizontal through the number nodes from lg up */}
-      <div aria-hidden="true" className="absolute bottom-0 left-5 top-0 w-1 -translate-x-1/2 rounded-full bg-primary/10 lg:hidden">
+      {/* Rail: vertical beside the cards on phones, none on the 2- and 3-column grids (sm to lg), horizontal
+          through the number nodes once all six fit in a row (xl) */}
+      <div aria-hidden="true" className="absolute bottom-0 left-5 top-0 w-1 -translate-x-1/2 rounded-full bg-primary/10 sm:hidden">
         <motion.div className="w-full rounded-full bg-gradient-to-b from-accent to-highlight" style={{ height: reduce ? '100%' : fill }} />
       </div>
-      <div aria-hidden="true" className="absolute left-[8%] right-[8%] top-5 hidden h-1 -translate-y-1/2 rounded-full bg-primary/10 lg:block">
+      <div aria-hidden="true" className="absolute left-[8%] right-[8%] top-5 hidden h-1 -translate-y-1/2 rounded-full bg-primary/10 xl:block">
         <motion.div className="h-full rounded-full bg-gradient-to-r from-accent to-highlight" style={{ width: reduce ? '100%' : fill }} />
       </div>
 
-      <ol className="relative grid gap-5 pl-12 lg:grid-cols-6 lg:gap-4 lg:pl-0">
+      <ol className="relative grid gap-5 pl-12 sm:grid-cols-2 sm:pl-0 lg:grid-cols-3 xl:grid-cols-6 xl:gap-4">
         {PORTAL_MODULES.map((m, i) => {
           const Icon = MODULE_ICONS[m.icon]
           return (
@@ -37,7 +38,7 @@ export function ModuleRoadmap() {
               className="relative flex flex-col"
             >
               {/* Number node on the rail */}
-              <span className="absolute -left-12 top-3 z-10 grid h-10 w-10 place-items-center rounded-full bg-white text-sm font-black text-primary shadow-lg ring-4 ring-accent/30 lg:static lg:mx-auto lg:mb-4">
+              <span className="absolute -left-12 top-3 z-10 grid h-10 w-10 place-items-center rounded-full bg-white text-sm font-black text-primary shadow-lg ring-4 ring-accent/30 sm:static sm:mx-auto sm:mb-4">
                 {m.number}
               </span>
               <div className="group flex flex-1 flex-col overflow-hidden rounded-3xl bg-white shadow-sm ring-1 ring-primary/[0.08] transition-all duration-500 hover:-translate-y-1.5 hover:shadow-xl">
@@ -56,12 +57,12 @@ export function ModuleRoadmap() {
                 <div className="flex flex-1 flex-col p-4">
                   <h3 className="text-sm font-extrabold leading-snug text-primary">{m.title}</h3>
                   <p className="mt-1.5 flex-1 text-xs leading-relaxed text-gray-500">{m.summary}</p>
-                  <p className="mt-3 flex items-center gap-3 border-t border-primary/[0.06] pt-3 text-[11px] font-semibold text-gray-500">
-                    <span className="inline-flex items-center gap-1">
+                  <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-primary/[0.06] pt-3 text-[11px] font-semibold text-gray-500">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <Layers className="h-3.5 w-3.5 text-accent-dark" />
                       {m.lessons.length} lessons
                     </span>
-                    <span className="inline-flex items-center gap-1">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       <Clock className="h-3.5 w-3.5 text-accent-dark" />
                       {moduleMinutes(m)} min
                     </span>

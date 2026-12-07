@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { AnimatePresence, motion } from 'framer-motion'
 import { FileDown, Info, Loader2, Lock, Plus, Save, Trash2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
+import { HelpLabel, InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { portalButton, portalGhostButton, portalInput } from '@/components/portal/portal-styles'
 import { round2 } from '@/lib/pricing/engine'
 import { usd, type PublicQuoteLine } from '@/lib/pricing/types'
@@ -13,7 +14,9 @@ import { itemId, PROPOSAL_UNITS, proposalBreakdown, qtyLabel, repricedSinceSaved
 import { TweenMoney } from './ProposalSheet'
 
 const LABEL = 'mb-1.5 block text-xs font-medium text-[var(--p-muted)]'
-const CELL = twMerge(portalInput, 'rounded-lg px-2.5 py-1.5 text-sm')
+// 16px type on phones, so iPhone doesn't zoom into the field.
+const INPUT = twMerge(portalInput, 'text-base sm:text-sm')
+const CELL = twMerge(INPUT, 'rounded-lg px-2.5 py-1.5')
 const SECTION = 'text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-kicker)]'
 
 interface ItemDraft {
@@ -160,7 +163,9 @@ export function ProposalEditor({
       )}
       {/* Who and where */}
       <section>
-        <p className={SECTION}>Customer and job site</p>
+        <p className={SECTION}>
+          <HelpLabel help="Who the proposal is for and where the job is. It prints at the top, and starts filled in from the quote’s project or ship-to address.">Customer and job site</HelpLabel>
+        </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field label="Customer" value={d.customerName} onChange={(customerName) => set({ customerName })} placeholder="Who it’s for" disabled={!canEdit} />
           <Field label="Job site" value={d.siteAddress} onChange={(siteAddress) => set({ siteAddress })} placeholder="Street, city, state ZIP" disabled={!canEdit} />
@@ -175,8 +180,10 @@ export function ProposalEditor({
         <div className="mt-3 space-y-3">
           <Field label="Proposal title" value={d.title} onChange={(title) => set({ title })} placeholder="Commercial roof restoration" disabled={!canEdit} />
           <label className="block">
-            <span className={LABEL}>Scope of work</span>
-            <textarea className={portalInput} rows={3} disabled={!canEdit} value={d.scope} onChange={(e) => set({ scope: e.target.value })} />
+            <span className={LABEL}>
+              <HelpLabel help="What you will do, in plain words. It prints under the title. We start it for you from the roof on this quote.">Scope of work</HelpLabel>
+            </span>
+            <textarea className={INPUT} rows={3} disabled={!canEdit} value={d.scope} onChange={(e) => set({ scope: e.target.value })} />
           </label>
         </div>
       </section>
@@ -186,11 +193,24 @@ export function ProposalEditor({
         <section className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <p className={SECTION}>Components</p>
+              <p className={SECTION}>
+                <HelpLabel
+                  help={{
+                    what: 'The parts of the job, as your customer sees them on the proposal.',
+                    points: [
+                      'Lines with a lock are the Crazy Seal products from this quote, at your markup. To change them, edit the quote.',
+                      'Tap Add a line for your labor or other work: what it is, how many, the unit, and your price for each.',
+                      'A line with no price shows as “Included”.',
+                    ],
+                  }}
+                >
+                  Components
+                </HelpLabel>
+              </p>
               <p className="mt-1 text-xs text-[var(--p-muted)]">Crazy Seal products come from this quote at your markup. Add your labor and anything else to each part of the job.</p>
             </div>
             <label className="flex items-center gap-2 text-xs font-medium text-[var(--p-muted)]">
-              Markup on materials
+              <HelpLabel help="How much you add on top of your Crazy Seal price for the materials. At 25%, a pail that costs you $100 is $125 to your customer.">Markup on materials</HelpLabel>
               <span className="relative">
                 <input className={twMerge(CELL, 'w-20 pr-6 text-right tabular-nums')} inputMode="decimal" disabled={!canEdit} value={d.materialMarkupPct} onChange={(e) => set({ materialMarkupPct: e.target.value })} />
                 <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs">%</span>
@@ -202,7 +222,8 @@ export function ProposalEditor({
             const items = d.items.filter((i) => i.component === c.key)
             const materials = c.rows.filter((r) => r.kind === 'material')
             return (
-              <div key={c.key} className="overflow-hidden rounded-2xl border border-[var(--p-line)] bg-white/[0.025]">
+              // An @container: its rows go by the card's width (it's narrow on phones, and beside the summary on wide screens).
+              <div key={c.key} className="@container overflow-hidden rounded-2xl border border-[var(--p-line)] bg-white/[0.025]">
                 <div className="flex items-start justify-between gap-3 border-b border-[var(--p-line)] px-4 py-3">
                   <div className="flex min-w-0 items-start gap-3">
                     <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-xs font-bold text-[var(--p-primary-ink)] shadow-[var(--p-glow)]">{ci + 1}</span>
@@ -216,16 +237,20 @@ export function ProposalEditor({
 
                 <div className="divide-y divide-[var(--p-line)]">
                   {materials.map((r) => (
-                    <div key={r.key} className="flex items-start gap-3 px-4 py-2.5 text-sm">
+                    // Narrow card: the description on its own line, then the quantity (with the unit price) and the amount.
+                    <div key={r.key} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-2.5 text-sm @xl:flex-nowrap">
                       <Lock className="mt-1 h-3.5 w-3.5 shrink-0 text-[var(--p-muted)] opacity-70" aria-label="From the materials quote" />
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 grow basis-[calc(100%-1.625rem)] @xl:basis-0">
                         <p className="font-medium text-[var(--p-ink)]">{r.description}</p>
                         {r.detail && <p className="text-xs text-[var(--p-muted)]">{r.detail}</p>}
                       </div>
-                      <p className="w-16 shrink-0 text-right tabular-nums text-[var(--p-muted)]">× {qtyLabel(r.quantity, r.unit)}</p>
-                      <p className="w-24 shrink-0 text-right tabular-nums text-[var(--p-muted)]">{usd(r.unitPrice)}</p>
-                      <p className="w-24 shrink-0 text-right font-semibold tabular-nums text-[var(--p-ink)]">{usd(r.amount)}</p>
-                      <span className="w-8 shrink-0" />
+                      <p className="ml-[1.625rem] min-w-0 tabular-nums text-[var(--p-muted)] @xl:ml-0 @xl:w-16 @xl:shrink-0 @xl:text-right">
+                        × {qtyLabel(r.quantity, r.unit)}
+                        <span className="@xl:hidden"> at {usd(r.unitPrice)}</span>
+                      </p>
+                      <p className="hidden w-24 shrink-0 text-right tabular-nums text-[var(--p-muted)] @xl:block">{usd(r.unitPrice)}</p>
+                      <p className="ml-auto shrink-0 text-right font-semibold tabular-nums text-[var(--p-ink)] @xl:ml-0 @xl:w-24">{usd(r.amount)}</p>
+                      <span className="hidden w-8 shrink-0 @xl:block" />
                     </div>
                   ))}
                   <AnimatePresence initial={false}>
@@ -239,35 +264,37 @@ export function ProposalEditor({
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={{ opacity: 0, height: 0 }}
                           transition={{ duration: 0.25 }}
-                          className="flex flex-wrap items-center gap-2 px-4 py-2.5 sm:flex-nowrap"
+                          // Narrow card: the description with the remove button on top, then quantity, unit and
+                          // price (quantity and unit, then price, on the narrowest), then the amount.
+                          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 px-4 py-2.5 @2xs:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @xl:flex"
                         >
                           <input
-                            className={twMerge(CELL, 'min-w-0 basis-full sm:basis-auto sm:flex-1')}
+                            className={twMerge(CELL, 'col-span-2 min-w-0 @2xs:col-span-3 @xl:flex-1')}
                             placeholder="Labor or item"
                             aria-label="Description"
                             disabled={!canEdit}
                             value={i.description}
                             onChange={(e) => setItem(i.id, { description: e.target.value })}
                           />
-                          <input className={twMerge(CELL, 'w-20 text-right tabular-nums')} inputMode="decimal" aria-label="Quantity" disabled={!canEdit} value={i.quantity} onChange={(e) => setItem(i.id, { quantity: e.target.value })} />
-                          <select className={twMerge(CELL, 'w-[4.6rem] px-1.5 [&>option]:text-gray-900')} aria-label="Unit" disabled={!canEdit} value={i.unit} onChange={(e) => setItem(i.id, { unit: e.target.value as ProposalUnit })}>
+                          <input className={twMerge(CELL, 'text-right tabular-nums @xl:w-20 @xl:shrink-0')} inputMode="decimal" aria-label="Quantity" disabled={!canEdit} value={i.quantity} onChange={(e) => setItem(i.id, { quantity: e.target.value })} />
+                          <select className={twMerge(CELL, 'px-1.5 @xl:w-[4.6rem] @xl:shrink-0 [&>option]:text-gray-900')} aria-label="Unit" disabled={!canEdit} value={i.unit} onChange={(e) => setItem(i.id, { unit: e.target.value as ProposalUnit })}>
                             {PROPOSAL_UNITS.map((u) => (
                               <option key={u} value={u}>
                                 {u}
                               </option>
                             ))}
                           </select>
-                          <span className="relative">
+                          <span className="relative col-start-1 @2xs:col-span-2 @2xs:col-start-auto @xl:shrink-0">
                             <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-[var(--p-muted)]">$</span>
-                            <input className={twMerge(CELL, 'w-24 pl-5 text-right tabular-nums')} inputMode="decimal" placeholder="0.00" aria-label={`Price per ${i.unit}`} disabled={!canEdit} value={i.rate} onChange={(e) => setItem(i.id, { rate: e.target.value })} />
+                            <input className={twMerge(CELL, 'pl-5 text-right tabular-nums @xl:w-24')} inputMode="decimal" placeholder="0.00" aria-label={`Price per ${i.unit}`} disabled={!canEdit} value={i.rate} onChange={(e) => setItem(i.id, { rate: e.target.value })} />
                           </span>
-                          <p className={twMerge('w-24 shrink-0 text-right text-sm font-semibold tabular-nums', amount ? 'text-[var(--p-ink)]' : 'text-[var(--p-muted)]')}>{amount ? usd(amount) : 'Included'}</p>
+                          <p className={twMerge('col-span-2 text-right text-sm font-semibold tabular-nums @2xs:col-span-4 @xl:w-24 @xl:shrink-0', amount ? 'text-[var(--p-ink)]' : 'text-[var(--p-muted)]')}>{amount ? usd(amount) : 'Included'}</p>
                           <button
                             type="button"
                             aria-label={`Remove ${i.description || 'line'}`}
                             disabled={!canEdit}
                             onClick={() => removeItem(i.id)}
-                            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--p-muted)] transition hover:bg-white/[0.06] hover:text-[var(--p-ink)] disabled:opacity-40"
+                            className="col-start-3 row-start-1 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--p-muted)] transition hover:bg-white/[0.06] hover:text-[var(--p-ink)] disabled:opacity-40 @2xs:col-start-4"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -296,7 +323,9 @@ export function ProposalEditor({
         <aside className="grid gap-3 2xl:sticky 2xl:top-24">
           <div className="relative overflow-hidden rounded-2xl border border-[var(--p-line)] bg-[linear-gradient(160deg,color-mix(in_oklab,var(--p-primary)_18%,transparent),transparent_70%)] p-4">
             <div aria-hidden="true" className="pointer-events-none absolute -right-6 -top-8 h-24 w-24 rounded-full bg-[var(--p-primary)] opacity-25 blur-2xl" />
-            <p className="relative text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--p-muted)]">Customer price</p>
+            <p className="relative text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--p-muted)]">
+              <HelpLabel help="What your customer pays you for the whole job: materials with your markup, your labor and other lines, and delivery, less your discount, plus sales tax.">Customer price</HelpLabel>
+            </p>
             <p className="relative mt-1 text-3xl font-black tabular-nums text-[var(--p-ink)]">
               <TweenMoney value={b.total} />
             </p>
@@ -316,7 +345,8 @@ export function ProposalEditor({
           </div>
           <div className="rounded-2xl border border-dashed border-[var(--p-line)] p-4 text-xs">
             <p className="flex items-center gap-1.5 font-semibold uppercase tracking-[0.16em] text-[var(--p-muted)]">
-              <Lock className="h-3 w-3" /> Only you see this
+              <Lock className="h-3 w-3" />
+              <HelpLabel help="Your side of the numbers. It never prints on the proposal. “Crazy Seal materials cost you” is your price on this quote, without shipping.">Only you see this</HelpLabel>
             </p>
             <dl className="mt-2 space-y-1 tabular-nums">
               <Row label="Crazy Seal materials cost you" value={b.materialsCost} />
@@ -331,16 +361,48 @@ export function ProposalEditor({
       <section>
         <p className={SECTION}>Pricing and terms</p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Field label="Discount ($)" value={d.discount} onChange={(discount) => set({ discount })} placeholder="0" inputMode="decimal" disabled={!canEdit} />
+          <Field
+            label="Discount ($)"
+            value={d.discount}
+            onChange={(discount) => set({ discount })}
+            placeholder="0"
+            inputMode="decimal"
+            disabled={!canEdit}
+            help="Dollars off the job for your customer. It comes off before sales tax."
+          />
           <div>
-            <Field label="Sales tax (%)" value={d.taxPct} onChange={(taxPct) => set({ taxPct })} placeholder="0" inputMode="decimal" disabled={!canEdit} />
+            <Field
+              label="Sales tax (%)"
+              value={d.taxPct}
+              onChange={(taxPct) => set({ taxPct })}
+              placeholder="0"
+              inputMode="decimal"
+              disabled={!canEdit}
+              help="The sales tax rate you charge your customer, like 7.5. Leave it empty for no tax."
+            />
             <label className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[var(--p-muted)]">
               <input type="checkbox" className="accent-[var(--p-primary)]" disabled={!canEdit} checked={d.taxMaterialsOnly} onChange={(e) => set({ taxMaterialsOnly: e.target.checked })} />
-              On materials only
+              <HelpLabel help="Ticked: tax is on the materials only. Not ticked: tax is on the whole job, with labor and delivery.">On materials only</HelpLabel>
             </label>
           </div>
-          <Field label="Deposit (%)" value={d.depositPct} onChange={(depositPct) => set({ depositPct })} placeholder="0" inputMode="decimal" disabled={!canEdit} />
-          <Field label="Price good for (days)" value={d.validDays} onChange={(validDays) => set({ validDays })} placeholder="30" inputMode="numeric" disabled={!canEdit} />
+          <Field
+            label="Deposit (%)"
+            value={d.depositPct}
+            onChange={(depositPct) => set({ depositPct })}
+            placeholder="0"
+            inputMode="decimal"
+            disabled={!canEdit}
+            help="How much of the total your customer pays up front to book the job. The proposal shows the deposit and what’s left to pay when the job is done."
+          />
+          <Field
+            label="Price good for (days)"
+            value={d.validDays}
+            onChange={(validDays) => set({ validDays })}
+            placeholder="30"
+            inputMode="numeric"
+            disabled={!canEdit}
+            help="How many days your customer has to accept this price, counted from the day you last save the proposal. The end date prints on it."
+          />
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)]">
           <Field
@@ -350,10 +412,13 @@ export function ProposalEditor({
             placeholder="Leave empty to leave it off"
             inputMode="numeric"
             disabled={!canEdit}
+            help="Your own warranty on your work, in years. It prints beside the Crazy Seal product warranty. Leave it empty to leave it off."
           />
           <label className="block">
-            <span className={LABEL}>Terms (one per line)</span>
-            <textarea className={portalInput} rows={4} disabled={!canEdit} value={d.terms} onChange={(e) => set({ terms: e.target.value })} />
+            <span className={LABEL}>
+              <HelpLabel help="Your rules for the job, like when payment is due. Put each one on its own line. We start you with common ones.">Terms (one per line)</HelpLabel>
+            </span>
+            <textarea className={INPUT} rows={4} disabled={!canEdit} value={d.terms} onChange={(e) => set({ terms: e.target.value })} />
           </label>
         </div>
         <label className="mt-3 flex items-center gap-2 text-sm text-[var(--p-ink)]">
@@ -366,9 +431,15 @@ export function ProposalEditor({
       <div className="flex flex-wrap items-center gap-2 border-t border-[var(--p-line)] pt-5">
         {canEdit ? (
           <>
-            <button type="button" className={portalButton} disabled={pending} onClick={() => save(true)}>
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} Save and open PDF
-            </button>
+            <span className="inline-flex items-center gap-0.5">
+              <button type="button" className={portalButton} disabled={pending} onClick={() => save(true)}>
+                {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />} Save and open PDF
+              </button>
+              <InfoTip
+                label="Save and open PDF"
+                help="Saves the proposal, then opens it as a page you can print or save as a PDF. Nothing is sent to your customer: you send or hand it over yourself."
+              />
+            </span>
             <button type="button" className={portalGhostButton} disabled={pending || !dirty} onClick={() => save(false)}>
               <Save className="h-4 w-4" /> Save
             </button>
@@ -397,6 +468,7 @@ function Field({
   placeholder,
   disabled,
   inputMode,
+  help,
 }: {
   label: string
   value: string
@@ -404,11 +476,13 @@ function Field({
   placeholder?: string
   disabled?: boolean
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode']
+  /** What to type, behind a "?" after the field's name. */
+  help?: Help
 }) {
   return (
     <label className="block">
-      <span className={LABEL}>{label}</span>
-      <input className={portalInput} value={value} placeholder={placeholder} disabled={disabled} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
+      <span className={LABEL}>{help ? <HelpLabel help={help}>{label}</HelpLabel> : label}</span>
+      <input className={INPUT} value={value} placeholder={placeholder} disabled={disabled} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
     </label>
   )
 }

@@ -242,7 +242,9 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
               <Th align="right">Visits</Th>
               <Th align="right" className="hidden @md:table-cell">Share</Th>
               <Th align="right">Leads</Th>
-              <Th align="right">Lead rate</Th>
+              <Th align="right" className="hidden @xs:table-cell">
+                Lead rate
+              </Th>
             </THead>
             <TBody>
               {r.channels.map((ch) => (
@@ -265,7 +267,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                     {pct(ratio(ch.visits, t.visits))}
                   </Td>
                   <Td align="right">{num(ch.leads)}</Td>
-                  <Td align="right" muted>
+                  <Td align="right" muted className="hidden @xs:table-cell">
                     {ch.visits ? pct(ratio(ch.leads, ch.visits), 2) : '—'}
                   </Td>
                 </Tr>
@@ -278,7 +280,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
       </Panel>
 
       {/* With Meta spend the Campaigns table needs the full width; Landing pages then gets its own row. */}
-      <div className={adsOn ? 'mt-2 grid gap-2' : 'mt-2 grid gap-2 xl:grid-cols-2'}>
+      <div className={adsOn ? 'mt-2 grid gap-2' : 'mt-2 grid items-start gap-2 xl:grid-cols-2'}>
         <Panel
           title="Campaigns"
           help={{
@@ -307,7 +309,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             <Table>
               <THead>
                 <Th>Campaign</Th>
-                <Th className={adsOn ? 'hidden @4xl:table-cell' : 'hidden @lg:table-cell'}>Channel</Th>
+                <Th className={adsOn ? 'hidden @4xl:table-cell' : 'hidden @xl:table-cell'}>Channel</Th>
                 {adsOn && (
                   <>
                     <Th align="right">Spend</Th>
@@ -341,12 +343,12 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                   return (
                     <Tr key={cp.campaign}>
                       <Td
-                        className={adsOn ? 'max-w-[22rem] truncate' : 'max-w-[16rem] truncate'}
+                        className={adsOn ? 'max-w-[8rem] truncate @md:max-w-[16rem] @3xl:max-w-[22rem]' : 'max-w-[8rem] truncate @md:max-w-[16rem]'}
                         title={`${named ? `${cp.name} · ` : ''}${cp.campaign} · ${cp.src ?? '—'} / ${cp.med ?? '—'}`}
                       >
                         <span className={!named && /^\d{6,}$/.test(cp.campaign) ? 'font-mono text-[11.5px] text-adm-ink' : 'font-medium text-adm-ink'}>{cp.name}</span>
                       </Td>
-                      <Td muted className={adsOn ? 'hidden @4xl:table-cell' : 'hidden @lg:table-cell'}>
+                      <Td muted className={adsOn ? 'hidden @4xl:table-cell' : 'hidden @xl:table-cell'}>
                         {cp.channelLabel}
                       </Td>
                       {adsOn && (
@@ -408,7 +410,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                   const href = sitePath(l.path)
                   return (
                     <Tr key={l.path}>
-                      <Td className="max-w-[18rem] truncate" title={l.path}>
+                      <Td className="max-w-[10rem] truncate @md:max-w-[18rem]" title={l.path}>
                         {href ? (
                           <a href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
                             {l.path}
@@ -435,14 +437,14 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         </Panel>
       </div>
 
-      <div className="mt-2 grid gap-2 lg:grid-cols-3">
+      <div className="mt-2 grid items-start gap-2 lg:grid-cols-2 xl:grid-cols-3">
         <Panel
           title="Referring sites"
           meta="other sites and apps that sent visits"
           help="Other websites and apps that sent people to us, including search engines and social media. The top 10."
         >
           <BarList
-            rows={r.referrers.map((h) => ({ key: h.host, label: h.host, value: h.visits, meta: `${num(h.leads)} leads` }))}
+            rows={r.referrers.map((h) => ({ key: h.host, label: h.host, value: h.visits, meta: `${num(h.leads)} lead${h.leads === 1 ? '' : 's'}` }))}
             format="int"
             limit={10}
           />
@@ -453,7 +455,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
               key: d.device,
               label: d.device[0].toUpperCase() + d.device.slice(1),
               value: d.visits,
-              meta: `${num(d.leads)} leads · ${pct(ratio(d.leads, d.visits), 2)}`,
+              meta: `${num(d.leads)} lead${d.leads === 1 ? '' : 's'} · ${pct(ratio(d.leads, d.visits), 2)}`,
             }))}
             format="int"
             color={SERIES.volume}
@@ -462,6 +464,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         <Panel
           title="Lead types"
           meta={rangeLabel}
+          className="lg:col-span-2 xl:col-span-1"
           help={{
             what: 'Leads in the dates picked, by type. Click one to open Leads.',
             points: [
@@ -493,7 +496,9 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           <Table>
             <THead>
               <Th>First came from</Th>
-              <Th align="right">People</Th>
+              <Th align="right" className="hidden @xs:table-cell">
+                People
+              </Th>
               <Th align="right">Bought</Th>
               <Th align="right" className="hidden @md:table-cell">Close rate</Th>
               <Th align="right" className="hidden @md:table-cell">Orders</Th>
@@ -502,8 +507,15 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             <TBody>
               {r.leadSales.map((row) => (
                 <Tr key={row.key}>
-                  <Td className="font-medium text-adm-ink">{row.label}</Td>
-                  <Td align="right">{num(row.people)}</Td>
+                  <Td className="font-medium text-adm-ink">
+                    {row.label}
+                    <span className="block text-[11px] font-normal text-adm-muted @xs:hidden">
+                      {num(row.people)} {row.people === 1 ? 'person' : 'people'}
+                    </span>
+                  </Td>
+                  <Td align="right" className="hidden @xs:table-cell">
+                    {num(row.people)}
+                  </Td>
                   <Td align="right">{num(row.buyers)}</Td>
                   <Td align="right" muted className="hidden @md:table-cell">
                     {pct(ratio(row.buyers, row.people), 1)}
@@ -517,8 +529,15 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                 </Tr>
               ))}
               <Tr className="bg-adm-ink/[0.03] font-semibold text-adm-ink">
-                <Td>All leads</Td>
-                <Td align="right">{num(r.leadSalesTotals.people)}</Td>
+                <Td>
+                  All leads
+                  <span className="block text-[11px] font-normal text-adm-muted @xs:hidden">
+                    {num(r.leadSalesTotals.people)} {r.leadSalesTotals.people === 1 ? 'person' : 'people'}
+                  </span>
+                </Td>
+                <Td align="right" className="hidden @xs:table-cell">
+                  {num(r.leadSalesTotals.people)}
+                </Td>
                 <Td align="right">{num(r.leadSalesTotals.buyers)}</Td>
                 <Td align="right" className="hidden @md:table-cell">
                   {pct(ratio(r.leadSalesTotals.buyers, r.leadSalesTotals.people), 1)}
@@ -535,7 +554,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         )}
       </Panel>
 
-      <div className="mt-2 grid gap-2 lg:grid-cols-2">
+      <div className="mt-2 grid items-start gap-2 lg:grid-cols-2">
         <Panel
           title="Online orders by first source"
           meta={`${num(r.orders.tagged)} of ${num(r.orders.online)} online orders tracked`}
@@ -548,7 +567,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           }}
         >
           {r.orderSources.length ? (
-            <BarList rows={r.orderSources.map((o) => ({ key: o.key, label: o.label, value: o.revenue, meta: `${num(o.orders)} orders` }))} />
+            <BarList rows={r.orderSources.map((o) => ({ key: o.key, label: o.label, value: o.revenue, meta: `${num(o.orders)} order${o.orders === 1 ? '' : 's'}` }))} />
           ) : (
             <>
               <Empty>
@@ -590,7 +609,9 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
               <TBody>
                 {r.codes.map((code) => (
                   <Tr key={code.code}>
-                    <Td className="font-mono text-[11.5px] font-semibold text-adm-ink">{code.code}</Td>
+                    <Td className="max-w-[7rem] truncate font-mono text-[11.5px] font-semibold text-adm-ink @xs:max-w-[10rem]" title={code.code}>
+                      {code.code}
+                    </Td>
                     <Td align="right">{num(code.orders)}</Td>
                     <Td align="right" className="font-semibold text-adm-ink">
                       {money0(code.sales)}
@@ -608,7 +629,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         </Panel>
       </div>
 
-      <div className="mt-2 grid gap-2 lg:grid-cols-2">
+      <div className="mt-2 grid items-start gap-2 lg:grid-cols-2">
         <Panel
           title="Email & SMS list"
           meta="Shopify customers"

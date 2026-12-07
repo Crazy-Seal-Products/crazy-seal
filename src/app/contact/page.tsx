@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Fragment } from 'react'
 import { Phone, Mail, Clock, ShoppingCart, ShieldCheck, Flag, Truck, ArrowUpRight, MessageSquare } from 'lucide-react'
 import { Container, Stack } from '@/lib/design-system'
 import { FormModalButton } from '@/components/forms/FormModalButton'
@@ -34,6 +35,16 @@ const HERO_TRUST = [
 
 // CSS entrance (runs before hydration, so the hero never flashes empty)
 const enter = (delayMs: number) => ({ style: { animationDelay: `${delayMs}ms` } })
+
+/** Lets an email or web address wrap after "@" or "/" (not mid-word) when its card is narrow. */
+function softBreaks(text: string) {
+  return text.split(/(?<=[@/])/).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ))
+}
 
 export default async function ContactPage() {
   // Once the public quote builder is live the "Online Store" card points at it instead.
@@ -83,8 +94,8 @@ export default async function ContactPage() {
 
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:gap-12">
-            {/* Message CTA (the form opens in a pop-up) */}
-            <div className="lg:col-span-2">
+            {/* Message CTA (the form opens in a pop-up). self-start: don't stretch to the sidebar's height. */}
+            <div className="lg:col-span-2 lg:self-start">
               <div className="relative flex h-full flex-col justify-center overflow-hidden rounded-3xl bg-gradient-to-br from-primary via-primary to-secondary p-6 text-white shadow-xl sm:p-8 lg:p-10">
                 <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-60 w-60 rounded-full bg-accent/25 blur-3xl" />
                 <div aria-hidden="true" className="hairline-grid pointer-events-none absolute inset-0 opacity-30 [mask-image:radial-gradient(ellipse_at_80%_20%,black,transparent_70%)]" />
@@ -121,7 +132,7 @@ export default async function ContactPage() {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-gray-500">{item.label}</p>
-                        <p className="truncate text-sm font-semibold text-primary">{item.value}</p>
+                        <p className="break-words text-sm font-semibold text-primary">{softBreaks(item.value)}</p>
                       </div>
                       {item.href && (
                         <span className="grid h-8 w-8 flex-shrink-0 place-items-center rounded-full bg-primary/[0.06] text-primary transition-all duration-300 group-hover:rotate-45 group-hover:bg-accent group-hover:text-white">

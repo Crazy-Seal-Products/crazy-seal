@@ -465,7 +465,8 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
           help="A backup login is an emergency way into this admin, kept in our server settings. It always has the Developer role. You can’t change it on this page."
         >
           <p className="text-[11.5px] leading-snug text-adm-muted">
-            A backup login from PORTAL_ADMIN_USERS on Vercel. It always signs in as {roleLabel(TOP_ROLE)} and is changed in the environment settings, not here.
+            A backup login, kept in a setting on our web host rather than on the staff list. It always signs in as {roleLabel(TOP_ROLE)}. Only a developer can change it, in that
+            setting (called PORTAL_ADMIN_USERS), not here.
           </p>
         </Section>
       )}
@@ -481,7 +482,7 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
             ],
           }}
         >
-          <p className="mb-1 text-[11.5px] leading-snug text-adm-muted">This Supabase login isn’t on the staff list, so it can’t open the admin.</p>
+          <p className="mb-1 text-[11.5px] leading-snug text-adm-muted">This login isn’t on the staff list, so it can’t open the admin.</p>
           {roles.length > 0 ? (
             <div className="-mx-3 -mb-2">
               <AddStaffForm roles={roles.map((r) => ({ key: r, label: roleLabel(r) }))} defaultRole={roles.includes('staff') ? 'staff' : roles[0]} name={row.name === row.email ? '' : row.name} email={row.email} submitLabel="Give admin access" />

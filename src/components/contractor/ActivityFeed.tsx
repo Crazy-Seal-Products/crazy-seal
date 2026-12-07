@@ -25,6 +25,7 @@ import type { FeedItem } from '@/lib/contractor/dashboard'
 import { INSTALL_STEP_LABEL, PROJECT_STAGE_LABEL, type InstallStep, type ProjectStage } from '@/lib/contractor/types'
 import { ago, dateTime, humanize, money } from '@/lib/portal/admin/format'
 import { EASE_OUT_EXPO } from '@/components/motion'
+import { InfoTip, type Help } from './InfoTip'
 import { ChevronSelect, OPTION_STYLE, SearchPill } from './projects/kit'
 
 /**
@@ -201,6 +202,8 @@ export interface ActivityFilter {
   active: string
   basePath: string
   param?: string
+  /** What the kinds mean, behind a "?" beside the picker. */
+  help?: Help
 }
 
 export function ActivityFeed({
@@ -253,6 +256,7 @@ export function ActivityFeed({
               ))}
             </ChevronSelect>
           )}
+          {filter?.help && <InfoTip label="Show one kind" help={filter.help} size="xs" className="-ml-1.5" />}
           <span className="ml-auto text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">
             {filtered.length === items.length ? `${items.length} event${items.length === 1 ? '' : 's'}` : `${filtered.length} of ${items.length} events`}
           </span>

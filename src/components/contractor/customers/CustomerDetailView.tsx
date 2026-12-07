@@ -8,7 +8,7 @@ import type { ProjectListItem, TeamOption } from '@/lib/contractor/projects'
 import { INSTALL_STEP_LABEL, type CustomerRow } from '@/lib/contractor/types'
 import { dateLong, dateShort, money0, num } from '@/lib/portal/admin/format'
 import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, PanelTitle, portalButton } from '@/components/portal/ui'
+import { InfoTip, Panel, PanelTitle, portalButton } from '@/components/portal/ui'
 import { ActivityFeed } from '../ActivityFeed'
 import { EmptyNote, INSTALL_COLOR, MiniLabel, OwnerPill, STAGE_COLOR, StagePill, initials, placeLine, rowMotion } from '../projects/kit'
 import { CustomerFormButton } from './CustomerForm'
@@ -59,6 +59,12 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
   const wonValue = won.reduce((s, p) => s + p.value, 0)
   const place = placeLine(customer)
   const hasContact = Boolean(customer.contact_name || customer.email || customer.phone || place)
+  const pageHelp = [
+    customer.lead_id ? 'They came from a quote request on your Crazy Seal page.' : null,
+    perms.newProject ? 'New project starts a job for them, with this customer already picked.' : null,
+    perms.edit ? 'Edit changes their details. It doesn’t send them anything.' : null,
+    'Your customer can’t see this page.',
+  ].filter((p): p is string => Boolean(p))
 
   return (
     <div>
@@ -100,7 +106,10 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
             </motion.span>
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[var(--p-kicker,#F9EA1C)]">{customer.type ?? 'Customer'}</p>
-              <h1 className="mt-2 text-3xl font-extrabold leading-[1.08] tracking-tight text-[var(--p-ink,#fff)] md:text-5xl">{customer.name}</h1>
+              <h1 className="mt-2 flex items-center gap-1.5 text-3xl font-extrabold leading-[1.08] tracking-tight text-[var(--p-ink,#fff)] md:text-5xl">
+                <span className="min-w-0">{customer.name}</span>
+                <InfoTip label="this customer" help={{ what: 'One customer: their jobs, how to reach them, and what changed.', points: pageHelp }} size="md" />
+              </h1>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-[var(--p-muted,#9DA3AB)]">
                 <OwnerPill name={customer.owner_name} className="py-1 text-xs" />
                 <span>
@@ -112,7 +121,12 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
 
           <div className="flex shrink-0 flex-col gap-4 lg:items-end">
             <div className="lg:text-right">
-              <MiniLabel>Won with you</MiniLabel>
+              <MiniLabel
+                help="The Value of their jobs that reached Won or later (Materials ordered, Installing, Complete), added up. Lost jobs don’t count."
+                className="lg:justify-end"
+              >
+                Won with you
+              </MiniLabel>
               <p className="mt-1 bg-[linear-gradient(120deg,var(--p-ink,#fff)_20%,var(--p-accent,#F9EA1C))] bg-clip-text text-4xl font-black tabular-nums text-transparent md:text-5xl">
                 <CountUp value={Math.round(wonValue)} prefix="$" />
               </p>
@@ -134,7 +148,11 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
       <div className="grid items-start gap-6 lg:grid-cols-[1.45fr_1fr]">
         <div className="min-w-0 space-y-6">
           <Panel delay={0.08}>
-            <PanelTitle action={<span className="text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">{projects.length} total</span>}>
+            <PanelTitle
+              action={<span className="text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">{projects.length} total</span>}
+              helpLabel="Projects"
+              help="Every job for this customer, Lost ones too. The pill shows each job’s step, and the amount is its Value. Tap a job to open it."
+            >
               <Titled icon={FolderKanban}>Projects</Titled>
             </PanelTitle>
             {projects.length === 0 ? (
@@ -150,21 +168,24 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
                         className="relative flex flex-wrap items-center gap-x-3 gap-y-2 overflow-hidden rounded-2xl border border-white/[0.06] bg-[linear-gradient(160deg,rgba(255,255,255,0.07),rgba(255,255,255,0.02))] py-3 pl-4 pr-3.5 transition-[border-color,box-shadow] duration-300 hover:border-[color-mix(in_oklab,var(--p-primary)_40%,transparent)] hover:shadow-[0_18px_36px_-22px_color-mix(in_oklab,var(--p-primary)_75%,transparent)]"
                       >
                         <span aria-hidden="true" className="absolute bottom-3 left-0 top-3 w-[3px] rounded-r-full" style={{ background: color, boxShadow: `0 0 10px ${color}` }} />
-                        <span className="min-w-0 flex-1">
+                        {/* At least 9rem wide: on a narrow screen the step and amount wrap to the next line, on the right. */}
+                        <span className="min-w-[9rem] flex-1">
                           <span className="block truncate text-sm font-semibold text-[var(--p-ink,#fff)]">{p.name}</span>
                           <span className="block truncate text-xs text-[var(--p-muted,#9DA3AB)]">
                             {[p.roof_type, p.sqft ? `${num(p.sqft)} sq ft` : null, placeLine(p.site), `updated ${dateShort(p.updated_at)}`].filter(Boolean).join(' · ')}
                           </span>
                         </span>
-                        <span className="flex items-center gap-2">
-                          {p.stage === 'in_progress' && p.install_step && (
-                            <span className="text-[11px]" style={{ color: `color-mix(in oklab, ${INSTALL_COLOR} 80%, white)` }}>
-                              {INSTALL_STEP_LABEL[p.install_step]}
-                            </span>
-                          )}
-                          <StagePill stage={p.stage} />
+                        <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                          <span className="flex items-center gap-2">
+                            {p.stage === 'in_progress' && p.install_step && (
+                              <span className="text-[11px]" style={{ color: `color-mix(in oklab, ${INSTALL_COLOR} 80%, white)` }}>
+                                {INSTALL_STEP_LABEL[p.install_step]}
+                              </span>
+                            )}
+                            <StagePill stage={p.stage} />
+                          </span>
+                          <span className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--p-ink,#fff)]">{money0(p.value)}</span>
                         </span>
-                        <span className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--p-ink,#fff)]">{money0(p.value)}</span>
                       </Link>
                     </motion.li>
                   )
@@ -174,7 +195,7 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
           </Panel>
 
           <Panel delay={0.16}>
-            <PanelTitle>
+            <PanelTitle helpLabel="Activity" help="Changes to this customer’s details, newest first, with who made them. Changes to their jobs are on each job’s page.">
               <Titled icon={History}>Activity</Titled>
             </PanelTitle>
             <ActivityFeed items={activity} people={people} emptyText="Nothing logged for this customer yet." />
@@ -183,7 +204,7 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
 
         <div className="min-w-0 space-y-6">
           <Panel delay={0.12}>
-            <PanelTitle>
+            <PanelTitle helpLabel="Contact" help="How to reach them. Tap the email or phone number to write or call. Owner is the person on your team who looks after them.">
               <Titled icon={Users}>Contact</Titled>
             </PanelTitle>
             {hasContact ? (

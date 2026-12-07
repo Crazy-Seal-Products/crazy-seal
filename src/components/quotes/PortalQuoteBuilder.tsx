@@ -5,15 +5,17 @@ import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowLeft, BadgePercent, Caravan, Check, Clock, Hammer, House, Info, MapPin, PackageX, SquareStack, Truck, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
+import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalInput } from '@/components/portal/portal-styles'
-import { roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { createPortalQuote, updatePortalQuote, type SavedQuote } from '@/lib/quotes/portal-actions'
 import { DeleteQuoteButton } from './DeleteQuote'
 import { ProposalSheet, SheetNote } from './ProposalSheet'
+import { portalDiscountName } from './portal-quote-rows'
 import { QuoteSavePanel, type SaveState } from './QuoteSavePanel'
 import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
 
@@ -24,13 +26,14 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * application and install method as toggle cards, size and seams as sliders
  * with a number, color swatches, ship-to), and on the right the live
  * "Material proposal" (the full price less the contractor's best discount:
- * the live offer, their order-count level or their tier) with the save box
- * (QuoteSavePanel). "Save quote" saves it and stays here, now editing the
- * saved quote; "Save changes" saves new answers as the next revision. Each
- * save holds the price as a live offer for offer_hours. Pick a project (or
+ * the live offer, shown as "Sale", their order-count level or their tier)
+ * with the save box (QuoteSavePanel). "Save quote" saves it and stays here,
+ * now editing the saved quote; "Save changes" saves new answers as the next
+ * revision. Each save holds the price for offer_hours. Pick a project (or
  * open it from one: ?project=<id>) to prefill a new quote's roof and ship-to
- * from it. The server prices the quote again whenever it's saved. Leaving
- * with unsaved work asks first.
+ * from it; a roof with no project opens it with just its size (?sqft=<n>).
+ * The server prices the quote again whenever it's saved. Leaving with
+ * unsaved work asks first.
  */
 
 /** A saved quote the builder opens on ("Edit quote"). */
@@ -135,7 +138,16 @@ const toNum = (s: string) => {
 
 const selectCls = twMerge(portalInput, '[&>option]:text-gray-900')
 
-function Step({ n, title, hint, children }: { n: number; title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+/**
+ * The engine's "Retail pricing (…)" reads as the customer's price to a
+ * contractor; it's Crazy Seal's price for RV and small roofs, so the portal
+ * calls it the small-roof price (as the catalog and systems pages do).
+ */
+function basisLabel(basis: PriceBasis): string {
+  return basis.kind === 'retail' ? basis.label.replace('Retail pricing', 'Small-roof price') : basis.label
+}
+
+function Step({ n, title, hint, help, children }: { n: number; title: string; hint?: React.ReactNode; help?: Help; children: React.ReactNode }) {
   return (
     <section className="border-t border-[var(--p-line)] pt-5 first:border-t-0 first:pt-0">
       <div className="mb-3 flex items-center justify-between gap-3">
@@ -144,6 +156,7 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: R
             {n}
           </span>
           {title}
+          {help && <InfoTip label={title} help={help} size="xs" className="-my-1.5 -ml-1.5" />}
         </h2>
         {hint}
       </div>
@@ -244,7 +257,7 @@ function RangeField({
             placeholder={placeholder}
             value={value}
             onChange={(e) => onChange(e.target.value.replace(/[^\d,.]/g, ''))}
-            className="w-20 bg-transparent text-right font-mono text-sm font-semibold tabular-nums text-[var(--p-ink)] outline-none placeholder:text-white/25"
+            className="w-20 bg-transparent text-right font-mono text-base font-semibold tabular-nums sm:text-sm text-[var(--p-ink)] outline-none placeholder:text-white/25"
           />
           <span className="font-mono text-[11px] text-[var(--p-muted)]">{unit}</span>
         </span>
@@ -275,6 +288,7 @@ export function PortalQuoteBuilder({
   pricing,
   projects,
   initialProjectId,
+  initialSqft = null,
   tierLabel,
   terms,
   contractorName,
@@ -284,6 +298,8 @@ export function PortalQuoteBuilder({
   pricing: ClientPricing
   projects: QuoteProjectOption[]
   initialProjectId: string | null
+  /** A new quote with no project: the roof size to start from (a roof record's area). */
+  initialSqft?: number | null
   tierLabel: string
   terms: boolean
   /** The contractor's name, the brand on the proposal. */
@@ -296,7 +312,8 @@ export function PortalQuoteBuilder({
   const [first] = useState<Form>(() => {
     if (editing) return { projectId: editing.projectId ?? '', draft: draftFromInputs(editing.inputs), ship: { ...EMPTY_SHIP, ...(editing.shipTo ?? {}) }, notes: editing.notes ?? '' }
     const p = projects.find((x) => x.id === initialProjectId) ?? null
-    return { projectId: p?.id ?? '', draft: draftFromProject(p), ship: { ...EMPTY_SHIP, ...(p?.site ?? {}) }, notes: '' }
+    const draft = !p && initialSqft ? { ...EMPTY_ROOF, sqft: String(initialSqft) } : draftFromProject(p)
+    return { projectId: p?.id ?? '', draft, ship: { ...EMPTY_SHIP, ...(p?.site ?? {}) }, notes: '' }
   })
   const [projectId, setProjectId] = useState<string>(first.projectId)
   const [draft, setDraft] = useState<RoofDraft>(first.draft)
@@ -377,9 +394,12 @@ export function PortalQuoteBuilder({
   }
 
   const lines = result && inputs ? stripCosts(result.lines) : null
-  const totals = result && inputs ? result : null
+  // The discount everyone gets reads "Sale" here, not "Live offer" (that's not how long the price is held).
+  const totals = result && inputs ? { ...result, tier_name: portalDiscountName(result.tier_name) } : null
   const place = [ship.city, ship.state].filter(Boolean).join(', ')
   const coats = Math.max(1, Math.round(pricing.settings.coverage.coats || 2))
+  const hours = pricing.settings.offer_hours
+  const firstBand = (pricing.priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')
 
   return (
     <>
@@ -392,18 +412,45 @@ export function PortalQuoteBuilder({
       </Link>
       <ViewHeader
         kicker={saved ? `Quote builder · ${saved.number}` : 'Quote builder'}
-        title={saved ? 'Change this quote' : 'Spec a roof in minutes'}
+        title={saved ? 'Change this quote' : 'Price a roof in minutes'}
+        help={
+          saved
+            ? {
+                what: 'Change this saved quote: its project, roof, color, ship-to or notes. The price on the right changes as you go.',
+                points: [
+                  `Save changes prices it again at today’s prices, as the next revision, held for ${hours} hours.`,
+                  'If checkout is open for this quote, saving closes it and its payment link stops working.',
+                  'Your customer proposal keeps its saved prices until you save the proposal again.',
+                ],
+              }
+            : {
+                what: 'Price the Crazy Seal materials for one roof. Answer the questions on the left; the price on the right changes as you go.',
+                points: [
+                  'It’s your price from Crazy Seal, with your discount. It’s not your customer’s price.',
+                  `Save the quote to keep it. The price is then held for ${hours} hours.`,
+                  'Then open the quote to order the materials, or to build a proposal for your customer.',
+                ],
+              }
+        }
         description={
           saved
             ? `Change the roof, ship-to or project, then save. Each save prices it again at today’s prices, at your price: ${tierLabel}.`
-            : `Every gallon and tube priced live: retail under ${(pricing.priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')} sq ft, project pricing by roof size above, at your price: ${tierLabel}.`
+            : `Every gallon and tube priced live: the small-roof price under ${(pricing.priceList.bands[0]?.minSqft ?? 1500).toLocaleString('en-US')} sq ft, project pricing by roof size above, at your price: ${tierLabel}.`
         }
       />
 
       <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
         <Panel className="min-w-0">
           <div className="space-y-6">
-            <Step n={1} title="Project">
+            <Step
+              n={1}
+              title="Project"
+              help={
+                saved
+                  ? 'The job this quote is for. Picking another job here doesn’t change your answers below.'
+                  : 'The job this quote is for. Pick one and its roof size, seams, color and address fill in. Pick “No project” to just check a price.'
+              }
+            >
               <select className={selectCls} value={projectId} onChange={(e) => pickProject(e.target.value)} aria-label="Project">
                 <option value="">No project (just pricing)</option>
                 {projects.map((p) => (
@@ -417,7 +464,7 @@ export function PortalQuoteBuilder({
               </p>
             </Step>
 
-            <Step n={2} title="The roof">
+            <Step n={2} title="The roof" help="What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price.">
               <fieldset>
                 <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What are you sealing?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
@@ -428,7 +475,7 @@ export function PortalQuoteBuilder({
               </fieldset>
               <fieldset className="mt-4">
                 <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What does it go over?</legend>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2">
                   {INSTALL_METHODS.map((m) => (
                     <ToggleCard
                       key={m.key}
@@ -453,7 +500,17 @@ export function PortalQuoteBuilder({
                   transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
                   className="space-y-6 overflow-hidden"
                 >
-                  <Step n={3} title="Size and seams">
+                  <Step
+                    n={3}
+                    title="Size and seams"
+                    help={{
+                      what: isRv ? `The RV’s length in feet. We figure the roof at ${RV_ROOF_WIDTH_FT} ft wide.` : 'The roof area to coat, in square feet (length × width).',
+                      points: [
+                        'Seams and flashing: the feet of seams to patch first, or 0 if none. It sets how much Crazy Patch you need.',
+                        'Drag the slider, or type the exact number in the box.',
+                      ],
+                    }}
+                  >
                     <div className="space-y-5">
                       {isRv ? (
                         <RangeField
@@ -492,7 +549,7 @@ export function PortalQuoteBuilder({
                             whileTap={{ scale: 0.96 }}
                             onClick={() => set({ color: c })}
                             className={twMerge(
-                              'flex items-center gap-3 rounded-2xl border px-3 py-2.5 text-left text-sm font-semibold text-[var(--p-ink)] transition duration-300',
+                              'flex min-w-0 flex-col items-center gap-1.5 rounded-2xl border px-2 py-2.5 text-center text-sm font-semibold text-[var(--p-ink)] transition duration-300 min-[480px]:flex-row min-[480px]:gap-3 min-[480px]:px-3 min-[480px]:text-left',
                               on
                                 ? 'border-[var(--p-primary)] bg-[color-mix(in_oklab,var(--p-primary)_12%,transparent)] shadow-[0_12px_28px_-18px_var(--p-primary)]'
                                 : 'border-[var(--p-line)] bg-white/[0.03] hover:-translate-y-0.5 hover:border-white/25',
@@ -515,12 +572,24 @@ export function PortalQuoteBuilder({
               )}
             </AnimatePresence>
 
-            <Step n={app ? 5 : 3} title="Ship to" hint={<MapPin className="h-4 w-4 text-[var(--p-accent)]" />}>
+            <Step
+              n={app ? 5 : 3}
+              title="Ship to"
+              hint={<MapPin className="h-4 w-4 text-[var(--p-accent)]" />}
+              help={{
+                what: 'Where Crazy Seal sends the materials. A bigger order needs the full address before you can order.',
+                points: [
+                  `Under ${usd(pricing.settings.free_shipping_over, false)} of materials, you pay shipping at checkout. From ${usd(pricing.settings.free_shipping_over, false)}, shipping is free.`,
+                  `From ${usd(pricing.settings.free_shipping_under, false)}, it goes by freight truck, and Crazy Seal works out the freight cost.`,
+                  'Notes are for Crazy Seal’s team. Your customer doesn’t see them.',
+                ],
+              }}
+            >
               <div className="grid grid-cols-6 gap-2">
                 <input className={`${portalInput} col-span-6`} placeholder="Street address" value={ship.street ?? ''} onChange={(e) => setShip({ ...ship, street: e.target.value })} />
-                <input className={`${portalInput} col-span-3`} placeholder="City" value={ship.city ?? ''} onChange={(e) => setShip({ ...ship, city: e.target.value })} />
-                <input className={`${portalInput} col-span-1 px-2 text-center`} placeholder="ST" maxLength={2} value={ship.state ?? ''} onChange={(e) => setShip({ ...ship, state: e.target.value.toUpperCase() })} />
-                <input className={`${portalInput} col-span-2`} placeholder="ZIP" inputMode="numeric" value={ship.zip ?? ''} onChange={(e) => setShip({ ...ship, zip: e.target.value })} />
+                <input className={`${portalInput} col-span-6 sm:col-span-3`} placeholder="City" value={ship.city ?? ''} onChange={(e) => setShip({ ...ship, city: e.target.value })} />
+                <input className={`${portalInput} col-span-2 px-2 text-center sm:col-span-1`} placeholder="ST" maxLength={2} value={ship.state ?? ''} onChange={(e) => setShip({ ...ship, state: e.target.value.toUpperCase() })} />
+                <input className={`${portalInput} col-span-4 sm:col-span-2`} placeholder="ZIP" inputMode="numeric" value={ship.zip ?? ''} onChange={(e) => setShip({ ...ship, zip: e.target.value })} />
               </div>
               <textarea className={`${portalInput} mt-2`} rows={2} placeholder="Notes for Crazy Seal (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </Step>
@@ -541,12 +610,12 @@ export function PortalQuoteBuilder({
 
             <p className="flex gap-2 rounded-xl bg-white/[0.04] p-3 text-[11px] leading-relaxed text-[var(--p-muted)] ring-1 ring-white/[0.06]">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--p-accent)]" />
-              Quantities use Crazy Seal’s coverage rates ({coats} coat{coats === 1 ? '' : 's'}). Crazy Seal prices the quote again each time you save it and holds the price as a live offer for {pricing.settings.offer_hours} hours; after that you can refresh it at the day’s prices.
+              Quantities use Crazy Seal’s coverage rates ({coats} coat{coats === 1 ? '' : 's'}). Crazy Seal prices the quote again each time you save it and holds the price for {pricing.settings.offer_hours} hours; after that you can refresh it at the day’s prices.
             </p>
           </div>
         </Panel>
 
-        <div className="min-w-0 xl:sticky xl:top-6">
+        <div className="min-w-0 xl:sticky xl:top-24">
           <ProposalSheet
             brandName={contractorName}
             preparedFor={project?.name ?? 'Price check (no project)'}
@@ -555,11 +624,28 @@ export function PortalQuoteBuilder({
             live
             lines={lines}
             totals={totals}
-            offer={result?.lines.length ? <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Held {pricing.settings.offer_hours} hours once saved</span> : null}
+            offer={result?.lines.length ? <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> Price held {pricing.settings.offer_hours} hours once saved</span> : null}
             notices={
               result && inputs ? (
                 <>
-                  <SheetNote icon={<BadgePercent className="h-3.5 w-3.5" />}>{result.basis.label}</SheetNote>
+                  <SheetNote icon={<BadgePercent className="h-3.5 w-3.5" />}>
+                    <span className="inline-flex items-center gap-0.5">
+                      {basisLabel(result.basis)}
+                      <InfoTip
+                        label="Small-roof or project price"
+                        size="xs"
+                        className="-my-1.5 text-slate-400 hover:text-[#3F7F0C] aria-expanded:text-[#3F7F0C]"
+                        help={{
+                          what: 'How Crazy Seal’s full price is set for this roof.',
+                          points: [
+                            `Every RV roof, and any roof under ${firstBand} sq ft, is at the small-roof price. It’s Crazy Seal’s price to you, not your customer’s.`,
+                            'Bigger roofs get project prices, set by the roof’s size.',
+                            'Then your best discount, if you have one, comes off the full price.',
+                          ],
+                        }}
+                      />
+                    </span>
+                  </SheetNote>
                   {result.shipping === 'free' && result.shipping_total == null && (
                     <SheetNote icon={<Truck className="h-3.5 w-3.5" />}>
                       Shipping is calculated at checkout. Free from {usd(pricing.settings.free_shipping_over, false)} ({usd(pricing.settings.free_shipping_over - result.total)} more).
@@ -593,8 +679,13 @@ export function PortalQuoteBuilder({
             }
           />
           {saved && (
-            <div className="mt-3 flex justify-center">
+            <div className="mt-3 flex items-center justify-center gap-0.5">
               <DeleteQuoteButton quoteId={saved.id} number={saved.number} summary={!changed && inputs ? roofSummary(inputs) : undefined} total={saved.total} />
+              <InfoTip
+                label="Delete quote"
+                size="xs"
+                help="Removes this saved quote for your whole team, with its customer proposal and history. It asks you first, and it can’t be undone."
+              />
             </div>
           )}
         </div>

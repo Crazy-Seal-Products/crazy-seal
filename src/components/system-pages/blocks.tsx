@@ -343,7 +343,7 @@ export function ShopHero({
               src={packshot.src}
               alt={packshot.alt}
               className={twMerge(
-                'pointer-events-none absolute -left-6 -bottom-10 hidden h-36 w-auto animate-float drop-shadow-[0_18px_28px_rgba(0,0,0,0.45)] md:block',
+                'pointer-events-none absolute -left-6 -bottom-10 hidden h-36 w-auto animate-float drop-shadow-[0_18px_28px_rgba(0,0,0,0.45)] lg:block',
                 packshot.className
               )}
             />
@@ -396,7 +396,7 @@ export function ProductDetail({
       <div
         className={twMerge(
           'grid grid-cols-1 gap-8 lg:gap-14 items-center',
-          image ? 'md:grid-cols-[0.85fr_1.15fr]' : 'max-w-3xl mx-auto'
+          image ? 'lg:grid-cols-[0.85fr_1.15fr]' : 'max-w-3xl mx-auto'
         )}
       >
         {image && (
@@ -418,12 +418,12 @@ export function ProductDetail({
             />
           </div>
         )}
-        <div className="text-center md:text-left">
+        <div className="text-center lg:text-left">
           <SectionHeading
             eyebrow="Product Details"
             heading={name}
             align="left"
-            className="mb-4 text-center md:text-left"
+            className="mb-4 text-center lg:text-left"
           />
           <div className="text-gray-600 text-base md:text-lg leading-relaxed mb-6 text-pretty">{intro}</div>
           {stats && stats.length > 0 && (
@@ -460,7 +460,7 @@ export function SystemTrail({ current }: { current: string }) {
       <p className="mb-4 text-center text-[11px] font-bold uppercase tracking-[0.18em] text-primary/60">
         Where it fits in the Crazy Seal system
       </p>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 min-[370px]:grid-cols-2 md:grid-cols-4 gap-3">
         {SYSTEM_TRAIL.map((item, i) => {
           const active = item.name === current
           return (
@@ -510,7 +510,7 @@ export function OrderPerks() {
   ]
   return (
     <div className="section-bleed bg-white border-y sm:border border-gray-200/80 p-3">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         {perks.map(({ icon, title, desc }) => (
           <div
             key={title}
@@ -643,7 +643,9 @@ export function KitCardGrid({
   return (
     <div
       className={twMerge(
-        'grid grid-cols-1 sm:grid-cols-2 gap-4',
+        'grid grid-cols-1 gap-4',
+        // Three cards stack until they fit three-up (md), so none is left alone on a two-column row.
+        kits.length === 3 ? 'md:grid-cols-3' : 'sm:grid-cols-2',
         LG_COLS[Math.min(kits.length, 5)] ?? 'lg:grid-cols-4',
         className
       )}
@@ -663,7 +665,7 @@ export function KitCardGrid({
               className="relative max-h-28 w-auto max-w-[85%] object-contain transition-transform duration-700 ease-out group-hover:scale-110 group-hover:-rotate-1"
             />
             {kit.tag && (
-              <span className="absolute left-3 top-3 rounded-full bg-highlight px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm">
+              <span className="absolute left-3 top-3 rounded-full bg-highlight px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-primary shadow-sm">
                 {kit.tag}
               </span>
             )}
@@ -909,7 +911,7 @@ export function PdfCards({ pdfs }: { pdfs: PdfItem[] }) {
               className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.06]"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-primary/40 via-transparent to-transparent" />
-            <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-primary shadow-sm backdrop-blur">
+            <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-primary shadow-sm backdrop-blur">
               PDF
             </span>
           </div>

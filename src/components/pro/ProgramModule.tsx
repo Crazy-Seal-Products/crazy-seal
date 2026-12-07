@@ -20,6 +20,7 @@ import {
 import { Container, LinkButton, SectionHeading } from '@/lib/design-system'
 import { GlowOrb } from '@/components/motion'
 import { FormModalButton } from '@/components/forms/FormModalButton'
+import { ScrollToCurrent } from '@/components/pro/ScrollToCurrent'
 
 /*
  * Shared chrome for the Business Accelerator Program ("Module 1..6") pages:
@@ -256,48 +257,54 @@ export function ModuleNav({ current }: { current?: number }) {
     <Container size="xl" className="pointer-events-none relative z-30 pt-3 md:sticky md:top-[4.75rem] md:pt-4">
       <nav
         aria-label="Business Accelerator Program modules"
-        className="pointer-events-auto mx-auto flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full bg-white/90 p-1.5 shadow-lg ring-1 ring-primary/[0.08] backdrop-blur-xl scrollbar-none"
+        className="pointer-events-auto mx-auto flex w-fit max-w-full overflow-hidden rounded-full bg-white/90 p-1.5 shadow-lg ring-1 ring-primary/[0.08] backdrop-blur-xl"
       >
-        <Link
-          href={PROGRAM_HOME}
-          className="flex shrink-0 items-center gap-2 rounded-full py-1.5 pl-1.5 pr-3 text-sm font-semibold text-primary/70 transition-colors hover:bg-primary/[0.05] hover:text-primary"
-          aria-label="Business Accelerator Program home"
-        >
-          <span className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-accent-light to-accent-dark text-white">
-            <Rocket className="h-3.5 w-3.5" />
-          </span>
-          <span className="hidden lg:inline">Program</span>
-        </Link>
-        <span aria-hidden="true" className="h-5 w-px shrink-0 bg-primary/10" />
-        {PROGRAM_MODULES.map((m) => {
-          const active = m.number === current
-          const done = current !== undefined && m.number < current
-          return (
-            <Link
-              key={m.number}
-              href={m.href}
-              aria-current={active ? 'page' : undefined}
-              className={clsx(
-                'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1.5 pl-1.5 pr-3.5 text-sm font-semibold transition-all duration-300',
-                active
-                  ? 'bg-gradient-to-b from-primary-light to-primary text-white shadow-glow-primary'
-                  : 'text-primary/70 hover:bg-primary/[0.05] hover:text-primary'
-              )}
-            >
-              <span
+        {/* Below lg the row can be wider than the screen: it scrolls, fades at the right edge to
+            show there's more, and starts scrolled to the current module. */}
+        <ScrollToCurrent className="relative flex min-w-0 items-center gap-1 overflow-x-auto scrollbar-none max-lg:[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]">
+          <Link
+            href={PROGRAM_HOME}
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1.5 pl-1.5 pr-3 text-sm font-semibold text-primary/70 transition-colors hover:bg-primary/[0.05] hover:text-primary"
+            aria-label="Business Accelerator Program home"
+          >
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-accent-light to-accent-dark text-white">
+              <Rocket className="h-3.5 w-3.5" />
+            </span>
+            <span>Program</span>
+          </Link>
+          <span aria-hidden="true" className="h-5 w-px shrink-0 bg-primary/10" />
+          {PROGRAM_MODULES.map((m) => {
+            const active = m.number === current
+            const done = current !== undefined && m.number < current
+            return (
+              <Link
+                key={m.number}
+                href={m.href}
+                aria-current={active ? 'page' : undefined}
                 className={clsx(
-                  'grid h-6 w-6 place-items-center rounded-full text-xs font-extrabold',
-                  active && 'bg-highlight text-primary',
-                  done && 'bg-accent/15 text-accent-dark',
-                  !active && !done && 'bg-primary/[0.07] text-primary'
+                  'flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1.5 pl-1.5 pr-3.5 text-sm font-semibold transition-all duration-300',
+                  active
+                    ? 'bg-gradient-to-b from-primary-light to-primary text-white shadow-glow-primary'
+                    : 'text-primary/70 hover:bg-primary/[0.05] hover:text-primary'
                 )}
               >
-                {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : m.number}
-              </span>
-              {m.label}
-            </Link>
-          )
-        })}
+                <span
+                  className={clsx(
+                    'grid h-6 w-6 place-items-center rounded-full text-xs font-extrabold',
+                    active && 'bg-highlight text-primary',
+                    done && 'bg-accent/15 text-accent-dark',
+                    !active && !done && 'bg-primary/[0.07] text-primary'
+                  )}
+                >
+                  {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : m.number}
+                </span>
+                {m.label}
+              </Link>
+            )
+          })}
+          {/* Room to scroll the last module clear of the fade. */}
+          <span aria-hidden="true" className="w-6 shrink-0 lg:hidden" />
+        </ScrollToCurrent>
       </nav>
     </Container>
   )
@@ -393,7 +400,7 @@ export function ModuleNext({
                 >
                   <ArrowLeft className="h-4 w-4 transition-transform duration-300 group-hover:-translate-x-1" />
                   {back.heading}
-                  <span className="text-highlight">· {back.label}</span>
+                  <span className="hidden whitespace-nowrap text-highlight sm:inline">· {back.label}</span>
                 </Link>
               )}
             </div>

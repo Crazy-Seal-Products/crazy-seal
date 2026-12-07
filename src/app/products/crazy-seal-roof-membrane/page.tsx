@@ -21,21 +21,24 @@ export const metadata: Metadata = {
     'Crazy Seal is a weatherproof, fiber-infused silicone, fluid-applied membrane that protects any weathered roof substrate against harsh UV rays, severe weather, mold and mildew. Available in White, Gray, or Tan in 1, 3, and 5 gallon sizes.',
 }
 
+// Labels use non-breaking spaces so a narrow pill wraps only at the slash (never leaving "L" alone).
+// The 1-gallon photo has a lot of empty canvas above and below the pail (about 24% each), so it is
+// cropped to a 5:4 box (object-cover) instead of shown whole, or the pail renders tiny in its slot.
 const SIZES = [
   {
-    label: '1 US GAL / 3.8 L',
+    label: '1\u00a0US\u00a0GAL / 3.8\u00a0L',
     image: `${MEDIA}/2019/04/Crazy-Seal-1-Gal-White-1000x1395-768x1071.png`,
-    height: 'h-36 sm:h-40',
+    size: 'h-24 w-30 object-cover sm:h-28 sm:w-35',
   },
   {
-    label: '3 US GAL / 11.4 L',
+    label: '3\u00a0US\u00a0GAL / 11.4\u00a0L',
     image: `${MEDIA}/2019/04/Crazy-Seal-3-Gal-White-1000x1395-768x1071.png`,
-    height: 'h-44 sm:h-48',
+    size: 'h-44 w-auto object-contain sm:h-48',
   },
   {
-    label: '5 US GAL / 18.9 L',
+    label: '5\u00a0US\u00a0GAL / 18.9\u00a0L',
     image: `${MEDIA}/2019/04/Crazy-Seal-5-Gal-White-1000x1395-768x1071.png`,
-    height: 'h-52 sm:h-56',
+    size: 'h-52 w-auto object-contain sm:h-56',
   },
 ]
 
@@ -131,7 +134,7 @@ export default function CrazySealRoofMembranePage() {
                   <img
                     src={size.image}
                     alt={`Crazy Seal ${size.label} bucket`}
-                    className={`relative ${size.height} w-auto object-contain transition-transform duration-700 ease-out group-hover:-translate-y-2 group-hover:scale-105`}
+                    className={`relative ${size.size} transition-transform duration-700 ease-out group-hover:-translate-y-2 group-hover:scale-105`}
                   />
                 </div>
                 <p className="mt-5 inline-flex rounded-full bg-primary/[0.06] px-4 py-1.5 text-sm font-extrabold text-primary ring-1 ring-primary/10">

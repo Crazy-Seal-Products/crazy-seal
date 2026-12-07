@@ -7,14 +7,16 @@ import { AlertTriangle, ArrowRightLeft, ArrowUpRight, FolderKanban, ShieldCheck,
 import { twMerge } from 'tailwind-merge'
 import type { PortalClaim, PortalRegistration, PortalTransfer } from '@/lib/contractor/warranties'
 import { shortDate } from '@/lib/contractor/dates'
+import { REGISTRATION_STATUS_HELP, registrationStatusLabel } from '@/lib/contractor/warranty-status'
 import { EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, StatusPill, ViewHeader } from '@/components/portal/ui'
+import { HelpLabel, InfoTip, Panel, StatusPill, ViewHeader, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 
-const REG_STATUS: Record<string, { pill: string; label: string }> = {
-  submitted: { pill: 'processing', label: 'Submitted' },
-  approved: { pill: 'registered', label: 'Approved' },
-  flagged: { pill: 'draft', label: 'Under review' },
+/** A registration's pill color; its words come from registrationStatusLabel. Needs attention is orange so it stands out. */
+const REG_PILL: Record<string, string> = {
+  submitted: 'processing',
+  approved: 'registered',
+  flagged: 'denied',
 }
 
 /** Transfers have their own statuses (TRANSFER_STATUSES in lib/portal/admin/warranty.ts); processed is done. */
@@ -32,8 +34,78 @@ const CLAIM_STATUS: Record<string, { pill: string; label: string }> = {
   denied: { pill: 'draft', label: 'Denied' },
 }
 
-const HEAD = 'px-3 pb-3 pt-4 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] first:pl-5 last:pr-5'
-const CELL = 'px-3 py-3.5 first:pl-5 last:pr-5'
+/** The "?" notes on this page. */
+const HELP = {
+  register: 'Opens the form to register a finished roof. Have ready: the owner’s name, email and phone, the order number, and before and after photos.',
+  claim: 'Opens the form to tell Crazy Seal about a problem with a Crazy Seal roof you installed.',
+  registrations: 'Each finished roof registered for its 50 year warranty. A job can have only one.',
+  owner: 'The roof or RV owner (your customer) the warranty is for, and their email. The certificate is in their name.',
+  order: 'The number of the Crazy Seal order the products for this roof came from.',
+  project: 'The job in your portal it belongs to, if it’s tied to one. Tap it to open the job.',
+  filed: 'The day it was saved, and who on your team saved it.',
+  regStatus: REGISTRATION_STATUS_HELP,
+  certificate: 'The owner’s 50 year warranty certificate, the same one we email them. Tap View to open it, print it or share the link.',
+  claims: 'Problems reported on Crazy Seal roofs. “Open” counts the claims that are Submitted or In review.',
+  claimName: 'The owner the claim is for, and what’s wrong, as written when it was filed.',
+  claimStatus: {
+    what: 'Where the claim is at. Your customer gets an email each time Crazy Seal moves it on.',
+    points: [
+      'Submitted: Crazy Seal has it, but hasn’t started on it yet.',
+      'In review: Crazy Seal is looking into it.',
+      'Resolved: Crazy Seal has dealt with it.',
+      'Denied: Crazy Seal can’t cover it under the warranty.',
+    ],
+  },
+  transfers:
+    'When a Crazy Seal roof is sold, the new owner can ask us to move the warranty into their name, on the Crazy Seal website. These are the ones for your orders or your email.',
+  transferStatus: {
+    what: 'Where the move is at.',
+    points: [
+      'Submitted: asked for, not done yet.',
+      'Transferred: done. The warranty is in the new owner’s name.',
+      'Denied: Crazy Seal didn’t move it.',
+    ],
+  },
+} satisfies Record<string, Help>
+
+/*
+ * Below xl (lg for the shorter transfers table) each table row is a card: a small grid with the name and its status
+ * on top and the rest under it, so the status is always on screen. The head row becomes a strip of the column names,
+ * keeping their "?" notes. The class names are written out for each breakpoint so Tailwind finds them.
+ */
+const LAYOUT = {
+  xl: {
+    table: 'block w-full text-left text-sm text-[var(--p-ink)] xl:table',
+    head: 'block xl:table-header-group',
+    headRow: 'flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] px-5 py-3 xl:table-row xl:p-0',
+    th: 'block p-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] xl:table-cell xl:px-3 xl:pb-3 xl:pt-4 xl:first:pl-5 xl:last:pr-5',
+    thRight: 'xl:text-right',
+    body: 'block xl:table-row-group',
+    cell: 'block xl:table-cell xl:px-3 xl:py-3.5 xl:first:pl-5 xl:last:pr-5',
+    label: 'mr-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] xl:hidden',
+    by: 'ml-1 text-xs text-[var(--p-muted)] xl:ml-0 xl:block',
+    nowrap: 'xl:whitespace-nowrap',
+  },
+  lg: {
+    table: 'block w-full text-left text-sm text-[var(--p-ink)] lg:table',
+    head: 'block lg:table-header-group',
+    headRow: 'flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--p-line)] px-5 py-3 lg:table-row lg:p-0',
+    th: 'block p-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] lg:table-cell lg:px-3 lg:pb-3 lg:pt-4 lg:first:pl-5 lg:last:pr-5',
+    thRight: 'lg:text-right',
+    body: 'block lg:table-row-group',
+    cell: 'block lg:table-cell lg:px-3 lg:py-3.5 lg:first:pl-5 lg:last:pr-5',
+    label: 'mr-1.5 font-sans text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] lg:hidden',
+    by: 'ml-1 text-xs text-[var(--p-muted)] lg:ml-0 lg:block',
+    nowrap: 'lg:whitespace-nowrap',
+  },
+}
+const XL = LAYOUT.xl
+const LG = LAYOUT.lg
+
+/** Registrations and claims as cards: name and status on top; order, project and filed under them (in one line from sm). */
+const CARD_XL = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] xl:table-row xl:p-0'
+/** Transfers as cards: new owner and status on top; order and requested under them. */
+const CARD_LG = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-5 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:table-row lg:p-0'
 
 function ProjectLink({ project }: { project: { id: string; name: string } | null }) {
   if (!project) return <span className="text-[var(--p-muted)] opacity-60">—</span>
@@ -64,11 +136,31 @@ function Badge({ icon: Icon, tone }: { icon: LucideIcon; tone: 'good' | 'active'
   )
 }
 
-function Section({ title, count, delay, children, empty }: { title: string; count: number; delay: number; children: React.ReactNode; empty: React.ReactNode }) {
+function Section({
+  title,
+  count,
+  delay,
+  children,
+  empty,
+  help,
+  helpLabel,
+}: {
+  title: string
+  count: number
+  delay: number
+  children: React.ReactNode
+  empty: React.ReactNode
+  /** What the list is, behind a "?" after its title. */
+  help?: Help
+  helpLabel?: string
+}) {
   return (
     <Panel className="mt-5 overflow-hidden !p-0 first:mt-0" delay={delay}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--p-line)] px-5 py-4">
-        <h2 className="text-base font-bold text-[var(--p-ink)] md:text-lg">{title}</h2>
+        <h2 className="flex items-center gap-1 text-base font-bold text-[var(--p-ink)] md:text-lg">
+          {title}
+          {help && <InfoTip label={helpLabel ?? title} help={help} className="-my-1.5" />}
+        </h2>
         <span className="rounded-full bg-white/[0.06] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[var(--p-muted)] ring-1 ring-white/10">{count}</span>
       </div>
       {count ? <div className="overflow-x-auto">{children}</div> : empty}
@@ -76,13 +168,13 @@ function Section({ title, count, delay, children, empty }: { title: string; coun
   )
 }
 
-function Row({ index, children }: { index: number; children: React.ReactNode }) {
+function Row({ index, className, children }: { index: number; className: string; children: React.ReactNode }) {
   return (
     <motion.tr
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.45, ease: EASE_OUT_EXPO, delay: 0.1 + Math.min(index, 12) * 0.035 }}
-      className="border-t border-white/[0.05] align-top transition-colors first:border-t-0 hover:bg-white/[0.03]"
+      className={twMerge('border-t border-white/[0.05] align-top transition-colors first:border-t-0 hover:bg-white/[0.03]', className)}
     >
       {children}
     </motion.tr>
@@ -106,9 +198,12 @@ export function WarrantiesView({
   canEdit: boolean
 }) {
   const approved = registrations.filter((r) => r.status === 'approved').length
-  const inReview = registrations.length - approved
+  const waiting = registrations.filter((r) => r.status === 'submitted').length
+  const needsAttention = registrations.filter((r) => r.status === 'flagged').length
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
-  const title = registrations.length ? `${approved} approved · ${inReview} in review` : 'Warranties'
+  const title = registrations.length
+    ? `${approved} approved · ${waiting} waiting for review${needsAttention ? ` · ${needsAttention} need${needsAttention === 1 ? 's' : ''} attention` : ''}`
+    : 'Warranties'
 
   return (
     <>
@@ -116,15 +211,31 @@ export function WarrantiesView({
         kicker="50 year warranties"
         title={title}
         description="Every warranty your company has registered, and any claims. Register each finished roof so the owner gets their certificate."
+        helpLabel="the Warranties page"
+        help={{
+          what: 'The 50 year warranties filed for your company, by your team, or on your Crazy Seal orders, and any claims.',
+          points: [
+            'Register each finished roof. Your customer gets an email with their warranty certificate.',
+            'If something goes wrong with a Crazy Seal roof, file a claim.',
+            'Crazy Seal’s warranty team checks each one. The Status column shows where it is.',
+            'The title counts approved warranties and the ones waiting for Crazy Seal to review them. If Crazy Seal found a problem with any, it counts those too, as “need attention”.',
+          ],
+        }}
       >
         {canEdit && (
           <>
-            <Link href="/portal/warranties/new/" className={portalButton}>
-              <ShieldCheck className="h-4 w-4" /> Register a warranty
-            </Link>
-            <Link href="/portal/warranties/new/?type=claim" className={portalGhostButton}>
-              <AlertTriangle className="h-4 w-4" /> File a claim
-            </Link>
+            <span className="inline-flex items-center gap-0.5">
+              <Link href="/portal/warranties/new/" className={portalButton}>
+                <ShieldCheck className="h-4 w-4" /> Register a warranty
+              </Link>
+              <InfoTip label="Register a warranty" help={HELP.register} />
+            </span>
+            <span className="inline-flex items-center gap-0.5">
+              <Link href="/portal/warranties/new/?type=claim" className={portalGhostButton}>
+                <AlertTriangle className="h-4 w-4" /> File a claim
+              </Link>
+              <InfoTip label="File a claim" help={HELP.claim} />
+            </span>
           </>
         )}
       </ViewHeader>
@@ -132,59 +243,65 @@ export function WarrantiesView({
       <div>
         <Section
           title="Registrations"
+          help={HELP.registrations}
           count={registrations.length}
           delay={0.05}
           empty={<EmptyNote>No warranties registered yet. Register a finished roof and the owner gets their 50 year certificate by email.</EmptyNote>}
         >
-          <table className="w-full min-w-[820px] text-left text-sm text-[var(--p-ink)]">
-            <thead>
-              <tr className="border-b border-[var(--p-line)]">
-                <th scope="col" className={HEAD}>
-                  Owner
+          <table className={twMerge(XL.table, 'xl:min-w-[820px]')}>
+            <thead className={XL.head}>
+              <tr className={XL.headRow}>
+                <th scope="col" className={XL.th}>
+                  <HelpLabel help={HELP.owner}>Owner</HelpLabel>
                 </th>
-                <th scope="col" className={HEAD}>
-                  Order
+                <th scope="col" className={XL.th}>
+                  <HelpLabel help={HELP.order}>Order</HelpLabel>
                 </th>
-                <th scope="col" className={HEAD}>
-                  Project
+                <th scope="col" className={XL.th}>
+                  <HelpLabel help={HELP.project}>Project</HelpLabel>
                 </th>
-                <th scope="col" className={HEAD}>
-                  Filed
+                <th scope="col" className={XL.th}>
+                  <HelpLabel help={HELP.filed}>Filed</HelpLabel>
                 </th>
-                <th scope="col" className={HEAD}>
-                  Status
+                <th scope="col" className={XL.th}>
+                  <HelpLabel help={HELP.regStatus}>Status</HelpLabel>
                 </th>
-                <th scope="col" className={twMerge(HEAD, 'text-right')}>
-                  Certificate
+                <th scope="col" className={twMerge(XL.th, XL.thRight)}>
+                  <HelpLabel help={HELP.certificate}>Certificate</HelpLabel>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className={XL.body}>
               {registrations.map((r, i) => {
-                const status = REG_STATUS[r.status] ?? { pill: 'draft', label: r.status }
+                const status = { pill: REG_PILL[r.status] ?? 'draft', label: registrationStatusLabel(r.status) }
                 return (
-                  <Row key={r.id} index={i}>
-                    <td className={CELL}>
+                  <Row key={r.id} index={i} className={CARD_XL}>
+                    <td className={twMerge(XL.cell, 'col-[1/2] row-start-1 sm:col-[1/4]')}>
                       <div className="flex items-center gap-3">
-                        <Badge icon={ShieldCheck} tone={r.status === 'approved' ? 'good' : r.status === 'submitted' ? 'active' : 'quiet'} />
+                        <Badge icon={ShieldCheck} tone={r.status === 'approved' ? 'good' : r.status === 'submitted' ? 'active' : r.status === 'flagged' ? 'warn' : 'quiet'} />
                         <span className="min-w-0">
                           <span className="block truncate font-semibold">{r.name}</span>
                           {r.email && <span className="block max-w-[14rem] truncate text-xs text-[var(--p-muted)]">{r.email}</span>}
                         </span>
                       </div>
                     </td>
-                    <td className={twMerge(CELL, 'font-mono text-xs')}>{r.orderNumber || <span className="text-[var(--p-muted)] opacity-60">—</span>}</td>
-                    <td className={CELL}>
+                    <td className={twMerge(XL.cell, 'col-[1/2] row-start-2 font-mono text-xs')}>
+                      <span className={XL.label}>Order</span>
+                      {r.orderNumber || <span className="text-[var(--p-muted)] opacity-60">—</span>}
+                    </td>
+                    <td className={twMerge(XL.cell, 'col-[1/-1] row-start-3 sm:col-[2/3] sm:row-start-2')}>
+                      <span className={XL.label}>Project</span>
                       <ProjectLink project={r.project} />
                     </td>
-                    <td className={twMerge(CELL, 'whitespace-nowrap')}>
+                    <td className={twMerge(XL.cell, XL.nowrap, 'col-[1/-1] row-start-4 sm:col-[3/4] sm:row-start-2')}>
+                      <span className={XL.label}>Filed</span>
                       {shortDate(r.createdAt)}
-                      {r.filedBy && <span className="block text-xs text-[var(--p-muted)]">by {r.filedBy}</span>}
+                      {r.filedBy && <span className={XL.by}>by {r.filedBy}</span>}
                     </td>
-                    <td className={CELL}>
+                    <td className={twMerge(XL.cell, 'col-[2/3] row-start-1 text-right sm:col-[4/5] xl:text-left')}>
                       <StatusPill status={status.pill} label={status.label} />
                     </td>
-                    <td className={twMerge(CELL, 'text-right')}>
+                    <td className={twMerge(XL.cell, 'col-[2/3] row-start-2 text-right sm:col-[4/5]')}>
                       <a
                         href={r.certificateUrl}
                         target="_blank"
@@ -201,33 +318,40 @@ export function WarrantiesView({
           </table>
         </Section>
 
-        <Section title={openClaims ? `Claims · ${openClaims} open` : 'Claims'} count={claims.length} delay={0.1} empty={<EmptyNote>No claims. Good news.</EmptyNote>}>
-          <table className="w-full min-w-[820px] text-left text-sm text-[var(--p-ink)]">
-            <thead>
-              <tr className="border-b border-[var(--p-line)]">
-                <th scope="col" className={HEAD}>
-                  Claim
+        <Section
+          title={openClaims ? `Claims · ${openClaims} open` : 'Claims'}
+          help={HELP.claims}
+          helpLabel="Claims"
+          count={claims.length}
+          delay={0.1}
+          empty={<EmptyNote>No claims. Good news.</EmptyNote>}
+        >
+          <table className={twMerge(XL.table, 'xl:min-w-[820px]')}>
+            <thead className={XL.head}>
+              <tr className={XL.headRow}>
+                <th scope="col" className={XL.th}>
+                  <HelpLabel help={HELP.claimName}>Claim</HelpLabel>
                 </th>
-                <th scope="col" className={HEAD}>
+                <th scope="col" className={XL.th}>
                   Order
                 </th>
-                <th scope="col" className={HEAD}>
+                <th scope="col" className={XL.th}>
                   Project
                 </th>
-                <th scope="col" className={HEAD}>
+                <th scope="col" className={XL.th}>
                   Filed
                 </th>
-                <th scope="col" className={twMerge(HEAD, 'text-right')}>
-                  Status
+                <th scope="col" className={twMerge(XL.th, XL.thRight)}>
+                  <HelpLabel help={HELP.claimStatus}>Status</HelpLabel>
                 </th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className={XL.body}>
               {claims.map((c, i) => {
                 const status = CLAIM_STATUS[c.status] ?? { pill: 'draft', label: c.status }
                 return (
-                  <Row key={c.id} index={i}>
-                    <td className={twMerge(CELL, 'max-w-[22rem]')}>
+                  <Row key={c.id} index={i} className={CARD_XL}>
+                    <td className={twMerge(XL.cell, 'col-[1/2] row-start-1 sm:col-[1/4] xl:max-w-[22rem]')}>
                       <div className="flex items-start gap-3">
                         <Badge icon={AlertTriangle} tone={c.status === 'resolved' ? 'good' : c.status === 'denied' ? 'quiet' : 'warn'} />
                         <span className="min-w-0">
@@ -236,15 +360,20 @@ export function WarrantiesView({
                         </span>
                       </div>
                     </td>
-                    <td className={twMerge(CELL, 'font-mono text-xs')}>{c.orderNumber || <span className="text-[var(--p-muted)] opacity-60">—</span>}</td>
-                    <td className={CELL}>
+                    <td className={twMerge(XL.cell, 'col-[1/-1] row-start-2 font-mono text-xs sm:col-[1/2]')}>
+                      <span className={XL.label}>Order</span>
+                      {c.orderNumber || <span className="text-[var(--p-muted)] opacity-60">—</span>}
+                    </td>
+                    <td className={twMerge(XL.cell, 'col-[1/-1] row-start-3 sm:col-[2/3] sm:row-start-2')}>
+                      <span className={XL.label}>Project</span>
                       <ProjectLink project={c.project} />
                     </td>
-                    <td className={twMerge(CELL, 'whitespace-nowrap')}>
+                    <td className={twMerge(XL.cell, XL.nowrap, 'col-[1/-1] row-start-4 sm:col-[3/4] sm:row-start-2')}>
+                      <span className={XL.label}>Filed</span>
                       {shortDate(c.createdAt)}
-                      {c.filedBy && <span className="block text-xs text-[var(--p-muted)]">by {c.filedBy}</span>}
+                      {c.filedBy && <span className={XL.by}>by {c.filedBy}</span>}
                     </td>
-                    <td className={twMerge(CELL, 'text-right')}>
+                    <td className={twMerge(XL.cell, 'col-[2/3] row-start-1 text-right sm:col-[4/5]')}>
                       <StatusPill status={status.pill} label={status.label} />
                     </td>
                   </Row>
@@ -255,30 +384,30 @@ export function WarrantiesView({
         </Section>
 
         {transfers.length > 0 && (
-          <Section title="Transfers" count={transfers.length} delay={0.15} empty={null}>
-            <table className="w-full min-w-[640px] text-left text-sm text-[var(--p-ink)]">
-              <thead>
-                <tr className="border-b border-[var(--p-line)]">
-                  <th scope="col" className={HEAD}>
+          <Section title="Transfers" help={HELP.transfers} count={transfers.length} delay={0.15} empty={null}>
+            <table className={twMerge(LG.table, 'lg:min-w-[640px]')}>
+              <thead className={LG.head}>
+                <tr className={LG.headRow}>
+                  <th scope="col" className={LG.th}>
                     New owner
                   </th>
-                  <th scope="col" className={HEAD}>
+                  <th scope="col" className={LG.th}>
                     Order
                   </th>
-                  <th scope="col" className={HEAD}>
+                  <th scope="col" className={LG.th}>
                     Requested
                   </th>
-                  <th scope="col" className={twMerge(HEAD, 'text-right')}>
-                    Status
+                  <th scope="col" className={twMerge(LG.th, LG.thRight)}>
+                    <HelpLabel help={HELP.transferStatus}>Status</HelpLabel>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className={LG.body}>
                 {transfers.map((t, i) => {
                   const status = TRANSFER_STATUS[t.status] ?? { pill: 'draft', label: t.status.replace(/_/g, ' ') }
                   return (
-                    <Row key={t.id} index={i}>
-                      <td className={CELL}>
+                    <Row key={t.id} index={i} className={CARD_LG}>
+                      <td className={twMerge(LG.cell, 'col-[1/2] row-start-1 sm:col-[1/3]')}>
                         <div className="flex items-center gap-3">
                           <Badge icon={ArrowRightLeft} tone={t.status === 'processed' || t.status === 'approved' ? 'good' : 'active'} />
                           <span className="min-w-0">
@@ -287,9 +416,15 @@ export function WarrantiesView({
                           </span>
                         </div>
                       </td>
-                      <td className={twMerge(CELL, 'font-mono text-xs')}>{t.orderNumber || <span className="text-[var(--p-muted)] opacity-60">—</span>}</td>
-                      <td className={twMerge(CELL, 'whitespace-nowrap')}>{shortDate(t.createdAt)}</td>
-                      <td className={twMerge(CELL, 'text-right')}>
+                      <td className={twMerge(LG.cell, 'col-[1/-1] row-start-2 font-mono text-xs sm:col-[1/2]')}>
+                        <span className={LG.label}>Order</span>
+                        {t.orderNumber || <span className="text-[var(--p-muted)] opacity-60">—</span>}
+                      </td>
+                      <td className={twMerge(LG.cell, LG.nowrap, 'col-[1/-1] row-start-3 sm:col-[2/3] sm:row-start-2')}>
+                        <span className={LG.label}>Requested</span>
+                        {shortDate(t.createdAt)}
+                      </td>
+                      <td className={twMerge(LG.cell, 'col-[2/3] row-start-1 text-right sm:col-[3/4]')}>
                         <StatusPill status={status.pill} label={status.label} />
                       </td>
                     </Row>
@@ -300,7 +435,10 @@ export function WarrantiesView({
           </Section>
         )}
       </div>
-      <p className="mt-4 px-1 text-xs text-[var(--p-muted)]">Crazy Seal’s warranty team reviews each registration and claim, and emails the owner.</p>
+      <p className="mt-4 px-1 text-xs text-[var(--p-muted)]">
+        When you save a registration, the owner gets an email with their certificate right away. Crazy Seal then checks it, but doesn’t email anyone when it approves it or
+        finds a problem, so watch its Status here. For a claim, the owner gets an email when you save it, and again when Crazy Seal moves it to In review, Resolved or Denied.
+      </p>
     </>
   )
 }

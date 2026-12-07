@@ -21,6 +21,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { CountUp } from '@/components/motion'
+import { HelpLabel, InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { Panel, ProgressBar, StatusPill } from '@/components/portal/ui'
 import { money, portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { INSTALL_STEPS, INSTALL_STEP_LABEL, PROJECT_STAGE_LABEL, type ProjectStage } from '@/lib/contractor/types'
@@ -49,7 +50,8 @@ export interface DashboardProps {
   account: AccountSummary
   /** Orders by month for the last 12 months (company and account), when the role sees orders. */
   months: MonthBar[] | null
-  can: { newQuote: boolean; newProject: boolean; projects: boolean; activity: boolean; training: boolean; fileWarranty: boolean; orders: boolean }
+  /** What the viewer's role can open. A box or button that links to a page only shows when the role can open that page. */
+  can: { newQuote: boolean; newProject: boolean; projects: boolean; activity: boolean; training: boolean; warranties: boolean; fileWarranty: boolean; orders: boolean }
 }
 
 const STAGE_DOT: Partial<Record<ProjectStage, string>> = {
@@ -81,12 +83,34 @@ function Kicker({ children }: { children: React.ReactNode }) {
   return <p className="text-[11px] font-semibold uppercase tracking-[0.28em] text-[var(--p-kicker)]">{children}</p>
 }
 
-function SectionHead({ kicker, title, sub, href, cta }: { kicker: string; title: string; sub?: string; href?: string; cta?: string }) {
+/** A title with its "?" kept right after the last word, even when the title wraps (the "?" wraps with that word). */
+function TitleWithHelp({ title, children }: { title: string; children: React.ReactNode }) {
+  const cut = title.lastIndexOf(' ') + 1
+  return (
+    <>
+      {title.slice(0, cut)}
+      <span className="whitespace-nowrap">
+        {title.slice(cut)}
+        {children}
+      </span>
+    </>
+  )
+}
+
+function SectionHead({ kicker, title, sub, href, cta, help }: { kicker: string; title: string; sub?: string; href?: string; cta?: string; help?: Help }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <div>
+      <div className="min-w-0">
         <Kicker>{kicker}</Kicker>
-        <h2 className="mt-1.5 text-lg font-bold text-[var(--p-ink)] md:text-xl">{title}</h2>
+        <h2 className="mt-1.5 text-lg font-bold text-[var(--p-ink)] md:text-xl">
+          {help ? (
+            <TitleWithHelp title={title}>
+              <InfoTip label={title} help={help} className="-my-1.5 ml-1" />
+            </TitleWithHelp>
+          ) : (
+            title
+          )}
+        </h2>
         {sub && <p className="mt-0.5 text-sm text-[var(--p-muted)]">{sub}</p>}
       </div>
       {href && (
@@ -106,12 +130,14 @@ interface Tile {
   href: string
   hint?: string
   alert?: boolean
+  /** What the number counts, behind a "?" in the tile's corner (beside the link, never inside it). */
+  help?: Help
 }
 
 function WorkTile({ tile, index }: { tile: Tile; index: number }) {
   const Icon = tile.icon
   return (
-    <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: EASE, delay: 0.08 + index * 0.04 }}>
+    <motion.div className="relative" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55, ease: EASE, delay: 0.08 + index * 0.04 }}>
       <Link
         href={tile.href}
         className="group relative block h-full overflow-hidden rounded-2xl border p-3.5 transition duration-300 hover:-translate-y-0.5"
@@ -126,29 +152,45 @@ function WorkTile({ tile, index }: { tile: Tile; index: number }) {
           className="pointer-events-none absolute -right-8 -top-8 h-20 w-20 rounded-full opacity-0 blur-2xl transition-opacity duration-500 group-hover:opacity-60"
           style={{ background: tile.alert ? 'var(--p-accent)' : 'var(--p-primary)' }}
         />
-        <span className="relative flex items-center justify-between text-[11px] text-[var(--p-muted)]">
+        <span className="relative flex items-center justify-between gap-2 text-[11px] text-[var(--p-muted)]">
           {tile.label}
-          <Icon className="h-3.5 w-3.5 text-[var(--p-accent)]" />
+          <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--p-accent)]" />
         </span>
         <span className="relative mt-1.5 block text-xl font-bold tabular-nums text-[var(--p-ink)] md:text-2xl">
           {tile.money ? <CountUp value={tile.value} prefix="$" /> : <CountUp value={tile.value} />}
         </span>
         {tile.hint && <span className="relative mt-0.5 block text-[11px] text-[var(--p-muted)]">{tile.hint}</span>}
       </Link>
+      {tile.help && <InfoTip label={tile.label} help={tile.help} size="xs" className="absolute bottom-1 right-1" />}
     </motion.div>
   )
 }
 
-function OrdersChart({ months }: { months: MonthBar[] }) {
+function OrdersChart({ months, team }: { months: MonthBar[]; team: boolean }) {
   const max = Math.max(1, ...months.map((m) => m.total))
   const year = months.reduce((s, m) => s + m.total, 0)
+  const count = months.reduce((s, m) => s + m.count, 0)
   return (
     <Panel delay={0.15}>
-      <SectionHead kicker="Orders" title={`${money(year)} in the last 12 months`} sub={`${months.reduce((s, m) => s + m.count, 0)} orders`} href="/portal/orders/" cta="All orders" />
-      <div className="mt-6 flex h-52 items-end gap-2">
+      <SectionHead
+        kicker="Orders"
+        title={`${money(year)} in the last 12 months`}
+        sub={`${count} ${count === 1 ? 'order' : 'orders'}`}
+        href="/portal/orders/"
+        cta="All orders"
+        help={{
+          what: 'What your Crazy Seal orders came to, month by month, for the last 12 months. This month is the last bar.',
+          points: [
+            team ? 'It counts your company’s orders and the ones on your own email, each one once.' : 'It counts the orders on the email you sign in with.',
+            'Each order counts at its order total, with shipping and tax. Cancelled orders are left out.',
+            'On a computer, point at a bar to see that month’s total.',
+          ],
+        }}
+      />
+      <div className="mt-6 flex h-52 items-end gap-1 sm:gap-2">
         {months.map((m, i) => (
-          <div key={m.label} className="group flex h-full flex-1 flex-col items-center justify-end gap-2">
-            <span className="text-[10px] tabular-nums text-[var(--p-ink)] opacity-0 transition group-hover:opacity-100">{money(m.total)}</span>
+          <div key={m.label} className="group flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2">
+            <span className="whitespace-nowrap text-[10px] tabular-nums text-[var(--p-ink)] opacity-0 transition group-hover:opacity-100">{money(m.total)}</span>
             <motion.div
               className="w-full rounded-t-lg"
               style={{
@@ -169,11 +211,28 @@ function OrdersChart({ months }: { months: MonthBar[] }) {
   )
 }
 
-function AccountPanel({ account, canFile }: { account: AccountSummary; canFile: boolean }) {
+function AccountPanel({ account, canFile, canOrder, team }: { account: AccountSummary; canFile: boolean; canOrder: boolean; team: boolean }) {
   const pct = account.rebate?.next ? Math.min(100, Math.round((account.rebate.current / account.rebate.next) * 100)) : 100
   return (
     <Panel delay={0.2}>
-      <SectionHead kicker="Your Crazy Seal account" title="Orders, warranties & rewards" href="/portal/rewards/" cta="Rewards" />
+      <SectionHead
+        kicker="Your Crazy Seal account"
+        title="Orders, warranties & rewards"
+        href="/portal/rewards/"
+        cta="Rewards"
+        help={{
+          what: team
+            ? 'Your own account with Crazy Seal, found by the email you sign in with. It is yours, not your company’s.'
+            : 'Your own account with Crazy Seal, found by the email you sign in with.',
+          points: [
+            'The tags show your status: Member, Pro, Commercial or High Volume. Rewards explains each one.',
+            'The bar counts your orders toward the next rebate step, at 5, 10, 25 and 50 orders. Reaching a step doesn’t pay you by itself: talk to Crazy Seal about your rebate.',
+            canFile
+              ? 'Orders missing a warranty: your orders with no warranty filed yet. Tap File warranty to sign up that roof.'
+              : 'Orders missing a warranty: your orders with no warranty filed yet.',
+          ],
+        }}
+      />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {account.statuses.map((s) => (
           <span key={s} className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold tracking-wide ring-1 ${PILL[s]}`}>
@@ -186,7 +245,7 @@ function AccountPanel({ account, canFile }: { account: AccountSummary; canFile: 
         <div className="mt-5">
           <p className="flex justify-between text-sm">
             <span className="text-[var(--p-ink)]">
-              {account.rebate.remaining} more kit {account.rebate.remaining === 1 ? 'order' : 'orders'} to your next rebate
+              {account.rebate.remaining} more {account.rebate.remaining === 1 ? 'order' : 'orders'} to your next rebate
             </span>
             <span className="tabular-nums text-[var(--p-muted)]">
               {account.rebate.current}/{account.rebate.next}
@@ -235,9 +294,11 @@ function AccountPanel({ account, canFile }: { account: AccountSummary; canFile: 
             <FileCheck className="h-4 w-4" /> File a warranty
           </Link>
         )}
-        <Link href="/portal/orders/" className={portalGhostButton}>
-          <ShoppingCart className="h-4 w-4" /> Reorder
-        </Link>
+        {canOrder && (
+          <Link href="/portal/orders/" className={portalGhostButton}>
+            <ShoppingCart className="h-4 w-4" /> Reorder
+          </Link>
+        )}
         <a href={`tel:${SUPPORT_PHONE_TEL}`} className={portalGhostButton}>
           <Phone className="h-4 w-4" /> Call Crazy Seal
         </a>
@@ -283,27 +344,111 @@ function ActivityList({ items }: { items: FeedItem[] }) {
 export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSummary, company, account, months, can }: DashboardProps) {
   const thisYear = account.stats.orderCountThisYear
   const tiles: Tile[] = []
-  if (company?.pipeline) tiles.push({ label: 'Open pipeline', value: company.pipeline.value, money: true, icon: FolderKanban, href: '/portal/projects/', hint: `${company.pipeline.count} projects` })
-  if (company?.customers != null) tiles.push({ label: 'Customers', value: company.customers, icon: Users, href: '/portal/customers/' })
-  if (company?.openQuotes != null) tiles.push({ label: 'Quotes out', value: company.openQuotes, icon: Calculator, href: '/portal/quotes/' })
-  if (company?.installing != null) tiles.push({ label: 'Installing now', value: company.installing, icon: HardHat, href: '/portal/projects/' })
-  if (company?.newRequests) tiles.push({ label: 'New website requests', value: company.newRequests.length, icon: Inbox, href: '/portal/projects/', alert: company.newRequests.length > 0 })
-  if (company?.warrantiesAwaiting != null) tiles.push({ label: 'Warranties in review', value: company.warrantiesAwaiting, icon: ShieldCheck, href: '/portal/warranties/' })
-  if (company?.team != null) tiles.push({ label: 'Team members', value: company.team, icon: UsersRound, href: '/portal/team/' })
-  // What Pro Hub's home showed, for every account.
-  tiles.push({ label: 'Orders this year', value: thisYear, icon: Package, href: '/portal/orders/', hint: `${account.stats.orderCount} all time` })
-  tiles.push({ label: 'Warranties filed', value: account.stats.warrantiesFiled, icon: FileCheck, href: '/portal/warranties/' })
-  tiles.push({
-    label: 'Missing a warranty',
-    value: account.stats.warrantiesMissing,
-    icon: ShieldCheck,
-    href: '/portal/warranties/new/',
-    hint: account.stats.warrantiesMissing ? 'File from Orders' : 'All caught up',
-    alert: account.stats.warrantiesMissing > 0,
-  })
-  if (!company && account.rebate) tiles.push({ label: 'Orders to next rebate', value: account.rebate.remaining, icon: Trophy, href: '/portal/rewards/' })
+  if (company?.pipeline) {
+    tiles.push({
+      label: 'Open pipeline',
+      value: company.pipeline.value,
+      money: true,
+      icon: FolderKanban,
+      href: '/portal/projects/',
+      hint: `${company.pipeline.count} projects`,
+      help: 'The Value of your open jobs at Lead, Quoted or Won, added up. The small line says how many jobs that is.',
+    })
+  }
+  if (company?.customers != null) tiles.push({ label: 'Customers', value: company.customers, icon: Users, href: '/portal/customers/', help: 'How many people and businesses are in your Customers list.' })
+  if (company?.openQuotes != null) {
+    tiles.push({ label: 'Quotes out', value: company.openQuotes, icon: Calculator, href: '/portal/quotes/', help: 'Quotes still waiting: not ordered, lost or cancelled yet.' })
+  }
+  if (company?.installing != null) tiles.push({ label: 'Installing now', value: company.installing, icon: HardHat, href: '/portal/projects/', help: 'Jobs at the Installing step right now.' })
+  if (company?.newRequestCount != null) {
+    tiles.push({
+      label: 'New website requests',
+      value: company.newRequestCount,
+      icon: Inbox,
+      href: '/portal/projects/',
+      alert: company.newRequestCount > 0,
+      help: 'People who asked for a quote on your page on the Crazy Seal website in the last 30 days, and are still at the Lead step.',
+    })
+  }
+  if (company?.warrantiesAwaiting != null) {
+    tiles.push({
+      label: 'Warranties in review',
+      value: company.warrantiesAwaiting,
+      icon: ShieldCheck,
+      href: '/portal/warranties/',
+      help: 'Warranty sign-ups your company sent that Crazy Seal hasn’t approved yet.',
+    })
+  }
+  if (company?.team != null) {
+    tiles.push({
+      label: 'Team members',
+      value: company.team,
+      icon: UsersRound,
+      href: '/portal/team/',
+      help: 'People on your team who can use this portal now. People still invited, or with access off, aren’t counted.',
+    })
+  }
+  // What Pro Hub's home showed, for every account whose role can open the page each box links to
+  // (sales reps and sales managers can't open Orders or Warranties).
+  if (can.orders) {
+    tiles.push({
+      label: 'Orders this year',
+      value: thisYear,
+      icon: Package,
+      href: '/portal/orders/',
+      hint: `${account.stats.orderCount} all time`,
+      help: 'Crazy Seal orders on the email you sign in with, since January 1. The small line counts all of them, ever.',
+    })
+  }
+  if (can.warranties) {
+    tiles.push({
+      label: 'Warranties filed',
+      value: account.stats.warrantiesFiled,
+      icon: FileCheck,
+      href: '/portal/warranties/',
+      help: 'Warranty sign-ups linked to you: ones you filed, ones with your email on them, and ones for your orders.',
+    })
+  }
+  if (can.fileWarranty) {
+    tiles.push({
+      label: 'Missing a warranty',
+      value: account.stats.warrantiesMissing,
+      icon: ShieldCheck,
+      href: '/portal/warranties/new/',
+      hint: account.stats.warrantiesMissing ? 'File from Orders' : 'All caught up',
+      alert: account.stats.warrantiesMissing > 0,
+      help: 'Orders on your email that have no warranty filed yet.',
+    })
+  }
+  if (!company && account.rebate) {
+    tiles.push({
+      label: 'Orders to next rebate',
+      value: account.rebate.remaining,
+      icon: Trophy,
+      href: '/portal/rewards/',
+      help: 'How many more orders until your next rebate step. The steps are at 5, 10, 25 and 50 orders.',
+    })
+  }
 
   const stages = company?.stages ?? null
+
+  const pageHelp: Help = company
+    ? {
+        what: 'Your home page. It shows what needs doing and how your business is going.',
+        points: [
+          'The boxes at the top are your main numbers. Tap a box to open that page.',
+          'Further down: your jobs by step, your orders, and your own Crazy Seal account.',
+          'What you see here depends on your role in the company.',
+        ],
+      }
+    : {
+        what: 'Your home page. It shows your own Crazy Seal orders, warranties and rewards.',
+        points: [
+          'We find your orders by the email you sign in with.',
+          'You’re not working in a company’s portal right now, so you only see your own things.',
+          'If a company invites you to its team, the invite shows at the top of this page.',
+        ],
+      }
 
   return (
     <div className="space-y-6">
@@ -311,7 +456,11 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
       <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
           <Kicker>{kicker}</Kicker>
-          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--p-ink)] md:text-[2.6rem]">Welcome back, {firstName}.</h1>
+          <h1 className="mt-2 text-3xl font-bold tracking-tight text-[var(--p-ink)] md:text-[2.6rem]">
+            <TitleWithHelp title={`Welcome back, ${firstName}.`}>
+              <InfoTip label="Your home page" help={pageHelp} size="md" className="ml-1.5" />
+            </TitleWithHelp>
+          </h1>
           <p className="mt-1 text-sm text-[var(--p-muted)]">{tagline}</p>
         </motion.div>
         <motion.div className="flex flex-wrap gap-2" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: 0.08 }}>
@@ -337,9 +486,28 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
       {/* My workspace */}
       <Panel className="!p-4 md:!p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Kicker>
-            My workspace · {roleLabel}
-          </Kicker>
+          <div className="flex items-center gap-0.5">
+            <Kicker>
+              My workspace · {roleLabel}
+            </Kicker>
+            <InfoTip
+              label="My workspace"
+              size="xs"
+              className="-my-1.5"
+              help={
+                company
+                  ? {
+                      what: 'Your main numbers at a glance. Tap a box to open its page, or its ? to see what it counts.',
+                      points: [
+                        'The boxes you see depend on your role. Your role is shown here, after “My workspace”.',
+                        'Sales reps’ numbers count only their own jobs, customers and quotes.',
+                        ...(can.orders || can.warranties ? ['The last boxes are about your own orders and warranties, not the whole company’s.'] : []),
+                      ],
+                    }
+                  : 'Your main numbers at a glance. Tap a box to open its page, or its ? to see what it counts.'
+              }
+            />
+          </div>
           <p className="text-xs text-[var(--p-muted)]">{roleSummary}</p>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
@@ -352,7 +520,21 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
       {/* Projects: Thermo's big "roof programs" section */}
       {company && can.projects && stages && (
         <Panel delay={0.1}>
-          <SectionHead kicker="Projects" title="Every roof, from the first request to the warranty" sub="Your open projects by stage. Website requests from your Crazy Seal page land here on their own." href="/portal/projects/" cta="Open the board" />
+          <SectionHead
+            kicker="Projects"
+            title="Every roof, from the first request to the warranty"
+            sub="Your open projects by stage. Website requests from your Crazy Seal page land here on their own."
+            href="/portal/projects/"
+            cta="Open the board"
+            help={{
+              what: 'Your open jobs, step by step. Each box is one step.',
+              points: [
+                'The big number is how many jobs are at that step now.',
+                'The dollar amount is the Value of those jobs, added up.',
+                'Finished and lost jobs aren’t shown here. Open the board to see every job.',
+              ],
+            }}
+          />
           <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {stages.map((s, i) => (
               <motion.div
@@ -374,9 +556,13 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
             ))}
           </div>
 
-          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div>
-              <p className="mb-3 text-sm font-semibold text-[var(--p-ink)]">Installs underway</p>
+              <p className="mb-3 text-sm font-semibold text-[var(--p-ink)]">
+                <HelpLabel help="Jobs with materials ordered or a crew installing (up to 6). The bar shows how far the install is: clean and prep, seams, first coat, second coat.">
+                  Installs underway
+                </HelpLabel>
+              </p>
               {company.underway?.length ? (
                 <ul className="space-y-4">
                   {company.underway.map((p, i) => {
@@ -402,7 +588,11 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
               )}
             </div>
             <div>
-              <p className="mb-3 text-sm font-semibold text-[var(--p-ink)]">New website requests</p>
+              <p className="mb-3 text-sm font-semibold text-[var(--p-ink)]">
+                <HelpLabel help="The 5 newest quote requests from your page on the Crazy Seal website in the last 30 days. Each one is already a job at the Lead step. Tap it to open the job. The box at the top counts them all.">
+                  New website requests
+                </HelpLabel>
+              </p>
               {company.newRequests?.length ? (
                 <ul className="space-y-2">
                   {company.newRequests.slice(0, 5).map((p, i) => (
@@ -431,40 +621,55 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
       )}
 
       {/* Orders chart beside the person's own account (Pro Hub) */}
-      <div className={`grid gap-6 ${months ? 'xl:grid-cols-[1.4fr_1fr]' : ''}`}>
-        {months && <OrdersChart months={months} />}
-        <AccountPanel account={account} canFile={can.fileWarranty} />
+      <div className={`grid grid-cols-1 gap-6 ${months ? 'xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]' : ''}`}>
+        {months && <OrdersChart months={months} team={Boolean(company)} />}
+        <AccountPanel account={account} canFile={can.fileWarranty} canOrder={can.orders} team={Boolean(company)} />
       </div>
 
       {/* Recent quotes and activity, or for an account on no team its recent orders */}
       {company ? (
-        <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           {company.recentQuotes && (
             <Panel delay={0.25}>
-              <SectionHead kicker="Quotes" title="Recent quotes" href="/portal/quotes/" cta="View all" />
+              <SectionHead
+                kicker="Quotes"
+                title="Recent quotes"
+                href="/portal/quotes/"
+                cta="View all"
+                help={{
+                  what: 'Your 5 newest quotes. Tap a quote number to open it. Sales reps see only the quotes they made.',
+                  points: [
+                    'Total: the Crazy Seal materials price after your discount, plus shipping when it’s known. No tax, and no labor.',
+                    'Open: the price is held, so you can order. At checkout: someone tapped Place order, but it isn’t paid yet. Ordered: the materials are bought.',
+                    'Price expired, Lost or Cancelled: you can’t order from it now. Open it to see what to do.',
+                  ],
+                }}
+              />
               {company.recentQuotes.length ? (
                 <div className="mt-4 overflow-x-auto">
-                  <table className="w-full min-w-[480px] text-left text-sm">
+                  {/* On a phone the name sits under the quote number, so the total and status fit without scrolling. */}
+                  <table className="w-full text-left text-sm sm:min-w-[480px]">
                     <thead className="text-[11px] uppercase tracking-[0.14em] text-[var(--p-muted)]">
                       <tr>
-                        <th className="pb-2 font-semibold">Quote</th>
-                        <th className="pb-2 font-semibold">For</th>
-                        <th className="pb-2 text-right font-semibold">Total</th>
-                        <th className="pb-2 text-right font-semibold">Status</th>
+                        <th className="pb-2 pr-3 font-semibold">Quote</th>
+                        <th className="hidden pb-2 font-semibold sm:table-cell">For</th>
+                        <th className="pb-2 pl-2 text-right font-semibold">Total</th>
+                        <th className="pb-2 pl-2 text-right font-semibold">Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {company.recentQuotes.map((q) => (
                         <tr key={q.id} className="border-t border-[var(--p-line)] text-[var(--p-ink)]">
-                          <td className="py-3 font-mono text-xs text-[var(--p-muted)]">
+                          <td className="py-3 pr-3 font-mono text-xs text-[var(--p-muted)]">
                             <Link href={`/portal/quotes/${q.id}/`} className="hover:text-[var(--p-ink)]">
                               {q.number}
                             </Link>
+                            <span className="mt-0.5 block break-words font-sans text-sm font-medium text-[var(--p-ink)] sm:hidden">{q.name}</span>
                           </td>
-                          <td className="py-3 font-medium">{q.name}</td>
-                          <td className="py-3 text-right tabular-nums">{money(q.total)}</td>
-                          <td className="py-3 text-right">
-                            <StatusPill status={q.status} />
+                          <td className="hidden py-3 font-medium sm:table-cell">{q.name}</td>
+                          <td className="whitespace-nowrap py-3 pl-2 text-right tabular-nums">{money(q.total)}</td>
+                          <td className="py-3 pl-2 text-right">
+                            <StatusPill status={q.pill} label={q.label} />
                           </td>
                         </tr>
                       ))}
@@ -481,7 +686,13 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
           <Panel delay={0.3}>
             {company.activity ? (
               <>
-                <SectionHead kicker="Activity" title="What your team did" href={can.activity ? '/portal/activity/' : undefined} cta="All activity" />
+                <SectionHead
+                  kicker="Activity"
+                  title="What your team did"
+                  href={can.activity ? '/portal/activity/' : undefined}
+                  cta="All activity"
+                  help="The last 8 things people did in your portal, newest first: who did it, their role, and how long ago. Tap All activity for the full list."
+                />
                 {company.activity.length ? <ActivityList items={company.activity} /> : <p className="mt-4 text-sm text-[var(--p-muted)]">Nothing yet.</p>}
               </>
             ) : (
@@ -493,9 +704,15 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
           </Panel>
         </div>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <Panel delay={0.25}>
-            <SectionHead kicker="Orders" title="Recent orders" href="/portal/orders/" cta="All orders" />
+            <SectionHead
+              kicker="Orders"
+              title="Recent orders"
+              href="/portal/orders/"
+              cta="All orders"
+              help="Your 5 newest Crazy Seal orders on the email you sign in with. Tap File warranty to sign up the roof you used it on."
+            />
             {account.recentOrders.length ? (
               <ul className="mt-4 divide-y divide-[var(--p-line)]">
                 {account.recentOrders.map((o) => (

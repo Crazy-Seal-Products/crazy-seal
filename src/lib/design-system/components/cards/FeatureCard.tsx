@@ -30,6 +30,8 @@ export function FeatureCard({
       className={twMerge(
         'group relative rounded-2xl transition-all duration-500 ease-out hover:-translate-y-1.5 overflow-hidden',
         image ? '' : 'p-6 md:p-8',
+        // Icon cards size their icon-beside-text row by the card's own width (below).
+        icon && !image ? '@container' : '',
         isLight
           ? 'ring-glow bg-gradient-to-b from-white to-slate-50/80 border border-primary/[0.08] shadow-sm hover:shadow-xl'
           : 'bg-white/[0.07] border border-white/10 backdrop-blur-sm hover:bg-white/[0.12] hover:border-white/20 hover:shadow-[0_20px_40px_-20px_rgba(0,0,0,0.5)]',
@@ -61,7 +63,9 @@ export function FeatureCard({
       )}
       <div className={twMerge(
         image ? 'p-6 md:p-8 text-center' : '',
-        icon && !image ? 'flex items-start gap-4 md:block' : ''
+        // Icon beside the text only when the card leaves the words room (3-across cards at 640-767px
+        // don't); otherwise, and always from md, the icon sits above the text.
+        icon && !image ? 'flex flex-col items-start gap-4 @[14rem]:flex-row md:block' : ''
       )}>
         {icon && !image && (
           <div className="mb-0 md:mb-5 flex-shrink-0">
@@ -77,7 +81,7 @@ export function FeatureCard({
             </div>
           </div>
         )}
-        <div>
+        <div className="min-w-0">
           <h3
             className={twMerge(
               'text-lg font-bold mb-2',

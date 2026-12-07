@@ -91,7 +91,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
         {data.rows.length ? (
           <Table>
             <THead>
-              <Th>Received</Th>
+              <Th className="hidden @sm:table-cell">Received</Th>
               <Th>Lead</Th>
               <Th
                 className="hidden @xl:table-cell"
@@ -100,8 +100,8 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                 Type
               </Th>
               <Th className="hidden @3xl:table-cell">Interested in</Th>
-              <Th className="hidden @4xl:table-cell">Location</Th>
-              <Th className="hidden @5xl:table-cell" help="The page of our website where they filled in the form.">
+              <Th className="hidden @5xl:table-cell">Location</Th>
+              <Th className="hidden @6xl:table-cell" help="The page of our website where they filled in the form.">
                 From page
               </Th>
               <Th className="hidden @2xl:table-cell" help="“Synced” means this lead is in Zoho CRM, where our sales team keeps track of customers.">
@@ -114,25 +114,28 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                 const t = leadType(r)
                 return (
                   <Tr key={r.id}>
-                    <Td muted title={dateTime(r.created_at)}>
+                    <Td muted title={dateTime(r.created_at)} className="hidden @sm:table-cell">
                       {dateShort(r.created_at)}
                     </Td>
-                    <Td className="max-w-[16rem]">
+                    <Td className="max-w-[9rem] @md:max-w-[16rem]">
                       <CellLink href={`${BASE}${r.id}/`} className="block truncate">
                         {r.name || r.email || 'Unnamed'}
                       </CellLink>
-                      <span className="block truncate text-[11px] text-adm-muted">{[r.email, r.phone].filter(Boolean).join(' · ')}</span>
+                      <span className="block truncate text-[11px] text-adm-muted">
+                        <span className="@sm:hidden">{dateShort(r.created_at)} · </span>
+                        {[r.email, r.phone].filter(Boolean).join(' · ')}
+                      </span>
                     </Td>
                     <Td className="hidden @xl:table-cell">
                       <Badge tone={TYPE_BADGE[t].tone}>{TYPE_BADGE[t].label}</Badge>
                     </Td>
-                    <Td muted className="hidden max-w-[16rem] truncate @3xl:table-cell">
+                    <Td muted className="hidden max-w-[12rem] truncate @3xl:table-cell @6xl:max-w-[16rem]">
                       {leadInterest(r)}
                     </Td>
-                    <Td muted className="hidden max-w-[10rem] truncate @4xl:table-cell">
+                    <Td muted className="hidden max-w-[10rem] truncate @5xl:table-cell">
                       {r.location || '—'}
                     </Td>
-                    <Td muted className="hidden @5xl:table-cell">
+                    <Td muted className="hidden max-w-[12rem] truncate @6xl:table-cell">
                       {r.source_page ? `/${r.source_page.replace(/^\//, '')}` : '—'}
                     </Td>
                     <Td className="hidden @2xl:table-cell">{r.zoho_lead_id ? <Badge tone="info">Synced</Badge> : <span className="text-adm-faint">—</span>}</Td>

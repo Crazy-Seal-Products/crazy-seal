@@ -5,7 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { type TurnstileInstance } from '@marsidev/react-turnstile'
 import { Check, Loader2, Send } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { FormTurnstile } from '@/components/forms/FormTurnstile'
+import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/components/forms/FormTurnstile'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { useTracking } from '@/components/tracking'
 import type { PublicContractor } from '@/lib/contractors/types'
@@ -17,7 +17,7 @@ import type { PublicContractor } from '@/lib/contractors/types'
  */
 
 const INPUT =
-  'h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-(--cb-primary) focus:ring-4 focus:ring-(--cb-primary)/15'
+  'h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-(--cb-primary) focus:ring-4 focus:ring-(--cb-primary)/15 sm:text-[15px]'
 const LABEL = 'block space-y-1.5 text-sm font-semibold text-slate-700'
 
 export function QuoteForm({ contractor: c }: { contractor: PublicContractor }) {
@@ -32,9 +32,15 @@ export function QuoteForm({ contractor: c }: { contractor: PublicContractor }) {
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
-    if (!token) return setError('Please complete the verification check below.')
     setSending(true)
     setError(null)
+    // The check usually runs unseen; wait for its token rather than failing a quick submit.
+    const verified = await ensureTurnstileToken(turnstileRef, token)
+    if (!verified) {
+      setError(TURNSTILE_RETRY_MESSAGE)
+      setSending(false)
+      return
+    }
     const name = String(form.get('name') ?? '').trim()
     const email = String(form.get('email') ?? '').trim()
     try {
@@ -51,7 +57,7 @@ export function QuoteForm({ contractor: c }: { contractor: PublicContractor }) {
           message: form.get('message'),
           texting_consent: form.get('texting_consent') === 'on',
           website: form.get('website'),
-          turnstile_token: token,
+          turnstile_token: verified,
           visitor_id: visitorId,
           session_id: sessionId,
         }),
@@ -94,7 +100,7 @@ export function QuoteForm({ contractor: c }: { contractor: PublicContractor }) {
           </p>
         </motion.div>
       ) : (
-        <motion.form key="form" exit={{ opacity: 0, y: -8 }} onSubmit={submit} className="relative grid gap-4 sm:grid-cols-2">
+        <motion.form key="form" exit={{ opacity: 0, y: -8 }} onSubmit={submit} className="relative grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
           <label className={LABEL}>
             <span>Name</span>
             <input name="name" required autoComplete="name" className={INPUT} />
@@ -138,7 +144,7 @@ export function QuoteForm({ contractor: c }: { contractor: PublicContractor }) {
             <input name="website" tabIndex={-1} autoComplete="off" />
           </div>
           <div className="sm:col-span-2">
-            <FormTurnstile id={`turnstile-quote-${c.slug}`} turnstileRef={turnstileRef} onToken={setToken} />
+            <FormTurnstile id={`turnstile-quote-${c.slug}`} turnstileRef={turnstileRef} onToken={setToken} appearance="interaction-only" />
           </div>
           <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
             <button

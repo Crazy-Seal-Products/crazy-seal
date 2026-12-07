@@ -14,9 +14,15 @@ export function MobileStickyCta() {
 
   return (
     <>
-      {/* Spacer so fixed bar doesn't cover page content */}
-      <div className="h-14 md:hidden" aria-hidden="true" />
-      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/90 backdrop-blur-xl border-t border-primary/[0.08] shadow-[0_-10px_30px_-12px_rgba(0,32,67,0.25)] pb-[env(safe-area-inset-bottom)]">
+      {/* Spacer so fixed bar doesn't cover page content: the bar's own height (py-3.5 + a text-sm line
+          + its 1px border, plus the home-indicator inset), in the footer's colour so no pale strip shows.
+          Bar and spacer are both left out on short screens (phone sideways), where the header already
+          takes a big share of the height; the header still has the phone number and Talk to a Specialist. */}
+      <div
+        className="h-[calc(3.0625rem+env(safe-area-inset-bottom))] bg-primary-dark md:hidden [@media(max-height:500px)]:hidden"
+        aria-hidden="true"
+      />
+      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden [@media(max-height:500px)]:hidden bg-white/90 backdrop-blur-xl border-t border-primary/[0.08] shadow-[0_-10px_30px_-12px_rgba(0,32,67,0.25)] pb-[env(safe-area-inset-bottom)]">
         <div className="grid grid-cols-2">
           <a
             href="tel:8009630131"

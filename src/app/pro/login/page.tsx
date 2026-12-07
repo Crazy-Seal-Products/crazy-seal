@@ -4,6 +4,8 @@ import { Suspense, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ProAuthLayout, authInputClass, authPrimaryButtonClass } from '@/components/pro-hub/ProAuthLayout'
+import { InfoTip } from '@/components/contractor/InfoTip'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { useProTurnstile } from '@/components/pro-hub/useProTurnstile'
 import { nextQuery, pageAfterSignIn, safePortalNext } from '@/lib/contractor/next-path'
 
@@ -100,10 +102,34 @@ function ProLoginForm() {
   }
 
   return (
-    <ProAuthLayout>
+    <ProAuthLayout
+      help={{
+        what: 'The Pro Portal is your own private part of the Crazy Seal website: your orders and warranties, and for contractors, your jobs, customers and quotes.',
+        points: [
+          'Sign in with the email you use with Crazy Seal. We find your orders by that email.',
+          'Each person on a team has their own account and password.',
+          'No account yet? Tap Create an account at the bottom.',
+          'If a “Verify you are human” box shows up, tap it. It keeps robots out.',
+        ],
+      }}
+    >
       {sent ? (
         <div className="text-center py-4">
-          <h2 className="text-lg font-bold text-white mb-2">Check your email</h2>
+          <h2 className="text-lg font-bold text-white mb-2 flex items-center justify-center gap-1">
+            Check your email
+            <InfoTip
+              label="Check your email"
+              className="-my-1.5"
+              help={{
+                what: 'We sent you an email with a sign-in link. Tap the link and you’re in. No password needed.',
+                points: [
+                  'Look for an email from Crazy Seal. Check your spam or junk folder too.',
+                  'The link works once, for 20 minutes. Open it on the phone or computer you want to use.',
+                  `Nothing after a few minutes? Check the email is spelled right and ask again (you can ask once a minute). Or call ${SUPPORT_PHONE}.`,
+                ],
+              }}
+            />
+          </h2>
           <p className="text-sm text-white/70">
             We sent a sign-in link to <strong>{email}</strong>. It expires in 20 minutes.
           </p>
@@ -177,14 +203,21 @@ function ProLoginForm() {
           >
             {loading ? 'Signing in…' : 'Sign in'}
           </button>
-          <button
-            type="button"
-            onClick={handleMagicLink}
-            disabled={loading}
-            className="w-full text-sm font-medium text-highlight hover:underline"
-          >
-            Email me a sign-in link instead
-          </button>
+          <div className="flex items-center justify-center gap-0.5">
+            <button
+              type="button"
+              onClick={handleMagicLink}
+              disabled={loading}
+              className="text-sm font-medium text-highlight hover:underline"
+            >
+              Email me a sign-in link instead
+            </button>
+            <InfoTip
+              label="Sign-in link"
+              size="xs"
+              help="No password, or forgot it? Type your email above and tap this. We email you a link that signs you in. It works once, for 20 minutes."
+            />
+          </div>
           <p className="text-center text-sm text-white/55">
             New here?{' '}
             <Link href="/pro/signup/" className="font-semibold text-highlight hover:underline">

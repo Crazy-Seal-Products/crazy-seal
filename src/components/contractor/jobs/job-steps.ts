@@ -49,7 +49,7 @@ export type NextMove =
 export function nextMove(job: JobState): NextMove | null {
   switch (job.stage) {
     case 'won':
-      return { kind: 'stage', stage: 'ordered', label: 'Mark materials ordered' }
+      return { kind: 'stage', stage: 'ordered', label: 'I’ve ordered the materials' }
     case 'ordered':
       return { kind: 'stage', stage: 'in_progress', label: 'Start install' }
     case 'in_progress': {

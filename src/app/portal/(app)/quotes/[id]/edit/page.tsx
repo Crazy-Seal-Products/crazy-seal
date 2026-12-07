@@ -11,6 +11,7 @@ import { listQuoteEvents } from '@/lib/quotes/events'
 import { editLock, termsOrderRequested } from '@/lib/quotes/locks'
 import { contractorPriceLabel, getPortalQuote, projectNames, quotableProjects } from '@/lib/quotes/portal'
 import { PortalQuoteBuilder, type QuoteProjectOption } from '@/components/quotes/PortalQuoteBuilder'
+import { portalDiscountName } from '@/components/quotes/portal-quote-rows'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 
 type Params = Promise<{ id: string }>
@@ -44,7 +45,11 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
     return (
       <>
         {back}
-        <ViewHeader kicker={`Quote builder · ${quote.number}`} title="This quote can’t be changed" />
+        <ViewHeader
+          kicker={`Quote builder · ${quote.number}`}
+          title="This quote can’t be changed"
+          help="A quote that is ordered or closed, or that you asked Crazy Seal to bill you for, can’t be changed. The reason is below."
+        />
         <Panel>
           <p className="text-sm text-[var(--p-muted)]">{locked}</p>
         </Panel>
@@ -67,7 +72,11 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
     return (
       <>
         {back}
-        <ViewHeader kicker={`Quote builder · ${quote.number}`} title="Change this quote" />
+        <ViewHeader
+          kicker={`Quote builder · ${quote.number}`}
+          title="Change this quote"
+          help="This is where you change a saved quote. Crazy Seal’s prices couldn’t load just now, so try again in a minute. Your saved quote hasn’t changed."
+        />
         <Panel>
           <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
         </Panel>
@@ -91,7 +100,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
       pricing={pricing}
       projects={projects}
       initialProjectId={null}
-      tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount)}
+      tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount, portalDiscountName)}
       terms={c.payment_terms === 'terms'}
       contractorName={viewer.contractorName}
       editing={{

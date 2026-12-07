@@ -83,9 +83,10 @@ export function ImagePackagePage({ title, sourcePage, sections }: ImagePackagePa
                     aria-hidden="true"
                     className="absolute inset-0 bg-gradient-to-t from-primary-dark/60 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
                   />
-                  <span className="absolute bottom-2 right-2 inline-flex translate-y-1 items-center gap-1.5 rounded-full bg-white/95 px-2.5 py-1 text-[11px] font-bold text-primary opacity-0 shadow-md transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100 [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100">
+                  <span className="absolute bottom-2 right-2 inline-flex translate-y-1 items-center gap-1.5 rounded-full bg-white/95 p-1.5 text-[11px] font-bold sm:px-2.5 sm:py-1 text-primary opacity-0 shadow-md transition-all duration-300 group-hover:translate-y-0 group-hover:opacity-100 [@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100">
                     <Download className="h-3 w-3" />
-                    Full size
+                    {/* Icon only on phones, where the thumbnails are small. */}
+                    <span className="sr-only sm:not-sr-only">Full size</span>
                   </span>
                 </a>
               ))}

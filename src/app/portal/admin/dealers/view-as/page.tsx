@@ -70,7 +70,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
           ],
         }}
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             label="Dealers you can view"
             value={num(targets.length)}
@@ -107,11 +107,13 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
             <Table>
               <THead>
                 <Th>Dealer</Th>
-                <Th help="“Active”: signed in within the last 30 days. “Idle 30d+”: last signed in more than 30 days ago. “Never signed in”: has a login but never used it. “No account”: no login yet.">
+                <Th
+                  className="hidden @md:table-cell"
+                  help="“Active”: signed in within the last 30 days. “Idle 30d+”: last signed in more than 30 days ago. “Never signed in”: has a login but never used it. “No account”: no login yet.">
                   Portal
                 </Th>
                 <Th
-                  className="hidden @2xl:table-cell"
+                  className="hidden @5xl:table-cell"
                   help={{
                     what: 'A badge worked out from their Shopify record. Tags are labels on a customer in Shopify.',
                     points: [
@@ -122,7 +124,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
                 >
                   Pro status
                 </Th>
-                <Th className="hidden @xl:table-cell">Last sign-in</Th>
+                <Th className="hidden @2xl:table-cell">Last sign-in</Th>
                 <Th align="right" className="hidden @3xl:table-cell" help="What they have spent with us since 2019, from Shopify.">
                   Lifetime
                 </Th>
@@ -133,7 +135,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
               <TBody>
                 {shown.map((r) => (
                   <Tr key={r.key}>
-                    <Td className="max-w-[16rem]">
+                    <Td className="max-w-[10rem] @xl:max-w-[16rem]">
                       {r.customerLegacyId ? (
                         <CellLink href={`/portal/admin/customers/${r.customerLegacyId}/`} className="block truncate">
                           {r.name}
@@ -145,11 +147,18 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
                         {r.contact ?? r.email ?? 'No email'}
                         {r.location !== '—' && ` · ${r.location}`}
                       </span>
+                      {/* Narrow panels hide the Portal and Lifetime columns: show them here instead. */}
+                      <span className="mt-1 flex items-center gap-1.5 text-[11px] @3xl:hidden">
+                        <span className="shrink-0 @md:hidden">
+                          <Badge tone={PORTAL_BADGE[r.portal].tone}>{PORTAL_BADGE[r.portal].label}</Badge>
+                        </span>
+                        <span className="min-w-0 truncate font-semibold text-adm-ink tabular-nums">{money0(r.spent)} lifetime</span>
+                      </span>
                     </Td>
-                    <Td>
+                    <Td className="hidden @md:table-cell">
                       <Badge tone={PORTAL_BADGE[r.portal].tone}>{PORTAL_BADGE[r.portal].label}</Badge>
                     </Td>
-                    <Td className="hidden @2xl:table-cell">
+                    <Td className="hidden @5xl:table-cell">
                       <span className="flex gap-1">
                         {r.statuses.map((s) => (
                           <Badge key={s} tone={s === 'Member' ? 'neutral' : 'gold'} dot={false}>
@@ -158,7 +167,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
                         ))}
                       </span>
                     </Td>
-                    <Td muted className="hidden @xl:table-cell">
+                    <Td muted className="hidden @2xl:table-cell">
                       {r.lastLoginAt ? `${dateShort(r.lastLoginAt)} · ${ago(r.lastLoginAt)}` : '—'}
                     </Td>
                     <Td align="right" className="hidden font-semibold text-adm-ink @3xl:table-cell">

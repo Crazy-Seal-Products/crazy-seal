@@ -227,7 +227,7 @@ export async function updateMedia(input: { id: string; caption?: string | null; 
     let movedTo: MediaStage | null = null
     if (input.stage !== undefined) {
       const stage = MEDIA_STAGES.find((s) => s === input.stage)
-      if (!stage) return { ok: false, error: 'Pick a stage.' }
+      if (!stage) return { ok: false, error: 'Pick a group.' }
       if (stage !== row.stage) {
         patch.stage = stage
         movedTo = stage

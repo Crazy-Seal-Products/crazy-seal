@@ -28,7 +28,9 @@ import {
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton } from '@/components/portal/ui'
 import { ChevronSelect, EmptyNote, Modal, OPTION_STYLE, OwnerPill, SearchPill } from '../projects/kit'
+import { HelpLabel, InfoTip } from '../InfoTip'
 import { FacilityForm, RoofForm } from './RoofForms'
+import { CONDITION_POINTS } from './RoofTables'
 import { BigEmpty, ConditionBar, ScoreRing, StatCell, StatStrip } from './roof-kit'
 
 type ModalState = { kind: 'facility'; facility?: FacilityItem } | { kind: 'roof'; facilityId?: string } | null
@@ -48,7 +50,7 @@ function matches(f: FacilityItem, roofs: RoofItem[], q: string): boolean {
 /**
  * Portfolio: the buildings the contractor looks after, grouped by the
  * customer who owns them (Thermo's portfolio view): each building's average
- * roof condition, roofs, area, open problems and next inspection, with its
+ * roof condition, roofs, area, problems to fix and next inspection, with its
  * roofs one click away.
  */
 export function PortfolioView({ workspace, options, perms }: { workspace: RoofWorkspace; options: RoofFormOptions; perms: RoofPerms }) {
@@ -77,7 +79,7 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
     const m = new Map<string, { key: string; name: string; facilities: FacilityItem[] }>()
     for (const f of shown) {
       const key = f.customer_id ?? 'none'
-      const g = m.get(key) ?? { key, name: f.customer_name ?? 'No owner yet', facilities: [] }
+      const g = m.get(key) ?? { key, name: f.customer_name ?? 'No customer yet', facilities: [] }
       g.facilities.push(f)
       m.set(key, g)
     }
@@ -114,6 +116,16 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
         kicker="Portfolio"
         title={facilities.length ? `${facilities.length} building${facilities.length === 1 ? '' : 's'} · ${roofs.length} roof${roofs.length === 1 ? '' : 's'}` : 'Roof portfolio'}
         description="Every building your customers own and every roof on it: how each is holding up, what’s wrong, and when it’s next due."
+        helpLabel="Portfolio"
+        help={{
+          what: 'All the buildings you look after, grouped by the customer who owns them. Each building shows its roofs and how they’re holding up.',
+          points: [
+            'Tap a roof’s name to open it: its inspections, problems, estimates and files.',
+            'The ring by each building is its roofs’ average condition score, 0 to 100. Higher is better.',
+            ...(perms.edit ? ['Add the building first, then add each roof on it. A big roof can be split into sections.'] : []),
+            'A sales rep only sees buildings and roofs assigned to them or that they added.',
+          ],
+        }}
       >
         {headerActions}
       </ViewHeader>
@@ -136,9 +148,21 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
       ) : (
         <>
           <StatStrip>
-            <StatCell label="Buildings" value={facilities.length} icon={Building2} />
-            <StatCell label="Roof assets" value={roofs.length} icon={Warehouse} delay={0.04} />
-            <StatCell label="Total roof area" display={sqftLabel(totalSqft)} icon={Layers} delay={0.08} />
+            <StatCell label="Buildings" value={facilities.length} icon={Building2} help="How many buildings you look after. A building can have one roof or several." />
+            <StatCell
+              label="Roof assets"
+              value={roofs.length}
+              icon={Warehouse}
+              delay={0.04}
+              help="How many roofs are on those buildings. Each roof, or each section of a big roof, has its own record."
+            />
+            <StatCell
+              label="Total roof area"
+              display={sqftLabel(totalSqft)}
+              icon={Layers}
+              delay={0.08}
+              help="All your roofs’ sizes added together, in square feet. “k” means a thousand, so 184k is 184,000."
+            />
             <StatCell
               label="Average condition"
               display={avg === null ? '—' : avg}
@@ -146,25 +170,37 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
               icon={Gauge}
               tone={avg !== null && avg < 60 ? 'warn' : undefined}
               delay={0.12}
+              help="The average of your roofs’ condition scores, 0 to 100, from each roof’s latest inspection. Roofs not inspected yet are left out. It turns orange under 60."
             />
             <StatCell
-              label="Open problems"
+              label="Problems to fix"
               value={open}
               hint={`${overdue.length} inspection${overdue.length === 1 ? '' : 's'} overdue`}
               icon={AlertTriangle}
               tone={open ? 'warn' : 'good'}
               delay={0.16}
+              help="Problems on your roofs not fixed yet: the ones marked Open, In an estimate or Scheduled. The line below counts roofs past their next inspection date."
             />
           </StatStrip>
 
           <div className="mb-6 grid gap-5 xl:grid-cols-[1.4fr_1fr]">
             <Panel delay={0.08} className="min-w-0">
-              <PanelTitle>Condition by roof area</PanelTitle>
+              <PanelTitle
+                help={{
+                  what: 'How much of your roof area (square feet) is in each condition, from each roof’s latest inspection. Grey is roofs not inspected yet.',
+                  points: CONDITION_POINTS,
+                }}
+              >
+                Condition by roof area
+              </PanelTitle>
               <ConditionBar parts={parts} />
               <p className="mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">From each roof’s latest inspection: 80 and up is good, 60–79 fair, 40–59 poor, under 40 critical.</p>
             </Panel>
             <Panel delay={0.12} className="min-w-0">
-              <PanelTitle>
+              <PanelTitle
+                helpLabel="Next inspections"
+                help="The 6 roofs due soonest for an inspection. Late ones come first, in orange, with how many days overdue. Tap a roof to open it."
+              >
                 <span className="inline-flex items-center gap-2">
                   <CalendarClock className="h-4 w-4 text-[var(--p-accent,#F9EA1C)]" /> Next inspections
                 </span>
@@ -201,19 +237,22 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
             className="mb-5 flex flex-wrap items-center gap-2"
           >
             <SearchPill value={query} onChange={setQuery} label="Search buildings" placeholder="Search building, address, roof, tag" className="w-full sm:w-80" />
-            <ChevronSelect value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Owner" wrapperClassName="w-full sm:w-60" className="!rounded-full !py-2">
-              <option value="all" style={OPTION_STYLE}>
-                All owners
-              </option>
-              {owners.map(([id, name]) => (
-                <option key={id} value={id} style={OPTION_STYLE}>
-                  {name}
+            <div className="flex w-full items-center gap-1 sm:w-auto">
+              <ChevronSelect value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Customer" wrapperClassName="min-w-0 flex-1 sm:w-60 sm:flex-none" className="!rounded-full !py-2">
+                <option value="all" style={OPTION_STYLE}>
+                  All customers
                 </option>
-              ))}
-              <option value="none" style={OPTION_STYLE}>
-                No owner yet
-              </option>
-            </ChevronSelect>
+                {owners.map(([id, name]) => (
+                  <option key={id} value={id} style={OPTION_STYLE}>
+                    {name}
+                  </option>
+                ))}
+                <option value="none" style={OPTION_STYLE}>
+                  No customer yet
+                </option>
+              </ChevronSelect>
+              <InfoTip label="Customer" help="Show only one customer’s buildings, or the buildings that don’t have a customer yet." />
+            </div>
             <span className="ml-auto text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">
               {shown.length === facilities.length ? facilities.length : `${shown.length} of ${facilities.length}`} building{facilities.length === 1 ? '' : 's'}
             </span>
@@ -233,6 +272,7 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
                   roofsByFacility={roofsByFacility}
                   today={today}
                   perms={perms}
+                  showHelp={gi === 0}
                   delay={Math.min(0.1 + gi * 0.05, 0.4)}
                   onEdit={(facility) => setModal({ kind: 'facility', facility })}
                   onAddRoof={(facilityId) => setModal({ kind: 'roof', facilityId })}
@@ -271,6 +311,7 @@ function OwnerGroup({
   roofsByFacility,
   today,
   perms,
+  showHelp = false,
   delay,
   onEdit,
   onAddRoof,
@@ -280,6 +321,8 @@ function OwnerGroup({
   roofsByFacility: Map<string, RoofItem[]>
   today: string
   perms: RoofPerms
+  /** The column heads' "?" notes: on the first group only, so they don't repeat down the page. */
+  showHelp?: boolean
   delay: number
   onEdit: (f: FacilityItem) => void
   onAddRoof: (facilityId: string) => void
@@ -306,13 +349,33 @@ function OwnerGroup({
       </div>
       <div className={twMerge('hidden border-b border-[var(--p-line,rgba(255,255,255,0.06))] px-5 py-2.5 text-[var(--p-muted,#9DA3AB)]', COLS)}>
         <span className={head} title="The ring is the average condition score of the building’s roofs.">
-          Building
+          {showHelp ? (
+            <HelpLabel help="The building and its address. The ring is its roofs’ average condition score, 0 to 100. A name tag under it shows who on your team looks after it.">
+              Building
+            </HelpLabel>
+          ) : (
+            'Building'
+          )}
         </span>
         <span className={head}>Roofs</span>
         <span className={head}>Area</span>
-        <span className={head}>Open problems</span>
-        <span className={head}>Next inspection</span>
-        <span className={twMerge(head, 'text-right')}>Roofs on site</span>
+        <span className={head}>Problems to fix</span>
+        <span className={head}>
+          {showHelp ? (
+            <HelpLabel help="The soonest next inspection date of this building’s roofs. “Overdue” means that date has passed.">Next inspection</HelpLabel>
+          ) : (
+            'Next inspection'
+          )}
+        </span>
+        <span className={twMerge(head, 'text-right')}>
+          {showHelp ? (
+            <HelpLabel help="Each roof on this building. The dot is its condition: green Good, yellow Fair, orange Poor, red Critical, grey not inspected. Tap one to open it.">
+              Roofs on site
+            </HelpLabel>
+          ) : (
+            'Roofs on site'
+          )}
+        </span>
       </div>
       <ul className="divide-y divide-[var(--p-line,rgba(255,255,255,0.06))]">
         {facilities.map((f, i) => (
@@ -384,7 +447,7 @@ function FacilityRow({
       </div>
       {cell('Roofs', roofs.length)}
       {cell('Area', area ? sqftLabel(area) : '—')}
-      {cell('Open problems', open, open ? 'text-[#FFB877]' : undefined)}
+      {cell('Problems to fix', open, open ? 'text-[#FFB877]' : undefined)}
       {cell('Next inspection', next ? `${dayLong(next)}${late ? ' · overdue' : ''}` : '—', late ? 'text-[#FFB877]' : 'text-[14px]')}
       <div className="flex flex-wrap gap-1.5 lg:justify-end">
         {roofs.length === 0 && <span className="text-xs text-[var(--p-muted,#9DA3AB)]">No roofs yet.</span>}

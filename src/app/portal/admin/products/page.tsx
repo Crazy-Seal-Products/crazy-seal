@@ -64,7 +64,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
           ],
         }}
       >
-        <StatGrid className="xl:grid-cols-4">
+        <StatGrid count={4}>
           <Stat
             label="Active products"
             value={num(all.filter((p) => p.status === 'ACTIVE').length)}
@@ -112,7 +112,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
           <Table>
             <THead>
               <Th>Product</Th>
-              <Th className="hidden @2xl:table-cell">Status</Th>
+              <Th className="hidden @3xl:table-cell">Status</Th>
               <Th align="right" className="hidden @xl:table-cell">Price</Th>
               <Th align="right" className="hidden @5xl:table-cell" help="How many versions the product comes in, like different sizes or colours.">
                 Variants
@@ -120,18 +120,20 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
               <Th align="right" className="hidden @6xl:table-cell" help="How many we have in stock, as Shopify counts it. “Not tracked” means Shopify does not count stock for it.">
                 Inventory
               </Th>
-              <Th align="right">Units 30d</Th>
+              <Th align="right" className="hidden @xs:table-cell">
+                Units 30d
+              </Th>
               <Th align="right">Sales 30d</Th>
               <Th align="right" className="hidden @2xl:table-cell">Units all</Th>
               <Th align="right" className="hidden @2xl:table-cell">Sales all</Th>
-              <Th className="hidden @3xl:table-cell">Last sold</Th>
+              <Th className="hidden @4xl:table-cell">Last sold</Th>
             </THead>
             <TBody>
               {products.map((p) => {
                 const img = p.featuredMedia?.preview?.image?.url
                 return (
                   <Tr key={p.id}>
-                    <Td className="max-w-[20rem]">
+                    <Td className="max-w-[10rem] @md:max-w-[14rem] @6xl:max-w-[20rem]">
                       <span className="flex items-center gap-2.5">
                         <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded border border-adm-line bg-white">
                           {img ? (
@@ -139,12 +141,12 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                             <img src={`${img}${img.includes('?') ? '&' : '?'}width=80`} alt="" className="h-full w-full object-contain" loading="lazy" />
                           ) : null}
                         </span>
-                        <CellLink href={`${BASE}${p.legacyResourceId}/`} className="truncate">
+                        <CellLink href={`${BASE}${p.legacyResourceId}/`} className="min-w-0 truncate">
                           {p.title}
                         </CellLink>
                       </span>
                     </Td>
-                    <Td className="hidden @2xl:table-cell">
+                    <Td className="hidden @3xl:table-cell">
                       <Badge tone={p.status === 'ACTIVE' ? 'good' : 'neutral'}>{p.status === 'ACTIVE' ? 'Active' : p.status === 'DRAFT' ? 'Draft' : 'Archived'}</Badge>
                     </Td>
                     <Td align="right" className="hidden @xl:table-cell">
@@ -156,9 +158,14 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                     <Td align="right" muted className="hidden @6xl:table-cell">
                       {p.tracksInventory ? num(p.totalInventory) : 'Not tracked'}
                     </Td>
-                    <Td align="right">{num(p.stats.units30)}</Td>
+                    <Td align="right" className="hidden @xs:table-cell">
+                      {num(p.stats.units30)}
+                    </Td>
                     <Td align="right" className="font-semibold text-adm-ink">
                       {money0(p.stats.sales30)}
+                      <span className="block text-[11px] font-normal text-adm-muted @xs:hidden">
+                        {num(p.stats.units30)} unit{p.stats.units30 === 1 ? '' : 's'}
+                      </span>
                     </Td>
                     <Td align="right" muted className="hidden @2xl:table-cell">
                       {num(p.stats.units)}
@@ -166,7 +173,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                     <Td align="right" className="hidden @2xl:table-cell">
                       {money0(p.stats.sales)}
                     </Td>
-                    <Td muted className="hidden @3xl:table-cell">
+                    <Td muted className="hidden @4xl:table-cell">
                       {dateShort(p.stats.lastSoldAt)}
                     </Td>
                   </Tr>

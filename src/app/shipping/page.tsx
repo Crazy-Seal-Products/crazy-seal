@@ -58,7 +58,7 @@ export default async function ShippingPage() {
             </p>
           </div>
 
-          <div className="mx-auto mt-10 grid max-w-3xl grid-cols-1 gap-3 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-3 ring-1 ring-primary/[0.06] sm:grid-cols-3">
+          <div className="mx-auto mt-10 grid max-w-3xl grid-cols-1 gap-3 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-3 ring-1 ring-primary/[0.06] lg:grid-cols-3">
             {[
               { icon: MapPin, title: 'Continental USA', desc: `Free shipping on orders over ${FREE_SHIPPING_OVER_TEXT}` },
               { icon: PackageCheck, title: 'Outside that area', desc: 'Normal shipping rates apply' },

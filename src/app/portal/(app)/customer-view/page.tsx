@@ -6,7 +6,7 @@ import { can } from '@/lib/contractor/roles'
 import { sampleProposal } from '@/lib/contractor/sample-proposal'
 import { brandColors, isHex, isThemeKey, THEMES } from '@/lib/contractors/theme'
 import { CustomerView } from '@/components/contractor/customer-view/CustomerView'
-import { ViewHeader } from '@/components/portal/ui'
+import { ViewHeader, type Help } from '@/components/portal/ui'
 
 export const metadata: Metadata = { title: 'Customer view' }
 
@@ -24,6 +24,16 @@ export default async function CustomerViewPage() {
   const [data, h] = await Promise.all([loadContractorPricing(viewer), headers()])
   const colors = brandColors({ theme: c.theme, primary: c.color_primary, accent: c.color_accent })
   const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'crazyseal.com'
+  const canBrand = can(viewer.role, 'brand.manage')
+  const help: Help = {
+    what: 'What your customers see from you: your page on the Crazy Seal website, and the proposal (your written price for a job) you give them.',
+    points: [
+      c.is_listed ? 'The top shows your live page, as it looks on a computer or a phone.' : 'Your page isn’t public yet, so the top shows a preview of how it will look.',
+      'The sample proposal shows your price with a markup, never what you pay Crazy Seal.',
+      canBrand ? 'Change your logo, colors and tagline in Brand studio.' : 'Your company’s owner or an admin changes the logo, colors and tagline in Brand studio.',
+      'This page is only for looking: nothing here can be changed.',
+    ],
+  }
 
   return (
     <>
@@ -31,6 +41,8 @@ export default async function CustomerViewPage() {
         kicker="Customer view"
         title="What your customers see"
         description="Your Crazy Seal page and the proposal you hand customers, in your brand. Change your logo, colors and tagline in Brand studio."
+        help={help}
+        helpLabel="Customer view"
       />
       <CustomerView
         name={viewer.contractorName}
@@ -48,7 +60,7 @@ export default async function CustomerViewPage() {
         phone={c.phone}
         place={[c.city, c.state].filter(Boolean).join(', ')}
         proposal={sampleProposal(c.segment, data.pricing)}
-        canBrand={can(viewer.role, 'brand.manage')}
+        canBrand={canBrand}
         canQuote={can(viewer.role, 'quotes.view')}
       />
     </>

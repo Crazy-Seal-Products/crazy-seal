@@ -53,13 +53,15 @@ export async function projectNames(contractorId: string, ids: string[]): Promise
 /**
  * The contractor's standing discount (before any volume tier a big quote may
  * reach): "Contractor 26+ orders 20% off", "Military 20% off", "Live offer
- * 10% off", or "full price".
+ * 10% off", or "full price". `rename` changes the discount's name (the
+ * portal shows the live offer as "Sale": portalDiscountName).
  */
 export function contractorPriceLabel(
   c: { pricing_tier_id: string | null },
   tiers: PricingTier[],
   settings: Pick<PricingSettings, 'offer_discount_pct' | 'job_discounts'>,
   orderCount: number | null,
+  rename: (name: string) => string | null = (name) => name,
 ): string {
   const d = pickDiscount({
     offerPct: settings.offer_discount_pct,
@@ -70,7 +72,7 @@ export function contractorPriceLabel(
     orderCount,
     subtotalFull: 0,
   })
-  return d ? `${discountLabel(d.name, d.pct)} off` : 'full price'
+  return d ? `${discountLabel(rename(d.name), d.pct)} off` : 'full price'
 }
 
 /**

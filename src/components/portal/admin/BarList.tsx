@@ -39,19 +39,20 @@ export function BarList({
     <ol className={twMerge('divide-y', DIVIDE, className)}>
       {shown.map((r, i) => {
         const label = r.href ? (
-          <Link href={r.href} data-row-link="" className="truncate font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
+          <Link href={r.href} data-row-link="" className="min-w-0 truncate font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
             {r.label}
           </Link>
         ) : (
-          <span className="truncate font-medium text-adm-ink">{r.label}</span>
+          <span className="min-w-0 truncate font-medium text-adm-ink">{r.label}</span>
         )
         return (
           <li key={r.key} data-row="" className="px-3 py-1.5 transition-colors hover:bg-adm-ink/[0.03]">
             <div className="flex items-baseline gap-2 text-[12.5px]">
               <span className="w-4 shrink-0 text-right text-[10.5px] tabular-nums text-adm-faint">{i + 1}</span>
+              {/* When space runs out the grey detail gives way first, so the name keeps its room. */}
               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                 {label}
-                {r.meta && <span className="shrink-0 truncate text-[11px] text-adm-muted">{r.meta}</span>}
+                {r.meta && <span className="min-w-0 shrink-[8] truncate text-[11px] text-adm-muted">{r.meta}</span>}
               </span>
               <span className="shrink-0 font-semibold tabular-nums text-adm-ink">{format === 'money' ? money0(r.value) : num(r.value)}</span>
             </div>

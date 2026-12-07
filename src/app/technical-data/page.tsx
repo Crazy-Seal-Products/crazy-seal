@@ -144,22 +144,22 @@ export default function TechnicalDataPage() {
             subheading="Every sheet, organized by product."
           />
 
-          {/* Desktop / tablet: product matrix */}
+          {/* Desktop / tablet: product matrix (names and headers stay on one line; tighter cells until lg fit 768) */}
           <div className="hidden md:block max-w-5xl mx-auto overflow-hidden rounded-3xl ring-1 ring-primary/[0.08] shadow-sm">
             <table className="w-full text-left">
               <caption className="sr-only">Crazy Seal technical data sheets and safety data sheets by product</caption>
               <thead className="bg-primary text-white">
                 <tr>
-                  <th scope="col" className="px-6 py-4 text-[11px] font-bold uppercase tracking-[0.18em]">
+                  <th scope="col" className="whitespace-nowrap px-4 py-4 text-[11px] font-bold uppercase tracking-[0.12em] lg:px-6 lg:tracking-[0.18em]">
                     Product
                   </th>
-                  <th scope="col" className="px-6 py-4 text-[11px] font-bold uppercase tracking-[0.18em]">
+                  <th scope="col" className="whitespace-nowrap px-4 py-4 text-[11px] font-bold uppercase tracking-[0.12em] lg:px-6 lg:tracking-[0.18em]">
                     <span className="inline-flex items-center gap-2">
                       <FileText className="h-4 w-4 text-highlight" />
                       Technical Data Sheet
                     </span>
                   </th>
-                  <th scope="col" className="px-6 py-4 text-[11px] font-bold uppercase tracking-[0.18em]">
+                  <th scope="col" className="whitespace-nowrap px-4 py-4 text-[11px] font-bold uppercase tracking-[0.12em] lg:px-6 lg:tracking-[0.18em]">
                     <span className="inline-flex items-center gap-2">
                       <ShieldAlert className="h-4 w-4 text-highlight" />
                       Safety Data Sheet
@@ -173,7 +173,7 @@ export default function TechnicalDataPage() {
                     key={row.name}
                     className="group border-b last:border-b-0 border-primary/[0.06] bg-white even:bg-slate-50/80 transition-colors hover:bg-accent/[0.05]"
                   >
-                    <th scope="row" className="px-6 py-4">
+                    <th scope="row" className="px-4 py-4 lg:px-6">
                       <span className="flex items-center gap-4">
                         <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-slate-50 via-white to-accent/10 ring-1 ring-primary/[0.08]">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -183,13 +183,13 @@ export default function TechnicalDataPage() {
                             className="max-h-11 w-auto max-w-[80%] object-contain transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6"
                           />
                         </span>
-                        <span className="font-extrabold text-primary">{row.name}</span>
+                        <span className="whitespace-nowrap font-extrabold text-primary">{row.name}</span>
                       </span>
                     </th>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4 lg:px-6">
                       <SheetLink sheet={row.tds} kind="TDS" />
                     </td>
-                    <td className="px-6 py-4">
+                    <td className="px-4 py-4 lg:px-6">
                       <SheetLink sheet={row.sds} kind="SDS" />
                     </td>
                   </tr>

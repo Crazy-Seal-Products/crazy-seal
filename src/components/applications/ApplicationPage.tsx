@@ -126,11 +126,11 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
                   className="animate-fade-up mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-white/60"
                 >
                   <ApplicationIcon slug={config.slug} className="h-3.5 w-3.5 text-highlight" />
-                  <Link href="/applications" className="hover:text-highlight transition-colors">
+                  <Link href="/applications" className="-my-2.5 py-2.5 hover:text-highlight transition-colors">
                     Applications
                   </Link>
                   <ChevronRight className="w-3 h-3 text-white/40" />
-                  <Link href={family.hubHref} className="hover:text-highlight transition-colors">
+                  <Link href={family.hubHref} className="-my-2.5 py-2.5 hover:text-highlight transition-colors">
                     {family.hubLabel}
                   </Link>
                 </nav>
@@ -204,7 +204,7 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
       {/* ─── APPLICATION-SPECIFIC PROBLEM ─── */}
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-14 items-center">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-14 items-center">
             <div className="relative">
               <div
                 aria-hidden="true"
@@ -258,8 +258,8 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
       {/* ─── WHAT IS CRAZY SEAL + BADGES ─── */}
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 lg:gap-14 items-center">
-            <div className="relative md:order-2">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-14 items-center">
+            <div className="relative lg:order-2">
               <div
                 aria-hidden="true"
                 className="absolute -inset-4 rounded-[2rem] bg-gradient-to-br from-accent/15 via-transparent to-secondary/20 blur-xl"
@@ -271,7 +271,7 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
                 className="relative rounded-2xl shadow-xl ring-1 ring-primary/10 w-full h-auto"
               />
             </div>
-            <div className="md:order-1">
+            <div className="lg:order-1">
               <SectionHeading
                 eyebrow="DIY Roofing Done Right"
                 heading="What is Crazy Seal?"
@@ -299,11 +299,11 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
               </LinkButton>
             </div>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 sm:gap-4 pt-10 md:pt-12">
-            {BADGES.map((badge) => (
+          <div className="grid grid-cols-2 sm:grid-cols-6 md:grid-cols-5 gap-3 sm:gap-4 pt-10 md:pt-12">
+            {BADGES.map((badge, i) => (
               <div
                 key={badge.label}
-                className="group flex flex-col items-center text-center gap-3 rounded-3xl bg-gradient-to-b from-slate-50 to-white px-3 py-5 ring-1 ring-primary/[0.08] shadow-sm transition-all duration-500 hover:-translate-y-1.5 hover:shadow-lg last:col-span-2 sm:last:col-span-1"
+                className={`group flex flex-col items-center text-center gap-3 rounded-3xl bg-gradient-to-b from-slate-50 to-white px-3 py-5 ring-1 ring-primary/[0.08] shadow-sm transition-all duration-500 hover:-translate-y-1.5 hover:shadow-lg sm:col-span-2 md:col-span-1 last:col-span-2 md:last:col-span-1${i === 3 ? ' sm:col-start-2 md:col-start-auto' : ''}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -380,9 +380,11 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
             ))}
           </div>
           <div className="flex justify-center pt-8">
-            <LinkButton href={REASONS_PDF_URL} variant="white" size="md" external>
-              <Download className="w-4 h-4" />
-              Download the 21&frac12; Reasons PDF
+            <LinkButton href={REASONS_PDF_URL} variant="white" size="md" external className="px-5 min-[380px]:px-6">
+              <Download className="w-4 h-4 shrink-0" />
+              <span>
+                Download <span className="hidden min-[380px]:inline">the </span>21&frac12; Reasons PDF
+              </span>
             </LinkButton>
           </div>
         </div>
@@ -429,7 +431,7 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Crazy Reviews" heading="Straight From the Roof" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 2, desktop: 4 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, tablet: 2 }} gap="lg" className="xl:grid-cols-4">
             {testimonials.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}
@@ -511,7 +513,7 @@ export async function ApplicationPage({ config }: { config: ApplicationConfig })
           <div className="flex justify-center pt-8">
             <Link
               href="/applications"
-              className="group inline-flex items-center gap-2 text-sm font-bold text-primary hover:text-accent-dark transition-colors"
+              className="group -my-2.5 inline-flex items-center gap-2 py-2.5 text-sm font-bold text-primary hover:text-accent-dark transition-colors"
             >
               See Every Application
               <ArrowRight className="w-4 h-4 transition-transform duration-300 group-hover:translate-x-1" />

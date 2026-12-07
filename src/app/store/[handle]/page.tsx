@@ -275,7 +275,14 @@ export default async function ProductPage({ params }: PageProps) {
               heading="Thousands of Real Projects Completed With Kits Just Like This One"
               sub="Not stock photos — documented customer installs, in their own words and pictures."
             />
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div
+              className={
+                // Three projects stack until they fit three-up (md), so none is left alone on a two-column row.
+                projects.length === 3
+                  ? 'grid grid-cols-1 gap-5 md:grid-cols-3'
+                  : 'grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3'
+              }
+            >
               {projects.map((p) => (
                 <Link
                   key={p.slug}

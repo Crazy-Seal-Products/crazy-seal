@@ -15,6 +15,7 @@ import type { QuoteStatus } from '@/lib/quotes/types'
 
 const INPUT =
   'w-full rounded-lg border border-gray-200 bg-slate-50/80 px-3 py-2.5 text-base text-gray-900 outline-none transition focus:border-accent focus:bg-white focus:ring-4 focus:ring-accent/15 sm:text-sm'
+const LABEL = 'block space-y-1 text-[12px] font-semibold text-gray-600'
 const PRIMARY =
   'inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-accent-light to-accent px-5 py-3 text-sm font-bold text-white shadow-[0_8px_22px_-8px_rgba(91,164,17,0.7)] transition hover:-translate-y-0.5 disabled:opacity-60'
 const SECONDARY =
@@ -135,13 +136,31 @@ export function BuyerQuoteActions({
         }}
       >
         <p className="text-[13px] font-semibold text-gray-800">Before checkout we need your {missing.map((m) => MISSING_LABEL[m].toLowerCase()).join(' and ')}.</p>
-        {missing.includes('phone') && <input required type="tel" autoComplete="tel" placeholder="Phone" className={INPUT} value={info.phone} onChange={(e) => setInfo({ ...info, phone: e.target.value })} />}
+        {missing.includes('phone') && (
+          <label className={LABEL}>
+            <span>Phone</span>
+            <input required type="tel" autoComplete="tel" className={INPUT} value={info.phone} onChange={(e) => setInfo({ ...info, phone: e.target.value })} />
+          </label>
+        )}
         {missing.includes('ship_to') && (
-          <div className="grid grid-cols-6 gap-2">
-            <input required placeholder="Street address" autoComplete="shipping street-address" className={`${INPUT} col-span-6`} value={info.street} onChange={(e) => setInfo({ ...info, street: e.target.value })} />
-            <input required placeholder="City" autoComplete="shipping address-level2" className={`${INPUT} col-span-3`} value={info.city} onChange={(e) => setInfo({ ...info, city: e.target.value })} />
-            <input required placeholder="ST" maxLength={2} autoComplete="shipping address-level1" className={`${INPUT} col-span-1`} value={info.state} onChange={(e) => setInfo({ ...info, state: e.target.value.toUpperCase() })} />
-            <input required placeholder="ZIP" inputMode="numeric" autoComplete="shipping postal-code" className={`${INPUT} col-span-2`} value={info.zip} onChange={(e) => setInfo({ ...info, zip: e.target.value })} />
+          // City gets its own line on small phones; from 400px it shares one with a fixed-width state and ZIP.
+          <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-2 min-[400px]:grid-cols-[minmax(0,1fr)_4.5rem_6rem]">
+            <label className={`${LABEL} col-span-full`}>
+              <span>Street address</span>
+              <input required autoComplete="shipping street-address" className={INPUT} value={info.street} onChange={(e) => setInfo({ ...info, street: e.target.value })} />
+            </label>
+            <label className={`${LABEL} col-span-full min-[400px]:col-span-1`}>
+              <span>City</span>
+              <input required autoComplete="shipping address-level2" className={INPUT} value={info.city} onChange={(e) => setInfo({ ...info, city: e.target.value })} />
+            </label>
+            <label className={LABEL}>
+              <span>State</span>
+              <input required placeholder="ST" maxLength={2} autoComplete="shipping address-level1" className={INPUT} value={info.state} onChange={(e) => setInfo({ ...info, state: e.target.value.toUpperCase() })} />
+            </label>
+            <label className={LABEL}>
+              <span>ZIP</span>
+              <input required inputMode="numeric" autoComplete="shipping postal-code" className={INPUT} value={info.zip} onChange={(e) => setInfo({ ...info, zip: e.target.value })} />
+            </label>
           </div>
         )}
         <button type="submit" disabled={busy !== null} className={PRIMARY}>

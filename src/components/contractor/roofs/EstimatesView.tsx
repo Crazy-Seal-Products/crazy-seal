@@ -73,7 +73,17 @@ export function EstimatesView({
       <ViewHeader
         kicker="Estimates"
         title={estimates.length ? `${sent.length} awaiting approval · ${compactMoney(sum(sent))}` : 'Roof estimates'}
-        description="Price a repair, a Crazy Seal restoration or a replacement, send it to the customer, and record their answer."
+        description="Price a repair, a Crazy Seal restoration or a replacement. Send it to your customer yourself, then record their answer here."
+        helpLabel="Estimates"
+        help={{
+          what: 'Prices for your customers to repair, restore or replace a roof. Each estimate is for one roof. Your customers don’t see this page.',
+          points: [
+            ...(perms.edit ? ['New estimate starts a draft. You can also start one from problems on the Inspections page, or from Compare scenarios below.'] : []),
+            'An estimate goes Draft, then Awaiting approval, then Approved or Declined. Tap one to open it and move it along.',
+            'The portal doesn’t send estimates. Give your customer the price yourself, then open the estimate and tap Mark as sent.',
+            'The title shows how many estimates are awaiting approval, and their total.',
+          ],
+        }}
       >
         {perms.edit && roofs.length > 0 && (
           <button type="button" onClick={() => setModal({ kind: 'new' })} className={portalButton}>
@@ -99,10 +109,43 @@ export function EstimatesView({
       ) : (
         <>
           <StatStrip>
-            <StatCell label="Awaiting approval" value={sent.length} hint={money0(sum(sent))} icon={Send} tone={sent.length ? 'warn' : undefined} onClick={() => setFilter('sent')} />
-            <StatCell label={`Approved in ${year}`} value={approvedThisYear.length} hint={money0(sum(approvedThisYear))} icon={CheckCircle2} tone="good" delay={0.04} onClick={() => setFilter('approved')} />
-            <StatCell label="Drafts" value={drafts.length} hint={money0(sum(drafts))} icon={FilePen} delay={0.08} onClick={() => setFilter('draft')} />
-            <StatCell label="Declined" value={declined.length} hint={money0(sum(declined))} icon={XCircle} delay={0.12} onClick={() => setFilter('declined')} />
+            <StatCell
+              label="Awaiting approval"
+              value={sent.length}
+              hint={money0(sum(sent))}
+              icon={Send}
+              tone={sent.length ? 'warn' : undefined}
+              onClick={() => setFilter('sent')}
+              help="Estimates you marked sent that your customer hasn’t answered yet. The line below is their total price. Tap to list them."
+            />
+            <StatCell
+              label={`Approved in ${year}`}
+              value={approvedThisYear.length}
+              hint={money0(sum(approvedThisYear))}
+              icon={CheckCircle2}
+              tone="good"
+              delay={0.04}
+              onClick={() => setFilter('approved')}
+              help={`Estimates your customers approved in ${year}, and their total price. Tapping lists every approved estimate, from any year.`}
+            />
+            <StatCell
+              label="Drafts"
+              value={drafts.length}
+              hint={money0(sum(drafts))}
+              icon={FilePen}
+              delay={0.08}
+              onClick={() => setFilter('draft')}
+              help="Estimates you’re still working on and haven’t marked sent, and their total price."
+            />
+            <StatCell
+              label="Declined"
+              value={declined.length}
+              hint={money0(sum(declined))}
+              icon={XCircle}
+              delay={0.12}
+              onClick={() => setFilter('declined')}
+              help="Estimates your customers said no to, and their total price."
+            />
           </StatStrip>
 
           <Panel className="mb-6">
@@ -185,8 +228,20 @@ function ScenarioCompare({ workspace, perms, onStart }: { workspace: RoofWorkspa
     <Panel delay={0.08}>
       <div className="mb-5 flex flex-col justify-between gap-3 md:flex-row md:items-end">
         <div>
-          <PanelTitle className="mb-1">Compare scenarios</PanelTitle>
-          <p className="text-xs text-[var(--p-muted,#9DA3AB)]">Suggested prices for budgets and capital requests, not a quote. Every one is editable on the estimate.</p>
+          <PanelTitle
+            className="mb-1"
+            help={{
+              what: 'Rough prices to repair, restore or replace one roof, worked out from its size. For planning, not a quote.',
+              points: [
+                'Repair: $18 a sq ft for 8% of the roof (at least 100 sq ft), plus $2,500 to set up the job.',
+                'Restore: $3.10 a sq ft. Replace: $10.50 a sq ft. Both for the whole roof.',
+                'On Repair, “problems to fix, est.” adds up the costs typed in for this roof’s problems not fixed yet: Open, In an estimate or Scheduled.',
+              ],
+            }}
+          >
+            Compare scenarios
+          </PanelTitle>
+          <p className="text-xs text-[var(--p-muted,#9DA3AB)]">Suggested prices to help your customer budget for the work, not a quote. You can change any of them on the estimate.</p>
         </div>
         <ChevronSelect value={roofId} onChange={(e) => setRoofId(e.target.value)} aria-label="Roof to compare" wrapperClassName="w-full md:w-80">
           {sorted.map((r) => (
@@ -228,7 +283,7 @@ function ScenarioCompare({ workspace, perms, onStart }: { workspace: RoofWorkspa
                 <p className="mt-3 text-2xl font-bold tabular-nums text-[var(--p-ink,#fff)]">{money0(amount)}</p>
                 <p className="text-xs text-[var(--p-muted,#9DA3AB)]">
                   {s === 'repair' ? `${repairArea.toLocaleString('en-US')} sq ft of repairs` : `${area.toLocaleString('en-US')} sq ft`}
-                  {s === 'repair' && openCost > 0 ? ` · open problems est. ${money0(openCost)}` : ''}
+                  {s === 'repair' && openCost > 0 ? ` · problems to fix, est. ${money0(openCost)}` : ''}
                 </p>
                 <p className="mt-3 text-sm font-semibold text-[var(--p-accent,#F9EA1C)]">{SCENARIO_LIFE[s].life}</p>
                 <p className="mt-1 flex-1 text-xs leading-relaxed text-[var(--p-muted,#9DA3AB)]">{SCENARIO_LIFE[s].note}</p>

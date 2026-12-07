@@ -4,9 +4,20 @@ import Link from 'next/link'
 import { ArrowRight, CheckCircle2, PlayCircle } from 'lucide-react'
 import { currentModule, moduleMinutes, moduleProgress, programProgress } from '@/lib/portal/modules'
 import { TRAINING_LABEL } from '@/lib/contractor/nav'
-import { Panel, ProgressBar, ViewHeader } from '@/components/portal/ui'
+import { InfoTip, Panel, ProgressBar, ViewHeader, type Help } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
 import { useTraining } from './TrainingProvider'
+
+const PAGE_HELP: Help = {
+  what: 'Crazy Seal’s training: short videos, checklists and quick quizzes, in modules (groups of lessons).',
+  points: [
+    'Tap a module to open its lessons, then do them in order or jump to any one.',
+    'Your progress is saved in this web browser only, so another phone or computer starts at zero.',
+    'The Start or Resume button opens the first module you haven’t finished.',
+  ],
+}
+
+const PROGRESS_HELP = 'How many lessons you’ve finished, out of every lesson in every module. A tick in a module’s circle means you finished all its lessons.'
 
 /**
  * Training (the Accelerator Program's modules), as a plain list in the
@@ -19,7 +30,7 @@ export function TrainingView() {
   if (!modules.length) {
     return (
       <>
-        <ViewHeader kicker={TRAINING_LABEL} title={program.title} description={program.description} />
+        <ViewHeader kicker={TRAINING_LABEL} title={program.title} description={program.description} help={PAGE_HELP} helpLabel={TRAINING_LABEL} />
         <Panel>
           <p className="py-8 text-center text-sm text-[var(--p-muted)]">No modules are published yet. Check back soon.</p>
         </Panel>
@@ -33,7 +44,7 @@ export function TrainingView() {
 
   return (
     <>
-      <ViewHeader kicker={TRAINING_LABEL} title={program.title} description={program.description}>
+      <ViewHeader kicker={TRAINING_LABEL} title={program.title} description={program.description} help={PAGE_HELP} helpLabel={TRAINING_LABEL}>
         {!done && (
           <Link href={`/portal/training/${current.slug}/`} className={portalButton}>
             <PlayCircle className="h-4 w-4" /> {progress.done ? 'Resume' : 'Start'}: Module {current.number}
@@ -43,7 +54,10 @@ export function TrainingView() {
 
       <Panel>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-[var(--p-primary)]">Your progress</p>
+          <p className="flex items-center gap-0.5 text-[11px] font-semibold uppercase tracking-[0.25em] text-[var(--p-primary)]">
+            Your progress
+            <InfoTip label="Your progress" help={PROGRESS_HELP} size="xs" className="-my-1.5" />
+          </p>
           <p className="text-sm text-[var(--p-muted)]">
             {progress.done} of {progress.total} lessons · {progress.pct}%
           </p>

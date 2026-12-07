@@ -14,7 +14,7 @@ const EMAIL_RE = /^[^\s@*%]+@[^\s@*%]+\.[^\s@*%]+$/
 const sent = () =>
   NextResponse.json({
     success: true,
-    message: 'If that email has a Pro Hub account, we sent a reset link.',
+    message: 'If that email has a Pro Portal account, we sent a reset link.',
   })
 
 // Forgot password can make an account (a contractor's owner, activateContractorOwner) and emails

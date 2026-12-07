@@ -4,12 +4,12 @@ import { listProjects } from '@/lib/contractor/projects'
 import { can } from '@/lib/contractor/roles'
 import { ProjectsView } from '@/components/contractor/projects/ProjectsView'
 
-export const metadata: Metadata = { title: 'Projects' }
+export const metadata: Metadata = { title: 'Pipeline' }
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 /**
- * Projects: every roof the contractor is working, as a board by stage or a
+ * Pipeline: every roof the contractor is working, as a board by stage or a
  * list (?view=list). People who see the whole company can narrow to their own
  * (?who=mine); sales reps only ever get their own. Lost projects show with
  * ?lost=1.

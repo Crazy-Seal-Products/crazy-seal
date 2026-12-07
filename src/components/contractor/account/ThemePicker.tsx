@@ -11,7 +11,17 @@ export function ThemePicker({ current }: { current: PortalThemeKey }) {
   const [pending, start] = useTransition()
   return (
     <Panel>
-      <PanelTitle>Look</PanelTitle>
+      <PanelTitle
+        help={{
+          what: 'Pick the colors you like for this portal. Tap a look to use it.',
+          points: [
+            'It only changes your screen, on this phone or computer. Your team and your customers don’t see it.',
+            'The sun or moon button at the top switches between light and dark too.',
+          ],
+        }}
+      >
+        Look
+      </PanelTitle>
       <p className="mb-4 text-sm text-[var(--p-muted)]">How the portal looks for you. Only changes it on this device.</p>
       <div className="grid gap-3 sm:grid-cols-3">
         {PORTAL_THEME_KEYS.map((key) => {

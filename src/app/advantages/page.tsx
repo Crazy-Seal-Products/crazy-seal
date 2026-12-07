@@ -343,7 +343,7 @@ export default async function AdvantagesPage() {
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className={SECTION_WHITE}>
           <SectionHeading eyebrow="Crazy Reviews" heading="Photos & Reviews" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1, wide: 3 }} gap="lg">
             {TESTIMONIALS.map((t) => (
               <TestimonialCard key={t.name} name={t.name} photo={t.photo} text={t.text} />
             ))}

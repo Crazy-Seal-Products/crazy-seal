@@ -19,6 +19,16 @@ export interface RepEditorRow {
 type Login = { email: string; name: string; role: string | null }
 
 const cell = 'px-2 py-1.5 align-middle'
+// Below a 672px-wide panel each rep is a small card (grid) instead of a table row, so nothing runs off a phone screen.
+const td = 'block @2xl:table-cell @2xl:px-2 @2xl:py-1.5 @2xl:align-middle'
+const cardLabel = 'mb-1 block text-[10.5px] font-semibold uppercase tracking-wider text-adm-muted @2xl:hidden'
+
+const HELP = {
+  tag: 'The rep’s name, spelled the same as the tag on their orders in Shopify. Only orders with this tag count for the rep. Capital letters don’t matter.',
+  login: 'The staff login that belongs to this rep. When that person signs in, this page opens on their own numbers.',
+  goal: 'A sales target in dollars for each calendar month. Leave it empty for no goal.',
+  active: 'Untick this when a rep leaves. They then drop out of the standings, unless they sold something in the dates picked.',
+}
 
 /** One editable rep: name (their order tag), linked login, monthly goal, active. */
 function RepRow({ rep, logins, taken }: { rep: RepEditorRow | null; logins: Login[]; taken: Set<string> }) {
@@ -41,10 +51,16 @@ function RepRow({ rep, logins, taken }: { rep: RepEditorRow | null; logins: Logi
   }
 
   return (
-    <tr className={twMerge('border-t border-adm-line-soft', !v.active && 'opacity-60')}>
-      <td className={cell}>
+    <tr
+      className={twMerge(
+        'grid grid-cols-[minmax(0,1fr)_auto_auto] items-end gap-x-3 gap-y-2 border-t border-adm-line-soft px-3 py-2.5 @2xl:table-row @2xl:p-0',
+        !v.active && 'opacity-60',
+      )}
+    >
+      <td className={twMerge(td, 'col-span-3')}>
+        <span className={cardLabel}>Order tag</span>
         <input
-          className={twMerge(inputCls, 'min-w-[7rem]')}
+          className={twMerge(inputCls, '@2xl:min-w-[7rem] @2xl:max-w-[16rem]')}
           aria-label="Name as tagged on orders"
           value={v.name}
           placeholder={rep ? undefined : 'New rep’s tag'}
@@ -53,8 +69,9 @@ function RepRow({ rep, logins, taken }: { rep: RepEditorRow | null; logins: Logi
           autoComplete="off"
         />
       </td>
-      <td className={cell}>
-        <select className={twMerge(inputCls, 'min-w-[11rem]')} aria-label="Admin login" value={v.staffEmail} onChange={(e) => set({ staffEmail: e.target.value })}>
+      <td className={twMerge(td, 'col-span-3')}>
+        <span className={cardLabel}>Admin login</span>
+        <select className={twMerge(inputCls, 'min-w-0 @2xl:min-w-[11rem] @2xl:max-w-[22rem]')} aria-label="Admin login" value={v.staffEmail} onChange={(e) => set({ staffEmail: e.target.value })}>
           <option value="">Not linked</option>
           {logins.map((l) => (
             <option key={l.email} value={l.email} disabled={taken.has(l.email) && l.email !== rep?.staffEmail}>
@@ -64,9 +81,10 @@ function RepRow({ rep, logins, taken }: { rep: RepEditorRow | null; logins: Logi
           ))}
         </select>
       </td>
-      <td className={cell}>
+      <td className={td}>
+        <span className={cardLabel}>Monthly goal</span>
         <input
-          className={twMerge(inputCls, 'w-28 text-right tabular-nums')}
+          className={twMerge(inputCls, 'text-right tabular-nums @2xl:w-28')}
           aria-label="Monthly goal in dollars"
           inputMode="decimal"
           placeholder="No goal"
@@ -74,10 +92,12 @@ function RepRow({ rep, logins, taken }: { rep: RepEditorRow | null; logins: Logi
           onChange={(e) => set({ monthlyGoal: e.target.value })}
         />
       </td>
-      <td className={twMerge(cell, 'text-center')}>
+      <td className={twMerge(td, 'pb-2 text-center @2xl:pb-1.5')}>
+        <span className={cardLabel}>Active</span>
         <input type="checkbox" aria-label="Active" checked={v.active} onChange={(e) => set({ active: e.target.checked })} className="h-4 w-4 accent-[var(--adm-chart-gold)]" />
       </td>
-      <td className={twMerge(cell, 'whitespace-nowrap')}>
+      {/* On a card, an error message takes its own line so it can't squeeze the goal box. */}
+      <td className={twMerge(td, 'whitespace-nowrap', error && 'col-span-3')}>
         <span className="inline-flex items-center gap-2">
           <button
             type="button"
@@ -109,29 +129,34 @@ export function RepEditor({ reps, logins }: { reps: RepEditorRow[]; logins: Logi
   const taken = new Set(reps.map((r) => r.staffEmail).filter(Boolean) as string[])
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-[12.5px]">
-        <thead>
+      {/* The column notes, once, for the card layout (it has no table header). */}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-adm-muted @2xl:hidden">
+        <HelpLabel help={HELP.tag}>Order tag</HelpLabel>
+        <HelpLabel help={HELP.login}>Admin login</HelpLabel>
+        <HelpLabel help={HELP.goal}>Monthly goal</HelpLabel>
+        <HelpLabel help={HELP.active}>Active</HelpLabel>
+      </div>
+      <table className="block w-full text-left text-[12.5px] @2xl:table">
+        <thead className="hidden @2xl:table-header-group">
           <tr className="text-[10.5px] font-semibold uppercase tracking-wider text-adm-muted">
             <th className={cell}>
-              <HelpLabel help="The rep’s name, spelled the same as the tag on their orders in Shopify. Only orders with this tag count for the rep. Capital letters don’t matter.">
-                Order tag
-              </HelpLabel>
+              <HelpLabel help={HELP.tag}>Order tag</HelpLabel>
             </th>
             <th className={cell}>
-              <HelpLabel help="The staff login that belongs to this rep. When that person signs in, this page opens on their own numbers.">Admin login</HelpLabel>
+              <HelpLabel help={HELP.login}>Admin login</HelpLabel>
             </th>
             <th className={twMerge(cell, 'text-right')}>
-              <HelpLabel help="A sales target in dollars for each calendar month. Leave it empty for no goal.">Monthly goal</HelpLabel>
+              <HelpLabel help={HELP.goal}>Monthly goal</HelpLabel>
             </th>
             <th className={twMerge(cell, 'text-center')}>
-              <HelpLabel help="Untick this when a rep leaves. They then drop out of the standings, unless they sold something in the dates picked.">Active</HelpLabel>
+              <HelpLabel help={HELP.active}>Active</HelpLabel>
             </th>
             <th className={cell}>
               <span className="sr-only">Save</span>
             </th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="block @2xl:table-row-group">
           {reps.map((r) => (
             <RepRow key={`${r.id}:${r.name}:${r.staffEmail}:${r.monthlyGoal}:${r.active}`} rep={r} logins={logins} taken={taken} />
           ))}

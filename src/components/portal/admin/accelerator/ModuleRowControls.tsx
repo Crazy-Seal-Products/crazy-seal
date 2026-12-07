@@ -32,7 +32,7 @@ export function ModuleRowControls({ slug, published, first, last }: { slug: stri
         disabled={pending}
         onClick={() => run(() => setModulePublished(slug, !published))}
         title={error ?? (published ? 'Live in the portal. Click to move it to drafts.' : 'Draft. Click to publish it.')}
-        className="hidden items-center gap-1.5 rounded-md px-1.5 py-1 text-[11.5px] font-medium text-adm-muted transition hover:text-adm-ink sm:inline-flex"
+        className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11.5px] font-medium text-adm-muted transition hover:text-adm-ink"
       >
         <span className={twMerge('relative h-4 w-7 rounded-full transition', published ? 'bg-adm-blue-bright' : 'bg-adm-ink/20')}>
           <span className={twMerge('absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all', published ? 'left-3.5' : 'left-0.5')} />

@@ -93,19 +93,23 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           </>
         }
         actions={
-          <RangePicker
-            options={RANGES}
-            value={range}
-            day={o.window.from}
-            custom={o.window}
-            today={dayKey(new Date())}
-            min={o.coverage.first ? dayKey(o.coverage.first) : null}
-            base="/portal/admin/"
-            params={{}}
-          />
+          // data-tour: the welcome tour's stops on this page (src/components/onboarding/admin-tour.ts).
+          <div data-tour="admin-range" className="contents">
+            <RangePicker
+              options={RANGES}
+              value={range}
+              day={o.window.from}
+              custom={o.window}
+              today={dayKey(new Date())}
+              min={o.coverage.first ? dayKey(o.coverage.first) : null}
+              base="/portal/admin/"
+              params={{}}
+            />
+          </div>
         }
       />
 
+      <div data-tour="admin-stats" className="contents">
       <StatGrid>
         <Stat
           hero
@@ -157,8 +161,9 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           help="Money we gave back on orders placed in the dates picked. It counts on the day of the order, not the day of the refund."
         />
       </StatGrid>
+      </div>
 
-      <div className="mt-2 grid gap-2 xl:grid-cols-3">
+      <div data-tour="admin-charts" className="mt-2 grid gap-2 xl:grid-cols-3">
         <Panel
           title="Sales"
           meta={`${{ hour: 'By hour', day: 'Daily', week: 'Weekly', month: 'Monthly' }[o.bucket]} · totals after refunds, incl. tax & shipping`}
@@ -190,7 +195,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             }}
           >
             <BarList
-              rows={o.channels.map((c) => ({ key: c.key, label: c.label, value: c.sales, meta: `${c.orders} orders` }))}
+              rows={o.channels.map((c) => ({ key: c.key, label: c.label, value: c.sales, meta: `${c.orders} order${c.orders === 1 ? '' : 's'}` }))}
               limit={4}
             />
           </Panel>
@@ -241,7 +246,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           }
         >
           <BarList
-            rows={o.products.map((r) => ({ key: r.key, label: r.label, value: r.sales, meta: `${num(r.units ?? 0)} units · ${r.orders} orders`, href: r.href }))}
+            rows={o.products.map((r) => ({ key: r.key, label: r.label, value: r.sales, meta: `${num(r.units ?? 0)} unit${r.units === 1 ? '' : 's'} · ${r.orders} order${r.orders === 1 ? '' : 's'}`, href: r.href }))}
             color={SERIES.volume}
             limit={8}
           />
@@ -278,9 +283,9 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
                   <Tr key={r.shopify_id}>
                     <Td>
                       <CellLink href={`/portal/admin/orders/${legacyId(r.shopify_id)}/`}>{r.name}</CellLink>
-                      <span className="ml-1.5 text-[11px] text-adm-faint">{daily ? timeOfDay(r.shopify_created_at) : dateShort(r.shopify_created_at)}</span>
+                      <span className="ml-1.5 hidden text-[11px] text-adm-faint @xs:inline">{daily ? timeOfDay(r.shopify_created_at) : dateShort(r.shopify_created_at)}</span>
                     </Td>
-                    <Td className="max-w-[10rem] truncate">{r.customer_display_name ?? r.email ?? '—'}</Td>
+                    <Td className="max-w-[7rem] truncate @xs:max-w-[10rem]">{r.customer_display_name ?? r.email ?? '—'}</Td>
                     <Td muted className="hidden max-w-[12rem] truncate @2xl:table-cell">
                       {r.items}
                     </Td>
@@ -300,13 +305,13 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         </Panel>
       </div>
 
-      <div className="mt-2 grid gap-2 lg:grid-cols-3">
+      <div className="mt-2 grid items-start gap-2 lg:grid-cols-2 xl:grid-cols-3">
         <Panel
           title="Top states"
           meta={`${rangeLabel} · ship-to`}
           help="Sales in the dates picked, by the state the order was shipped to. “—” means the order had no shipping address."
         >
-          <BarList rows={o.states.map((s) => ({ key: s.key, label: s.label, value: s.sales, meta: `${s.orders} orders` }))} limit={6} />
+          <BarList rows={o.states.map((s) => ({ key: s.key, label: s.label, value: s.sales, meta: `${s.orders} order${s.orders === 1 ? '' : 's'}` }))} limit={6} />
         </Panel>
         <Panel
           title="Discount codes used"
@@ -320,7 +325,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           }}
         >
           <BarList
-            rows={o.discountCodes.map((c) => ({ key: c.key, label: c.label, value: c.sales, meta: `${c.orders} orders` }))}
+            rows={o.discountCodes.map((c) => ({ key: c.key, label: c.label, value: c.sales, meta: `${c.orders} order${c.orders === 1 ? '' : 's'}` }))}
             limit={6}
             empty="No discount codes used in this range."
           />
@@ -328,6 +333,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         <Panel
           title="Contractors"
           tone="dealers"
+          className="lg:col-span-2 xl:col-span-1"
           help={{
             what: 'Our contractors and dealers at a glance. These numbers do not follow the dates picked at the top.',
             points: [
@@ -352,7 +358,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
               ],
               [
                 'Top rep',
-                contractors.reps[0] ? `${contractors.reps[0].label} · ${num(contractors.reps[0].orders)} orders · ${money0(contractors.reps[0].sales)}` : '—',
+                contractors.reps[0] ? `${contractors.reps[0].label} · ${num(contractors.reps[0].orders)} order${contractors.reps[0].orders === 1 ? '' : 's'} · ${money0(contractors.reps[0].sales)}` : '—',
               ],
               [`Contractor sales, last ${contractors.recentDays} days`, `${money0(contractors.summary.recentSales)} (${pct(contractors.summary.recentShare)})`],
               ['Pro Hub accounts', `${num(portal.summary.total)} · ${portal.summary.active30} active in 30 days`],

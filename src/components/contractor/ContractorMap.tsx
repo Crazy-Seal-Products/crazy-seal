@@ -191,15 +191,31 @@ export function ContractorMap({
         touchPitch: false,
         attributionControl: false,
         cooperativeGestures: theme === 'light',
-        minZoom: 2,
+        // Low enough for a phone-width map to fit the whole lower 48 (zoom 2 cut off the West Coast).
+        minZoom: 1,
         maxZoom: 14,
         renderWorldCopies: false,
       })
       map.touchZoomRotate.disableRotation()
       map.keyboard.disableRotation()
       map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right')
-      map.addControl(new lib.AttributionControl({ compact: true }), 'bottom-right')
+      const attribution = new lib.AttributionControl({ compact: true })
+      map.addControl(attribution, 'bottom-right')
       const m = map
+      // On a phone the open credits take two lines over the map, so they start folded behind
+      // their (i) button there (one tap opens them). Wider maps keep them open.
+      if (container.clientWidth < 640) {
+        const fold = () => {
+          const el = attribution._container
+          if (!el.classList.contains('maplibregl-compact')) return
+          el.classList.remove('maplibregl-compact-show')
+          el.removeAttribute('open')
+          m.off('styledata', fold)
+          m.off('sourcedata', fold)
+        }
+        m.on('styledata', fold)
+        m.on('sourcedata', fold)
+      }
       const data = () => toGeoJSON(latest.current.points, new Set(latest.current.focus), latest.current.selected)
       // Layers go on when the style is parsed, not at 'load', so pins show while tiles stream in.
       m.on('style.load', () => {

@@ -26,12 +26,17 @@ function fileName(url: string) {
   }
 }
 
+/** A value that is only HTML markup, like a hidden tracking field's "<input type='hidden' …>": nothing the person typed. */
+function isMarkup(value: string) {
+  return /^\s*<[a-z!/][\s\S]*>\s*$/i.test(value)
+}
+
 export default async function AdminArchiveEntryPage({ params }: { params: Params }) {
   await requirePortalAdmin('archive')
   const found = await getArchiveEntry((await params).id)
   if (!found) notFound()
   const { entry: e, registration } = found
-  const answers = entryAnswers(e)
+  const answers = entryAnswers(e).filter(([, v]) => !isMarkup(v))
   const files = e.file_urls ?? []
   const email = entryEmail(e)
   const warranty = isWarrantyRegistrationForm(e.gf_form_id)
@@ -62,7 +67,7 @@ export default async function AdminArchiveEntryPage({ params }: { params: Params
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-2">
-          <Panel title="Answers" meta={`${answers.length} fields`} tone="sales" help="Everything the person typed into the form. The small heading above each answer is the question.">
+          <Panel title="Answers" meta={`${answers.length} ${answers.length === 1 ? 'field' : 'fields'}`} tone="sales" help="Everything the person typed into the form. The small heading above each answer is the question.">
             {answers.length ? (
               <dl className="grid gap-x-4 gap-y-2.5 p-3 @xl:grid-cols-2">
                 {answers.map(([k, v]) => {

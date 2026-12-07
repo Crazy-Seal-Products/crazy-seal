@@ -631,7 +631,7 @@ export async function FacilityAudiencePage({
       <Container size="xl" className="sm:pt-4 md:pt-8">
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Why It Works" heading="Why does Crazy Seal succeed where others fail?" />
-          <Grid responsiveCols={{ mobile: 1, tablet: 3 }} gap="lg">
+          <Grid responsiveCols={{ mobile: 1 }} gap="lg" className="mx-auto max-w-3xl lg:max-w-none lg:grid-cols-3">
             <FeatureCard
               icon={<Headset className="w-6 h-6 text-accent" />}
               title="We Support & Care About Our Customers"

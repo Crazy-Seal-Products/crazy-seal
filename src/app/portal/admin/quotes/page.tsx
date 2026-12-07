@@ -106,18 +106,21 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
         </StatGrid>
         <Toolbar>
           <Segmented options={ADMIN_STATUS_FILTERS.map((s) => ({ ...s, count: data.counts[s.key] }))} value={status} param="status" base={BASE} params={params} />
-          <Segmented options={ADMIN_AUDIENCE_FILTERS} value={audience} param="audience" base={BASE} params={params} />
-          <InfoTip
-            label="these filters"
-            help={{
-              what: 'Pick which quotes to show.',
-              points: [
-                'Open: the buyer can still order. This includes quotes at checkout.',
-                'Needs staff: quotes waiting for one of us to act.',
-                'Public builder: quotes at our public prices, including ones staff made for a customer. Contractors: quotes at a contractor’s prices.',
-              ],
-            }}
-          />
+          <span className="flex min-w-0 max-w-full items-center gap-1">
+            <Segmented options={ADMIN_AUDIENCE_FILTERS} value={audience} param="audience" base={BASE} params={params} className="min-w-0" />
+            <InfoTip
+              label="these filters"
+              className="shrink-0"
+              help={{
+                what: 'Pick which quotes to show.',
+                points: [
+                  'Open: the buyer can still order. This includes quotes at checkout.',
+                  'Needs staff: quotes waiting for one of us to act.',
+                  'Public builder: quotes at our public prices, including ones staff made for a customer. Contractors: quotes at a contractor’s prices.',
+                ],
+              }}
+            />
+          </span>
           <SearchBox base={BASE} params={params} value={q} placeholder="Q-1001, name, email, company, phone…" />
         </Toolbar>
       </PageHeader>

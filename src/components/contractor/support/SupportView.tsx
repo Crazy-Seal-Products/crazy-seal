@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { assistantOpen } from '@/lib/ai/config'
 import { ChatThread, type ChatMessage } from '@/components/assistant/ChatThread'
+import { InfoTip } from '@/components/contractor/InfoTip'
 
 /**
  * Support in the contractor portal (moved from Pro Hub's Support tab, same
@@ -35,7 +36,7 @@ interface TicketRow {
 }
 
 interface TicketDetail {
-  ticket: { id: string; number: number; kindLabel: string; status: string; statusLabel: string; subject: string; resolution: string | null; createdAt: string }
+  ticket: { id: string; number: number; kind: string; kindLabel: string; status: string; statusLabel: string; subject: string; resolution: string | null; createdAt: string }
   messages: { from: string; mine: boolean; staff: boolean; body: string; at: string }[]
 }
 
@@ -49,8 +50,12 @@ const STATUS_STYLE: Record<string, string> = {
   resolved: 'bg-secondary/20 text-secondary-light',
   wont_fix: 'bg-white/10 text-white/60',
 }
+// The contractor's words for a request's status and kind, on the list and on an opened request alike.
+// The API's statusLabel and kindLabel are the admin's words (New, Triaged, Waiting on them, Won’t fix).
 const STATUS_TEXT: Record<string, string> = { new: 'Sent', triaged: 'Seen', in_progress: 'In progress', waiting: 'Replied', resolved: 'Resolved', wont_fix: 'Closed' }
 const KIND_TEXT: Record<string, string> = { dealer_support: 'Support', general_feedback: 'Feedback', feature_request: 'Feature request' }
+const statusText = (status: string) => STATUS_TEXT[status] ?? status
+const kindText = (kind: string) => KIND_TEXT[kind] ?? kind
 
 function when(iso: string) {
   const d = new Date(iso)
@@ -82,6 +87,24 @@ function SupportTab() {
   })
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([])
   const [chatLoading, setChatLoading] = useState(false)
+
+  // From lg up the page fits the window: its height is the window's less what sits above it (the View-as
+  // banner, which can wrap, the top bar and the page's top padding), measured here, and the page's bottom padding.
+  // A chat or a request keeps exactly that height, so its reply box stays on screen while the messages scroll;
+  // "Ask the team" fills at least that height and grows when the form needs more, so Send is never cut off.
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const place = () => {
+      let top = 0
+      for (let n: HTMLElement | null = el; n; n = n.offsetParent as HTMLElement | null) top += n.offsetTop
+      el.style.setProperty('--support-above', `${top}px`)
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [])
 
   const refresh = useCallback(
     () =>
@@ -130,16 +153,40 @@ function SupportTab() {
   const disabledReason = assistantOn ? null : `The support agent isn’t switched on yet. Use “Ask the team”, or call ${SUPPORT_PHONE}.`
 
   return (
-    <div className="flex h-[calc(100vh-8rem)] min-h-[560px] flex-col lg:h-[calc(100vh-5rem)]">
+    <div
+      ref={box}
+      className={cn(
+        'flex flex-col',
+        view.type === 'feedback'
+          ? 'lg:min-h-[calc(100dvh-var(--support-above,6rem)-2rem)]'
+          : 'lg:h-[calc(100dvh-var(--support-above,6rem)-2rem)] lg:min-h-[560px]',
+      )}
+    >
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-highlight">Help</p>
           <h1 className="mt-2 flex items-center gap-2 text-2xl font-extrabold tracking-tight text-white md:text-3xl">
             <LifeBuoy className="h-6 w-6 text-highlight" /> Support
+            <InfoTip
+              label="Support"
+              size="md"
+              className="-ml-1"
+              help={{
+                what: assistantOn
+                  ? 'Get help from Crazy Seal. Chat with our support agent, or send a question to our team.'
+                  : 'Get help from Crazy Seal. Send a question or an idea to our team, and read their answers.',
+                points: [
+                  ...(assistantOn ? ['The support agent is an automated helper, not a person. It answers right away. Ask it to bring in the team, and it sends your question to people at Crazy Seal as a request.'] : []),
+                  'Ask the team sends your message to people at Crazy Seal. Their answers show up here and come by email.',
+                  'Only you and Crazy Seal see your requests. Your teammates don’t.',
+                  `In a hurry? Call ${SUPPORT_PHONE}, Monday to Friday, 9 AM to 6 PM Eastern.`,
+                ],
+              }}
+            />
           </h1>
           <p className="mt-1 text-sm text-blue-100/60">
             {assistantOn
-              ? 'Your support agent knows the products, your orders and your warranty jobs, and can bring in the team.'
+              ? `The support agent is an automated helper, not a person. It knows the products, your orders and your warranty jobs. To reach a person, ask it to bring in the team, tap “Ask the team”, or call ${SUPPORT_PHONE}.`
               : 'Ask the team about a product, an order or a warranty job, or send feedback. Replies show up here and by email.'}
           </p>
         </div>
@@ -163,11 +210,26 @@ function SupportTab() {
         </div>
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-4 md:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="order-2 min-h-0 space-y-4 overflow-y-auto md:order-1">
+      <div className="grid grid-cols-1 gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="order-2 min-h-0 space-y-4 lg:order-1 lg:overflow-y-auto">
           <section className="rounded-2xl border border-white/[0.07] bg-white/[0.035]">
             <h2 className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2 text-sm font-semibold text-white">
-              Requests
+              <span className="flex items-center gap-0.5">
+                Requests
+                <InfoTip
+                  label="Requests"
+                  size="xs"
+                  className="-my-1.5"
+                  help={{
+                    what: 'Questions and ideas you sent to Crazy Seal, newest first. Tap one to read the answers and write back.',
+                    points: [
+                      'A dot by a request means we wrote back and you haven’t read it yet.',
+                      'Sent: we got it. Seen: we read it. In progress: we’re working on it. Replied: we answered you.',
+                      'Resolved or Closed: it’s finished. Write back to open it again.',
+                    ],
+                  }}
+                />
+              </span>
               {unread > 0 && <span className="rounded-full bg-highlight px-2 py-0.5 text-[11px] font-bold text-[#15181C]">{unread} new repl{unread === 1 ? 'y' : 'ies'}</span>}
             </h2>
             {loading ? (
@@ -190,8 +252,8 @@ function SupportTab() {
                         <span className="truncate text-sm font-medium text-white">{t.subject}</span>
                       </span>
                       <span className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-white/50">
-                        <span className={cn('rounded px-1.5 py-0.5 text-[10.5px] font-semibold', STATUS_STYLE[t.status])}>{STATUS_TEXT[t.status] ?? t.status}</span>
-                        {KIND_TEXT[t.kind] ?? t.kind} · #{t.number} · {when(t.updated_at)}
+                        <span className={cn('rounded px-1.5 py-0.5 text-[10.5px] font-semibold', STATUS_STYLE[t.status])}>{statusText(t.status)}</span>
+                        {kindText(t.kind)} · #{t.number} · {when(t.updated_at)}
                       </span>
                     </button>
                   </li>
@@ -203,7 +265,16 @@ function SupportTab() {
           {(assistantOn || chats.length > 0) && (
             <section className="rounded-2xl border border-white/[0.07] bg-white/[0.035]">
               <h2 className="flex items-center justify-between border-b border-white/[0.06] px-3 py-2 text-sm font-semibold text-white">
-                Recent chats <span className="text-[11px] font-normal text-white/40">{chats.length} of {limit} kept</span>
+                <span className="flex items-center gap-0.5">
+                  Recent chats
+                  <InfoTip
+                    label="Recent chats"
+                    size="xs"
+                    className="-my-1.5"
+                    help={`Your past chats with the support agent. Tap one to read it again. Only the newest ${limit} are kept. The bin button deletes a chat for good.`}
+                  />
+                </span>
+                <span className="text-[11px] font-normal text-white/40">{chats.length} of {limit} kept</span>
               </h2>
               {chats.length === 0 ? (
                 <p className="px-3 py-3 text-sm text-white/55">Your chats with the agent show up here. The newest {limit} are kept.</p>
@@ -226,7 +297,14 @@ function SupportTab() {
           )}
         </aside>
 
-        <section className="order-1 flex min-h-[460px] flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-[#1F2328]/70 md:order-2 md:min-h-0">
+        {/* Below lg the page scrolls: "Ask the team" takes the height it needs, and a chat or a request gets a
+            window-high box so its reply box stays on screen while the messages scroll. */}
+        <section
+          className={cn(
+            'order-1 flex flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-[#1F2328]/70 lg:order-2 lg:min-h-0',
+            view.type !== 'feedback' && 'h-[calc(100dvh-8rem)] max-h-[48rem] min-h-[360px] lg:h-auto lg:max-h-none lg:min-h-0',
+          )}
+        >
           {view.type === 'chat' &&
             (chatLoading ? (
               <div className="grid flex-1 place-items-center text-white/40">
@@ -330,11 +408,11 @@ function TicketView({ id, onChange, onOpenChat }: { id: string; onChange: () => 
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="border-b border-white/10 px-4 py-3">
         <p className="text-[11.5px] font-semibold uppercase tracking-wide text-white/50">
-          {t.kindLabel} · #{t.number}
+          {kindText(t.kind)} · #{t.number}
         </p>
         <h2 className="text-lg font-bold text-white">{t.subject}</h2>
         <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[12.5px] text-white/50">
-          <span className={cn('rounded px-1.5 py-0.5 text-[11px] font-semibold', STATUS_STYLE[t.status])}>{t.statusLabel}</span>
+          <span className={cn('rounded px-1.5 py-0.5 text-[11px] font-semibold', STATUS_STYLE[t.status])}>{statusText(t.status)}</span>
           Opened {new Date(t.createdAt).toLocaleDateString()}
           {t.conversationId && (
             <button type="button" onClick={() => onOpenChat(t.conversationId!)} className="font-semibold text-highlight hover:underline">
@@ -413,7 +491,7 @@ function FeedbackForm({ onSent }: { onSent: (id: string) => void }) {
 
   return (
     <form
-      className="mx-auto w-full max-w-xl space-y-3 overflow-y-auto p-5"
+      className="mx-auto w-full max-w-xl space-y-3 overflow-y-auto p-5 lg:min-h-0 lg:flex-1"
       onSubmit={async (e) => {
         e.preventDefault()
         setBusy(true)
@@ -432,7 +510,21 @@ function FeedbackForm({ onSent }: { onSent: (id: string) => void }) {
         }
       }}
     >
-      <h2 className="text-lg font-bold text-white">Ask the team</h2>
+      <h2 className="flex items-center gap-1 text-lg font-bold text-white">
+        Ask the team
+        <InfoTip
+          label="Ask the team"
+          className="-my-1.5"
+          help={{
+            what: 'Send a message to the people at Crazy Seal.',
+            points: [
+              'Pick the kind that fits best, then write your message. The title is optional.',
+              'Every kind goes straight to our team. Their answers show up here and come by email.',
+              'Only Crazy Seal sees it, not your teammates.',
+            ],
+          }}
+        />
+      </h2>
       <p className="text-sm text-white/55">Only the Crazy Seal team sees what you send. You’ll get replies here and by email.</p>
       <div className="grid gap-2 xl:grid-cols-3">
         {(

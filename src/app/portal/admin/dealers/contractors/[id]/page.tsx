@@ -31,6 +31,9 @@ const ORIGIN: Record<ContractorSource, string> = {
 /** Orders shown on the page; the totals above count them all. */
 const ORDER_ROWS = 25
 
+/** "1 order", "3 orders". */
+const orderCount = (n: number) => `${num(n)} ${n === 1 ? 'order' : 'orders'}`
+
 export default async function AdminContractorPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SearchParams }) {
   await requirePortalAdmin('contractors')
   const { id } = await params
@@ -95,27 +98,27 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
             hero
             label="Lifetime spend"
             value={money0(c.lifetime)}
-            sub={`${num(c.lifetimeOrders)} orders since 2019, from Shopify`}
+            sub={`${orderCount(c.lifetimeOrders)} since 2019, from Shopify`}
             help="What they have spent with us since 2019. It adds up Shopify’s own total for each customer record linked to them."
           />
           <Stat
             label={`Since ${since}`}
             value={money0(c.historySales)}
-            sub={`${num(c.historyOrders)} orders in the history`}
+            sub={`${orderCount(c.historyOrders)} in the history`}
             tone="dealers"
             help={`Their orders since ${since}, when our order history starts. Totals include tax and shipping, minus refunds. Cancelled and test orders are left out.`}
           />
           <Stat
             label={`Last ${recentDays} days`}
             value={money0(c.recentSales)}
-            sub={`${num(c.recentOrders)} orders`}
+            sub={orderCount(c.recentOrders)}
             tone="dealers"
             help={`Their orders in the last ${recentDays} days, added up the same way.`}
           />
           <Stat
             label="Orders tagged Dealer"
             value={money0(c.dealerSales)}
-            sub={c.reps.length ? `${num(c.dealerOrders)} · ${c.reps.join(', ')}` : `${num(c.dealerOrders)} orders`}
+            sub={c.reps.length ? `${num(c.dealerOrders)} · ${c.reps.join(', ')}` : orderCount(c.dealerOrders)}
             help={`Their orders since ${since} that our sales team marked “Dealer” in Shopify. Below: how many, and the sales reps named on them.`}
           />
           <Stat
@@ -165,20 +168,22 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
               <Th align="right" className="hidden @lg:table-cell">
                 Orders
               </Th>
-              <Th align="right" help="Shopify’s own total of what this customer has spent, back to 2019.">
+              <Th align="right" className="hidden @sm:table-cell" help="Shopify’s own total of what this customer has spent, back to 2019.">
                 Lifetime
               </Th>
-              <Th className="hidden @3xl:table-cell">Last order</Th>
+              <Th className="hidden @4xl:table-cell">Last order</Th>
               <Th align="right"> </Th>
             </THead>
             <TBody>
               {customers.map((x) => (
                 <Tr key={x.shopify_id}>
-                  <Td className="max-w-[16rem]">
+                  <Td className="max-w-[12rem] @sm:max-w-[10rem] @lg:max-w-[14rem] @3xl:max-w-[16rem]">
                     <CellLink href={`/portal/admin/customers/${x.legacy_resource_id ?? legacyId(x.shopify_id)}/`} className="block truncate">
                       {customerName(x)}
                     </CellLink>
                     <span className="block truncate text-[11px] text-adm-muted">{[x.company, x.email].filter(Boolean).join(' · ') || '—'}</span>
+                    {/* Narrow panels hide the Lifetime column: show it here instead. */}
+                    <span className="block text-[11px] font-semibold text-adm-ink tabular-nums @sm:hidden">{money0(x.amount_spent ?? 0)} lifetime</span>
                   </Td>
                   <Td muted className="hidden @2xl:table-cell">
                     {[x.city, x.province].filter(Boolean).join(', ') || '—'}
@@ -186,10 +191,10 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
                   <Td align="right" muted className="hidden @lg:table-cell">
                     {num(x.number_of_orders)}
                   </Td>
-                  <Td align="right" className="font-semibold text-adm-ink">
+                  <Td align="right" className="hidden font-semibold text-adm-ink @sm:table-cell">
                     {money0(x.amount_spent ?? 0)}
                   </Td>
-                  <Td muted className="hidden @3xl:table-cell">
+                  <Td muted className="hidden @4xl:table-cell">
                     {x.last_order_at ? `${dateShort(x.last_order_at)} · ${ago(x.last_order_at)}` : '—'}
                   </Td>
                   <Td align="right">

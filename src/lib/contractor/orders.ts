@@ -53,6 +53,8 @@ export interface CheckoutQuote {
   total: number
   invoiceUrl: string | null
   checkoutAt: string | null
+  /** The quote's price is no longer held: with no link, it needs "Refresh my price" before anyone can pay. */
+  priceExpired: boolean
   project: { id: string; name: string } | null
 }
 
@@ -306,15 +308,20 @@ export async function listCheckoutQuotes(contractorId: string): Promise<Checkout
     const { data: projects } = await db.from('contractor_projects').select('id, name').eq('contractor_id', contractorId).in('id', projectIds)
     for (const p of (projects ?? []) as { id: string; name: string }[]) names.set(p.id, p.name)
   }
-  return rows.map((r) => ({
-    id: r.id,
-    number: r.number,
-    name: r.name,
-    total: Number(r.total) || 0,
-    invoiceUrl: closeExpired && r.expires_at && Date.parse(r.expires_at) <= Date.now() ? null : r.invoice_url,
-    checkoutAt: r.checkout_at,
-    project: r.project_id && names.has(r.project_id) ? { id: r.project_id, name: names.get(r.project_id)! } : null,
-  }))
+  const now = Date.now()
+  return rows.map((r) => {
+    const priceExpired = Boolean(r.expires_at && Date.parse(r.expires_at) <= now)
+    return {
+      id: r.id,
+      number: r.number,
+      name: r.name,
+      total: Number(r.total) || 0,
+      invoiceUrl: closeExpired && priceExpired ? null : r.invoice_url,
+      checkoutAt: r.checkout_at,
+      priceExpired,
+      project: r.project_id && names.has(r.project_id) ? { id: r.project_id, name: names.get(r.project_id)! } : null,
+    }
+  })
 }
 
 /** The contractor's projects, most recently changed first, for "link to project" pickers. */

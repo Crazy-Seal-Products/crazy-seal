@@ -115,7 +115,7 @@ export function FormModal({
                   <h2 id={titleId} className="truncate text-base font-extrabold text-white sm:text-lg">
                     {title}
                   </h2>
-                  {subtitle && <p className="truncate text-xs text-white/65">{subtitle}</p>}
+                  {subtitle && <p className="line-clamp-2 text-xs text-white/65">{subtitle}</p>}
                 </div>
                 {showPhone && (
                   <a

@@ -49,7 +49,7 @@ export function ProTestimonials({ variant = 'light' }: { variant?: 'light' | 'da
         heading="Photos & Reviews"
         variant={variant}
       />
-      <Grid responsiveCols={{ mobile: 1, tablet: 2, desktop: 4 }} gap="lg">
+      <Grid responsiveCols={{ mobile: 1, tablet: 2 }} gap="lg" className="xl:grid-cols-4">
         {PRO_TESTIMONIALS.map((t) => (
           <TestimonialCard
             key={t.name}
@@ -243,13 +243,14 @@ export async function ProQuickLinks() {
           <a
             key={link.heading}
             href={shop(link.href)}
-            className="group relative flex flex-col overflow-hidden rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/10 backdrop-blur-sm transition-all duration-500 hover:-translate-y-1 hover:bg-white/[0.09] hover:ring-white/25"
+            className="@container group relative flex flex-col overflow-hidden rounded-3xl bg-white/[0.06] p-6 ring-1 ring-white/10 backdrop-blur-sm transition-all duration-500 hover:-translate-y-1 hover:bg-white/[0.09] hover:ring-white/25"
           >
-            <div className="mb-5 flex items-start justify-between gap-4">
+            {/* Narrow cards (phones, 3 across at 1024) tighten the tag so it stays on one line. */}
+            <div className="mb-5 flex items-start justify-between gap-3 @min-[16.5rem]:gap-4">
               <span className="grid h-12 w-12 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-white shadow-glow-accent transition-transform duration-500 group-hover:-rotate-6">
                 <link.icon className="h-5 w-5" />
               </span>
-              <span className="rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-highlight ring-1 ring-white/10">
+              <span className="rounded-full bg-white/10 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.04em] text-highlight ring-1 ring-white/10 @min-[16.5rem]:px-2.5 @min-[16.5rem]:tracking-[0.16em]">
                 {link.subheading}
               </span>
             </div>

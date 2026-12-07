@@ -138,8 +138,15 @@ export default function TermsAndConditionsPage() {
             <Text className="font-semibold">Contact Us</Text>
             <Text>
               If you have questions about these Terms and Conditions, contact us at:<br />
-              Phone: (800) 963-0131<br />
-              Email: info@crazyseal.com
+              Phone:{' '}
+              <a href="tel:8009630131" className="text-primary font-semibold hover:underline">
+                (800) 963-0131
+              </a>
+              <br />
+              Email:{' '}
+              <a href="mailto:info@crazyseal.com" className="text-primary font-semibold hover:underline">
+                info@crazyseal.com
+              </a>
             </Text>
           </div>
           </div>

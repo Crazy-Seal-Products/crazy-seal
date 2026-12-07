@@ -266,8 +266,8 @@ export default async function WaysToEarnPage() {
               </div>
             ))}
           </div>
-          <div className="mt-8 flex flex-col items-center gap-4 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-5 ring-1 ring-primary/[0.06] sm:flex-row sm:justify-between md:mt-10 md:p-6">
-            <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 sm:justify-start">
+          <div className="mt-8 flex flex-col items-center gap-4 rounded-3xl bg-gradient-to-r from-primary/[0.03] via-accent/[0.06] to-primary/[0.03] p-5 ring-1 ring-primary/[0.06] lg:flex-row lg:justify-between md:mt-10 md:p-6">
+            <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 lg:justify-start">
               {['No franchise fees', 'No inventory requirements', 'Factory direct'].map((item) => (
                 <li key={item} className="flex items-center gap-2 text-sm font-semibold text-primary">
                   <span className="grid h-5 w-5 place-items-center rounded-full bg-accent/15 text-accent-dark">
@@ -277,7 +277,7 @@ export default async function WaysToEarnPage() {
                 </li>
               ))}
             </ul>
-            <LinkButton href={shop('/kit-builder')} variant="accent" size="lg">
+            <LinkButton href={shop('/kit-builder')} variant="accent" size="lg" className="shrink-0 whitespace-nowrap">
               <ShoppingCart className="w-5 h-5" />
               Shop Product Kits
             </LinkButton>

@@ -17,8 +17,34 @@ import {
 } from '@/lib/contractor/types'
 import { dateLong } from '@/lib/portal/admin/format'
 import { CountUp, EASE_OUT_EXPO } from '@/components/motion'
-import { Panel, portalButton, portalGhostButton } from '@/components/portal/ui'
+import { InfoTip, Panel, portalButton, portalGhostButton } from '@/components/portal/ui'
 import { ChevronSelect, FormNotice, INSTALL_COLOR, MiniLabel, OPTION_STYLE, StagePill } from './kit'
+
+/**
+ * What each stage means, for its "?" (the board's columns, the Move notes):
+ * how a project gets there and what moving it there does, as
+ * moveProjectStage, markQuoted and link_quote_order do it.
+ */
+export const STAGE_HELP: Record<ProjectStage, string> = {
+  lead: 'Jobs you haven’t priced yet. New projects start here, and so do quote requests from your Crazy Seal page.',
+  quoted: 'You’ve priced the job. A Lead moves here by itself when a materials quote is saved for it.',
+  won: 'Your customer said yes. Move the job here yourself.',
+  ordered: 'Your Crazy Seal materials are ordered. A job moves here by itself when an order from one of its quotes is paid.',
+  in_progress: 'Your crew is on the roof. Moving a job here sets its start date to today, if it has none.',
+  complete: 'The roof is done. Moving a job here saves today as its finish date.',
+  lost: 'The customer said no, or the job fell through. Move it to any step to reopen it.',
+}
+
+/** What pressing "Move to <stage>" does. */
+function moveHelp(to: ProjectStage): string {
+  const extra =
+    to === 'in_progress'
+      ? ' If they’re empty, it also sets the start date to today and puts the crew on Clean & prep.'
+      : to === 'complete'
+        ? ' It also saves today as the finish date.'
+        : ''
+  return `Moves this job to ${PROJECT_STAGE_LABEL[to]}.${extra} Your customer isn’t told, and you can move it back.`
+}
 
 interface StageProject {
   id: string
@@ -71,7 +97,14 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
       />
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <MiniLabel>Progress</MiniLabel>
+          <MiniLabel
+            help={{
+              what: 'How far along this job is, step by step from Lead to Complete.',
+              points: ['A tick means that step is done. The glowing dot is the step it’s on now.', 'The percent goes up with each step, and with each crew step while Installing.'],
+            }}
+          >
+            Progress
+          </MiniLabel>
           <h2 className="mt-1.5 text-lg font-bold text-[var(--p-ink,#fff)] md:text-xl">
             {lost ? 'Lost' : PROJECT_STAGE_LABEL[project.stage]}
             {installing && project.install_step && <span className="text-[var(--p-muted,#9DA3AB)]"> · {INSTALL_STEP_LABEL[project.install_step]}</span>}
@@ -151,7 +184,16 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
           className="relative mt-7 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/15 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] md:p-5"
         >
           <div className="flex items-center justify-between gap-3">
-            <MiniLabel className="text-[var(--p-kicker,#F9EA1C)]">On the roof</MiniLabel>
+            <MiniLabel
+              className="text-[var(--p-kicker,#F9EA1C)]"
+              help={
+                canEdit
+                  ? 'Where your crew is on this roof, in four steps. Tap the step they’re on now; it saves right away and shows on the Jobs page.'
+                  : 'Where the crew is on this roof, in four steps.'
+              }
+            >
+              On the roof
+            </MiniLabel>
             <span className="text-xs text-[var(--p-muted,#9DA3AB)]">
               {stepIndex >= 0 ? `Step ${stepIndex + 1} of ${INSTALL_STEPS.length}` : canEdit ? 'Where’s the crew? Pick a step.' : 'Not started yet'}
             </span>
@@ -232,7 +274,7 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
       {canEdit && (
         <div className="relative mt-7 flex flex-wrap items-center gap-2 border-t border-[var(--p-line,rgba(255,255,255,0.06))] pt-5">
           {next && (
-            <form action={move}>
+            <form action={move} className="flex items-center gap-0.5">
               <input type="hidden" name="id" value={project.id} />
               <input type="hidden" name="from_stage" value={project.stage} />
               <input type="hidden" name="stage" value={next} />
@@ -240,12 +282,13 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
                 {moving ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
                 Move to {PROJECT_STAGE_LABEL[next]}
               </button>
+              <InfoTip label={`Move to ${PROJECT_STAGE_LABEL[next]}`} help={moveHelp(next)} />
             </form>
           )}
           <form action={move} className="flex items-center gap-2">
             <input type="hidden" name="id" value={project.id} />
             <input type="hidden" name="from_stage" value={project.stage} />
-            <ChevronSelect key={project.stage} name="stage" defaultValue="" required aria-label="Move to stage" className="!w-auto !rounded-full !py-2 !text-sm">
+            <ChevronSelect key={project.stage} name="stage" defaultValue="" required aria-label="Move to stage" className="!w-auto !rounded-full !py-2 !text-base sm:!text-sm">
               <option value="" disabled style={OPTION_STYLE}>
                 Move to…
               </option>
@@ -258,9 +301,14 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
             <button type="submit" disabled={moving} className={portalGhostButton}>
               Move
             </button>
+            <InfoTip
+              label="Move to a step"
+              help="Pick any step, forward or back, then tap Move. Your customer isn’t told. Moving a job back from Complete clears its finish date."
+              className="-ml-1.5"
+            />
           </form>
           {!lost && (
-            <form action={move} className="sm:ml-auto">
+            <form action={move} className="flex items-center gap-0.5 sm:ml-auto">
               <input type="hidden" name="id" value={project.id} />
               <input type="hidden" name="from_stage" value={project.stage} />
               <input type="hidden" name="stage" value="lost" />
@@ -271,6 +319,10 @@ export function StagePanel({ project, canEdit }: { project: StageProject; canEdi
               >
                 <XCircle className="h-4 w-4" /> Mark lost
               </button>
+              <InfoTip
+                label="Mark lost"
+                help="For when the customer says no or the job falls through. The job is hidden from your pipeline unless Show lost is on. Your customer isn’t told, and you can reopen it by moving it to any step."
+              />
             </form>
           )}
           <FormNotice state={moveState && !moveState.ok ? moveState : null} className="w-full" />

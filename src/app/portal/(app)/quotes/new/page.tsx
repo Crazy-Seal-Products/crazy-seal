@@ -10,7 +10,7 @@ import { listContractorQuotes } from '@/lib/quotes/data'
 import { contractorPriceLabel, projectNames, quotableProjects } from '@/lib/quotes/portal'
 import { PortalQuoteBuilder } from '@/components/quotes/PortalQuoteBuilder'
 import { PortalQuotesTable } from '@/components/quotes/PortalQuoteParts'
-import { quoteListRows } from '@/components/quotes/portal-quote-rows'
+import { portalDiscountName, quoteListRows } from '@/components/quotes/portal-quote-rows'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 
 export const metadata: Metadata = { title: 'New quote' }
@@ -20,9 +20,14 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>
 /** How many of the latest quotes show under the builder. */
 const RECENT = 6
 
+/** The roof sizes the pricing engine takes (parseRoofInputs), for ?sqft=. */
+const MIN_SQFT = 10
+const MAX_SQFT = 2_000_000
+
 /**
  * A new materials quote (Thermo's quote builder layout). ?project=<id> opens
- * it on that project, with the roof and site filled in. Prices come from the
+ * it on that project, with the roof and site filled in; ?sqft=<n> (a roof
+ * record with no project) fills in just the roof size. Prices come from the
  * price list (retail or the roof's project band) less the contractor's best
  * discount: the live offer, their order-count level (their Crazy Seal orders)
  * or their assigned tier (contractors.pricing_tier_id). The latest quotes
@@ -32,6 +37,8 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   const viewer = await requirePortal('quotes.create')
   const sp = await searchParams
   const projectParam = typeof sp.project === 'string' ? sp.project : null
+  const sqftParam = typeof sp.sqft === 'string' ? Number(sp.sqft) : NaN
+  const sqft = Number.isFinite(sqftParam) && sqftParam >= MIN_SQFT && sqftParam <= MAX_SQFT ? Math.round(sqftParam) : null
   const seesQuotes = can(viewer.role, 'quotes.view')
   const mine = !can(viewer.role, 'sales.view_all')
 
@@ -56,7 +63,11 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   if (!ctx) {
     return (
       <>
-        <ViewHeader kicker="Quote builder" title="Spec a roof in minutes" />
+        <ViewHeader
+          kicker="Quote builder"
+          title="Price a roof in minutes"
+          help="This is where you price the Crazy Seal materials for a roof. Crazy Seal’s prices couldn’t load just now, so try again in a minute."
+        />
         <Panel>
           <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
         </Panel>
@@ -71,6 +82,8 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   // A link to quote a project that's complete, lost or not this viewer's: say so rather than
   // quietly making a quote with no project.
   const droppedProject = Boolean(projectParam) && !projects.some((p) => p.id === projectParam)
+  // The size only applies to a quote with no project (a project fills in its own roof).
+  const roofSqft = sqft && !projects.some((p) => p.id === projectParam) ? sqft : null
 
   return (
     <>
@@ -79,11 +92,17 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
           That project is complete, lost or not one of yours, so this quote won’t be on it. Pick another project below, or leave it without one.
         </p>
       )}
+      {roofSqft && (
+        <p role="status" className="mb-4 rounded-xl bg-white/[0.04] px-4 py-3 text-sm text-[var(--p-muted)] ring-1 ring-white/[0.07]">
+          The roof’s size, {roofSqft.toLocaleString('en-US')} sq ft, is filled in. Pick what you’re sealing below to see it.
+        </p>
+      )}
       <PortalQuoteBuilder
         pricing={pricing}
         projects={projects}
         initialProjectId={projects.some((p) => p.id === projectParam) ? projectParam : null}
-        tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount)}
+        initialSqft={roofSqft}
+        tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount, portalDiscountName)}
         terms={c.payment_terms === 'terms'}
         contractorName={viewer.contractorName}
         recent={
