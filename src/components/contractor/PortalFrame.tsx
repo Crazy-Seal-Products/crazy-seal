@@ -42,6 +42,7 @@ import { setPortalTheme } from '@/lib/contractor/theme-actions'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
+import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
 
@@ -90,7 +91,11 @@ export interface FrameViewer {
   /** "Crazy Seal contractor since 2023", or "Pro account since 2025". */
   since: string
   theme: PortalTheme
-  viewAs: { adminName: string } | null
+  /**
+   * Set in View as. back: where Back to admin goes if the view didn't record the page it was opened from.
+   * mark: the view's tag, to catch a tab whose view was replaced or ended in another tab (StaleViewGuard).
+   */
+  viewAs: { adminName: string; back: string; mark: string | null } | null
   /** Whose portal this is, for the once-per-session intro. */
   introKey: string
 }
@@ -320,6 +325,7 @@ export function PortalFrame({
     <div className="min-h-screen font-sans antialiased" style={themeStyle(t)}>
       <LayoutGroup id="portal">
         <AnimatePresence>{phase === 'intro' && <IntroOverlay key="intro" viewer={viewer} />}</AnimatePresence>
+        {viewer.viewAs?.mark && <StaleViewGuard mark={viewer.viewAs.mark} />}
 
         <div className="flex min-h-screen">
           <aside
@@ -686,7 +692,9 @@ function portalHelp(viewer: FrameViewer): Help {
       'The sun or moon button makes the screen light or dark.',
       'The Tour button, with the seal, walks you through the portal again.',
       'The round button with your initials opens your account.',
-      'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
+      viewer.viewAs
+        ? 'To leave, click Back to admin in the yellow bar at the top.'
+        : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
       'The round button in the bottom corner sends a message to Crazy Seal, like a question or an idea.',
       `Need help? Call Crazy Seal at ${SUPPORT_PHONE}.`,
       'Anywhere you see a ?, tap it to read what that part means.',
@@ -782,11 +790,7 @@ function ViewAsBanner({ viewer }: { viewer: FrameViewer }) {
         you make here are saved to their account.
       </span>
       <form action="/api/admin/view-as/exit/" method="post">
-        <input
-          type="hidden"
-          name="back"
-          value={viewer.contractorId ? `/portal/admin/dealers/contractors/${viewer.contractorId}/` : '/portal/admin/dealers/view-as/'}
-        />
+        <input type="hidden" name="back" value={viewer.viewAs?.back ?? ''} />
         <button type="submit" className="rounded-full bg-[#1d1300] px-3 py-1 text-amber-300 hover:bg-black">
           Back to admin
         </button>

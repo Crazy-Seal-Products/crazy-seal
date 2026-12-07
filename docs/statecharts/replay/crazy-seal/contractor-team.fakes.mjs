@@ -66,6 +66,7 @@ export async function cookies() {
   const j = jar()
   return {
     get: (name) => (j.has(name) ? { name, value: j.get(name) } : undefined),
+    has: (name) => j.has(name),
     set: (name, value, options) => (options?.maxAge === 0 ? j.delete(name) : j.set(name, value)),
     delete: (name) => j.delete(name),
   }

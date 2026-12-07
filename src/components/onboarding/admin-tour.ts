@@ -39,7 +39,7 @@ export function adminTourSteps({
       id: 'menu',
       target: ['[data-tour="admin-sidebar"]', '[data-tour="admin-menu"]'],
       title: 'Your menu',
-      body: 'Every part of the admin is in here, sorted into groups. Click a group’s name to open or close it. A number beside a page counts things waiting for you, like orders to ship.',
+      body: 'Every part of the admin is in here, sorted into groups. A number or a dot beside a page means things are waiting for you, like orders to ship.',
       items: groups.map((g) => ({ label: g.label, text: g.help, icon: g.icon })),
     },
   ]
@@ -129,7 +129,7 @@ export function adminTourSteps({
       target: ['[data-tour="tour-replay"]'],
       pose: 'celebrate',
       title: 'You’re all set!',
-      body: 'That’s the tour. Click Tour, up here, any time to see it again.',
+      body: 'That’s the tour. Click the seal button, up here, any time to see it again.',
     },
   )
 

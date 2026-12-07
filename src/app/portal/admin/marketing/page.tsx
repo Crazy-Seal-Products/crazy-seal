@@ -78,9 +78,12 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
   const p = r.prev
   const c = r.customers
   const w = r.warranty
-  const rangeLabel = periodLabel(range, r.window)
+  // The preset's name for the header. A range that started before visits were counted was moved to start on
+  // that day, so the labels beside the numbers name the real dates instead ("Jul 6 – Dec 7", not "year to date").
+  const presetLabel = periodLabel(range, r.window)
+  const rangeLabel = r.clamped ? periodLabel('custom', r.window) : presetLabel
   // "Thu, Nov 12" and Custom's "Nov 3 – Dec 2" keep their capitals mid-sentence; "30 days" and "today" don't need them.
-  const rangeLower = (daily && !/^(Today|Yesterday)$/.test(rangeLabel)) || custom ? rangeLabel : rangeLabel.toLowerCase()
+  const rangeLower = (daily && !/^(Today|Yesterday)$/.test(rangeLabel)) || custom || r.clamped ? rangeLabel : rangeLabel.toLowerCase()
   const vs = p ? compareLabel(range, r.window) : undefined
   const tick = (key: string) => (r.bucket === 'day' ? dayLabel(key) : `Wk ${dayLabel(key)}`)
   const per = daily ? `${DAILY_TREND_DAYS} days to ${dayLabel(r.window.to)}` : r.bucket === 'day' ? 'Daily' : 'Weekly'
@@ -97,7 +100,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             'The small % arrows compare with the same number of days just before (the day before, on Daily).',
             '“Custom” shows any dates you like: pick a From date and a To date, then press Apply.',
             r.trackingSince
-              ? `We started counting visits on ${dateLong(r.trackingSince)}. There is no visit data before then.`
+              ? `We started counting visits on ${dateLong(r.trackingSince)}. A date range that begins earlier is moved to start on that day, and the labels show the real dates.`
               : 'Visit numbers start once our website has counted its first visit.',
           ],
         }}
@@ -105,7 +108,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           <>
             {daily
               ? `${/^(Today|Yesterday)$/.test(rangeLabel) ? `${rangeLabel} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
-              : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`}
+              : `${custom ? 'Custom' : presetLabel} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`}
             {r.trackingSince && <span className="text-adm-faint"> · site visit tracking since {dateLong(r.trackingSince)}</span>}
           </>
         }

@@ -4,6 +4,7 @@ import { cookies } from 'next/headers'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { adminCan, getPortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import type { ProUser } from './auth'
+import { VIEW_AS_HOME, VIEW_AS_MARK_COOKIE } from './view-as-shared'
 
 /**
  * "View as" for Crazy Seal Admins: open the Pro Hub as a dealer and use it as
@@ -35,6 +36,7 @@ import type { ProUser } from './auth'
  */
 
 export const VIEW_AS_COOKIE = 'cs_pro_view_as'
+export { VIEW_AS_HOME, VIEW_AS_MARK_COOKIE }
 const VIEW_AS_SECONDS = 60 * 60
 
 /**
@@ -51,14 +53,26 @@ export interface ViewAs {
   hasAccount: boolean
   /** Set when the view was opened for a contractor's portal rather than an account. */
   contractorId: string | null
+  /** This view's tag (VIEW_AS_MARK_COOKIE), or null for a view started before the tag existed. */
+  mark: string | null
 }
 
 export type ViewAsTarget = { proUserId: string } | { customerId: string } | { contractorId: string }
+
+/**
+ * The address itself when it's a page in the admin, with at most a plain query
+ * (a search, a filter, a page number), else null: never another site, a "#",
+ * a "." or a "\\".
+ */
+export function adminPage(path: unknown): string | null {
+  return typeof path === 'string' && path.length <= 300 && /^\/portal\/admin\/[a-z0-9/_-]*(\?[a-z0-9=&%+._~-]*)?$/i.test(path) ? path : null
+}
 
 interface Payload {
   u?: string // pro user id
   c?: string // Shopify customer id, for a dealer with no Pro Hub account
   k?: string // contractor id, for a contractor's portal
+  b?: string // the admin page the view was opened from, where Back to admin returns
   a: string // admin email
   x: number // expiry, epoch seconds
 }
@@ -70,6 +84,11 @@ function key(): Buffer {
 
 function sign(payload: string): string {
   return createHmac('sha256', key()).update(payload).digest('base64url')
+}
+
+/** The view's tag: its own short HMAC, not a piece of the cookie's signature. */
+function markOf(payload: string): string {
+  return createHmac('sha256', key()).update(`mark:${payload}`).digest('base64url').slice(0, 16)
 }
 
 function readCookie(value: string | undefined): Payload | null {
@@ -225,12 +244,16 @@ async function log(admin: { email: string; name: string | null }, user: Pick<Pro
 
 /** The active admin view in this request, or null. Cached per request. */
 export const getViewAs = cache(async (): Promise<ViewAs | null> => {
-  const p = readCookie((await cookies()).get(VIEW_AS_COOKIE)?.value)
-  if (!p) return null
+  const jar = await cookies()
+  const raw = jar.get(VIEW_AS_COOKIE)?.value
+  const p = readCookie(raw)
+  if (!p || !raw) return null
   const admin = await getPortalAdmin()
   if (!admin || admin.email !== p.a || !(await adminCan('view_as'))) return null
   const viewed = await viewedUser(p)
-  return viewed ? { ...viewed, admin, expiresAt: p.x * 1000, contractorId: p.k ?? null } : null
+  // A view started before the tag existed has none: the portal then skips the stale-tab check.
+  const mark = jar.has(VIEW_AS_MARK_COOKIE) ? markOf(raw.split('.')[0]) : null
+  return viewed ? { ...viewed, admin, expiresAt: p.x * 1000, contractorId: p.k ?? null, mark } : null
 })
 
 export async function isViewingAs(): Promise<boolean> {
@@ -257,7 +280,7 @@ async function logEnd(p: Payload) {
  * Starts a view of a dealer's Pro Hub for the signed-in admin: their account,
  * or for a roster dealer with no account, the base view.
  */
-export async function startViewAs(admin: PortalAdmin, target: ViewAsTarget): Promise<ProUser | null> {
+export async function startViewAs(admin: PortalAdmin, target: ViewAsTarget, from?: string | null): Promise<ProUser | null> {
   let user: ProUser | null
   let named: Pick<Payload, 'u' | 'c' | 'k'>
   if ('contractorId' in target) {
@@ -281,26 +304,25 @@ export async function startViewAs(admin: PortalAdmin, target: ViewAsTarget): Pro
   if (replaced) await logEnd(replaced)
 
   const payload = Buffer.from(
-    JSON.stringify({ ...named, a: admin.email, x: Math.floor(Date.now() / 1000) + VIEW_AS_SECONDS } satisfies Payload),
+    JSON.stringify({ ...named, b: adminPage(from) ?? undefined, a: admin.email, x: Math.floor(Date.now() / 1000) + VIEW_AS_SECONDS } satisfies Payload),
   ).toString('base64url')
-  jar.set(VIEW_AS_COOKIE, `${payload}.${sign(payload)}`, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: VIEW_AS_SECONDS,
-  })
+  const options = { sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: VIEW_AS_SECONDS } as const
+  jar.set(VIEW_AS_COOKIE, `${payload}.${sign(payload)}`, { ...options, httpOnly: true })
+  jar.set(VIEW_AS_MARK_COOKIE, markOf(payload), { ...options, httpOnly: false })
   await log(admin, user, 'start')
   return user
 }
 
 /**
  * Ends the view in this browser: always deletes the cookie, and logs the end
- * of the view it named even when that view no longer counts.
+ * of the view it named even when that view no longer counts. Returns the admin
+ * page the view was opened from, when the cookie recorded one.
  */
-export async function endViewAs(): Promise<void> {
+export async function endViewAs(): Promise<string | null> {
   const jar = await cookies()
   const p = readCookie(jar.get(VIEW_AS_COOKIE)?.value)
   jar.delete(VIEW_AS_COOKIE)
+  jar.delete(VIEW_AS_MARK_COOKIE)
   if (p) await logEnd(p)
+  return adminPage(p?.b)
 }

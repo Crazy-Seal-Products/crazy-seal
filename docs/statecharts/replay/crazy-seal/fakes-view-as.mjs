@@ -9,6 +9,7 @@ export async function cookies() {
   const jar = globalThis.__vs.jar
   return {
     get: (name) => (jar.has(name) ? { name, value: jar.get(name) } : undefined),
+    has: (name) => jar.has(name),
     set: (name, value, options) => (options?.maxAge === 0 ? jar.delete(name) : jar.set(name, value)),
     delete: (name) => jar.delete(name),
   }

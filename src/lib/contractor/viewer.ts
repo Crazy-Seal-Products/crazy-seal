@@ -36,7 +36,7 @@ export interface AccountViewer {
   name: string
   firstName: string
   /** Crazy Seal staff looking in with View as (they can change things, as the account could). */
-  viewAs: { adminName: string; expiresAt: number } | null
+  viewAs: { adminName: string; expiresAt: number; mark: string | null } | null
 }
 
 /** An account working for a contractor. */
@@ -85,7 +85,7 @@ function accountViewer(user: ProUser, viewAs: Awaited<ReturnType<typeof getViewA
     email: user.email,
     name,
     firstName: name.split(/[\s@]/)[0] || name,
-    viewAs: viewAs ? { adminName: viewAs.admin.name || viewAs.admin.email, expiresAt: viewAs.expiresAt } : null,
+    viewAs: viewAs ? { adminName: viewAs.admin.name || viewAs.admin.email, expiresAt: viewAs.expiresAt, mark: viewAs.mark } : null,
   }
 }
 

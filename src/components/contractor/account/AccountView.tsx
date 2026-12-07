@@ -42,7 +42,9 @@ export function AccountView({
           what: 'Your own sign-in to this portal. It belongs to you, not to your company.',
           points: [
             'You sign in with your email and your password.',
-            'Here you can see your details, change your password, and pick how the portal looks.',
+            passwordEditable
+              ? 'Here you can see your details, change your password, and pick how the portal looks.'
+              : 'Here you can see their details and pick how the portal looks. Staff can’t change a password here.',
             ...(signOutVisible ? ['Sign out: signs you out on this phone or computer. Do it on a shared one when you’re done.'] : []),
             `Need your name, email or phone changed? Call Crazy Seal at ${SUPPORT_PHONE}.`,
           ],

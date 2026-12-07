@@ -16,7 +16,7 @@ import { ActionButton } from '@/components/portal/admin/controls'
 import { ContractorLinkForm } from '@/components/portal/admin/ContractorLinkForm'
 import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 import { BUTTON } from '@/components/portal/admin/styles'
-import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
+import { OpenPortalButton, openPortalHelp } from '@/components/portal/admin/contractor-portal/OpenPortalButton'
 import { ContractorPortalPanels } from '@/components/portal/admin/contractor-portal/ContractorPortalPanels'
 import { BackLink, Badge, CellLink, Empty, InfoTip, PageHeader, Panel, Stat, StatGrid, Table, Tag, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
@@ -38,7 +38,14 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
   await requirePortalAdmin('contractors')
   const { id } = await params
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound()
-  const [detail, leads, coverage, sp, canQuote] = await Promise.all([getContractorDetail(id), listContractorLeads(id), getCoverage(), searchParams, adminCan('quotes')])
+  const [detail, leads, coverage, sp, canQuote, canViewAs] = await Promise.all([
+    getContractorDetail(id),
+    listContractorLeads(id),
+    getCoverage(),
+    searchParams,
+    adminCan('quotes'),
+    adminCan('view_as'),
+  ])
   if (!detail) notFound()
   const { contractor: c, customers, orders, recentDays } = detail
   const since = coverage.first ? dateShort(coverage.first) : 'the start of the history'
@@ -67,22 +74,12 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
                 <Plus className="h-3.5 w-3.5" /> New quote
               </Link>
             )}
-            {(c.proUserId || c.primaryCustomerEmail) && (
+            {/* Always this contractor's own portal. (A "View as" of the login matched to them by email showed
+                a stand-in company while that login wasn't on their team yet.) */}
+            {canViewAs && (
               <span className="flex items-center gap-0.5">
-                <ViewAsButton proUserId={c.proUserId} customerId={c.primaryCustomerId} name={c.name} className="h-8" />
-                <InfoTip
-                  label="View as"
-                  help={{
-                    what: c.proUserId
-                      ? `Opens our website in a new tab as ${c.name}’s Pro Hub login, so you see what they see.`
-                      : `Opens our website in a new tab as ${c.name} would see it after signing up. They have no Pro Hub login yet.`,
-                    points: [
-                      'Anything you change there is saved as if they did it. Just looking changes nothing.',
-                      'You can’t set or change their password there.',
-                      'Each view is logged with your name. It ends after 1 hour, or when you click “Back to admin”.',
-                    ],
-                  }}
-                />
+                <OpenPortalButton contractorId={c.id} name={c.name} className="h-8" />
+                <InfoTip label="Open portal" help={openPortalHelp(c.name)} />
               </span>
             )}
             {c.isListed && (

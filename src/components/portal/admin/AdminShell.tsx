@@ -1,8 +1,9 @@
 'use client'
 
-import React, { useId, useMemo, useState, useSyncExternalStore, useTransition } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
+import { useEscape } from './modal'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   Archive,
@@ -251,6 +252,22 @@ function remember(name: string, value: string) {
   document.cookie = `${name}=${value}; path=/portal/admin; max-age=31536000; samesite=lax`
 }
 
+/**
+ * A phone or tablet drawer's focus: onto its close button when it opens, and
+ * back to the button that opened it when it closes, so keyboard and screen
+ * reader users land in the drawer and find their place again after.
+ */
+function useDrawerFocus(open: boolean) {
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    ;(panel.current?.querySelector<HTMLElement>('[data-drawer-close]') ?? panel.current)?.focus()
+    return () => opener?.focus()
+  }, [open])
+  return panel
+}
+
 export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, children }: AdminShellProps) {
   const pathname = norm(usePathname())
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
@@ -261,6 +278,13 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
   const hasActivity = sections.includes('orders') || sections.includes('applications')
   const drawerOpen = drawerPath === pathname
   const activityOpen = activityPath === pathname
+  const menuPanel = useDrawerFocus(drawerOpen)
+  const activityPanel = useDrawerFocus(activityOpen)
+  // Escape closes whichever drawer is open, like the tour and the admin's pop-ups.
+  useEscape(() => {
+    setDrawerPath(null)
+    setActivityPath(null)
+  })
 
   const toggleRail = () => {
     const next = !rail
@@ -334,6 +358,11 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
             <motion.div className="fixed inset-0 z-50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <button aria-label="Close menu" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setDrawerPath(null)} />
               <motion.aside
+                ref={menuPanel}
+                role="dialog"
+                aria-modal="true"
+                aria-label="Menu"
+                tabIndex={-1}
                 initial={{ x: '-100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
@@ -342,6 +371,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
               >
                 <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed={false} />
                 <button
+                  data-drawer-close
                   onClick={() => setDrawerPath(null)}
                   className="absolute right-3 top-5 grid h-8 w-8 place-items-center rounded-full bg-white/10"
                   aria-label="Close menu"
@@ -394,7 +424,11 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
             <motion.div className="fixed inset-0 z-50 min-[1440px]:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <button aria-label="Close activity" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setActivityPath(null)} />
               <motion.aside
+                ref={activityPanel}
+                role="dialog"
+                aria-modal="true"
                 aria-label="Activity"
+                tabIndex={-1}
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
                 exit={{ x: '100%' }}
@@ -1036,6 +1070,7 @@ function ActivityRail({
         />
         <button
           type="button"
+          data-drawer-close
           onClick={close.onClick}
           className="ml-auto grid h-7 w-7 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:bg-white/10 hover:text-adm-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
           aria-label={close.label}

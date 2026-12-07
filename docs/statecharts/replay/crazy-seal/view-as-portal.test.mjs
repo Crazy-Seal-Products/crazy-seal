@@ -26,7 +26,9 @@ const { listContractorQuotes } = await import('@/lib/quotes/data')
 const { adminCan, getPortalAdmin } = await import('@/lib/portal/admin/auth')
 const { getRepRoster, repForAdmin } = await import('@/lib/portal/admin/reps')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
-const { VIEW_AS_COOKIE } = await import('@/lib/pro/view-as')
+const { VIEW_AS_COOKIE, VIEW_AS_MARK_COOKIE } = await import('@/lib/pro/view-as')
+const { logActivity } = await import('@/lib/contractor/activity')
+const { PREVIEW_COMPANY_ID } = await import('@/lib/contractor/provision')
 
 // A is a Sales rep (the role that gets View as by default) for rep "Amber"; Kirk Roofing is Bob's.
 const A = { id: 'staff-a', auth_user_id: 'auth-a', name: 'Amber Diaz', email: 'amber@crazyseal.com', role: 'sales_rep', is_active: true }
@@ -174,6 +176,67 @@ test('holds: changes go through in a contractor view, as its owner, and Back to 
   assert.deepEqual(db.tables.admin_view_as_log.map((r) => r.action), ['start', 'exit'], 'and the exit is logged')
   assert.equal((await getViewerState()).status, 'signed_out')
   assert.equal((await portalAction('brand.manage')).ok, false, 'no changes after Back to admin')
+})
+
+test('holds (fixed 2026-12-06): Back to admin returns to the page the view was opened from, never to a stand-in company\'s missing page', async () => {
+  setup()
+  signInA()
+  // View as on Mike's login from a search on the Portal accounts page. Mike is on no team, so the portal
+  // shows a stand-in company (PREVIEW_COMPANY_ID), which has no admin page.
+  const opened = await viewAs(
+    new Request('https://crazyseal.com/api/admin/view-as/', {
+      method: 'POST',
+      body: form({ pro_user_id: 'pro-1' }),
+      headers: { 'sec-fetch-site': 'same-origin', referer: 'https://crazyseal.com/portal/admin/dealers/portal/?q=mike' },
+    }),
+  )
+  assert.equal(opened.status, 303)
+  assert.equal((await getViewerState()).viewer.contractor.id, PREVIEW_COMPANY_ID)
+  // Before the fix the banner sent the stand-in's admin page, and Back to admin landed on a 404.
+  const stand = `/portal/admin/dealers/contractors/${PREVIEW_COMPANY_ID}/`
+  const back = await post(exitView, '/api/admin/view-as/exit/', { back: stand })
+  assert.equal(back.headers.get('location'), 'https://crazyseal.com/portal/admin/dealers/portal/?q=mike', 'back where the view was opened, search kept')
+  // A view that recorded no page (opened before the fix): a contractor page that doesn't exist is skipped.
+  await viewAccount('pro-1')
+  const fallback = await post(exitView, '/api/admin/view-as/exit/', { back: stand })
+  assert.equal(fallback.headers.get('location'), 'https://crazyseal.com/portal/admin/dealers/view-as/', 'the View as list, not a 404')
+  assert.ok(!globalThis.__vs.jar.has(VIEW_AS_COOKIE), 'the view cookie is gone')
+})
+
+test('holds (2026-12-06): each view has its own tab marker, so a portal tab can tell its view was replaced or ended', async () => {
+  setup()
+  signInA()
+  const jar = globalThis.__vs.jar
+  await viewAccount('pro-1')
+  const first = jar.get(VIEW_AS_MARK_COOKIE)
+  assert.ok(first, 'set when a view starts')
+  assert.equal((await getViewerState()).viewer.viewAs.mark, first, 'and the page is drawn with it')
+  await openPortal(KIRK)
+  assert.ok(jar.get(VIEW_AS_MARK_COOKIE) && jar.get(VIEW_AS_MARK_COOKIE) !== first, 'a second View as replaces it')
+  await post(exitView, '/api/admin/view-as/exit/', {})
+  assert.ok(!jar.has(VIEW_AS_MARK_COOKIE), 'Back to admin removes it')
+})
+
+test('holds (fixed 2026-12-06): View as through a login on a team logs a Crazy Seal visit, and what staff change there is credited to them', async () => {
+  const db = setup()
+  db.tables.pro_users.push({ id: 'pro-k', email: KIRK_EMAIL, display_name: 'Dale Kirk', business_name: 'Kirk Roofing', phone: null, shopify_customer_id: null, status_override: null, password_hash: 'x', created_at: '2026-11-20' })
+  db.tables.contractor_members.push({ pro_user_id: 'pro-k', contractor_id: KIRK, role: 'owner', status: 'active', created_at: '2026-11-20' })
+  signInA()
+  assert.equal((await viewAccount('pro-k')).status, 303)
+  const visits = db.tables.contractor_activity.filter((r) => r.action === 'view_as')
+  assert.deepEqual(
+    visits.map((r) => [r.contractor_id, r.actor_name, r.actor_role]),
+    [[KIRK, 'Amber (Crazy Seal)', 'crazy_seal']],
+    'the same visit line as Open portal',
+  )
+  const acted = await portalAction('brand.manage')
+  assert.equal(acted.ok, true)
+  await logActivity(acted.viewer, { entity: 'team', action: 'update', summary: `${acted.viewer.firstName} invited Sam as Sales rep` })
+  const line = db.tables.contractor_activity.at(-1)
+  assert.deepEqual([line.actor_id, line.actor_name, line.actor_role, line.summary], [null, 'Amber (Crazy Seal)', 'crazy_seal', 'Amber invited Sam as Sales rep'])
+  // Mike is on no team: his View as has no company to log a visit to.
+  await viewAccount('pro-1')
+  assert.equal(db.tables.contractor_activity.filter((r) => r.action === 'view_as').length, 1)
 })
 
 test('holds: in View as, staff can\'t set or change the viewed account\'s password', async () => {

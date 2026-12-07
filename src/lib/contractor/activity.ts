@@ -41,19 +41,30 @@ export async function logContractorActivity(contractorId: string, input: Activit
   }
 }
 
-/** Logs an action the signed-in team member took. */
+/**
+ * Logs an action the signed-in team member took. In View as it was Crazy Seal
+ * staff, so the line says so ("Amber (Crazy Seal)"), as the Activity page
+ * promises, and a summary that starts with the viewed person's name
+ * ("Paul invited …") starts with the staff member's instead.
+ */
 export async function logActivity(
   viewer: ContractorViewer,
   entry: { entity: string; entityId?: string | null; action: ActivityAction; summary: string; changes?: ActivityInput['changes'] },
 ): Promise<void> {
+  const staff = viewer.viewAs ? viewer.viewAs.adminName.split(' ')[0] || viewer.viewAs.adminName : null
+  let summary = entry.summary
+  if (staff) {
+    const named = [viewer.name, viewer.firstName].find((name) => name && summary.startsWith(`${name} `))
+    if (named) summary = `${staff}${summary.slice(named.length)}`
+  }
   await logContractorActivity(viewer.contractor.id, {
-    actorId: viewer.hasAccount ? viewer.proUserId : null,
-    actorName: viewer.name,
-    actorRole: viewer.role,
+    actorId: staff ? null : viewer.hasAccount ? viewer.proUserId : null,
+    actorName: staff ? `${staff} (Crazy Seal)` : viewer.name,
+    actorRole: staff ? 'crazy_seal' : viewer.role,
     entity: entry.entity,
     entityId: entry.entityId ?? null,
     action: entry.action,
-    summary: entry.summary,
+    summary,
     changes: entry.changes ?? null,
   })
 }

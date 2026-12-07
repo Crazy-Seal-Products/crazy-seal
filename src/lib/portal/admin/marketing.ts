@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getMetaCampaignInsights, getMetaCampaignNames, metaAdsConfigured, type MetaAdAccount, type MetaCampaignInsight } from '@/lib/meta/ads'
 import { memo } from './cache'
 import { dayKey } from './format'
-import { bucketKey, RANGES, shiftDay, windowFor, type Bucket, type PeriodPick, type RangeKey } from './sales'
+import { bucketKey, daysBetween, RANGES, shiftDay, windowFor, type Bucket, type PeriodPick, type RangeKey } from './sales'
 
 /**
  * Data for the Marketing tab. One database call (admin_marketing_report,
@@ -164,41 +164,63 @@ function sumInto(acc: Record<string, number>, values: Record<string, number>) {
 /** Daily's charts show this many days, ending on the picked day. */
 export const DAILY_TREND_DAYS = 14
 
-/** `pick` is the day for the Daily range (default today) or a Custom range's dates. */
+/** The first day the site counted a visit (store time), or null before any. */
+function firstTrackedDay(): Promise<string | null> {
+  return memo('marketing:first-tracked-day', 60 * 60_000, async () => {
+    const { data, error } = await createAdminClient().from('sessions').select('started_at').order('started_at').limit(1).maybeSingle<{ started_at: string }>()
+    if (error) throw new Error(`sessions: ${error.message}`)
+    return data?.started_at ? dayKey(data.started_at) : null
+  })
+}
+
+/**
+ * `pick` is the day for the Daily range (default today) or a Custom range's dates.
+ *
+ * Every range except Daily starts no earlier than the first day the site
+ * counted visits: orders, customers and leads before it would be set against
+ * visits that weren't counted (lead rate, cost per lead), and the page would
+ * show one set of dates over numbers from another. `clamped` says a range was
+ * moved, so the page names the real dates.
+ */
 export function getMarketingReport(range: RangeKey, pick?: string | PeriodPick) {
   const today = dayKey(new Date())
   const win = windowFor(range, null, pick)
   const daily = range === 'day'
   return memo(`marketing:${range}:${win.from}:${win.to}:${today}`, 5 * 60_000, async () => {
     const preset = RANGES.find((r) => r.key === range)!
-    const from = range === 'all' ? null : win.from
+    const first = daily ? null : await firstTrackedDay()
+    const asked = range === 'all' ? null : win.from
+    const from = first && (!asked || asked < first) ? first : asked
+    const to = first && win.to < first ? first : win.to
+    const clamped = !daily && from !== asked
+    const shown = { from: from ?? win.from, to, days: daysBetween(from ?? win.from, to) + 1 }
     // Compared with the same number of days just before (a Custom range too).
-    const prevDays = preset.days ?? (range === 'custom' ? win.days : null)
-    const prevFrom = prevDays ? shiftDay(win.from, -prevDays) : null
-    const trendFrom = shiftDay(win.to, -(DAILY_TREND_DAYS - 1))
+    const prevDays = preset.days ?? (range === 'custom' ? shown.days : null)
+    const prevFrom = prevDays ? shiftDay(shown.from, -prevDays) : null
+    const trendFrom = shiftDay(to, -(DAILY_TREND_DAYS - 1))
 
     const db = createAdminClient()
     const [{ data, error }, trend] = await Promise.all([
-      db.rpc('admin_marketing_report', { p_from: from, p_to: win.to, p_prev_from: prevFrom }),
+      db.rpc('admin_marketing_report', { p_from: from, p_to: to, p_prev_from: prevFrom }),
       // One day is one column, so Daily charts the two weeks ending on it instead.
-      daily ? db.rpc('admin_marketing_report', { p_from: trendFrom, p_to: win.to, p_prev_from: null }) : null,
+      daily ? db.rpc('admin_marketing_report', { p_from: trendFrom, p_to: to, p_prev_from: null }) : null,
     ])
     if (error) throw new Error(`admin_marketing_report: ${error.message}`)
     if (trend?.error) throw new Error(`admin_marketing_report: ${trend.error.message}`)
     const raw = data as RawReport
     const charted = (trend?.data as RawReport | undefined) ?? raw
 
-    const trackingDay = raw.tracking_since ? dayKey(raw.tracking_since) : win.to
+    const trackingDay = raw.tracking_since ? dayKey(raw.tracking_since) : to
     const chartStart = daily ? trendFrom : from
     const seriesFrom = chartStart && chartStart > trackingDay ? chartStart : trackingDay
-    const days = daily ? 1 : Math.round((Date.parse(win.to) - Date.parse(seriesFrom)) / 86_400_000) + 1
+    const days = daily ? 1 : Math.round((Date.parse(to) - Date.parse(seriesFrom)) / 86_400_000) + 1
     // Only compare when the earlier period is fully inside the tracking.
     const prev = prevFrom && prevFrom >= trackingDay ? raw.prev : null
 
     // Visits and leads per day/week, zero-filled across the range.
     const bucket: Bucket = daily || days <= 92 ? 'day' : 'week'
     const points = new Map<string, MarketingPoint>()
-    for (let day = seriesFrom; day <= win.to; day = shiftDay(day, 1)) {
+    for (let day = seriesFrom; day <= to; day = shiftDay(day, 1)) {
       const key = bucketKey(day, bucket)
       if (!points.has(key)) points.set(key, { key, visits: 0, leads: 0 })
     }
@@ -263,9 +285,12 @@ export function getMarketingReport(range: RangeKey, pick?: string | PeriodPick) 
 
     return {
       range,
-      window: daily ? { from: win.from, to: win.to, days: 1 } : { from: seriesFrom, to: win.to, days },
+      /** The dates every number covers. */
+      window: daily ? { from: win.from, to: win.to, days: 1 } : shown,
+      /** The range was moved to start on the first day visits were counted. */
+      clamped,
       /** First and last day of the charts (the two weeks ending on the day, for Daily). */
-      chart: { from: seriesFrom, to: win.to },
+      chart: { from: seriesFrom, to },
       trackingSince: raw.tracking_since,
       bucket,
       series: [...points.values()].sort((a, b) => a.key.localeCompare(b.key)),

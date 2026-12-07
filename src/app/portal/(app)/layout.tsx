@@ -5,6 +5,8 @@ import { importWebsiteLeads } from '@/lib/contractor/leads'
 import { navFor, navForPersonal } from '@/lib/contractor/nav'
 import { can, ROLE_INFO } from '@/lib/contractor/roles'
 import { getViewerState } from '@/lib/contractor/viewer'
+import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
+import { VIEW_AS_HOME } from '@/lib/pro/view-as'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { cookies } from 'next/headers'
 import { PORTAL_INTRO_COOKIE, PORTAL_THEME_COOKIE, portalThemeFor } from '@/lib/contractor/theme'
@@ -48,7 +50,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
           slug: null,
           since: account.user.created_at ? `Pro account since ${new Date(account.user.created_at).getFullYear()}` : 'Pro account',
           theme,
-          viewAs: account.viewAs ? { adminName: account.viewAs.adminName } : null,
+          viewAs: account.viewAs ? { adminName: account.viewAs.adminName, back: VIEW_AS_HOME, mark: account.viewAs.mark } : null,
           introKey: intro.introKey,
         }}
       >
@@ -76,7 +78,14 @@ export default async function ContractorPortalLayout({ children }: { children: R
         slug: viewer.contractor.is_listed ? viewer.contractor.slug : null,
         since: `Crazy Seal contractor since ${new Date(viewer.contractor.created_at).getFullYear()}`,
         theme,
-        viewAs: viewer.viewAs ? { adminName: viewer.viewAs.adminName } : null,
+        viewAs: viewer.viewAs
+          ? {
+              adminName: viewer.viewAs.adminName,
+              // The stand-in company of an account on no team has no admin page.
+              back: viewer.contractor.id === PREVIEW_COMPANY_ID ? VIEW_AS_HOME : `/portal/admin/dealers/contractors/${viewer.contractor.id}/`,
+              mark: viewer.viewAs.mark,
+            }
+          : null,
         introKey: intro.introKey,
       }}
     >

@@ -117,7 +117,7 @@ export function portalTourSteps({
       target: ['[data-tour="tour-replay"]'],
       pose: 'celebrate',
       title: 'You’re ready to roll!',
-      body: 'That’s the tour. Tap Tour, up here, any time to see it again. Now go seal some roofs!',
+      body: 'That’s the tour. Tap the seal button, up here, any time to see it again. Now go seal some roofs!',
     },
   )
 

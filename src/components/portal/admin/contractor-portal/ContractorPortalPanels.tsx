@@ -3,7 +3,7 @@ import { adminCan } from '@/lib/portal/admin/auth'
 import { listTeam } from '@/lib/contractor/team-data'
 import { InfoTip } from '../ui'
 import { AccountPanel, type RepOption, type TierOption } from './AccountPanel'
-import { OpenPortalButton } from './OpenPortalButton'
+import { OpenPortalButton, openPortalHelp } from './OpenPortalButton'
 import { TeamPanel } from './TeamPanel'
 
 interface AccountRow {
@@ -64,18 +64,7 @@ export async function ContractorPortalPanels({ contractorId, name }: { contracto
           canViewAs ? (
             <span className="flex items-center gap-0.5">
               <OpenPortalButton contractorId={contractorId} name={name} />
-              <InfoTip
-                label="Open portal"
-                help={{
-                  what: `Opens ${name}’s portal in a new tab, as their owner, so you see what they see. This is “View as”.`,
-                  points: [
-                    'Anything you change there is saved to their portal, as if their owner did it. Just looking changes nothing.',
-                    'Their activity log shows that someone from Crazy Seal opened it. You can’t set passwords there.',
-                    'Each view is logged with your name. It ends after 1 hour, or when you click “Back to admin”.',
-                    'If nobody on their team has a login yet, it still opens their portal, with the owner’s access.',
-                  ],
-                }}
-              />
+              <InfoTip label="Open portal" help={openPortalHelp(name)} />
             </span>
           ) : null
         }
