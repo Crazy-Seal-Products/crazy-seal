@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { requireAccount } from '@/lib/contractor/guard'
-import { isPortalThemeKey, PORTAL_THEME_COOKIE } from '@/lib/contractor/theme'
+import { DEFAULT_PORTAL_THEME, isPortalThemeKey, PORTAL_THEME_COOKIE } from '@/lib/contractor/theme'
 import { ROLE_INFO } from '@/lib/contractor/roles'
 import { AccountView } from '@/components/contractor/account/AccountView'
 
@@ -23,7 +23,7 @@ export default async function AccountPage() {
       passwordEditable={!account.viewAs}
       // Staff in View as leave with Back to admin, as in the menu.
       signOutVisible={!account.viewAs}
-      theme={isPortalThemeKey(look) ? look : 'crazy-seal'}
+      theme={isPortalThemeKey(look) ? look : DEFAULT_PORTAL_THEME}
     />
   )
 }

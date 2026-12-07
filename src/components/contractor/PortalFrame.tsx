@@ -1,12 +1,13 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import {
   BookOpen,
   CalendarRange,
+  ChevronDown,
   ClipboardCheck,
   FileCheck2,
   HardHat,
@@ -268,6 +269,12 @@ export function PortalFrame({
   )
   // Phones: the welcome tour points at each menu group's first button in the row at the top.
   const groupStarts = new Map(nav.map((g) => [g.items[0]?.href, navTourId(g.label)]))
+  // The sidebar's groups this browser folded up (all open until someone folds one).
+  const folded = useFoldedGroups()
+  // The tour's "fold up the menu" step points at the first group's name.
+  const firstGroup = nav.find((g) => g.label)?.label ?? null
+  // Menu items a shade lighter than the theme's muted grey-blue, so they read easily.
+  const itemColor = `color-mix(in srgb, ${t.ink} 72%, ${t.muted})`
 
   // Phones and tablets: slide the row of menu buttons so this page's button is in view (Documents, Team or
   // Support start off the right edge). Only the row scrolls sideways, never the page; a button already in
@@ -286,8 +293,8 @@ export function PortalFrame({
     pillRowMoved.current = true
   }, [current])
 
-  // The welcome tour: opens by itself after the intro on a first visit to the Dashboard (never during
-  // View as); the Tour button in the top bar replays it.
+  // The welcome tour: opens by itself after the intro on a first visit to the Dashboard, in View as too
+  // (remembered per portal viewed, so staff see it once for each); the Tour button in the top bar replays it.
   const tourSteps = useMemo(
     () =>
       portalTourSteps({
@@ -308,7 +315,7 @@ export function PortalFrame({
       userKey={viewer.introKey}
       steps={tourSteps}
       home={flatNav.some((i) => i.href === '/portal/') ? '/portal/' : null}
-      autoStart={phase === 'ready' && !viewer.viewAs}
+      autoStart={phase === 'ready'}
     >
     <div className="min-h-screen font-sans antialiased" style={themeStyle(t)}>
       <LayoutGroup id="portal">
@@ -329,60 +336,68 @@ export function PortalFrame({
               {viewer.contractorId ? 'Contractor portal' : 'Pro portal'}
             </p>
 
-            <nav aria-label="Portal" className="-mx-1 mt-3 flex-1 space-y-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {nav.map((group) => (
-                <div key={group.label ?? 'home'} data-tour={`nav-${navTourId(group.label)}`} className="pb-2">
-                  {group.label && (
-                    <div className="flex items-center pl-3 pt-1 transition-opacity duration-500" style={{ opacity: showContent ? 1 : 0 }}>
-                      <p className="pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.25em]" style={{ color: t.muted, opacity: 0.75 }}>
-                        {group.label}
-                      </p>
-                      {group.help && (
-                        <InfoTip
-                          label={group.label}
-                          help={{ what: group.help, points: group.items.map((i) => `${i.label}: ${i.help}`) }}
-                          size="xs"
-                          className="ml-0.5"
-                        />
-                      )}
-                    </div>
-                  )}
-                  {group.items.map((item) => {
-                    const Icon = ICONS[item.icon]
-                    const active = item.href === current
-                    const order = flatNav.indexOf(item)
-                    return (
-                      <motion.div
-                        key={item.href}
-                        initial={false}
-                        animate={{ opacity: showContent ? 1 : 0, x: showContent ? 0 : -16 }}
-                        transition={{ delay: phase === 'settling' ? 0.35 + order * 0.045 : 0, duration: 0.5, ease: EASE }}
+            <nav aria-label="Portal" className="-mx-1 mt-3 flex-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {nav.map((group) => {
+                const id = navTourId(group.label)
+                // Dashboard, the home page, is the biggest link (like Overview in the admin).
+                const home = !group.label
+                const links = group.items.map((item) => {
+                  const Icon = ICONS[item.icon]
+                  const active = item.href === current
+                  const order = flatNav.indexOf(item)
+                  return (
+                    <motion.div
+                      key={item.href}
+                      initial={false}
+                      animate={{ opacity: showContent ? 1 : 0, x: showContent ? 0 : -16 }}
+                      transition={{ delay: phase === 'settling' ? 0.35 + order * 0.045 : 0, duration: 0.5, ease: EASE }}
+                    >
+                      <Link
+                        href={item.href}
+                        aria-current={active ? 'page' : undefined}
+                        className={`relative flex w-full items-center gap-3 rounded-xl px-3 text-left transition-colors hover:bg-white/[0.06] ${home ? 'py-2.5 text-[17px] font-semibold' : 'py-2 text-[15px] font-medium'}`}
+                        style={{ color: active ? t.primaryInk : home ? t.ink : itemColor }}
                       >
-                        <Link
-                          href={item.href}
-                          aria-current={active ? 'page' : undefined}
-                          className="relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-white/[0.05]"
-                          style={{ color: active ? t.primaryInk : t.muted }}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId="portal-nav-active"
-                              className="absolute inset-0 rounded-xl"
-                              style={{
-                                background: `linear-gradient(180deg, ${t.primary}, ${t.primaryDeep})`,
-                                boxShadow: `0 10px 24px -12px ${t.primary}, 0 0 0 1px rgba(255,255,255,0.14) inset`,
-                              }}
-                              transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                            />
-                          )}
-                          <Icon className="relative h-4 w-4" />
-                          <span className="relative">{item.label}</span>
-                        </Link>
-                      </motion.div>
-                    )
-                  })}
-                </div>
-              ))}
+                        {active && (
+                          <motion.span
+                            layoutId="portal-nav-active"
+                            className="absolute inset-0 rounded-xl"
+                            style={{
+                              background: `linear-gradient(180deg, ${t.primary}, ${t.primaryDeep})`,
+                              boxShadow: `0 10px 24px -12px ${t.primary}, 0 0 0 1px rgba(255,255,255,0.14) inset`,
+                            }}
+                            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                          />
+                        )}
+                        <Icon className={`relative shrink-0 ${home ? 'h-5 w-5' : 'h-[18px] w-[18px]'}`} />
+                        <span className="relative leading-snug">{item.label}</span>
+                      </Link>
+                    </motion.div>
+                  )
+                })
+                if (!group.label) {
+                  return (
+                    <div key={id} data-tour={`nav-${id}`} className="pb-2">
+                      {links}
+                    </div>
+                  )
+                }
+                return (
+                  <SideGroup
+                    key={id}
+                    id={id}
+                    label={group.label}
+                    help={group.help ? { what: group.help, points: group.items.map((i) => `${i.label}: ${i.help}`) } : null}
+                    folded={folded.includes(id)}
+                    hasActive={group.items.some((i) => i.href === current)}
+                    visible={showContent}
+                    theme={t}
+                    tour={group.label === firstGroup ? 'portal-fold' : undefined}
+                  >
+                    {links}
+                  </SideGroup>
+                )
+              })}
             </nav>
 
             <div className="mt-auto space-y-3 pt-3 transition-opacity duration-700" style={{ opacity: showContent ? 1 : 0 }}>
@@ -505,6 +520,159 @@ export function PortalFrame({
   )
 }
 
+/**
+ * Remembers which sidebar groups this browser folded up, as a JSON list of group ids ("roofs",
+ * "sell"). Every group starts open, so a new group shows until someone folds it.
+ */
+const FOLDED_KEY = 'cs_portal_folded_groups_v1'
+const foldedListeners = new Set<() => void>()
+/** Stands in for localStorage when the browser blocks it, so folding still works on this page. */
+let foldedFallback: string | null = null
+
+function foldedSnapshot(): string | null {
+  if (foldedFallback !== null) return foldedFallback
+  try {
+    return window.localStorage.getItem(FOLDED_KEY)
+  } catch {
+    return null
+  }
+}
+
+function subscribeFolded(onChange: () => void) {
+  foldedListeners.add(onChange)
+  // Folding in another tab.
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === FOLDED_KEY) onChange()
+  }
+  window.addEventListener('storage', onStorage)
+  return () => {
+    foldedListeners.delete(onChange)
+    window.removeEventListener('storage', onStorage)
+  }
+}
+
+function parseFolded(raw: string | null): string[] {
+  if (raw === null) return []
+  try {
+    const v: unknown = JSON.parse(raw)
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function setGroupFolded(id: string, fold: boolean) {
+  const rest = parseFolded(foldedSnapshot()).filter((g) => g !== id)
+  const value = JSON.stringify(fold ? [...rest, id] : rest)
+  try {
+    window.localStorage.setItem(FOLDED_KEY, value)
+    foldedFallback = null
+  } catch {
+    foldedFallback = value
+  }
+  foldedListeners.forEach((l) => l())
+}
+
+/**
+ * The groups folded in this browser. The server can't see localStorage, so it and the hydrating
+ * render show every group open; React then swaps in the stored list, so the two renders agree.
+ */
+function useFoldedGroups(): string[] {
+  const raw = useSyncExternalStore(subscribeFolded, foldedSnapshot, () => null)
+  return useMemo(() => parseFolded(raw), [raw])
+}
+
+/**
+ * A sidebar menu group (Roofs, Sell, …): tapping its name folds its pages away or opens them again,
+ * remembered in this browser. While folded, a yellow dot beside the name says the page you're on is
+ * inside. Phones and tablets use the row of buttons at the top instead, which doesn't fold.
+ */
+function SideGroup({
+  id,
+  label,
+  help,
+  folded,
+  hasActive,
+  visible,
+  theme: t,
+  tour,
+  children,
+}: {
+  id: string
+  label: string
+  /** What the group holds; its "?" sits beside the name (a button can't hold another). */
+  help: Help | null
+  folded: boolean
+  hasActive: boolean
+  /** False during the branded intro, while the menu fades in. */
+  visible: boolean
+  theme: PortalTheme
+  /** The welcome tour's address for this group's name, on the first group only. */
+  tour?: string
+  children: React.ReactNode
+}) {
+  const uid = useId()
+  const reduce = useReducedMotion()
+  // Only animate folds someone asks for, not the swap to the remembered state after loading.
+  const [animated, setAnimated] = useState(false)
+  const open = !folded
+  return (
+    <div data-tour={`nav-${id}`} className="mt-1 border-t pb-1 pt-1.5" style={{ borderColor: t.line }}>
+      <div className="flex items-center transition-opacity duration-500" style={{ opacity: visible ? 1 : 0 }}>
+        <button
+          type="button"
+          id={`${uid}-heading`}
+          data-tour={tour}
+          onClick={() => {
+            setAnimated(true)
+            setGroupFolded(id, open)
+          }}
+          aria-expanded={open}
+          aria-controls={open ? `${uid}-panel` : undefined}
+          title={open ? `Fold up ${label}` : `Open ${label}`}
+          className="group/fold flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fold-ring)]"
+          style={{ color: t.ink, ['--fold-ring' as string]: t.accent }}
+        >
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {hasActive && folded && (
+            <span
+              aria-hidden="true"
+              title="The page you're on is in here"
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ background: t.accent, boxShadow: `0 0 8px ${t.accent}` }}
+            />
+          )}
+          <ChevronDown
+            aria-hidden="true"
+            strokeWidth={2.2}
+            className={`h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${open ? 'rotate-0' : '-rotate-90'}`}
+            style={{ color: t.muted }}
+          />
+        </button>
+        {help && <InfoTip label={label} help={help} size="xs" className="ml-0.5" />}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="items"
+            id={`${uid}-panel`}
+            role="group"
+            aria-labelledby={`${uid}-heading`}
+            // Clipped only while folding, so the active page's glow and its highlight sliding in from
+            // another group aren't cut off.
+            initial={{ height: 0, opacity: 0, overflow: 'hidden' }}
+            animate={{ height: 'auto', opacity: 1, transitionEnd: { overflow: 'visible' } }}
+            exit={{ height: 0, opacity: 0, overflow: 'hidden' }}
+            transition={{ duration: animated && !reduce ? 0.2 : 0, ease: 'easeOut' }}
+          >
+            <div className="space-y-0.5 pt-0.5">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 /** The top bar's "?": how the portal is laid out, for someone who doesn't use computers much. */
 function portalHelp(viewer: FrameViewer): Help {
   return {
@@ -513,6 +681,7 @@ function portalHelp(viewer: FrameViewer): Help {
       : 'This is your Pro portal: your private part of the Crazy Seal website. Only you and Crazy Seal can see it.',
     points: [
       'The menu takes you to each part. On a big screen it is on the left. On a phone or tablet it is the row of buttons at the top; slide it sideways to see more.',
+      'On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.',
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
       'The Tour button, with the seal, walks you through the portal again.',

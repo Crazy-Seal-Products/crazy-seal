@@ -44,6 +44,17 @@ export function adminTourSteps({
     },
   ]
 
+  // The full-width sidebar's group names fold (not the icon-only one, or a closed phone menu: then it's skipped).
+  if (groups[0]) {
+    steps.push({
+      id: 'fold',
+      target: ['[data-tour="admin-fold"]'],
+      optional: true,
+      title: 'Fold up the menu',
+      body: `Click a group’s name, like ${groups[0].label}, to fold its pages away, and click it again to open it. Keep open only what you use: the admin remembers it in this browser. A gold dot beside a folded group means the page you’re on is inside.`,
+    })
+  }
+
   if (sales) {
     steps.push(
       {

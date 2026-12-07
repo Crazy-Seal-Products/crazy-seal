@@ -1,9 +1,9 @@
 // The contractor portal's look: Thermo's partner-portal layout and motion in
 // Crazy Seal's colors, with depth (layered gradients, glass panels, glowing
 // buttons). Three looks to pick from (a preference each person sets on Account,
-// kept in a cookie): "crazy-seal" (the default: navy, green and yellow),
-// "light" (the same navy sidebar beside white pages) and "charcoal" (Thermo's
-// neutral charcoal). A contractor's own color scheme
+// kept in a cookie): "light" (the default: the navy sidebar beside white
+// pages), "crazy-seal" (navy, green and yellow throughout) and "charcoal"
+// (Thermo's neutral charcoal). A contractor's own color scheme
 // isn't applied yet; every portal starts from the contractor's name on
 // Crazy Seal's colors.
 // Plain module: used by the server layout and client components.
@@ -41,8 +41,12 @@ export interface PortalTheme {
   content?: PortalTheme
 }
 
-export const PORTAL_THEME_KEYS = ['crazy-seal', 'light', 'charcoal'] as const
+/** In the order Account → Look lists them, the default first. */
+export const PORTAL_THEME_KEYS = ['light', 'crazy-seal', 'charcoal'] as const
 export type PortalThemeKey = (typeof PORTAL_THEME_KEYS)[number]
+
+/** The look a browser that hasn't picked one gets (light since 2026-12-06; a saved pick still wins). */
+export const DEFAULT_PORTAL_THEME: PortalThemeKey = 'light'
 
 export const PORTAL_THEME_COOKIE = 'cs_portal_theme'
 
@@ -94,15 +98,15 @@ const LIGHT_PAGES: PortalTheme = {
 }
 
 export const PORTAL_THEMES: Record<PortalThemeKey, { label: string; description: string; theme: PortalTheme }> = {
-  'crazy-seal': {
-    label: 'Crazy Seal',
-    description: 'Navy with Crazy Seal green and yellow.',
-    theme: CRAZY_SEAL,
-  },
   light: {
     label: 'Light',
     description: 'White pages beside the navy menu.',
     theme: { ...CRAZY_SEAL, content: LIGHT_PAGES },
+  },
+  'crazy-seal': {
+    label: 'Crazy Seal',
+    description: 'Navy with Crazy Seal green and yellow.',
+    theme: CRAZY_SEAL,
   },
   charcoal: {
     label: 'Charcoal',
@@ -132,10 +136,10 @@ export function isPortalThemeKey(value: unknown): value is PortalThemeKey {
 }
 
 export function portalThemeFor(key: unknown): PortalTheme {
-  return PORTAL_THEMES[isPortalThemeKey(key) ? key : 'crazy-seal'].theme
+  return PORTAL_THEMES[isPortalThemeKey(key) ? key : DEFAULT_PORTAL_THEME].theme
 }
 
-/** The default look every portal starts on. */
+/** The all-navy look (the top bar's moon button). */
 export const CRAZY_SEAL_THEME = PORTAL_THEMES['crazy-seal'].theme
 
 /**

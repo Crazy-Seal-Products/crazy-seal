@@ -6,7 +6,7 @@ import { Panel, PanelTitle } from '@/components/portal/ui'
 import { PORTAL_THEME_KEYS, PORTAL_THEMES, type PortalThemeKey } from '@/lib/contractor/theme'
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
 
-/** Account → Look: the portal's colors for this person (Crazy Seal by default, light pages, or charcoal). */
+/** Account → Look: the portal's colors for this person (light pages by default, Crazy Seal navy, or charcoal). */
 export function ThemePicker({ current }: { current: PortalThemeKey }) {
   const [pending, start] = useTransition()
   return (

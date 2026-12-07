@@ -100,7 +100,7 @@ export function TourProvider({
   userKey: string
   steps: TourStep[]
   home: string | null
-  /** False while something else has the screen (the portal's intro) or for staff using View as. */
+  /** False while something else has the screen (the portal's intro). */
   autoStart: boolean
   children: React.ReactNode
 }) {
@@ -780,6 +780,9 @@ export function TourButton({ className, style, label = 'Tour' }: { className?: s
     <motion.button
       type="button"
       data-tour="tour-replay"
+      // Said outright: framer-motion puts tabindex="0" on a server-rendered button with whileTap but not on
+      // the browser's, and React warns about the difference when the page loads.
+      tabIndex={0}
       onClick={tour.start}
       onPointerEnter={preloadMascot}
       onFocus={preloadMascot}

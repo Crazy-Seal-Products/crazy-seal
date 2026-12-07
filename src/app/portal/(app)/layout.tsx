@@ -26,7 +26,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
   // portal's Orders page and a contractor's order-count discount both read it.
   after(() => refreshIfStale().catch((err) => console.error('[portal] refresh', err)))
   const jar = await cookies()
-  // The look each person picked on Account (Crazy Seal by default, or charcoal).
+  // The look each person picked on Account or with the sun and moon button (light by default).
   const theme = portalThemeFor(jar.get(PORTAL_THEME_COOKIE)?.value)
   // The branded intro plays once per browser session for each portal opened (a sign-in, or a View as).
   const playedFor = jar.get(PORTAL_INTRO_COOKIE)?.value

@@ -497,7 +497,7 @@ function Sidebar({
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
         {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
 
-        {groups.map((g) => {
+        {groups.map((g, gi) => {
           const links = g.items.map((item) => (
             <NavLink
               key={item.href}
@@ -524,6 +524,7 @@ function Sidebar({
               key={g.id}
               label={g.label}
               help={{ what: g.help, points: g.items.map((i) => `${i.label}: ${i.help}`) }}
+              tour={gi === 0 ? 'admin-fold' : undefined}
               open={openGroups.ids.includes(g.id)}
               onToggle={(next) => openGroups.set(g.id, next)}
               hasActive={g.items.some((i) => norm(i.href) === active)}
@@ -651,6 +652,7 @@ function useOpenGroups() {
 function FoldingGroup({
   label,
   help,
+  tour,
   open: chosen,
   onToggle,
   hasActive,
@@ -660,6 +662,8 @@ function FoldingGroup({
   label: string
   /** What the category holds; its "?" sits beside the heading (a button can't hold another). */
   help: Help
+  /** The welcome tour's address for this heading (the first category's: "Fold up the menu"). */
+  tour?: string
   open: boolean
   onToggle: (open: boolean) => void
   hasActive: boolean
@@ -681,6 +685,7 @@ function FoldingGroup({
       <button
         type="button"
         id={`${id}-heading`}
+        data-tour={tour}
         onClick={toggle}
         aria-expanded={open}
         aria-controls={open ? `${id}-panel` : undefined}

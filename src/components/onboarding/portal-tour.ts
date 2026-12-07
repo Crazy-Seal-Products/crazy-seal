@@ -54,6 +54,18 @@ export function portalTourSteps({
       title: 'Your menu',
       body: 'This menu takes you to every part of your portal. On a phone it’s the row of buttons at the top: slide it sideways to see more. Let’s look at each group.',
     },
+    // Big screens only: the sidebar's group names fold (a phone's row of buttons doesn't).
+    ...(groups[0]?.label
+      ? [
+          {
+            id: 'fold',
+            target: ['[data-tour="portal-fold"]'],
+            optional: true,
+            title: 'Fold up the menu',
+            body: `Tap a group’s name, like ${groups[0].label}, to fold its pages away. Tap it again to open it. Your portal remembers this on this computer. If the page you’re on is in a folded group, a yellow dot shows beside its name.`,
+          } satisfies TourStep,
+        ]
+      : []),
     ...groups.map(
       (g): TourStep => ({
         id: `nav-${navTourId(g.label)}`,
