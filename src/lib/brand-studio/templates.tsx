@@ -16,7 +16,6 @@
  */
 
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
-import { readableOn } from '@/lib/contractors/theme'
 import { webLine, type StudioBrand } from './brand'
 import { CRAZY_SEAL_LOGO, FORMATS, flyerLead, flyerSteps, type BrochureAsset, type DesignAsset, type Photo } from './catalog'
 
@@ -51,8 +50,27 @@ export function rgba(hex: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
 }
 
-/** How wide a letter of Plus Jakarta Sans runs, on average, at bold and extra bold, as a share of its size. */
-const LETTER = 0.6
+/**
+ * How wide `text` runs in Plus Jakarta Sans bold, in multiples of its font size: capitals and the
+ * wide letters (m, w, M, W) run wider than lowercase, narrow ones (i, l, t, f, r, j) narrower. A
+ * little generous on purpose: text drawn a touch small beats text cut off.
+ */
+export function textUnits(text: string): number {
+  let units = 0
+  for (const ch of text) {
+    if (ch === ' ') units += 0.3
+    else if ('MW@'.includes(ch)) units += 0.95
+    else if ('mw'.includes(ch)) units += 0.85
+    else if (/[A-Z]/.test(ch)) units += 0.72
+    else if ('iljtfr'.includes(ch)) units += 0.38
+    else if (/[a-z]/.test(ch)) units += 0.6
+    else if (/[0-9]/.test(ch)) units += 0.62
+    else if ('.,:;!|\'’·'.includes(ch)) units += 0.32
+    else if (/[\x00-\x7f]/.test(ch)) units += 0.5
+    else units += 1 // accents' cousins, other scripts, emoji: count them wide
+  }
+  return units
+}
 
 /**
  * A font size that fits `text` into `lines` lines of `width` pixels: its full size when there's room,
@@ -63,12 +81,12 @@ export function fitWidth(text: string | null | undefined, size: number, width: n
   if (!text) return size
   if (width <= 0) return size * 0.45
   const room = width * (1 + (lines - 1) * 0.85)
-  return Math.max(size * 0.45, Math.min(size, room / (text.length * LETTER)))
+  return Math.max(size * 0.45, Math.min(size, room / textUnits(text)))
 }
 
 /** The width a pill takes: its text and its padding. */
 function pillWidth(text: string, fontSize: number, padX: number): number {
-  return text.length * LETTER * fontSize + padX * 2
+  return textUnits(text) * fontSize + padX * 2
 }
 
 /** One line, cut at its box's edge if it still doesn't fit: never pushed into what's beside it. */
@@ -97,8 +115,8 @@ export function accentText(brand: Pick<StudioBrand, 'primary' | 'accent' | 'onPr
 
 /** Their color that reads on a dark photo: the accent if it's light, else the main color if it is, else white. */
 export function onDark(brand: Pick<StudioBrand, 'primary' | 'accent'>): string {
-  if (readableOn(brand.accent) !== '#ffffff') return brand.accent
-  if (readableOn(brand.primary) !== '#ffffff') return brand.primary
+  if (contrast(brand.accent, '#0b1220') >= 4.5) return brand.accent
+  if (contrast(brand.primary, '#0b1220') >= 4.5) return brand.primary
   return '#ffffff'
 }
 
@@ -239,13 +257,17 @@ const BAND_LOGO_ASPECT = 2.2
  * row with the phone pill, which shrinks its type once it would pass 55% of the row, and the web
  * address in the rest.
  */
-export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { width: number; logo: number; pill: number; padX: number; gap: number }) {
+export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { width: number; logo: number; pill: number; padX: number; gap: number; web: number }) {
   const call = brand.phone ? `Call ${brand.phone}` : null
   const nameWidth = row.width - chipWidth(brand, row.logo, ren, BAND_LOGO_ASPECT) - row.gap
   const pillFont = call ? Math.min(row.pill, fitWidth(call, row.pill, row.width * 0.55 - row.padX * 2)) : 0
   const callWidth = call ? pillWidth(call, pillFont, row.padX) : 0
-  const siteWidth = row.width - (call ? callWidth + row.gap : 0)
-  return { call, nameWidth, pillFont, callWidth, siteWidth }
+  const site = webLine(brand)
+  const besidePhone = row.width - (call ? callWidth + row.gap : 0)
+  // A long web address that would shrink below 75% beside the phone gets its own row instead.
+  const siteOwnRow = Boolean(call && site && fitWidth(site, row.web, besidePhone) < row.web * 0.75)
+  const siteWidth = siteOwnRow ? row.width : besidePhone
+  return { call, nameWidth, pillFont, callWidth, siteWidth, siteOwnRow }
 }
 
 /**
@@ -255,7 +277,22 @@ export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { 
 function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 22 }: { brand: StudioBrand; ren: Renderer; k: number; width: number; logo: number; name: number; sub: number; pill: number; web: number; gap?: number }) {
   const site = webLine(brand)
   const soft = rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.78)
-  const l = bandLayout(brand, ren, k, { width, logo: logo * k, pill: pill * k, padX: 22 * k, gap: gap * k })
+  const l = bandLayout(brand, ren, k, { width, logo: logo * k, pill: pill * k, padX: 22 * k, gap: gap * k, web: web * k })
+  const siteLine = site ? (
+    <div
+      style={flex({
+        ...oneLine,
+        flexShrink: 1,
+        minWidth: 0,
+        fontSize: fitWidth(site, web * k, l.siteWidth),
+        fontWeight: l.call ? 600 : 800,
+        color: l.call ? soft : accentText(brand),
+        marginTop: l.siteOwnRow ? 10 * k : 0,
+      })}
+    >
+      {site}
+    </div>
+  ) : null
   return (
     <div style={flex({ flexDirection: 'column', width })}>
       <div style={flex({ alignItems: 'center', gap: gap * k })}>
@@ -268,22 +305,10 @@ function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 
       {l.call || site ? (
         <div style={flex({ alignItems: 'center', gap: gap * k, marginTop: 16 * k })}>
           {l.call ? <Pill text={l.call} bg={brand.accent} color={brand.onAccent} fontSize={l.pillFont} padX={22 * k} padY={11 * k} ring={ringFor(brand)} /> : null}
-          {site ? (
-            <div
-              style={flex({
-                ...oneLine,
-                flexShrink: 1,
-                minWidth: 0,
-                fontSize: fitWidth(site, web * k, l.siteWidth),
-                fontWeight: l.call ? 600 : 800,
-                color: l.call ? soft : accentText(brand),
-              })}
-            >
-              {site}
-            </div>
-          ) : null}
+          {l.siteOwnRow ? null : siteLine}
         </div>
       ) : null}
+      {l.siteOwnRow ? siteLine : null}
     </div>
   )
 }
@@ -520,7 +545,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
   const contactLine = [brand.email, brand.place].filter(Boolean).join('  ·  ')
   // The header's name: what's left beside the logo and the phone.
   const phoneFont = brand.phone ? fitWidth(brand.phone, 44 * k, 1147 * k * 0.32) : 0
-  const headerText = 1147 * k - chipWidth(brand, 136 * k, ren, BAND_LOGO_ASPECT) - 30 * k * (brand.phone ? 2 : 1) - (brand.phone ? brand.phone.length * LETTER * phoneFont : 0)
+  const headerText = 1147 * k - chipWidth(brand, 136 * k, ren, BAND_LOGO_ASPECT) - 30 * k * (brand.phone ? 2 : 1) - (brand.phone ? textUnits(brand.phone) * phoneFont : 0)
   // The footer's words: what's left beside the phone pill.
   const footerPill = brand.phone ? fitWidth(brand.phone, 38 * k, 1147 * k * 0.42 - 60 * k) : 0
   const footerText = 1147 * k - (brand.phone ? pillWidth(brand.phone, footerPill, 30 * k) + 24 * k : 0)
@@ -535,19 +560,19 @@ function Flyer({ asset, brand, ren, k }: Props) {
         </div>
         {brand.phone ? <div style={flex({ flexShrink: 0, whiteSpace: 'nowrap', fontSize: phoneFont, fontWeight: 800, color: accentText(brand) })}>{brand.phone}</div> : null}
       </div>
-      <div style={flex({ position: 'relative', width: 1275 * k, height: 430 * k })}>
-        <PhotoBox photo={asset.photos[0]} w={1275 * k} h={430 * k} ren={ren} />
+      <div style={flex({ position: 'relative', width: 1275 * k, height: 396 * k })}>
+        <PhotoBox photo={asset.photos[0]} w={1275 * k} h={396 * k} ren={ren} />
         <div
           style={flex({
             position: 'absolute',
             left: 0,
             top: 0,
             width: 1275 * k,
-            height: 430 * k,
+            height: 396 * k,
             backgroundImage: 'linear-gradient(90deg, rgba(11,18,32,0.88) 0%, rgba(11,18,32,0.62) 46%, rgba(11,18,32,0) 78%)',
           })}
         />
-        <div style={flex({ position: 'absolute', left: 64 * k, top: 76 * k, flexDirection: 'column' })}>
+        <div style={flex({ position: 'absolute', left: 64 * k, top: 62 * k, flexDirection: 'column' })}>
           <div style={flex({ fontSize: 26 * k, fontWeight: 800, letterSpacing: 4.6 * k, textTransform: 'uppercase', color: onDark(brand) })}>{asset.kicker}</div>
           <div style={flex({ fontSize: 76 * k, fontWeight: 800, lineHeight: 1.04, color: '#ffffff', marginTop: 12 * k })}>{headlineText(asset.headline[0])}</div>
           <div style={flex({ fontSize: 76 * k, fontWeight: 800, lineHeight: 1.04, color: onDark(brand) })}>{headlineText(asset.headline[1])}</div>
@@ -561,7 +586,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
       <div style={flex({ padding: `${26 * k}px ${64 * k}px 0`, gap: 32 * k })}>
         {steps.map((s, i) => (
           <div key={s.title} style={flex({ flexDirection: 'column', width: 361 * k })}>
-            <PhotoBox photo={s.photo} w={361 * k} h={196 * k} r={18 * k} ren={ren} />
+            <PhotoBox photo={s.photo} w={361 * k} h={182 * k} r={18 * k} ren={ren} />
             <div style={flex({ alignItems: 'center', gap: 12 * k, marginTop: 18 * k })}>
               <div style={flex({ alignItems: 'center', justifyContent: 'center', width: 38 * k, height: 38 * k, borderRadius: 38 * k, backgroundColor: brand.primary, color: brand.onPrimary, fontSize: 21 * k, fontWeight: 800 })}>
                 {String(i + 1)}

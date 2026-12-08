@@ -123,14 +123,14 @@ const MAX_SIDE = 2400
  * larger than MAX_SIDE, scaled down (a huge logo would otherwise use up the server's memory on
  * every download). Null when it can't be read.
  */
-export async function drawablePicture(bytes: Uint8Array, type: string): Promise<{ bytes: Uint8Array; type: string } | null> {
+export async function drawablePicture(bytes: Uint8Array, type: string, maxSide = MAX_SIDE): Promise<{ bytes: Uint8Array; type: string } | null> {
   const size = pictureSize(bytes)
-  const small = size !== null && size.width <= MAX_SIDE && size.height <= MAX_SIDE
+  const small = size !== null && size.width <= maxSide && size.height <= maxSide
   if ((type === 'image/png' || type === 'image/jpeg') && small) return { bytes, type }
   try {
     const { default: sharp } = await import('sharp')
     const png = await sharp(bytes, { animated: false, limitInputPixels: 40_000_000 })
-      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .resize({ width: Math.min(1600, maxSide), height: Math.min(1600, maxSide), fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer()
     return { bytes: new Uint8Array(png), type: 'image/png' }
@@ -186,14 +186,21 @@ const pictures = new Map<string, { value: Promise<Picture | null>; failedAt: num
 const MAX_KEPT = 48
 const RETRY_AFTER_MS = 60_000
 
-/** A picture as a data URL with its size, or null when it can't be fetched (logged). */
-export function fetchPicture(url: string): Promise<Picture | null> {
-  const kept = pictures.get(url)
+/** The largest side a contractor's logo is kept at (it's drawn at most about 700 pixels wide). */
+export const LOGO_SIDE = 800
+
+/**
+ * A picture as a data URL with its size, or null when it can't be fetched (logged). `maxSide`
+ * scales it down first: a logo is kept at LOGO_SIDE, so the cache holds small files.
+ */
+export function fetchPicture(url: string, maxSide = MAX_SIDE): Promise<Picture | null> {
+  const key = `${maxSide} ${url}`
+  const kept = pictures.get(key)
   if (kept && (kept.failedAt === null || Date.now() - kept.failedAt < RETRY_AFTER_MS)) return kept.value
   const entry: { value: Promise<Picture | null>; failedAt: number | null } = { value: Promise.resolve(null), failedAt: null }
   entry.value = (async () => {
     const got = await fetchBytes(url, MAX_PICTURE_BYTES, 8000, PICTURE_TYPES)
-    const drawable = got ? await drawablePicture(got.bytes, got.type) : null
+    const drawable = got ? await drawablePicture(got.bytes, got.type, maxSide) : null
     const size = drawable ? pictureSize(drawable.bytes) : null
     if (!drawable || !size) {
       console.warn(`[brand-studio] picture unavailable: ${url}`)
@@ -202,8 +209,8 @@ export function fetchPicture(url: string): Promise<Picture | null> {
     }
     return { dataUrl: `data:${drawable.type};base64,${Buffer.from(drawable.bytes).toString('base64')}`, ...size }
   })()
-  pictures.delete(url)
-  pictures.set(url, entry)
+  pictures.delete(key)
+  pictures.set(key, entry)
   if (pictures.size > MAX_KEPT) pictures.delete(pictures.keys().next().value as string)
   return entry.value
 }
@@ -217,7 +224,7 @@ export class PicturesUnavailable extends Error {}
  */
 async function rendererFor(urls: string[], brand: StudioBrand): Promise<Renderer> {
   const wanted = [...new Set([...urls, ...(brand.logoUrl ? [brand.logoUrl] : [])])]
-  const got = await Promise.all(wanted.map((u) => fetchPicture(u)))
+  const got = await Promise.all(wanted.map((u) => fetchPicture(u, u === brand.logoUrl && !urls.includes(u) ? LOGO_SIDE : MAX_SIDE)))
   const map = new Map(wanted.map((u, i) => [u, got[i]]))
   const missing = urls.filter((u) => !map.get(u))
   if (missing.length) throw new PicturesUnavailable(`Crazy Seal pictures unavailable: ${missing.join(', ')}`)
@@ -255,10 +262,14 @@ function describe(doc: PDFDocument, title: string, brand: StudioBrand) {
 /** The flyer as a one-page letter PDF (drawn at 1.6× its size, 240 dots an inch). */
 export async function flyerPdf(asset: DesignAsset, brand: StudioBrand): Promise<Uint8Array> {
   const image = await designPng(asset, brand, 1.6)
+  // Into the PDF as a JPEG: pdf-lib decodes a PNG of this size in memory (hundreds of megabytes);
+  // a JPEG goes in as it is, and at this quality the type stays crisp on paper.
+  const { default: sharp } = await import('sharp')
+  const jpeg = await sharp(image).flatten({ background: '#ffffff' }).jpeg({ quality: 90, chromaSubsampling: '4:4:4' }).toBuffer()
   const doc = await PDFDocument.create()
   describe(doc, asset.title, brand)
   const page = doc.addPage([612, 792])
-  page.drawImage(await doc.embedPng(image), { x: 0, y: 0, width: 612, height: 792 })
+  page.drawImage(await doc.embedJpg(jpeg), { x: 0, y: 0, width: 612, height: 792 })
   return doc.save()
 }
 

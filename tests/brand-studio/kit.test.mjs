@@ -306,14 +306,18 @@ test('a picture is read only up to its cap, and one that failed isn’t asked fo
   assert.equal(calls, 2, 'the failed address was remembered, not fetched again')
 })
 
-const { fitWidth } = await import('@/lib/brand-studio/templates')
+const { fitWidth, textUnits } = await import('@/lib/brand-studio/templates')
 const { drawablePicture, stampPng } = await import('@/lib/brand-studio/render')
 
 test('text is sized to the room it has: full size when it fits, smaller when not, never below 45%', () => {
   assert.equal(fitWidth('Summit RV Roofing', 40, 2000), 40)
   const long = 'crazyseal.com/contractor/southwest-commercial-roofing-coatings-group'
   assert.ok(fitWidth(long, 22, 700) < 22)
-  assert.ok(Math.abs(fitWidth(long, 22, 700) * long.length * 0.6 - 700) < 1, 'it fills the width')
+  assert.ok(Math.abs(fitWidth(long, 22, 700) * textUnits(long) - 700) < 1, 'it fills the width')
+  // Capitals and wide letters take more room than narrow ones, so a name in capitals gets a smaller size.
+  assert.ok(textUnits('BLUE RIDGE RV ROOFING') > textUnits('Blue Ridge RV Roofing'))
+  assert.ok(textUnits('MMMM') > textUnits('iiii') * 2)
+  assert.ok(fitWidth('BLUE RIDGE RV ROOFING & REPAIR', 40, 600) < fitWidth('Blue Ridge RV Roofing & Repair', 40, 600))
   assert.equal(fitWidth(long, 22, 10), 22 * 0.45)
   assert.ok(fitWidth(long, 22, 400, 2) > fitWidth(long, 22, 400), 'two lines give more room')
   assert.equal(fitWidth(null, 22, 400), 22)
@@ -351,7 +355,7 @@ const { PicturesUnavailable } = await import('@/lib/brand-studio/render')
 test('a contact block always leaves the name room: the widest logo and a two-number phone', () => {
   const brand = studioBrand(brandInput({ name: 'Southwest Commercial Roofing & Coatings Group', phone: '303-555-0101 or 720-555-0199', website: null, slug: 'southwest-commercial-roofing-coatings-group' }))
   const ren = { font: 'x', src: (u) => u, logoAspect: 6 }
-  const row = { width: 988, logo: 120, pill: 32, padX: 22, gap: 22 }
+  const row = { width: 988, logo: 120, pill: 32, padX: 22, gap: 22, web: 22 }
   const l = bandLayout(brand, ren, 1, row)
   assert.ok(l.nameWidth >= 600, `the name keeps ${l.nameWidth}px beside a 6:1 logo`)
   assert.ok(l.callWidth <= row.width * 0.55 + 1, 'the phone pill stays within 55% of its row')

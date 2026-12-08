@@ -11,10 +11,10 @@ import { END_CARD, FORMATS, KIND_LABEL, type StudioAsset } from '@/lib/brand-stu
 import type { StudioBrand } from '@/lib/brand-studio/brand'
 import { videoPoster } from '@/lib/marketing/video-packages'
 import { BrochurePreview, DesignPreview } from './DesignPreview'
-import { assetUrl, canShareFiles, copyText, fetchAssetFile, saveFile } from './files'
+import { canShareFiles, copyText, fetchAssetFile, saveFile } from './files'
 import { HELP } from './help'
 
-type Busy = 'png' | 'pdf' | 'share' | 'endcard' | null
+type Busy = 'png' | 'pdf' | 'print' | 'share' | 'endcard' | null
 
 /**
  * One piece of the marketing kit, big: download it, share it from a phone,
@@ -84,20 +84,22 @@ function DialogBody({
   const sharable = useMemo(() => isClient && asset.kind !== 'video' && canShareFiles(shareType), [isClient, asset.kind, shareType])
   // The file is kept with the brand it was made for: after Publish it's fetched again, and until
   // then Share fetches the new one itself rather than hand over the old.
-  const brandKey = JSON.stringify(brand)
+  // When getting it ready fails, tapping Share tries again (a new attempt, so the old error clears).
+  const [attempt, setAttempt] = useState(0)
+  const preparedKey = `${attempt} ${JSON.stringify(brand)}`
   const [prepared, setPrepared] = useState<{ key: string; file: File | null; error: string | null } | null>(null)
-  const current = prepared?.key === brandKey ? prepared : null
+  const current = prepared?.key === preparedKey ? prepared : null
   const ready = current?.file ?? null
   useEffect(() => {
     if (!sharable || dirty || asset.kind === 'video') return
     let live = true
     fetchAssetFile(asset.id, asset.kind === 'brochure')
-      .then((file) => live && setPrepared({ key: brandKey, file, error: null }))
-      .catch((err) => live && setPrepared({ key: brandKey, file: null, error: err instanceof Error ? err.message : SHARE_FAILED }))
+      .then((file) => live && setPrepared({ key: preparedKey, file, error: null }))
+      .catch((err) => live && setPrepared({ key: preparedKey, file: null, error: err instanceof Error ? err.message : SHARE_FAILED }))
     return () => {
       live = false
     }
-  }, [sharable, dirty, asset.id, asset.kind, brandKey])
+  }, [sharable, dirty, asset.id, asset.kind, preparedKey])
 
   const run = async (kind: Busy, work: () => Promise<void>) => {
     setBusy(kind)
@@ -114,6 +116,30 @@ function DialogBody({
   }
 
   const download = (pdf: boolean, id = asset.id) => run(id === END_CARD.id ? 'endcard' : pdf ? 'pdf' : 'png', async () => saveFile(await fetchAssetFile(id, pdf)))
+
+  // The tab opens on the tap (a browser blocks one opened later), says it's on its way, and gets the
+  // PDF once it's made. If it can't be made, the tab closes and the reason shows here instead.
+  const openToPrint = () => {
+    const tab = window.open('', '_blank')
+    if (tab) {
+      tab.opener = null
+      tab.document.title = 'Making your PDF…'
+      tab.document.body.style.cssText = 'font: 16px system-ui, sans-serif; padding: 24px; color: #333'
+      tab.document.body.textContent = 'Making your brochure with your details on it. This takes a few seconds…'
+    }
+    void run('print', async () => {
+      try {
+        const file = await fetchAssetFile(asset.id, true)
+        if (!tab || tab.closed) return saveFile(file) // pop-ups blocked: save it instead
+        const url = URL.createObjectURL(file)
+        tab.location.href = url
+        setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000)
+      } catch (err) {
+        tab?.close()
+        throw err
+      }
+    })
+  }
 
   // Only offered once the file is here: the share menu has to open straight from the tap.
   const share = () =>
@@ -204,9 +230,14 @@ function DialogBody({
           <>
             {sharable && (
               <>
-                <button type="button" disabled={locked || busy !== null || !ready} onClick={share} className={portalButton}>
+                <button
+                  type="button"
+                  disabled={locked || busy !== null || (!ready && !current?.error)}
+                  onClick={current?.error ? () => setAttempt((n) => n + 1) : share}
+                  className={portalButton}
+                >
                   {busy === 'share' || (!ready && !locked && !current?.error) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-                  {!ready && !locked && !current?.error ? 'Getting it ready…' : 'Share'}
+                  {!ready && !locked && !current?.error ? 'Getting it ready…' : current?.error ? 'Try Share again' : 'Share'}
                 </button>
                 <Tip label="Share" help={HELP.share} />
               </>
@@ -218,9 +249,12 @@ function DialogBody({
                 </button>
                 <Tip label="Download PDF" help={HELP.brochure} />
                 {!locked && (
-                  <a href={assetUrl(asset.id, { pdf: true, inline: true })} target="_blank" rel="noopener" className={portalGhostButton}>
-                    Open to print <ExternalLink className="h-4 w-4" />
-                  </a>
+                  <>
+                    <button type="button" disabled={busy !== null} onClick={openToPrint} className={portalGhostButton}>
+                      {busy === 'print' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />} Open to print
+                    </button>
+                    <Tip label="Open to print" help={HELP.openToPrint} />
+                  </>
                 )}
               </>
             ) : (
@@ -242,7 +276,7 @@ function DialogBody({
           </>
         )}
       </div>
-      {busy === 'pdf' && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This takes a few seconds.</p>}
+      {(busy === 'pdf' || busy === 'print') && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This takes a few seconds.</p>}
       {!error && !locked && current?.error && (
         <p role="alert" className="-mt-2 flex items-start gap-2 text-sm text-[#FF9C8F]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {current.error}
