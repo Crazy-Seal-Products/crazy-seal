@@ -26,3 +26,5 @@ register('./hooks.mjs', import.meta.url, {
     },
   },
 })
+// The repo's .tsx files (JSX), compiled on load: see tsx-hooks.mjs.
+register('./tsx-hooks.mjs', import.meta.url)

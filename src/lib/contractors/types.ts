@@ -37,6 +37,8 @@ export interface ContractorRow {
   color_accent: string | null
   logo_url: string | null
   tagline: string | null
+  /** Their own website, for the brand studio's marketing kit (067_contractor_website.sql; absent before it). */
+  website?: string | null
   is_listed: boolean
   import_key: string | null
   /** The Shopify customers who are this contractor (supabase/migrations/026_contractor_shopify_links.sql). */

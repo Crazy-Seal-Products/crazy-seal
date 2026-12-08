@@ -1,0 +1,280 @@
+'use client'
+
+/* eslint-disable @next/next/no-img-element -- Vimeo's stills for Crazy Seal's video ads */
+
+import { useMemo, useState } from 'react'
+import Link from 'next/link'
+import { motion } from 'framer-motion'
+import { ArrowUpRight, ChevronDown, Clapperboard, GraduationCap, FolderOpen, Globe, Play, Printer, Sparkles, type LucideIcon } from 'lucide-react'
+import { twMerge } from 'tailwind-merge'
+import { EASE_OUT_EXPO } from '@/components/motion'
+import { InfoTip, Panel, PanelTitle } from '@/components/portal/ui'
+import { Segmented } from '@/components/contractor/Segmented'
+import { KIND_LABEL, assetsFor, FORMATS, type StudioAsset } from '@/lib/brand-studio/catalog'
+import type { StudioBrand } from '@/lib/brand-studio/brand'
+import { SEGMENT_LABEL, type Segment } from '@/lib/contractors/types'
+import { videoPoster } from '@/lib/marketing/video-packages'
+import { BrochurePreview, DesignPreview } from './DesignPreview'
+import { HELP } from './help'
+
+type Filter = 'all' | 'social' | 'print' | 'video'
+
+const FILTER_KINDS: Record<Filter, StudioAsset['kind'][]> = {
+  all: ['post', 'wide', 'story', 'flyer', 'brochure', 'video'],
+  social: ['post', 'wide', 'story'],
+  print: ['flyer', 'brochure'],
+  video: ['video'],
+}
+
+/** In "All", only the first few videos show; the rest are a tap away under Videos. */
+const VIDEOS_IN_ALL = 4
+
+export interface KitLinks {
+  /** Their public page, when Crazy Seal lists it. */
+  page: string | null
+  /** The portal's Customer view, when their role has it. */
+  customerView: string | null
+  /** The training's marketing module (or the training home), when their role has it. */
+  training: string | null
+  /** Resources, when their role has it. */
+  resources: string | null
+}
+
+/** The marketing kit: every piece with the contractor's brand on it, their own kind of roofs first. */
+export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { brand: StudioBrand; segment: Segment; onOpen: (asset: StudioAsset) => void; links: KitLinks; onEditBrand: (() => void) | null }) {
+  const [filter, setFilter] = useState<Filter>('all')
+  const [showOthers, setShowOthers] = useState(false)
+  const all = useMemo(() => assetsFor(segment), [segment])
+  const inFilter = all.filter((a) => FILTER_KINDS[filter].includes(a.kind))
+  const mine = inFilter.filter((a) => a.segments.includes(segment))
+  const others = inFilter.filter((a) => !a.segments.includes(segment))
+  const counts = {
+    all: all.length,
+    social: all.filter((a) => FILTER_KINDS.social.includes(a.kind)).length,
+    print: all.filter((a) => FILTER_KINDS.print.includes(a.kind)).length,
+    video: all.filter((a) => a.kind === 'video').length,
+  }
+  const otherSegment: Segment = segment === 'rv' ? 'commercial' : 'rv'
+
+  // "All" keeps the videos to a taste; the Videos tab has every one.
+  const trim = (list: StudioAsset[]) => {
+    if (filter !== 'all') return { shown: list, hiddenVideos: 0 }
+    const videos = list.filter((a) => a.kind === 'video')
+    const rest = list.filter((a) => a.kind !== 'video')
+    return { shown: [...rest, ...videos.slice(0, VIDEOS_IN_ALL)], hiddenVideos: Math.max(0, videos.length - VIDEOS_IN_ALL) }
+  }
+  const minePart = trim(mine)
+  const othersPart = trim(others)
+
+  return (
+    <div className="space-y-6">
+      {!brand.logoUrl && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[color-mix(in_oklab,var(--p-primary,#6DC015)_35%,transparent)] bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_10%,transparent)]">
+          <Sparkles className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
+          <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
+            Your kit shows your initials where your logo goes.{' '}
+            {onEditBrand ? 'Add your logo in Your brand and it goes on everything.' : 'Ask your company’s owner or admin to add your logo in Your brand.'}
+          </span>
+          {onEditBrand && (
+            <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+              Add your logo
+            </button>
+          )}
+        </div>
+      )}
+
+      <Panel>
+        <PanelTitle help={HELP.kit}>Your marketing kit</PanelTitle>
+        <p className="-mt-3 mb-4 text-[13px] text-[var(--p-muted,#9DA3AB)]">
+          Crazy Seal’s photos, brochures and video ads with your logo, colors and phone on them. Tap one to download or share it.
+        </p>
+        <div className="mb-5 flex items-center gap-1">
+          <Segmented
+            id="brand-kit-filter"
+            label="Kinds of marketing"
+            value={filter}
+            onChange={(f) => {
+              setFilter(f)
+              setShowOthers(false)
+            }}
+            options={[
+              { key: 'all', label: 'All', count: counts.all },
+              { key: 'social', label: 'Social posts', count: counts.social },
+              { key: 'print', label: 'Print', count: counts.print },
+              { key: 'video', label: 'Videos', count: counts.video },
+            ]}
+          />
+          <InfoTip label="Kinds of marketing" help={HELP.filter} size="xs" />
+        </div>
+
+        <KitGrid items={minePart.shown} brand={brand} onOpen={onOpen} />
+        {minePart.hiddenVideos > 0 && (
+          <button type="button" onClick={() => setFilter('video')} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+            <Clapperboard className="h-4 w-4" /> See all {mine.filter((a) => a.kind === 'video').length} video ads
+          </button>
+        )}
+
+        {others.length > 0 && (
+          <div className="mt-6 border-t border-[var(--p-line,rgba(255,255,255,0.08))] pt-5">
+            <button
+              type="button"
+              aria-expanded={showOthers}
+              onClick={() => setShowOthers((s) => !s)}
+              className="flex items-center gap-1.5 text-sm font-semibold text-[var(--p-ink,#F5F1EC)] hover:text-[var(--p-primary,#6DC015)]"
+            >
+              <ChevronDown className={twMerge('h-4 w-4 transition-transform', showOthers && 'rotate-180')} />
+              More for {SEGMENT_LABEL[otherSegment]} roofs ({others.length})
+            </button>
+            {showOthers && (
+              <div className="mt-4">
+                <KitGrid items={othersPart.shown} brand={brand} onOpen={onOpen} />
+                {othersPart.hiddenVideos > 0 && (
+                  <button type="button" onClick={() => setFilter('video')} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+                    <Clapperboard className="h-4 w-4" /> See every video ad
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {!inFilter.length && <p className="py-8 text-center text-sm text-[var(--p-muted,#9DA3AB)]">Nothing of this kind yet.</p>}
+      </Panel>
+
+      <Connections links={links} />
+    </div>
+  )
+}
+
+function KitGrid({ items, brand, onOpen }: { items: StudioAsset[]; brand: StudioBrand; onOpen: (asset: StudioAsset) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 xl:grid-cols-4">
+      {items.map((asset, i) => (
+        <motion.button
+          key={asset.id}
+          type="button"
+          onClick={() => onOpen(asset)}
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.45, delay: Math.min(i, 12) * 0.03, ease: EASE_OUT_EXPO }}
+          className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.03] text-left transition duration-300 hover:-translate-y-0.5 hover:border-[var(--p-primary,#6DC015)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]"
+        >
+          <span className="relative grid aspect-[4/3] w-full place-items-center overflow-hidden bg-black/20 p-2.5">
+            <Thumb asset={asset} brand={brand} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-1 p-3">
+            <span className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted,#9DA3AB)]">
+              {KIND_LABEL[asset.kind].one}
+              <span aria-hidden="true">·</span>
+              {asset.segments.length > 1 ? 'Any roof' : SEGMENT_LABEL[asset.segments[0]]}
+            </span>
+            <span className="line-clamp-2 text-sm font-semibold leading-snug text-[var(--p-ink,#F5F1EC)]">{asset.title}</span>
+          </span>
+        </motion.button>
+      ))}
+    </div>
+  )
+}
+
+/** The piece fitted into the card's 4:3 box, at its own shape. */
+function Thumb({ asset, brand }: { asset: StudioAsset; brand: StudioBrand }) {
+  if (asset.kind === 'video') {
+    return (
+      <span className="portal-own-colors relative block aspect-video w-full overflow-hidden rounded-lg bg-[#0b1220] shadow-lg">
+        <img src={videoPoster(asset.video)} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+        <span className="absolute inset-0 grid place-items-center bg-black/25">
+          <span className="grid h-10 w-10 place-items-center rounded-full bg-[#fff] shadow-xl">
+            <Play className="ml-0.5 h-4 w-4 fill-[#003365] text-[#003365]" />
+          </span>
+        </span>
+        <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">{asset.video.seconds} sec</span>
+      </span>
+    )
+  }
+  if (asset.kind === 'brochure') {
+    return <BrochurePreview brochure={asset} brand={brand} side={asset.stamp.page} className="rounded-md shadow-lg" />
+  }
+  const f = FORMATS[asset.format]
+  const box = 4 / 3
+  const aspect = f.width / f.height
+  // Wider than the box: full width; taller: as wide as its height allows.
+  const width = aspect >= box ? '100%' : `${(aspect / box) * 100}%`
+  return (
+    <span className="block" style={{ width }}>
+      <DesignPreview asset={asset} brand={brand} className="rounded-md shadow-lg" />
+    </span>
+  )
+}
+
+/** Where the kit leads: their page, the training's marketing module, and Crazy Seal's other materials. */
+function Connections({ links }: { links: KitLinks }) {
+  const cards: { href: string; external: boolean; icon: LucideIcon; title: string; body: string }[] = []
+  if (links.page)
+    cards.push({
+      href: links.page,
+      external: true,
+      icon: Globe,
+      title: 'Your customer page',
+      body: 'Where customers find you on the map and ask you for a quote. Share it with your posts.',
+    })
+  else if (links.customerView)
+    cards.push({
+      href: links.customerView,
+      external: false,
+      icon: Globe,
+      title: 'Your customer page',
+      body: 'See how your page will look. Crazy Seal turns it on for the public.',
+    })
+  if (links.training)
+    cards.push({
+      href: links.training,
+      external: false,
+      icon: GraduationCap,
+      title: 'Learn to market',
+      body: 'Short lessons on running Crazy Seal’s campaigns and ads.',
+    })
+  if (links.resources)
+    cards.push({
+      href: links.resources,
+      external: false,
+      icon: FolderOpen,
+      title: 'More downloads',
+      body: 'Brochures, guides, presentation pages and videos from your training.',
+    })
+  if (!cards.length) return null
+  return (
+    <Panel delay={0.08}>
+      <PanelTitle help={HELP.connections}>Keep going</PanelTitle>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {cards.map((c) => {
+          const inner = (
+            <>
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_14%,transparent)] text-[var(--p-primary,#6DC015)]">
+                <c.icon className="h-5 w-5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-sm font-semibold text-[var(--p-ink,#F5F1EC)]">
+                  {c.title}
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-60 transition group-hover:rotate-45" />
+                </span>
+                <span className="mt-0.5 block text-xs text-[var(--p-muted,#9DA3AB)]">{c.body}</span>
+              </span>
+            </>
+          )
+          const cls = 'group flex items-start gap-3 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] p-4 transition hover:border-[var(--p-primary,#6DC015)]'
+          return c.external ? (
+            <a key={c.title} href={c.href} target="_blank" rel="noopener noreferrer" className={cls}>
+              {inner}
+            </a>
+          ) : (
+            <Link key={c.title} href={c.href} className={cls}>
+              {inner}
+            </Link>
+          )
+        })}
+      </div>
+      <p className="mt-3 flex items-center gap-1.5 text-xs text-[var(--p-muted,#9DA3AB)]">
+        <Printer className="h-3.5 w-3.5" /> Flyers and brochures print on letter paper from any printer.
+      </p>
+    </Panel>
+  )
+}

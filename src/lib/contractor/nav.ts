@@ -103,7 +103,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/portal/training/', label: TRAINING_LABEL, icon: 'training', needs: 'training.view', personal: true, help: 'Short lessons on marketing, selling, ordering and putting on Crazy Seal.' },
       { href: '/portal/resources/', label: 'Resources', icon: 'resources', needs: 'resources.view', personal: true, help: 'Brochures, web pages, videos and pictures from your training, in one place.' },
       { href: '/portal/rewards/', label: 'Rewards', icon: 'rewards', needs: 'dashboard.view', personal: true, help: 'Your status, how close you are to a rebate, and who to call.' },
-      { href: '/portal/brand/', label: 'Brand studio', icon: 'brand', needs: 'brand.manage', help: 'Change how your company’s page on the Crazy Seal website looks.' },
+      { href: '/portal/brand/', label: 'Brand studio', icon: 'brand', needs: 'resources.view', help: 'Posts, flyers and videos with your logo and phone on them, and how your page on the Crazy Seal website looks.' },
     ],
   },
   {
