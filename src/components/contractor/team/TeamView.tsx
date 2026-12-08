@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { History, KeyRound, Loader2, Mail, Power, Trash2, UserPlus, XCircle } from 'lucide-react'
+import { ChevronDown, History, KeyRound, Loader2, Mail, Power, Trash2, UserPlus, XCircle } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { cancelTeamInvite, changeTeamRole, removeTeamMember, resendTeamInvite, setTeamAccess, setTeamMemberSwitches } from '@/lib/contractor/team-actions'
 import { accessSummary, isLegacyRole, normalizeAccess, ROLE_INFO, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
@@ -183,6 +183,8 @@ function MemberItem({ member: m, isViewer, roles, seesActivity }: { member: Team
   // The switches as shown: the saved ones, or the change being saved.
   const [switches, setSwitches] = useState<AccessKey[]>(normalizeAccess(m.access))
   const [savedFor, setSavedFor] = useState(m.access)
+  // The switches fold under a one-line summary, so a team of several people stays easy to scan.
+  const [editing, setEditing] = useState(false)
   if (savedFor !== m.access) {
     // A fresh page after a save (or someone else's change): show what's saved now.
     setSavedFor(m.access)
@@ -315,10 +317,25 @@ function MemberItem({ member: m, isViewer, roles, seesActivity }: { member: Team
               }}
             />
           </p>
-          {m.manageable ? (
-            <AccessSwitches value={switches} onChange={saveSwitches} disabled={pending} name={`What ${name} can do`} />
-          ) : (
-            <p className="text-sm text-blue-50/85">{accessSummary(normalizeAccess(m.access))}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="min-w-0 flex-1 basis-48 text-sm text-blue-50/85">{accessSummary(switches)}</p>
+            {m.manageable && (
+              <button
+                type="button"
+                aria-expanded={editing}
+                aria-controls={`switches-${m.pro_user_id}`}
+                onClick={() => setEditing((v) => !v)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/12 px-3 py-1.5 text-xs font-semibold text-blue-50/85 transition hover:bg-white/[0.08]"
+              >
+                {editing ? 'Done' : 'Change what they can do'}
+                <ChevronDown className={twMerge('h-3.5 w-3.5 transition-transform', editing && 'rotate-180')} />
+              </button>
+            )}
+          </div>
+          {m.manageable && editing && (
+            <div id={`switches-${m.pro_user_id}`} className="mt-3">
+              <AccessSwitches value={switches} onChange={saveSwitches} disabled={pending} name={`What ${name} can do`} />
+            </div>
           )}
         </div>
       )}
