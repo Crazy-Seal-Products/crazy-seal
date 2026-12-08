@@ -1,0 +1,46 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { revalidatePath } from 'next/cache'
+import { decideAction } from '@/lib/agent/registry'
+import { recordCardOutcome } from '@/lib/agent/run'
+import { writeAudit, type AuditEntry } from '@/lib/agent/audit'
+import { CURTIS_STAFF, staffActor } from '@/lib/agent/staff/agent'
+import { clearAdminCache } from '@/lib/portal/admin/cache'
+import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
+
+/**
+ * Confirm or Cancel on one of Crazy Curtis's cards. The only way a write
+ * tool runs: the person who was asked, from this site, with their role read
+ * fresh, on a card that is still waiting (see decideAction).
+ */
+
+export const maxDuration = 60
+
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  if (!sameOrigin(request)) return NextResponse.json({ error: CROSS_ORIGIN }, { status: 403 })
+  const actor = await staffActor()
+  if (!actor) return NextResponse.json({ error: 'Your session ended. Sign in again.' }, { status: 401 })
+  const { id } = await params
+  const body = (await request.json().catch(() => null)) as { decision?: unknown; edits?: unknown; attachments?: unknown } | null
+  const decision = body?.decision === 'confirm' || body?.decision === 'cancel' ? body.decision : null
+  if (!decision) return NextResponse.json({ error: 'Confirm or cancel?' }, { status: 400 })
+  const edits = body?.edits && typeof body.edits === 'object' && !Array.isArray(body.edits) ? (body.edits as Record<string, unknown>) : {}
+  // Pictures and videos added after the card appeared (only tools that take them use this).
+  if (Array.isArray(body?.attachments)) edits.attachments = body.attachments
+
+  const audits: AuditEntry[] = []
+  const result = await decideAction({ tools: CURTIS_STAFF.tools, actor, actionId: id, decision, edits, onAudit: (e) => audits.push(e) })
+  await writeAudit(audits)
+  if (result.ok && result.row.conversation_id) {
+    await recordCardOutcome(
+      result.row.conversation_id,
+      decision === 'cancel' ? `(The person pressed Cancel on “${result.card.title}”. Nothing was done.)` : `(The person confirmed “${result.card.title}”. Done: ${result.message})`,
+    )
+  }
+  if (result.ok && decision === 'confirm') {
+    clearAdminCache()
+    revalidatePath('/portal/admin', 'layout')
+  }
+  return result.ok
+    ? NextResponse.json({ ok: true, card: result.card, message: result.message })
+    : NextResponse.json({ ok: false, error: result.error, card: result.card ?? null }, { status: result.status })
+}

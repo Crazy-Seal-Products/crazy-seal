@@ -48,6 +48,8 @@ export async function createConversation(input: {
   proUserId?: string | null
   staffEmail?: string | null
   pageUrl?: string | null
+  /** An agent's own prompt version (Crazy Curtis); the assistants' PROMPT_VERSION otherwise. */
+  promptVersion?: string
 }): Promise<Conversation> {
   const { data, error } = await createAdminClient()
     .from('ai_conversations')
@@ -55,7 +57,7 @@ export async function createConversation(input: {
       assistant: input.assistant,
       title: input.title.slice(0, 120),
       model: input.model,
-      prompt_version: PROMPT_VERSION,
+      prompt_version: input.promptVersion ?? PROMPT_VERSION,
       visitor_id: input.visitorId ?? null,
       pro_user_id: input.proUserId ?? null,
       staff_email: input.staffEmail ?? null,

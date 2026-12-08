@@ -1,0 +1,110 @@
+import type { AdminRole, AdminSection } from '@/lib/portal/admin/sections'
+import type { DecisionLog, ToolFamily } from '@/lib/ai/decisions/tasks'
+import type { AgentLimits } from './limits'
+
+/**
+ * The agent tool contract (docs/agents/architecture.md, section 1). Every
+ * tool, for every agent, is one AgentTool. Tools wrap existing server
+ * functions; permissions are checked on the server by the registry
+ * (./registry.ts), never left to the prompt.
+ */
+
+export type { ToolFamily }
+export type Risk = 'read' | 'write' | 'destructive'
+
+/** A staff member in the admin. */
+export interface StaffActor {
+  kind: 'staff'
+  email: string
+  name: string
+  role: AdminRole
+  sections: readonly AdminSection[]
+  /** Staff working inside a portal with View as (portal agents, later): who is behind it. Never set in the admin. */
+  viewAs?: { adminEmail: string } | null
+}
+
+/** Who is chatting. The contractor portal's actor ({ kind: 'contractor', viewer, viewAs }) joins this union when its agent is built. */
+export type Actor = StaffActor
+
+export interface Turn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+/** What a tool knows about the turn it runs in. */
+export interface ToolContext {
+  agent: string
+  conversationId: string | null
+  /** The admin page the person is on. */
+  page: { path: string; label: string }
+  /** Signed handles of the screenshots and videos in the person's tray right now. */
+  attachments: string[]
+  /** The conversation's own turns (for the policy check). Never page or tool text. */
+  turns: Turn[]
+  /** Browser details, for tickets. */
+  browser: { userAgent: string; viewport: string; timeZone: string }
+  limits: AgentLimits
+  logDecision: (entry: DecisionLog) => void
+}
+
+/** A choice the person can change on a confirm card (a ticket's type and urgency). */
+export interface ProposalField {
+  name: string
+  label: string
+  options: { key: string; label: string }[]
+  value: string
+  /** How sure the decisions layer was, 0 to 1 (null: it didn't decide). Below the threshold the card asks the person to check. */
+  confidence?: number | null
+  help?: string
+}
+
+/** The card a write tool shows before it runs. */
+export interface Proposal {
+  /** "File this ticket?" */
+  title: string
+  /** What will happen, line by line, in plain words. */
+  lines: { label: string; value: string }[]
+  /** The button: "File ticket", "Send email". */
+  confirmLabel: string
+  fields?: ProposalField[]
+  /** Anything to know first ("The customer gets an email."). */
+  note?: string
+  /** One sentence for the policy check and the audit: what will happen, to which record. */
+  action: string
+  /** The exact arguments that run on Confirm (with anything the server added, like attachments). */
+  input: Record<string, unknown>
+}
+
+export type ExecuteResult = { ok: true; message: string; link?: { href: string; label: string }; data?: Record<string, unknown> } | { ok: false; error: string }
+
+export interface AgentTool<I extends Record<string, unknown> = Record<string, unknown>> {
+  name: string
+  description: string
+  family: ToolFamily
+  risk: Risk
+  /** JSON schema of what the model sends. */
+  parameters: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
+  /** Checks and cleans the model's (or the card's) input. A string is the error the model sees. */
+  parse(raw: Record<string, unknown>): I | string
+  /** Who can see and use it: role, sections, View as. */
+  allowed(actor: Actor): boolean
+  /** Row-level checks once the input is known ("only your own tickets"). A string is why not. */
+  scope?(actor: Actor, input: I): Promise<true | string>
+  /** Reads: the answer for the model (data, not instructions). */
+  run?(actor: Actor, input: I, ctx: ToolContext): Promise<string>
+  /** Writes: the card the person confirms. A string is why it can't be offered. */
+  propose?(actor: Actor, input: I, ctx: ToolContext): Promise<Proposal | string>
+  /** Writes: what Confirm does, with the card's final input. */
+  execute?(actor: Actor, input: I, ctx: Pick<ToolContext, 'agent' | 'conversationId'>): Promise<ExecuteResult>
+  /** Card fields the person may change before confirming (parsed again with parse()). */
+  editable?: string[]
+  /** What the chat shows while it runs: "Looking up orders…". */
+  label?: string
+}
+
+/** A tool open to anyone who can open one of these sections. */
+export function inSections(...sections: AdminSection[]): (actor: Actor) => boolean {
+  return (actor) => sections.some((s) => actor.sections.includes(s))
+}
+
+export const everyone = (): boolean => true

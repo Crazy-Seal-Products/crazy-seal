@@ -1,0 +1,187 @@
+import { createAdminClient } from '@/lib/supabase/admin'
+import { isMissingTable } from '@/lib/portal/admin/permissions'
+import type { Actor, Proposal, ProposalField, Risk } from './types'
+
+/**
+ * What an agent asked a person to confirm (agent_actions, migration 059).
+ * A write tool never runs from the model: it saves a proposal here with the
+ * exact arguments, the chat shows its card, and only the person's Confirm
+ * (POST /api/admin/curtis/actions/<id>) runs it. A proposal is used once:
+ * Confirm claims it (proposed → running) in one conditional write, so a
+ * double tap or two tabs can't run it twice.
+ */
+
+export type ActionStatus = 'proposed' | 'running' | 'done' | 'cancelled' | 'failed' | 'expired' | 'blocked'
+
+export interface ActionRow {
+  id: string
+  agent: string
+  conversation_id: string | null
+  actor_email: string
+  actor_role: string | null
+  view_as_admin: string | null
+  tool: string
+  risk: Exclude<Risk, 'read'>
+  input: Record<string, unknown>
+  summary: Omit<Proposal, 'input'>
+  status: ActionStatus
+  result: { message?: string; link?: { href: string; label: string } } | null
+  error: string | null
+  created_at: string
+  expires_at: string
+  decided_at: string | null
+}
+
+/** A card as the chat shows it. */
+export interface ProposalView {
+  id: string
+  tool: string
+  risk: Exclude<Risk, 'read'>
+  title: string
+  lines: { label: string; value: string }[]
+  confirmLabel: string
+  fields: ProposalField[]
+  note: string | null
+  status: ActionStatus
+  message: string | null
+  link: { href: string; label: string } | null
+  expiresAt: string
+  createdAt: string
+}
+
+export function toView(row: ActionRow): ProposalView {
+  const expired = row.status === 'proposed' && Date.parse(row.expires_at) < Date.now()
+  return {
+    id: row.id,
+    tool: row.tool,
+    risk: row.risk,
+    title: row.summary.title,
+    lines: row.summary.lines ?? [],
+    confirmLabel: row.summary.confirmLabel,
+    fields: row.summary.fields ?? [],
+    note: row.summary.note ?? null,
+    status: expired ? 'expired' : row.status,
+    message: row.result?.message ?? row.error ?? null,
+    link: row.result?.link ?? null,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+  }
+}
+
+export type SaveResult = { ok: true; row: ActionRow } | { ok: false; missing: boolean }
+
+export async function saveProposal(input: {
+  agent: string
+  conversationId: string | null
+  actor: Actor
+  tool: string
+  risk: Exclude<Risk, 'read'>
+  proposal: Proposal
+  minutes: number
+}): Promise<SaveResult> {
+  const { input: args, ...summary } = input.proposal
+  const { data, error } = await createAdminClient()
+    .from('agent_actions')
+    .insert({
+      agent: input.agent,
+      conversation_id: input.conversationId,
+      actor_email: input.actor.email.toLowerCase(),
+      actor_role: input.actor.role,
+      view_as_admin: input.actor.viewAs?.adminEmail ?? null,
+      tool: input.tool,
+      risk: input.risk,
+      input: args,
+      summary,
+      status: 'proposed',
+      expires_at: new Date(Date.now() + input.minutes * 60_000).toISOString(),
+    })
+    .select()
+    .single()
+  if (error) {
+    console.error(isMissingTable(error) ? '[agent] agent_actions missing (apply 059_agent_support.sql); writes from chat are off' : `[agent] proposal not saved: ${error.message}`)
+    return { ok: false, missing: isMissingTable(error) }
+  }
+  return { ok: true, row: data as ActionRow }
+}
+
+export async function getAction(id: string): Promise<ActionRow | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+  const { data, error } = await createAdminClient().from('agent_actions').select('*').eq('id', id).maybeSingle()
+  if (error && !isMissingTable(error)) console.error('[agent] action not read', error.message)
+  return (data as ActionRow | null) ?? null
+}
+
+/**
+ * Takes a proposal for running: only while it is still proposed and
+ * unexpired, in one conditional write. Null when someone (or another tab)
+ * already confirmed or cancelled it, or it expired.
+ */
+export async function claimAction(row: ActionRow): Promise<ActionRow | null> {
+  const db = createAdminClient()
+  if (Date.parse(row.expires_at) < Date.now()) {
+    await db.from('agent_actions').update({ status: 'expired', decided_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'proposed')
+    return null
+  }
+  const { data } = await db
+    .from('agent_actions')
+    .update({ status: 'running', decided_at: new Date().toISOString() })
+    .eq('id', row.id)
+    .eq('status', 'proposed')
+    .select()
+  return ((data ?? [])[0] as ActionRow | undefined) ?? null
+}
+
+export async function finishAction(id: string, outcome: { status: 'done' | 'failed'; input?: Record<string, unknown>; result?: ActionRow['result']; error?: string | null }): Promise<void> {
+  const { error } = await createAdminClient()
+    .from('agent_actions')
+    .update({ status: outcome.status, result: outcome.result ?? null, error: outcome.error ?? null, ...(outcome.input ? { input: outcome.input } : {}) })
+    .eq('id', id)
+  if (error) console.error('[agent] action result not saved', error.message)
+}
+
+/** Cancels a proposal that's still waiting. False when it wasn't waiting any more. */
+export async function cancelAction(id: string): Promise<boolean> {
+  const { data } = await createAdminClient()
+    .from('agent_actions')
+    .update({ status: 'cancelled', decided_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('status', 'proposed')
+    .select('id')
+  return Boolean(data?.length)
+}
+
+/** A blocked proposal is kept for the audit, never shown as a card. */
+export async function recordBlocked(input: { agent: string; conversationId: string | null; actor: Actor; tool: string; risk: Exclude<Risk, 'read'>; proposal: Proposal; why: string }): Promise<void> {
+  const { input: args, ...summary } = input.proposal
+  const { error } = await createAdminClient()
+    .from('agent_actions')
+    .insert({
+      agent: input.agent,
+      conversation_id: input.conversationId,
+      actor_email: input.actor.email.toLowerCase(),
+      actor_role: input.actor.role,
+      view_as_admin: input.actor.viewAs?.adminEmail ?? null,
+      tool: input.tool,
+      risk: input.risk,
+      input: args,
+      summary,
+      status: 'blocked',
+      error: input.why,
+      expires_at: new Date().toISOString(),
+      decided_at: new Date().toISOString(),
+    })
+  if (error && !isMissingTable(error)) console.error('[agent] blocked proposal not recorded', error.message)
+}
+
+/** The cards in a chat, oldest first (for reopening the chat). */
+export async function conversationActions(conversationId: string): Promise<ProposalView[]> {
+  const { data, error } = await createAdminClient()
+    .from('agent_actions')
+    .select('*')
+    .eq('conversation_id', conversationId)
+    .neq('status', 'blocked')
+    .order('created_at', { ascending: true })
+    .limit(100)
+  if (error && !isMissingTable(error)) console.error('[agent] actions not read', error.message)
+  return ((data ?? []) as ActionRow[]).map(toView)
+}
