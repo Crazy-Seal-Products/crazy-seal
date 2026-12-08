@@ -4,7 +4,7 @@ import { getProUser, sessionTrusted, type ProUser } from '@/lib/pro/auth'
 import { getViewAs, NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { linkAsOwner, matchContractor } from './link'
 import { isAutoCompany, previewCompany, provisionCompany, releaseAutoCompany } from './provision'
-import { can, type Capability, type ContractorRole } from './roles'
+import { can, normalizeAccess, type AccessKey, type Capability, type ContractorRole } from './roles'
 import { contractorName, type MemberRow, type PortalContractor } from './types'
 
 /**
@@ -42,6 +42,11 @@ export interface AccountViewer {
 /** An account working for a contractor. */
 export interface ContractorViewer extends AccountViewer {
   role: ContractorRole
+  /**
+   * A Team member's switches (what their owner turned on); null for every other role, whose
+   * access is the role's. Check with can(viewer, …), which reads both.
+   */
+  access: AccessKey[] | null
   member: MemberRow | null
   contractor: PortalContractor
   contractorName: string
@@ -52,6 +57,8 @@ export interface PendingInvitation {
   contractorId: string
   contractorName: string
   role: ContractorRole
+  /** For a Team member: what their owner switched on, so they know what they're joining as. */
+  access: AccessKey[] | null
 }
 
 export type ViewerState =
@@ -64,7 +71,9 @@ export type ViewerState =
   | { status: 'personal'; account: AccountViewer; disabled: boolean; invitation: PendingInvitation | null }
   | { status: 'ok'; viewer: ContractorViewer }
 
-const MEMBER_COLS = 'pro_user_id, contractor_id, role, status, title, invited_by, created_at, updated_at'
+// Every column, so a Team member's switches (access, 066_simple_portal_team.sql) come with the row
+// once 066 is applied, and the read still works before it.
+const MEMBER_COLS = '*'
 
 async function contractorById(id: string): Promise<PortalContractor | null> {
   const { data, error } = await createAdminClient().from('contractors').select('*').eq('id', id).maybeSingle()
@@ -124,7 +133,7 @@ export const getViewerState = cache(async (): Promise<ViewerState> => {
     // View as of an account with no company yet: the full portal they'll get, empty. Company changes are
     // refused (portalAction: there's no company to save them to); the account's own things work as personal.
     const preview = previewCompany(user)
-    return { status: 'ok', viewer: { ...account, role: 'owner', member: null, contractor: preview, contractorName: contractorName(preview) } }
+    return { status: 'ok', viewer: { ...account, role: 'owner', access: null, member: null, contractor: preview, contractorName: contractorName(preview) } }
   }
   if (!contractorId) return { status: 'personal', account, disabled: false, invitation: null }
 
@@ -163,16 +172,24 @@ export const getViewerState = cache(async (): Promise<ViewerState> => {
         status: 'personal',
         account,
         disabled: false,
-        invitation: { contractorId: contractor.id, contractorName: contractorName(contractor), role: member.role },
+        invitation: {
+          contractorId: contractor.id,
+          contractorName: contractorName(contractor),
+          role: member.role,
+          access: member.role === 'member' ? normalizeAccess(member.access) : null,
+        },
       }
     }
   }
 
+  const role = member?.role ?? 'owner'
   return {
     status: 'ok',
     viewer: {
       ...account,
-      role: member?.role ?? 'owner',
+      role,
+      // A Team member's switches as their owner left them; null for every other role.
+      access: role === 'member' ? normalizeAccess(member?.access) : null,
       member,
       contractor,
       contractorName: contractorName(contractor),
@@ -201,5 +218,5 @@ export async function getPendingInvitation(): Promise<PendingInvitation | null> 
 }
 
 export function viewerCan(viewer: ContractorViewer, capability: Capability): boolean {
-  return can(viewer.role, capability)
+  return can(viewer, capability)
 }

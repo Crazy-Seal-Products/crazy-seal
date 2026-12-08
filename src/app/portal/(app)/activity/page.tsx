@@ -1,8 +1,9 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { listActivity } from '@/lib/contractor/activity'
 import { feedItems, peopleNames } from '@/lib/contractor/dashboard'
 import { requirePortal } from '@/lib/contractor/guard'
-import { listTeam } from '@/lib/contractor/team-data'
+import { listTeam, memberName } from '@/lib/contractor/team-data'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { ActivityFeed } from '@/components/contractor/ActivityFeed'
 
@@ -26,12 +27,18 @@ const ENTITIES: { key: string; label: string }[] = [
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
-/** Activity: everything everyone did in the portal, newest first, filterable by kind (?entity=projects) from the feed's type picker. */
+/**
+ * Activity: everything everyone did in the portal, newest first, filterable by kind (?entity=projects) from the feed's type
+ * picker, and to one person on the team (?person=<their account>, from the Team page's "What they did").
+ */
 export default async function ActivityPage({ searchParams }: { searchParams: SearchParams }) {
   const viewer = await requirePortal('activity.view')
   const sp = await searchParams
   const entity = typeof sp.entity === 'string' && /^[a-z_]{1,40}$/.test(sp.entity) ? sp.entity : ''
-  const [rows, team] = await Promise.all([listActivity(viewer.contractor.id, { limit: 500, entity: entity || undefined }), listTeam(viewer.contractor.id)])
+  const team = await listTeam(viewer.contractor.id)
+  // Only someone on this team: another company's people are never looked up from here.
+  const person = typeof sp.person === 'string' ? (team.find((m) => m.pro_user_id === sp.person) ?? null) : null
+  const rows = await listActivity(viewer.contractor.id, { limit: 500, entity: entity || undefined, actorId: person?.pro_user_id })
   const known = ENTITIES.some((e) => e.key === entity)
   const filters = [{ key: '', label: 'All activity' }, ...ENTITIES, ...(entity && !known ? [{ key: entity, label: entity.replace(/_/g, ' ') }] : [])]
 
@@ -48,10 +55,21 @@ export default async function ActivityPage({ searchParams }: { searchParams: Sea
             'Each line says what was done, who did it, their role, and how long ago.',
             '“Crazy Seal” after a name means our staff did it, for example to help you.',
             'Tap “changed … fields” under a line to see what it was before and after.',
-            'Owners, admins and sales managers can see this page. Nobody can change or delete these lines here.',
+            'To see one person’s lines, tap What they did beside them on the Team page.',
+            'Owners and admins can see this page. Nobody can change or delete these lines here.',
           ],
         }}
       />
+      {person && (
+        <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-[var(--p-muted)]">
+          <span>
+            Showing only what <strong className="text-[var(--p-ink)]">{memberName(person)}</strong> did.
+          </span>
+          <Link href={entity ? `/portal/activity/?entity=${entity}` : '/portal/activity/'} className="font-semibold text-[var(--p-accent)] hover:underline">
+            Show everyone
+          </Link>
+        </p>
+      )}
       <Panel>
         <ActivityFeed
           items={feedItems(rows)}
@@ -60,7 +78,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Sea
           filter={{
             options: filters,
             active: entity,
-            basePath: '/portal/activity/',
+            basePath: person ? `/portal/activity/?person=${encodeURIComponent(person.pro_user_id)}` : '/portal/activity/',
             help: {
               what: 'Pick one kind of activity to see only those lines, like Quotes or Team. Pick All activity to see everything again.',
               points: ['Your page: changes to your company’s page on the Crazy Seal website.', 'Crazy Seal visits: times someone from Crazy Seal opened your portal to help you. Your team’s own sign-ins aren’t listed here: the Team page shows when each person last signed in.'],

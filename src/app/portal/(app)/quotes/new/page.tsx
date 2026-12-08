@@ -39,8 +39,8 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   const projectParam = typeof sp.project === 'string' ? sp.project : null
   const sqftParam = typeof sp.sqft === 'string' ? Number(sp.sqft) : NaN
   const sqft = Number.isFinite(sqftParam) && sqftParam >= MIN_SQFT && sqftParam <= MAX_SQFT ? Math.round(sqftParam) : null
-  const seesQuotes = can(viewer.role, 'quotes.view')
-  const mine = !can(viewer.role, 'sales.view_all')
+  const seesQuotes = can(viewer, 'quotes.view')
+  const mine = !can(viewer, 'sales.view_all')
 
   const [ctx, orderCount, projects, quotes] = await Promise.all([
     loadPricing().catch((err) => {

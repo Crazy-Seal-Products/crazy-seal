@@ -31,7 +31,7 @@ export async function requirePortal(capability?: Capability): Promise<Contractor
   const state = await getViewerState()
   if (state.status === 'signed_out') redirect(await portalSignIn())
   if (state.status === 'personal') redirect('/portal/')
-  if (capability && !can(state.viewer.role, capability)) notFound()
+  if (capability && !can(state.viewer, capability)) notFound()
   return state.viewer
 }
 
@@ -43,7 +43,7 @@ export async function requireAccount(capability?: Capability): Promise<{ account
   const state = await getViewerState()
   if (state.status === 'signed_out') redirect(await portalSignIn())
   if (state.status === 'personal') return { account: state.account, viewer: null }
-  if (capability && !can(state.viewer.role, capability)) notFound()
+  if (capability && !can(state.viewer, capability)) notFound()
   return { account: state.viewer, viewer: state.viewer }
 }
 
@@ -61,7 +61,7 @@ export async function portalAction(capability: Capability): Promise<GuardResult>
   if (viewer.contractor.id === PREVIEW_COMPANY_ID) {
     return { ok: false, error: 'This account isn’t on a contractor team yet, so there’s no company to save this to. Link it to a contractor from the admin first.' }
   }
-  if (!can(viewer.role, capability)) return { ok: false, error: 'Your role can’t do that. Ask your company’s owner or admin.' }
+  if (!can(viewer, capability)) return { ok: false, error: 'You don’t have access to that. Ask your company’s owner or admin.' }
   return { ok: true, viewer }
 }
 
@@ -82,6 +82,6 @@ export async function accountAction(capability?: Capability): Promise<AccountGua
   if (state.status === 'personal' && state.disabled && capability) return { ok: false, error: 'Your company turned off your portal access. Ask its owner or admin.' }
   // View as of an account with no company yet shows a stand-in company; its own things are personal.
   if (state.status === 'personal' || state.viewer.contractor.id === PREVIEW_COMPANY_ID) return { ok: true, account, viewer: null }
-  if (capability && !can(state.viewer.role, capability)) return { ok: false, error: 'Your role can’t do that. Ask your company’s owner or admin.' }
+  if (capability && !can(state.viewer, capability)) return { ok: false, error: 'You don’t have access to that. Ask your company’s owner or admin.' }
   return { ok: true, account, viewer: state.viewer }
 }

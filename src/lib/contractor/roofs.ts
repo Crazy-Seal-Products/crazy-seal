@@ -208,7 +208,7 @@ const LIMIT = 5000
 /* ----------------------------------------------------------------- scope */
 
 function seesAll(viewer: ContractorViewer): boolean {
-  return can(viewer.role, 'sales.view_all')
+  return can(viewer, 'sales.view_all')
 }
 
 function owns(viewer: ContractorViewer, row: { assigned_to: string | null; created_by: string | null }): boolean {
@@ -436,7 +436,7 @@ async function linkedQuotes(viewer: ContractorViewer, ids: string[]): Promise<Ma
     .eq('contractor_id', viewer.contractor.id)
     .in('id', unique)
   if (error) throw new Error(`quotes: ${error.message}`)
-  const mayOpen = can(viewer.role, 'quotes.view')
+  const mayOpen = can(viewer, 'quotes.view')
   return new Map(
     ((data ?? []) as { id: string; number: string; status: string; total: number | string; created_by_pro_user: string | null }[]).map((q) => [
       q.id,
@@ -644,7 +644,7 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
         ? db.from('contractor_customers').select('id, name, contact_name, email, phone, assigned_to, created_by').eq('id', facility.customer_id).eq('contractor_id', viewer.contractor.id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       row.project_id ? Promise.resolve(built.projects.find((p) => p.id === row.project_id) ?? null) : Promise.resolve(null),
-      row.warranty_registration_id && can(viewer.role, 'warranties.view')
+      row.warranty_registration_id && can(viewer, 'warranties.view')
         ? db.from('warranty_registrations').select('id, name, status, created_at').eq('id', row.warranty_registration_id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       row.project_id ? projectQuoteOptions(viewer, row.project_id) : Promise.resolve([]),
@@ -661,10 +661,10 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
       facility,
       siblings: workspace.roofs.filter((r) => r.facility_id === facility.id && r.id !== roof.id),
       customer: c
-        ? { id: c.id, name: c.name, contact_name: c.contact_name, email: c.email, phone: c.phone, visible: can(viewer.role, 'customers.view') && viewerSees(viewer, c) }
+        ? { id: c.id, name: c.name, contact_name: c.contact_name, email: c.email, phone: c.phone, visible: can(viewer, 'customers.view') && viewerSees(viewer, c) }
         : null,
       project: projectRow
-        ? { id: projectRow.id, name: projectRow.name, stage: projectRow.stage, sqft: projectRow.sqft, visible: can(viewer.role, 'projects.view') && viewerSees(viewer, projectRow) }
+        ? { id: projectRow.id, name: projectRow.name, stage: projectRow.stage, sqft: projectRow.sqft, visible: can(viewer, 'projects.view') && viewerSees(viewer, projectRow) }
         : null,
       warranty: w ? { id: w.id, name: w.name || 'Warranty registration', status: w.status ?? 'submitted', created_at: w.created_at } : null,
       projectQuotes,
@@ -676,7 +676,7 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
 
 /** A project's materials quotes the viewer may see (a sales rep: the ones they made), newest first. */
 export async function projectQuoteOptions(viewer: ContractorViewer, projectId: string): Promise<LinkedQuote[]> {
-  if (!can(viewer.role, 'quotes.view') || !isUuid(projectId)) return []
+  if (!can(viewer, 'quotes.view') || !isUuid(projectId)) return []
   const { data, error } = await createAdminClient()
     .from('quotes')
     .select('id, number, status, total, created_by_pro_user')
@@ -693,7 +693,7 @@ export async function projectQuoteOptions(viewer: ContractorViewer, projectId: s
 /** Quotes the viewer may see on each of these projects, for linking to estimates (by project id). */
 export async function quotesForProjects(viewer: ContractorViewer, projectIds: Array<string | null | undefined>): Promise<Record<string, LinkedQuote[]>> {
   const ids = [...new Set(projectIds.filter(isUuid))].slice(0, 300)
-  if (!ids.length || !can(viewer.role, 'quotes.view')) return {}
+  if (!ids.length || !can(viewer, 'quotes.view')) return {}
   const { data, error } = await createAdminClient()
     .from('quotes')
     .select('id, number, status, total, created_by_pro_user, project_id')
@@ -770,13 +770,13 @@ export async function documentForWrite(viewer: ContractorViewer, id: unknown): P
 /** The viewer's Roofs permissions. */
 export function roofPerms(viewer: ContractorViewer): RoofPerms {
   return {
-    edit: can(viewer.role, 'roofs.edit'),
-    assign: can(viewer.role, 'sales.view_all'),
-    addCustomer: can(viewer.role, 'customers.edit'),
-    quotes: can(viewer.role, 'quotes.create'),
-    projects: can(viewer.role, 'projects.view'),
-    warranties: can(viewer.role, 'warranties.view'),
-    customers: can(viewer.role, 'customers.view'),
+    edit: can(viewer, 'roofs.edit'),
+    assign: can(viewer, 'sales.view_all'),
+    addCustomer: can(viewer, 'customers.edit'),
+    quotes: can(viewer, 'quotes.create'),
+    projects: can(viewer, 'projects.view'),
+    warranties: can(viewer, 'warranties.view'),
+    customers: can(viewer, 'customers.view'),
   }
 }
 

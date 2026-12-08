@@ -10,7 +10,8 @@ export async function listTeam(contractorId: string): Promise<TeamMember[]> {
   const db = createAdminClient()
   const { data: members, error } = await db
     .from('contractor_members')
-    .select('pro_user_id, contractor_id, role, status, title, invited_by, created_at, updated_at')
+    // Every column: a Team member's switches (access) come with it once 066 is applied.
+    .select('*')
     .eq('contractor_id', contractorId)
     .order('created_at')
   if (error) throw new Error(`contractor_members: ${error.message}`)

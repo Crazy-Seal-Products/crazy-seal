@@ -102,7 +102,7 @@ export function resolveAssignee(
   fallback: string | null,
   current?: string | null,
 ): string | null {
-  if (!can(viewer.role, 'sales.view_all')) return viewer.hasAccount ? viewer.proUserId : null
+  if (!can(viewer, 'sales.view_all')) return viewer.hasAccount ? viewer.proUserId : null
   if (!fd.has(key)) return fallback
   const v = raw(fd, key)
   if (!v) return null
@@ -113,12 +113,12 @@ export function resolveAssignee(
 
 /** Whether the viewer may see a customer or project (sales reps: only their own). */
 export function viewerSees(viewer: ContractorViewer, row: { assigned_to: string | null; created_by: string | null }): boolean {
-  return seesRecord({ proUserId: viewer.proUserId, role: viewer.role }, [row.assigned_to, row.created_by])
+  return seesRecord(viewer, [row.assigned_to, row.created_by])
 }
 
 /** The owner filter for a sales rep (PostgREST `or`), or null when the viewer sees everything. */
 export function repFilter(viewer: ContractorViewer): string | null {
-  if (can(viewer.role, 'sales.view_all')) return null
+  if (can(viewer, 'sales.view_all')) return null
   const id = isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000'
   return `assigned_to.eq.${id},created_by.eq.${id}`
 }

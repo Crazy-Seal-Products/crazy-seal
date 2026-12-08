@@ -21,6 +21,11 @@ export interface MemberRow {
   invited_by: string | null
   created_at: string
   updated_at: string
+  /**
+   * A Team member's switches (066_simple_portal_team.sql): what their owner turned on, as
+   * stored. Null or absent for owners, admins and the old fixed roles, and before 066.
+   */
+  access?: string[] | null
 }
 
 /** A team member with their Pro Hub account. */

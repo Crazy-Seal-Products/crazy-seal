@@ -79,7 +79,8 @@ export function diff<T extends Record<string, unknown>>(before: T, after: Partia
   return out
 }
 
-export async function listActivity(contractorId: string, opts: { limit?: number; entity?: string; entityId?: string } = {}): Promise<ActivityRow[]> {
+/** `actorId`: only what one person on the team did (the Team page's "What they did"). */
+export async function listActivity(contractorId: string, opts: { limit?: number; entity?: string; entityId?: string; actorId?: string } = {}): Promise<ActivityRow[]> {
   let q = createAdminClient()
     .from('contractor_activity')
     .select('*')
@@ -88,6 +89,7 @@ export async function listActivity(contractorId: string, opts: { limit?: number;
     .limit(Math.min(opts.limit ?? 100, 500))
   if (opts.entity) q = q.eq('entity', opts.entity)
   if (opts.entityId) q = q.eq('entity_id', opts.entityId)
+  if (opts.actorId) q = q.eq('actor_id', opts.actorId)
   const { data, error } = await q
   if (error) throw new Error(`contractor_activity: ${error.message}`)
   return (data ?? []) as ActivityRow[]

@@ -32,7 +32,7 @@ export default async function NewProjectPage({ searchParams }: { searchParams: S
           what: 'Add a roof job by hand. Fill in what you know now; you can change it later.',
           points: [
             'It starts in Lead, the first step of your pipeline.',
-            can(viewer.role, 'customers.edit') ? 'Pick a customer you have, or add a new one right here.' : 'Pick a customer you have, or leave it for later.',
+            can(viewer, 'customers.edit') ? 'Pick a customer you have, or add a new one right here.' : 'Pick a customer you have, or leave it for later.',
             'Quote requests from your Crazy Seal page don’t need this. They’re added for you.',
             'Nothing is sent to your customer.',
           ],
@@ -43,8 +43,8 @@ export default async function NewProjectPage({ searchParams }: { searchParams: S
           mode="create"
           customers={customers}
           team={teamOptions(team)}
-          canAddCustomer={can(viewer.role, 'customers.edit')}
-          canAssign={can(viewer.role, 'sales.view_all')}
+          canAddCustomer={can(viewer, 'customers.edit')}
+          canAssign={can(viewer, 'sales.view_all')}
           me={viewer.hasAccount ? viewer.proUserId : null}
           defaultCustomerId={typeof sp.customer === 'string' ? sp.customer : undefined}
         />

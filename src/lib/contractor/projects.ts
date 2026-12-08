@@ -160,7 +160,7 @@ async function projectQuotes(viewer: ContractorViewer, projectId: string): Promi
     .eq('contractor_id', viewer.contractor.id)
     .order('created_at', { ascending: false })
     .limit(50)
-  if (!can(viewer.role, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
+  if (!can(viewer, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
   const { data, error } = await q
   if (error) throw new Error(`quotes: ${error.message}`)
   const now = Date.now()
@@ -271,9 +271,9 @@ export async function getProjectDetail(viewer: ContractorViewer, id: string): Pr
       ? db.from('contractor_customers').select('*').eq('id', row.customer_id).eq('contractor_id', viewer.contractor.id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     // Roles that order but don't sell (operations) open a project's quotes from here to order them.
-    can(viewer.role, 'quotes.view') || can(viewer.role, 'orders.create') ? projectQuotes(viewer, row.id) : Promise.resolve(null),
-    can(viewer.role, 'orders.view') ? projectOrders(row.id) : Promise.resolve(null),
-    can(viewer.role, 'warranties.view') ? projectWarranty(row.id) : Promise.resolve(null),
+    can(viewer, 'quotes.view') || can(viewer, 'orders.create') ? projectQuotes(viewer, row.id) : Promise.resolve(null),
+    can(viewer, 'orders.view') ? projectOrders(row.id) : Promise.resolve(null),
+    can(viewer, 'warranties.view') ? projectWarranty(row.id) : Promise.resolve(null),
     projectActivity(viewer.contractor.id, row),
   ])
   if (customerRes.error) throw new Error(`contractor_customers: ${customerRes.error.message}`)

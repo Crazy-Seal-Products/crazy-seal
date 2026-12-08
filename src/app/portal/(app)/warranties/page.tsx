@@ -19,7 +19,7 @@ export default async function WarrantiesPage() {
       registrations={registrations}
       claims={claims}
       transfers={transfers}
-      canEdit={!viewer || can(viewer.role, 'warranties.edit')}
+      canEdit={!viewer || can(viewer, 'warranties.edit')}
     />
   )
 }

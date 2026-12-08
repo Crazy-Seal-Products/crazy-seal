@@ -5,6 +5,7 @@ import { importWebsiteLeads } from '@/lib/contractor/leads'
 import { navFor, navForPersonal } from '@/lib/contractor/nav'
 import { can, ROLE_INFO } from '@/lib/contractor/roles'
 import { getViewerState } from '@/lib/contractor/viewer'
+import { getPortalView } from '@/lib/contractor/portal-view'
 import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
 import { VIEW_AS_HOME } from '@/lib/pro/view-as'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
@@ -17,9 +18,11 @@ export const dynamic = 'force-dynamic'
 /**
  * The contractor portal, which replaced Pro Hub: every Pro Hub account signs
  * in here. On a contractor's team it shows that company with the navigation
- * the member's role allows (src/lib/contractor/roles.ts); an account on no
+ * the member's access allows (src/lib/contractor/roles.ts); an account on no
  * team gets the personal portal (orders, warranties, rewards, support,
- * training). Signed-out visitors go to sign in.
+ * training). Everyone starts on the simple portal; View all, at the top
+ * right, shows every page (src/lib/contractor/portal-view.ts). Signed-out
+ * visitors go to sign in.
  */
 export default async function ContractorPortalLayout({ children }: { children: React.ReactNode }) {
   const state = await getViewerState()
@@ -37,9 +40,11 @@ export default async function ContractorPortalLayout({ children }: { children: R
   if (state.status === 'personal') {
     const { account } = state
     const intro = introFor(`${account.proUserId}${account.viewAs ? ':view' : ''}`)
+    const view = await getPortalView(account, null)
     return (
       <PortalFrame
-        nav={navForPersonal()}
+        nav={navForPersonal(view)}
+        view={view}
         playIntro={intro.playIntro}
         viewer={{
           name: account.name,
@@ -62,12 +67,14 @@ export default async function ContractorPortalLayout({ children }: { children: R
   const { viewer } = state
   // Quote requests from the contractor's Crazy Seal page become customers and projects. Not on a View as
   // page load (opening a view changes nothing by itself); the contractor's next visit does it.
-  if (!viewer.viewAs && can(viewer.role, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)
+  if (!viewer.viewAs && can(viewer, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)
 
   const intro = introFor(`${viewer.contractor.id}:${viewer.proUserId}${viewer.viewAs ? ':view' : ''}`)
+  const view = await getPortalView(viewer, viewer.contractor.id)
   return (
     <PortalFrame
-      nav={navFor(viewer.role)}
+      nav={navFor(viewer, view)}
+      view={view}
       playIntro={intro.playIntro}
       viewer={{
         name: viewer.name,

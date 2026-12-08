@@ -17,7 +17,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>
 export default async function ProjectsPage({ searchParams }: { searchParams: SearchParams }) {
   const viewer = await requirePortal('projects.view')
   const sp = await searchParams
-  const viewAll = can(viewer.role, 'sales.view_all')
+  const viewAll = can(viewer, 'sales.view_all')
   const view = sp.view === 'list' ? 'list' : 'board'
   const who = viewAll && sp.who !== 'mine' ? 'all' : 'mine'
   const showLost = sp.lost === '1'
@@ -31,7 +31,7 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Sea
       view={view}
       who={who}
       showLost={showLost}
-      canEdit={can(viewer.role, 'projects.edit')}
+      canEdit={can(viewer, 'projects.edit')}
       canViewAll={viewAll}
       initialQuery={q}
     />

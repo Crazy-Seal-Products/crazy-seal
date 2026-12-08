@@ -23,10 +23,12 @@ import {
   Gift,
   GraduationCap,
   History,
+  House,
   LayoutDashboard,
   LifeBuoy,
   LogOut,
   Moon,
+  PackagePlus,
   Palette,
   Phone,
   ShieldCheck,
@@ -36,12 +38,14 @@ import {
   UsersRound,
   type LucideIcon,
 } from 'lucide-react'
-import type { NavGroup, NavIcon } from '@/lib/contractor/nav'
+import type { NavGroup, NavIcon, PortalView } from '@/lib/contractor/nav'
 import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
+import { ProfileMenu } from './ProfileMenu'
+import { ViewSwitch } from './ViewSwitch'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
@@ -53,6 +57,8 @@ const SETTLE_MS = 900
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
+  home: House,
+  build: PackagePlus,
   projects: FolderKanban,
   customers: Users,
   quotes: Calculator,
@@ -235,11 +241,14 @@ function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
  */
 export function PortalFrame({
   nav,
+  view,
   viewer,
   playIntro,
   children,
 }: {
   nav: NavGroup[]
+  /** The simple portal (one short menu, the default) or View all (every group). */
+  view: PortalView
   viewer: FrameViewer
   playIntro: boolean
   children: React.ReactNode
@@ -310,9 +319,11 @@ export function PortalFrame({
         iconFor: (icon) => ICONS[icon],
         hasPage: Boolean(viewer.slug),
         supportPhone: SUPPORT_PHONE,
+        simple: view === 'simple',
       }),
-    [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav],
+    [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav, view],
   )
+  const { busy: signingOut, signOut } = useSignOut()
 
   return (
     <TourProvider
@@ -438,7 +449,7 @@ export function PortalFrame({
                 {viewer.slug ? `crazyseal.com/contractor/${viewer.slug}` : 'crazyseal.com · Pro portal'}
               </p>
               <span data-tour="portal-help" className="contents">
-                <InfoTip label="This portal" help={portalHelp(viewer)} className="-ml-1.5" />
+                <InfoTip label="This portal" help={portalHelp(viewer, view)} className="-ml-1.5" />
               </span>
               <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {viewer.slug && (
@@ -460,21 +471,26 @@ export function PortalFrame({
                 >
                   <Phone className="h-3.5 w-3.5" /> {SUPPORT_PHONE}
                 </a>
+                {/* Simple portal or View all: remembered for this person (src/lib/contractor/portal-view.ts). */}
+                <ViewSwitch view={view} line={m.line} color={m.ink} />
                 <TourButton
                   className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
                   style={{ borderColor: m.line, color: m.ink }}
                 />
                 <LightToggle light={Boolean(t.content)} line={m.line} color={m.muted} />
-                {/* Phones: the menu with Sign out is hidden, so it sits here too. */}
-                {!viewer.viewAs && <SignOutIconButton line={m.line} color={m.muted} />}
-                <Link
-                  href="/portal/account/"
-                  title={`${viewer.name} · ${viewer.roleLabel}`}
-                  className="grid h-9 w-9 place-items-center rounded-full text-xs font-bold shadow-[0_8px_20px_-8px_rgba(249,234,28,0.7)]"
-                  style={{ background: t.accent, color: t.surface }}
-                >
-                  {initials(viewer.name)}
-                </Link>
+                {/* The profile menu: their account, simple or View all, and Sign out (on a phone the
+                    sidebar's Sign out is hidden, so this is where it is). Other parts of the portal add
+                    their own items as its children, built with ProfileMenuItem. */}
+                <ProfileMenu
+                  name={viewer.name}
+                  roleLabel={viewer.roleLabel}
+                  companyName={viewer.contractorName}
+                  view={view}
+                  theme={m}
+                  viewAs={Boolean(viewer.viewAs)}
+                  onSignOut={signOut}
+                  signingOut={signingOut}
+                />
               </div>
             </header>
 
@@ -680,21 +696,24 @@ function SideGroup({
 }
 
 /** The top bar's "?": how the portal is laid out, for someone who doesn't use computers much. */
-function portalHelp(viewer: FrameViewer): Help {
+function portalHelp(viewer: FrameViewer, view: PortalView): Help {
   return {
     what: viewer.contractorId
       ? `This is ${viewer.contractorName}’s portal: your private part of the Crazy Seal website. Only you, your team and Crazy Seal can see it.`
       : 'This is your Pro portal: your private part of the Crazy Seal website. Only you and Crazy Seal can see it.',
     points: [
       'The menu takes you to each part. On a big screen it is on the left. On a phone or tablet it is the row of buttons at the top; slide it sideways to see more.',
-      'On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.',
+      view === 'simple'
+        ? 'You’re in the simple portal: just the things most contractors do. Tap View all, at the top, to see every page. Tap Simple to come back. Your portal remembers which one you picked.'
+        : 'You’re seeing every page (View all). Tap Simple, at the top, for just the main things. Your portal remembers which one you picked.',
+      ...(view === 'full' ? ['On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.'] : []),
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
       'The Tour button, with the seal, walks you through the portal again.',
-      'The round button with your initials opens your account.',
+      'The round button with your initials opens a menu: your account, the simple portal or View all, and Sign out.',
       viewer.viewAs
         ? 'To leave, click Back to admin in the yellow bar at the top.'
-        : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
+        : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the round button with your initials at the top.',
       'The round button in the bottom corner sends a message to Crazy Seal, like a question or an idea.',
       `Need help? Call Crazy Seal at ${SUPPORT_PHONE}.`,
       'Anywhere you see a ?, tap it to read what that part means.',
@@ -745,24 +764,6 @@ function useSignOut() {
     router.replace('/pro/login/?next=/portal/')
   }
   return { busy, signOut }
-}
-
-/** Top bar, phones and tablets only: the sidebar's Sign out isn't shown there. */
-function SignOutIconButton({ line, color }: { line: string; color: string }) {
-  const { busy, signOut } = useSignOut()
-  return (
-    <button
-      type="button"
-      title="Sign out"
-      aria-label="Sign out"
-      disabled={busy}
-      onClick={signOut}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-full border transition hover:bg-white/5 disabled:opacity-50 lg:hidden"
-      style={{ borderColor: line, color }}
-    >
-      <LogOut className="h-3.5 w-3.5" />
-    </button>
-  )
 }
 
 function SignOutButton({ color }: { color: string }) {

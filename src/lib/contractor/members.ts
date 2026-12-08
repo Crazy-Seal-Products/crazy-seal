@@ -1,15 +1,40 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { ROLE_INFO, type ContractorRole } from './roles'
+import { accessFromRole, normalizeAccess, ROLE_INFO, type AccessKey, type ContractorRole } from './roles'
 import { listTeam } from './team-data'
 import type { TeamMember } from './types'
 
 /**
- * Changing someone already on a contractor's team: their role, turning their
- * access off and on, and taking them off the team. Shared by the portal's
- * Team page (src/lib/contractor/team-actions.ts, which also checks the
- * signed-in member may manage them) and the Crazy Seal admin. Every change is
- * scoped to one contractor, and a team always keeps an active owner.
+ * Changing someone already on a contractor's team: their role, a Team
+ * member's switches, turning their access off and on, and taking them off
+ * the team. Shared by the portal's Team page (src/lib/contractor/team-actions.ts,
+ * which also checks the signed-in member may manage them) and the Crazy Seal
+ * admin. Every change is scoped to one contractor, and a team always keeps an
+ * active owner.
  */
+
+/**
+ * The database can't hold a Team member yet: 066_simple_portal_team.sql adds
+ * the role and its switches (before it, the role check refuses 'member' with
+ * 23514 and the access column is missing: 42703, or PGRST204 from PostgREST).
+ */
+export function teamMembersNotReady(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false
+  if (err.code === '42703' || err.code === 'PGRST204') return true
+  return err.code === '23514' && /role/i.test(err.message ?? '')
+}
+
+export const TEAM_MEMBERS_NOT_READY = 'Team members can be added once Crazy Seal finishes an update to the portal. You can add an owner or admin now, or call Crazy Seal.'
+
+/** Whether 066 is applied: the access column can be read. */
+export async function teamMembersReady(): Promise<boolean> {
+  const { error } = await createAdminClient().from('contractor_members').select('access').limit(1)
+  if (error && teamMembersNotReady(error)) {
+    console.warn('[contractor-members] contractor_members.access is not there yet (066): Team members can’t be added')
+    return false
+  }
+  if (error) throw new Error(`contractor_members: ${error.message}`)
+  return true
+}
 
 /** `changed` is false when they already had that role or access. */
 export type MemberResult = { ok: true; message: string; changed: boolean } | { ok: false; error: string }
@@ -39,25 +64,65 @@ async function lastOwnerProblem(target: TeamMember): Promise<string | null> {
   return count ? null : `${memberLabel(target)} is the only active owner. Make someone else an owner first.`
 }
 
-export async function changeMemberRole(target: TeamMember, role: ContractorRole): Promise<MemberResult> {
+/**
+ * Gives someone a new role. Moving to Team member starts them with the
+ * switches their old role fully had (accessFromRole: nobody gains access by
+ * the move), or `access` when given; moving to owner or admin clears the
+ * switches, which only a Team member has.
+ */
+export async function changeMemberRole(target: TeamMember, role: ContractorRole, access?: readonly string[] | null): Promise<MemberResult> {
   if (role === target.role) return { ok: true, message: 'No change', changed: false }
   try {
     if (target.role === 'owner') {
       const problem = await lastOwnerProblem(target)
       if (problem) return { ok: false, error: problem }
     }
+    if (role === 'member' && !(await teamMembersReady())) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
+    const patch: Record<string, unknown> = { role, updated_at: new Date().toISOString() }
+    if (role === 'member') patch.access = access ? normalizeAccess(access) : accessFromRole(target.role)
+    // Clear the switches only where the column exists: owners and admins never read them anyway.
+    else if (target.access != null) patch.access = null
     const { error } = await createAdminClient()
       .from('contractor_members')
-      .update({ role, updated_at: new Date().toISOString() })
+      .update(patch)
       .eq('pro_user_id', target.pro_user_id)
       .eq('contractor_id', target.contractor_id)
     const refused = lastOwnerRefusal(error, target)
     if (refused) return { ok: false, error: refused }
+    if (role === 'member' && teamMembersNotReady(error)) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
     if (error) throw new Error(error.message)
     return { ok: true, message: `${memberLabel(target)} is now ${ROLE_INFO[role].label}`, changed: true }
   } catch (err) {
     console.error('[contractor-members] role', err)
     return { ok: false, error: 'Could not change their role. Try again.' }
+  }
+}
+
+/**
+ * A Team member's switches: what their owner lets them see and do. Written
+ * only while they're still a Team member (a change of role meanwhile wins),
+ * with the switches each one needs (quotes and orders bring See prices).
+ */
+export async function setMemberSwitches(target: TeamMember, raw: readonly string[]): Promise<MemberResult & { access?: AccessKey[] }> {
+  if (target.role !== 'member') return { ok: false, error: 'Only a Team member has switches. Owners and admins can do everything.' }
+  const access = normalizeAccess(raw)
+  const before = normalizeAccess(target.access)
+  if (access.length === before.length && access.every((k, i) => k === before[i])) return { ok: true, message: 'No change', changed: false, access }
+  try {
+    const { data, error } = await createAdminClient()
+      .from('contractor_members')
+      .update({ access, updated_at: new Date().toISOString() })
+      .eq('pro_user_id', target.pro_user_id)
+      .eq('contractor_id', target.contractor_id)
+      .eq('role', 'member')
+      .select('pro_user_id')
+    if (teamMembersNotReady(error)) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
+    if (error) throw new Error(error.message)
+    if (!data?.length) return { ok: false, error: 'Their role changed meanwhile. Reload and try again.' }
+    return { ok: true, message: `Saved what ${memberLabel(target)} can do`, changed: true, access }
+  } catch (err) {
+    console.error('[contractor-members] switches', err)
+    return { ok: false, error: 'Could not save their access. Try again.' }
   }
 }
 
@@ -120,8 +185,12 @@ export async function setMemberAccess(target: TeamMember, enabled: boolean): Pro
   }
 }
 
-/** Takes them off the team. Their Pro Hub account stays; work assigned to them stays assigned. They come back only by invitation. */
-export async function removeMember(target: TeamMember): Promise<MemberResult> {
+/**
+ * Takes them off the team. Their Pro Hub account stays; work assigned to them stays assigned. They come back only by invitation.
+ * `onlyInvited`: cancelling an invite. Removes the seat only while it's still an invitation, so someone who accepts at the same
+ * moment stays on the team.
+ */
+export async function removeMember(target: TeamMember, opts: { onlyInvited?: boolean } = {}): Promise<MemberResult> {
   try {
     const problem = await lastOwnerProblem(target)
     if (problem) return { ok: false, error: problem }
@@ -132,11 +201,16 @@ export async function removeMember(target: TeamMember): Promise<MemberResult> {
     const noted = !noteError
     if (noteError && noteError.code !== '42P01' && noteError.code !== 'PGRST205') throw new Error(`removal note: ${noteError.message}`)
     const unnote = () => (noted ? db.from('contractor_member_removals').delete().eq('contractor_id', target.contractor_id).eq('pro_user_id', target.pro_user_id) : null)
-    const { error } = await db.from('contractor_members').delete().eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id)
+    let del = db.from('contractor_members').delete().eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id)
+    if (opts.onlyInvited) del = del.eq('status', 'invited')
+    const { data: gone, error } = await del.select('pro_user_id')
+    // Only a failed delete takes the note back. Nothing deleted means someone else took them off (their note stands) or
+    // they just accepted (a note is harmless while they have a seat, and inviting them again clears it).
     if (error) await unnote()
     const refused = lastOwnerRefusal(error, target)
     if (refused) return { ok: false, error: refused }
     if (error) throw new Error(error.message)
+    if (!gone?.length) return { ok: false, error: opts.onlyInvited ? 'They just joined. Reload, then use Remove if you still want them off the team.' : 'They’re not on the team any more. Reload the page.' }
     return { ok: true, message: `${memberLabel(target)} is off the team`, changed: true }
   } catch (err) {
     console.error('[contractor-members] remove', err)

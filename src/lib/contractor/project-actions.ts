@@ -117,7 +117,7 @@ async function parseCustomerChoice(
 ): Promise<{ id: string | null; name: string | null; create?: () => Promise<{ id: string; name: string }> }> {
   const mode = fd.get('customer_mode')
   if (mode === 'new') {
-    if (!can(viewer.role, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
+    if (!can(viewer, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
     const input = parseCustomerInput(fd, 'customer_')
     const withTown = { ...input, city: input.city ?? site?.city ?? null, state: input.state ?? site?.state ?? null, zip: input.zip ?? site?.zip ?? null }
     return {
@@ -233,7 +233,7 @@ export async function updateProject(_prev: PortalResult | null, fd: FormData): P
     const team = await activeTeam(viewer.contractor.id)
     const fields = parseProjectFields(fd, before)
     // Sales reps can't hand their projects to someone else.
-    const assignedTo = can(viewer.role, 'sales.view_all') ? resolveAssignee(viewer, fd, 'assigned_to', team, before.assigned_to, before.assigned_to) : before.assigned_to
+    const assignedTo = can(viewer, 'sales.view_all') ? resolveAssignee(viewer, fd, 'assigned_to', team, before.assigned_to, before.assigned_to) : before.assigned_to
     const name = formText(fd, 'name', 'Project name', 160, true)!
     const choice = await parseCustomerChoice(viewer, fd, fields.site, assignedTo, before.customer_id)
     const customerId = choice.create ? (await choice.create()).id : choice.id

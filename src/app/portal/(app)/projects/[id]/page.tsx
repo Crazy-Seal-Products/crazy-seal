@@ -11,7 +11,7 @@ import { ProjectDetailView } from '@/components/contractor/projects/ProjectDetai
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const viewer = await getContractorViewer()
-  const row = viewer && can(viewer.role, 'projects.view') ? await getProjectRow(viewer, (await params).id) : null
+  const row = viewer && can(viewer, 'projects.view') ? await getProjectRow(viewer, (await params).id) : null
   return { title: row?.name ?? 'Project' }
 }
 
@@ -26,7 +26,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
   const detail = await getProjectDetail(viewer, id)
   if (!detail) notFound()
 
-  const edit = can(viewer.role, 'projects.edit')
+  const edit = can(viewer, 'projects.edit')
   const [customers, media] = await Promise.all([edit ? customerOptions(viewer) : Promise.resolve([]), listProjectMedia(viewer.contractor.id, detail.project.id)])
   const c = detail.customer
 
@@ -43,11 +43,11 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
       people={peopleNames(detail.team)}
       perms={{
         edit,
-        quotesCreate: can(viewer.role, 'quotes.create'),
-        quotesView: can(viewer.role, 'quotes.view'),
-        warrantiesEdit: can(viewer.role, 'warranties.edit'),
-        canAddCustomer: can(viewer.role, 'customers.edit'),
-        canAssign: can(viewer.role, 'sales.view_all'),
+        quotesCreate: can(viewer, 'quotes.create'),
+        quotesView: can(viewer, 'quotes.view'),
+        warrantiesEdit: can(viewer, 'warranties.edit'),
+        canAddCustomer: can(viewer, 'customers.edit'),
+        canAssign: can(viewer, 'sales.view_all'),
       }}
       form={{ customers, team: edit ? teamOptions(detail.team, [detail.project.assigned_to, detail.project.ops_lead_id]) : [], me: viewer.hasAccount ? viewer.proUserId : null }}
     />

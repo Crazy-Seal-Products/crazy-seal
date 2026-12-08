@@ -18,7 +18,7 @@ const record = cache((viewer: ContractorViewer, id: string) => getRoofRecord(vie
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const viewer = await getContractorViewer()
-  if (!viewer || !can(viewer.role, 'roofs.view')) return { title: 'Roof' }
+  if (!viewer || !can(viewer, 'roofs.view')) return { title: 'Roof' }
   const loaded = await record(viewer, (await params).id)
   return { title: loaded.ready && loaded.data ? `${loaded.data.facility.name} · ${loaded.data.roof.name}` : 'Roof' }
 }

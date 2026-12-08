@@ -18,7 +18,7 @@ async function linker(): Promise<GuardResult> {
   if (viaOrders.ok) return viaOrders
   const viaProjects = await portalAction('projects.edit')
   if (!viaProjects.ok) return viaOrders
-  if (!can(viaProjects.viewer.role, 'orders.view')) return { ok: false, error: 'Your role can’t see orders. Ask your company’s owner or admin.' }
+  if (!can(viaProjects.viewer, 'orders.view')) return { ok: false, error: 'Your role can’t see orders. Ask your company’s owner or admin.' }
   return viaProjects
 }
 

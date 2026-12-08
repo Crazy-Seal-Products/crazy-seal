@@ -117,7 +117,7 @@ function moneyOrNull(fd: FormData, key: string, label: string): number | null {
 
 /** Who a record is assigned to: people who see the whole company pick; others keep it (or get it, when new). */
 function assignee(viewer: ContractorViewer, fd: FormData, team: TeamMember[], before?: { assigned_to: string | null } | null): string | null {
-  if (!can(viewer.role, 'sales.view_all')) return before ? before.assigned_to : me(viewer)
+  if (!can(viewer, 'sales.view_all')) return before ? before.assigned_to : me(viewer)
   return resolveAssignee(viewer, fd, 'assigned_to', team, before ? before.assigned_to : me(viewer), before?.assigned_to)
 }
 
@@ -163,7 +163,7 @@ async function parseOwner(
 ): Promise<{ id: string | null; create?: () => Promise<{ id: string; name: string }> }> {
   const mode = str(fd, 'customer_mode')
   if (mode === 'new') {
-    if (!can(viewer.role, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
+    if (!can(viewer, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
     const input = parseCustomerInput(fd, 'customer_')
     const withTown = { ...input, type: input.type ?? 'Building owner', city: input.city ?? place.city, state: input.state ?? place.state, zip: input.zip ?? place.zip }
     return {
@@ -270,10 +270,10 @@ export async function saveRoof(_prev: PortalResult | null, fd: FormData): Promis
     }
     let warrantyId: string | null = str(fd, 'warranty_registration_id') || null
     if (warrantyId && warrantyId !== before?.warranty_registration_id) {
-      if (!can(viewer.role, 'warranties.view') || !(await isContractorRegistration(viewer.contractor.id, warrantyId))) throw new FormError('Pick a warranty registration from the list.')
+      if (!can(viewer, 'warranties.view') || !(await isContractorRegistration(viewer.contractor.id, warrantyId))) throw new FormError('Pick a warranty registration from the list.')
     }
     // Roles that don't see warranties keep whatever is linked.
-    if (!can(viewer.role, 'warranties.view') && before) warrantyId = before.warranty_registration_id
+    if (!can(viewer, 'warranties.view') && before) warrantyId = before.warranty_registration_id
     if (!fd.has('project_id') && before) projectId = before.project_id
 
     const typedTag = formText(fd, 'tag', 'Asset tag', 40)

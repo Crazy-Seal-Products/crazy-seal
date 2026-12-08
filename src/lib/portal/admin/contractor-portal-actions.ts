@@ -5,8 +5,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActionResult } from '@/components/portal/admin/controls'
 import { logContractorActivity } from '@/lib/contractor/activity'
 import { inviteMember, requestSiteOrigin, resendInvite } from '@/lib/contractor/invite'
-import { changeMemberRole, findMember, memberLabel, removeMember, setMemberAccess } from '@/lib/contractor/members'
-import { isContractorRole, ROLE_INFO } from '@/lib/contractor/roles'
+import { changeMemberRole, findMember, memberLabel, removeMember, setMemberAccess, setMemberSwitches } from '@/lib/contractor/members'
+import { ACCESS_KEYS, accessSummary, normalizeAccess, ROLE_INFO, TEAM_ROLES, type ContractorRole } from '@/lib/contractor/roles'
 import type { TeamMember } from '@/lib/contractor/types'
 import { savePricingChange } from '@/lib/pricing/audited'
 import { getPricingSettings } from '@/lib/pricing/settings'
@@ -14,11 +14,13 @@ import { requirePortalAdmin, type PortalAdmin } from './auth'
 
 /**
  * Admin writes for a contractor's portal (the Contractors page): their team
- * (add a person, change a role, turn access off and on, resend the invite,
- * take someone off) and their account terms (pricing tier, Crazy Seal sales
- * rep, payment terms). Staff can manage any role, owners included, but a
- * team always keeps an active owner. Team changes go in the contractor's
- * activity log as Crazy Seal.
+ * (add a person, change a role or a Team member's switches, turn access off
+ * and on, resend the invite, take someone off) and their account terms
+ * (pricing tier, Crazy Seal sales rep, payment terms). Staff can manage any
+ * role, owners included, but a team always keeps an active owner, and like
+ * the contractor's own Team page they give only Owner, Admin or Team member
+ * (TEAM_ROLES): the old fixed roles are kept by whoever has them, never given.
+ * Team changes go in the contractor's activity log as Crazy Seal.
  */
 
 const UUID = /^[0-9a-f-]{36}$/i
@@ -49,6 +51,16 @@ async function logStaff(admin: PortalAdmin, contractorId: string, entry: { entit
   })
 }
 
+/** A role staff may give: Owner, Admin or Team member. */
+function teamRole(value: unknown): value is ContractorRole {
+  return typeof value === 'string' && (TEAM_ROLES as readonly string[]).includes(value)
+}
+
+/** Switches from the client: only known ones. */
+function switchesFrom(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((k): k is string => typeof k === 'string' && (ACCESS_KEYS as readonly string[]).includes(k)) : []
+}
+
 async function contractorExists(contractorId: string): Promise<boolean> {
   if (!UUID.test(contractorId)) return false
   const { data } = await createAdminClient().from('contractors').select('id').eq('id', contractorId).maybeSingle()
@@ -66,16 +78,18 @@ async function target(contractorId: string, proUserId: string): Promise<Target> 
 }
 
 /** Add someone to the contractor's team (usually their owner) and email their set-password link. */
-export async function addContractorPerson(contractorId: string, input: { email: string; name: string; role: string }): Promise<ActionResult> {
+export async function addContractorPerson(contractorId: string, input: { email: string; name: string; role: string; access?: string[] }): Promise<ActionResult> {
   const admin = await requirePortalAdmin('contractors')
   if (!(await contractorExists(contractorId))) return { ok: false, error: 'This contractor no longer exists.' }
   const role = String(input?.role ?? '')
-  if (!isContractorRole(role)) return { ok: false, error: 'Pick a role.' }
+  if (!teamRole(role)) return { ok: false, error: 'Pick Owner, Admin or Team member.' }
+  const access = role === 'member' ? normalizeAccess(switchesFrom(input?.access)) : null
   const result = await inviteMember({
     contractorId,
     email: input?.email,
     name: input?.name,
     role,
+    access,
     invitedBy: null,
     inviterName: null,
     origin: await requestSiteOrigin(),
@@ -84,7 +98,8 @@ export async function addContractorPerson(contractorId: string, input: { email: 
   await logStaff(admin, contractorId, {
     entityId: result.proUserId,
     action: 'create',
-    summary: `${staffFirst(admin)} from Crazy Seal added ${result.name} as ${ROLE_INFO[role].label}`,
+    summary: `${staffFirst(admin)} from Crazy Seal added ${result.name} as ${ROLE_INFO[role].label}${access ? ` (${accessSummary(access)})` : ''}`,
+    changes: access ? { access: [null, access] } : undefined,
   })
   refresh(contractorId)
   return { ok: true, message: result.message }
@@ -93,7 +108,8 @@ export async function addContractorPerson(contractorId: string, input: { email: 
 export async function setContractorMemberRole(contractorId: string, proUserId: string, role: string): Promise<ActionResult> {
   const t = await target(contractorId, proUserId)
   if (!t.ok) return t
-  if (!isContractorRole(role)) return { ok: false, error: 'Pick a role.' }
+  if (role !== t.target.role && !teamRole(role)) return { ok: false, error: 'Pick Owner, Admin or Team member.' }
+  if (!teamRole(role)) return { ok: true, message: 'No change' }
   const result = await changeMemberRole(t.target, role)
   if (!result.ok) return result
   if (result.changed) {
@@ -102,6 +118,25 @@ export async function setContractorMemberRole(contractorId: string, proUserId: s
       action: 'update',
       summary: `${staffFirst(t.admin)} from Crazy Seal made ${memberLabel(t.target)} ${ROLE_INFO[role].label}`,
       changes: { role: [t.target.role, role] },
+    })
+    refresh(contractorId)
+  }
+  return { ok: true, message: result.changed ? 'Saved' : 'No change' }
+}
+
+/** A Team member's switches: what they can see and do in the contractor's portal. */
+export async function setContractorMemberSwitches(contractorId: string, proUserId: string, access: string[]): Promise<ActionResult> {
+  const t = await target(contractorId, proUserId)
+  if (!t.ok) return t
+  const before = normalizeAccess(t.target.access)
+  const result = await setMemberSwitches(t.target, switchesFrom(access))
+  if (!result.ok) return result
+  if (result.changed && result.access) {
+    await logStaff(t.admin, contractorId, {
+      entityId: proUserId,
+      action: 'update',
+      summary: `${staffFirst(t.admin)} from Crazy Seal changed what ${memberLabel(t.target)} can do: ${accessSummary(result.access)}`,
+      changes: { access: [before, result.access] },
     })
     refresh(contractorId)
   }

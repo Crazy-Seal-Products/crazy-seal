@@ -24,12 +24,12 @@ export default async function PortalQuotesPage() {
   // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
   // offers' checkouts after this response, at most once a minute per server.
   sweepEndedCheckoutsSoon()
-  const mine = !can(viewer.role, 'sales.view_all')
+  const mine = !can(viewer, 'sales.view_all')
   const quotes = await listContractorQuotes(viewer.contractor.id, { createdBy: mine ? viewer.proUserId : null })
   const projects = await projectNames(viewer.contractor.id, quotes.map((q) => q.project_id ?? ''))
   // Staff in View as get the builder too and save quotes as the account they view.
-  const canCreate = can(viewer.role, 'quotes.create')
-  const canOrder = can(viewer.role, 'orders.create')
+  const canCreate = can(viewer, 'quotes.create')
+  const canOrder = can(viewer, 'orders.create')
   const now = new Date().getTime()
 
   const live = quotes.filter((q) => (q.status === 'open' || q.status === 'checkout') && !isExpired(q, now))

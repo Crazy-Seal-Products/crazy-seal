@@ -17,7 +17,7 @@ export default async function OrdersPage() {
   const { account, viewer } = await requireAccount('orders.view')
   const user = account.user
   const contractor = viewer?.contractor ?? null
-  const canLink = Boolean(viewer && (can(viewer.role, 'orders.create') || can(viewer.role, 'projects.edit')))
+  const canLink = Boolean(viewer && (can(viewer, 'orders.create') || can(viewer, 'projects.edit')))
   const [{ orders, shopifyError }, quotes, projects] = await Promise.all([
     loadPortalOrders(user, contractor),
     contractor ? listCheckoutQuotes(contractor.id) : Promise.resolve([]),
@@ -34,7 +34,7 @@ export default async function OrdersPage() {
       quotes={quotes}
       projects={projects}
       canLink={canLink}
-      canRegister={!viewer || can(viewer.role, 'warranties.edit')}
+      canRegister={!viewer || can(viewer, 'warranties.edit')}
       shopifyError={shopifyError}
     />
   )

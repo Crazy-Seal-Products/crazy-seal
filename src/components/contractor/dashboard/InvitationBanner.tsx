@@ -7,7 +7,16 @@ import { portalButton, portalGhostButton } from '@/components/portal/portal-styl
 import { InfoTip } from '@/components/contractor/InfoTip'
 
 /** "You're invited to join …": joining a team always takes the person's own yes. */
-export function InvitationBanner({ contractorName, roleLabel }: { contractorName: string; roleLabel: string }) {
+export function InvitationBanner({
+  contractorName,
+  roleLabel,
+  accessSummary,
+}: {
+  contractorName: string
+  roleLabel: string
+  /** A Team member's switches in words ("Build and save quotes, Warranties"), or null for other roles. */
+  accessSummary?: string | null
+}) {
   const [pending, start] = useTransition()
   const [message, setMessage] = useState<string | null>(null)
   if (message === 'declined') return null
@@ -26,6 +35,7 @@ export function InvitationBanner({ contractorName, roleLabel }: { contractorName
               what: `${contractorName} asked you to join their team in this portal.`,
               points: [
                 `Accept: you join as ${roleLabel}. You then work in their portal, and they see the work you do there.`,
+                ...(accessSummary ? [`What they gave you: ${accessSummary}. Their owner can change it later.`] : []),
                 'Your own Crazy Seal orders and warranties stay yours either way.',
                 'Decline: the invite goes away and nothing else changes. They will see that you said no.',
               ],
@@ -33,7 +43,9 @@ export function InvitationBanner({ contractorName, roleLabel }: { contractorName
           />
         </p>
         <p className="mt-0.5 text-sm text-[var(--p-muted)]">
-          As {roleLabel}. Accept to work their projects, quotes and orders in this portal. Your own orders and warranties stay yours.
+          {accessSummary
+            ? `As ${roleLabel}: ${accessSummary}. Your own orders and warranties stay yours.`
+            : `As ${roleLabel}. Accept to work their projects, quotes and orders in this portal. Your own orders and warranties stay yours.`}
         </p>
         {message && message !== 'declined' && <p className="mt-2 text-sm text-red-300">{message}</p>}
       </div>

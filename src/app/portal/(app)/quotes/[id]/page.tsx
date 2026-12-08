@@ -71,11 +71,11 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
   // offers' checkouts after this response, at most once a minute per server.
   sweepEndedCheckoutsSoon()
-  if (!can(viewer.role, 'quotes.view') && !can(viewer.role, 'orders.create')) notFound()
+  if (!can(viewer, 'quotes.view') && !can(viewer, 'orders.create')) notFound()
   const quote = await getPortalQuote(viewer, (await params).id)
   if (!quote) notFound()
 
-  const seesQuotes = can(viewer.role, 'quotes.view')
+  const seesQuotes = can(viewer, 'quotes.view')
   const [events, projects, prefill] = await Promise.all([
     listQuoteEvents(quote.id, 50),
     projectNames(viewer.contractor.id, quote.project_id ? [quote.project_id] : []),
@@ -86,8 +86,8 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   const now = new Date().getTime()
   const expired = isExpired(quote, now)
   const active = quote.status === 'open' || quote.status === 'checkout'
-  const canEdit = can(viewer.role, 'quotes.create')
-  const canOrder = can(viewer.role, 'orders.create')
+  const canEdit = can(viewer, 'quotes.create')
+  const canOrder = can(viewer, 'orders.create')
   const terms = viewer.contractor.payment_terms === 'terms'
   const termsOrder = events.find((e) => e.kind === 'handoff' && (e.data as { request?: string } | null)?.request === 'terms_order')
   const termsOrdered = termsOrderRequested(events)
