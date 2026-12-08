@@ -6,6 +6,8 @@ import { requirePortal } from '@/lib/contractor/guard'
 import { getContractorViewer } from '@/lib/contractor/viewer'
 import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { contractorQualified } from '@/lib/onboarding/data'
+import { gateDiscounts } from '@/lib/onboarding/gate'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { editLock, termsOrderRequested } from '@/lib/quotes/locks'
@@ -57,7 +59,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
     )
   }
 
-  const [ctx, orderCount, quotable] = await Promise.all([
+  const [ctx, orderCount, qualified, quotable] = await Promise.all([
     loadPricing().catch((err) => {
       console.error('[portal quotes] pricing load failed', err)
       return null
@@ -66,6 +68,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
       console.error('[portal quotes] order count failed', err)
       return null
     }),
+    contractorQualified(viewer.contractor.id),
     quotableProjects(viewer),
   ])
   if (!ctx) {
@@ -92,7 +95,9 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
   }
 
   const c = viewer.contractor
-  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: c.pricing_tier_id, paymentTerms: c.payment_terms, orderCount })
+  // Their tier and order count, less what needs onboarding's Qualified (the server prices it the same way).
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })
 
   return (
     <PortalQuoteBuilder
@@ -100,7 +105,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
       pricing={pricing}
       projects={projects}
       initialProjectId={null}
-      tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount, portalDiscountName)}
+      tierLabel={contractorPriceLabel({ pricing_tier_id: own.contractorTierId }, ctx.tiers, ctx.settings, own.orderCount, portalDiscountName)}
       terms={c.payment_terms === 'terms'}
       contractorName={viewer.contractorName}
       editing={{

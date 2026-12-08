@@ -1,0 +1,79 @@
+import type { Metadata } from 'next'
+import { requirePortal } from '@/lib/contractor/guard'
+import { contractorQualified, getOnboarding } from '@/lib/onboarding/data'
+import { gateDiscounts } from '@/lib/onboarding/gate'
+import { readPracticeKit } from '@/lib/onboarding/practice'
+import { STEP_INFO } from '@/lib/onboarding/steps'
+import { loadOnboardingView, stepNumber } from '@/lib/onboarding/view'
+import { clientPricing, loadPricing } from '@/lib/pricing/load'
+import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
+import { contractorPriceLabel } from '@/lib/quotes/portal'
+import { portalDiscountName } from '@/components/quotes/portal-quote-rows'
+import { Panel } from '@/components/portal/ui'
+import { LockedDiscountNote } from '@/components/contractor/onboarding/LockedDiscountNote'
+import { PracticeBanner } from '@/components/contractor/onboarding/PracticeBanner'
+import { PracticeKitBuilder } from '@/components/contractor/onboarding/PracticeKitBuilder'
+import { StepGate } from '@/components/contractor/onboarding/StepGate'
+
+export const metadata: Metadata = { title: 'Practice kit' }
+
+/**
+ * Getting started's practice kit: the real quote builder at this contractor's
+ * own prices (through the onboarding gate, as a real quote), whose Save keeps
+ * the answers as practice and goes on to the practice order. Nothing is saved
+ * to My quotes. Opens with the last practice kit's answers when there is one.
+ */
+export default async function PracticeKitPage() {
+  const viewer = await requirePortal(STEP_INFO.quote.needs)
+  const c = viewer.contractor
+  const [view, record, ctx, orderCount, qualified] = await Promise.all([
+    loadOnboardingView(viewer),
+    getOnboarding(c.id),
+    loadPricing().catch((err) => {
+      console.error('[get started] pricing load failed', err)
+      return null
+    }),
+    contractorOrderCount(c).catch((err) => {
+      console.error('[get started] order count failed', err)
+      return null
+    }),
+    contractorQualified(c.id),
+  ])
+  const step = view.steps.find((s) => s.key === 'quote')
+  const banner = (ready: boolean) => <PracticeBanner number={stepNumber(view, 'quote')} title={STEP_INFO.quote.title} viewAs={view.viewAs} back={!ready} />
+  if (!view.available || !step || step.status === 'later') {
+    return (
+      <>
+        {banner(false)}
+        <StepGate view={view} />
+      </>
+    )
+  }
+  if (!ctx) {
+    return (
+      <>
+        {banner(false)}
+        <Panel>
+          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
+        </Panel>
+      </>
+    )
+  }
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+  const kit = readPracticeKit(record.steps.quote?.data)
+  return (
+    <>
+      {/* The builder has its own way back (All steps). */}
+      {banner(true)}
+      <LockedDiscountNote locked={own.locked} />
+      <PracticeKitBuilder
+        pricing={clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })}
+        tierLabel={contractorPriceLabel({ pricing_tier_id: own.contractorTierId }, ctx.tiers, ctx.settings, own.orderCount, portalDiscountName)}
+        terms={c.payment_terms === 'terms'}
+        contractorName={viewer.contractorName}
+        initial={kit ? { inputs: kit.inputs, shipTo: kit.shipTo } : null}
+      />
+    </>
+  )
+}

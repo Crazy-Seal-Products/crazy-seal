@@ -1,5 +1,6 @@
 'use client'
 
+import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { ArrowRight, CheckCircle2, PlayCircle } from 'lucide-react'
 import { currentModule, moduleMinutes, moduleProgress, programProgress } from '@/lib/portal/modules'
@@ -24,13 +25,15 @@ const PROGRESS_HELP = 'How many lessons you’ve finished, out of every lesson i
  * portal's Thermo look: one row per module with its lessons, time and this
  * person's progress, and a Resume button. Progress is kept in their browser.
  */
-export function TrainingView() {
+/** `intro`: the welcome video's spot, under the page's title. */
+export function TrainingView({ intro = null }: { intro?: ReactNode } = {}) {
   const { program, modules, completed } = useTraining()
 
   if (!modules.length) {
     return (
       <>
         <ViewHeader kicker={TRAINING_LABEL} title={program.title} description={program.description} help={PAGE_HELP} helpLabel={TRAINING_LABEL} />
+        {intro && <div className="mb-5">{intro}</div>}
         <Panel>
           <p className="py-8 text-center text-sm text-[var(--p-muted)]">No modules are published yet. Check back soon.</p>
         </Panel>
@@ -51,6 +54,8 @@ export function TrainingView() {
           </Link>
         )}
       </ViewHeader>
+
+      {intro && <div className="mb-5">{intro}</div>}
 
       <Panel>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

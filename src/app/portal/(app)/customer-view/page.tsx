@@ -7,6 +7,7 @@ import { sampleProposal } from '@/lib/contractor/sample-proposal'
 import { brandColors, isHex, isThemeKey, THEMES } from '@/lib/contractors/theme'
 import { CustomerView } from '@/components/contractor/customer-view/CustomerView'
 import { ViewHeader, type Help } from '@/components/portal/ui'
+import { PracticeStepBar } from '@/components/contractor/onboarding/PracticeStepBar'
 
 export const metadata: Metadata = { title: 'Customer view' }
 
@@ -16,12 +17,13 @@ export const metadata: Metadata = { title: 'Customer view' }
  * Seal lists it, or a preview of its top in their brand when it isn't
  * listed yet; a sample of the proposal they hand customers (ProposalSheet,
  * priced by the quote engine); and their brand, with the way into Brand
- * studio.
+ * studio. Opened from getting started (?practice=1) it's the "your customer
+ * page" step, with its Done bar on top.
  */
-export default async function CustomerViewPage() {
+export default async function CustomerViewPage({ searchParams }: { searchParams: Promise<{ practice?: string }> }) {
   const viewer = await requirePortal('catalog.view')
   const c = viewer.contractor
-  const [data, h] = await Promise.all([loadContractorPricing(viewer), headers()])
+  const [data, h, sp] = await Promise.all([loadContractorPricing(viewer), headers(), searchParams])
   const colors = brandColors({ theme: c.theme, primary: c.color_primary, accent: c.color_accent })
   const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'crazyseal.com'
   const canBrand = can(viewer.role, 'brand.manage')
@@ -37,6 +39,7 @@ export default async function CustomerViewPage() {
 
   return (
     <>
+      {sp.practice === '1' && <PracticeStepBar viewer={viewer} step="page" />}
       <ViewHeader
         kicker="Customer view"
         title="What your customers see"

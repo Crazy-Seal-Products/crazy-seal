@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { normalizePriceList, PRICE_LIST_2027 } from './costs-2027'
 import { FREE_SHIPPING_OVER_2027, JOB_DISCOUNTS_2027, normalizeJobDiscounts } from './price-list-2027'
+import { normalizeGated } from '@/lib/onboarding/gate'
 import { DEFAULT_COVERAGE, type Coverage, type PricingSettings } from './types'
 
 /**
@@ -8,7 +9,8 @@ import { DEFAULT_COVERAGE, type Coverage, type PricingSettings } from './types'
  * 043_quote_rules.sql). Server only. It selects '*', so it works before 036
  * or 043 is applied: the price list, job discounts and free-shipping line
  * then come from the built-in 2027 defaults (price-list-2027.ts), and the
- * three business rules from DEFAULT_SETTINGS (today's behaviour).
+ * three business rules from DEFAULT_SETTINGS (today's behaviour). Before 065
+ * no discount needs onboarding's Qualified.
  */
 
 /** The table's defaults, used only if the row can't be read. */
@@ -31,6 +33,9 @@ export const DEFAULT_SETTINGS: PricingSettings = {
   account_terms_admin_only: false,
   close_expired_checkouts: false,
   has_rules: false,
+  // Nothing needs onboarding's Qualified until staff pick it (065).
+  qualified_discounts: [],
+  has_onboarding_gate: false,
   coverage: DEFAULT_COVERAGE,
   updated_by: null,
   updated_at: null,
@@ -77,6 +82,8 @@ export function normalizeSettings(row: Record<string, unknown> | null): PricingS
     account_terms_admin_only: row.account_terms_admin_only === true,
     close_expired_checkouts: row.close_expired_checkouts === true,
     has_rules: 'rep_max_discount_pct' in row,
+    qualified_discounts: normalizeGated(row.qualified_discounts),
+    has_onboarding_gate: 'qualified_discounts' in row,
     coverage: normalizeCoverage(row.coverage),
     updated_by: (row.updated_by as string | null) ?? null,
     updated_at: (row.updated_at as string | null) ?? null,

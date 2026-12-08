@@ -7,6 +7,8 @@ import { can, ROLE_INFO } from '@/lib/contractor/roles'
 import { getPendingInvitation } from '@/lib/contractor/viewer'
 import { DashboardView, type MonthBar } from '@/components/contractor/dashboard/DashboardView'
 import { InvitationBanner } from '@/components/contractor/dashboard/InvitationBanner'
+import { OnboardingCard } from '@/components/contractor/onboarding/OnboardingCard'
+import { loadOnboardingView } from '@/lib/onboarding/view'
 
 export const metadata: Metadata = { title: 'Dashboard' }
 
@@ -32,18 +34,26 @@ function lastTwelveMonths(orders: { createdAt: string | null; total: number | nu
 /**
  * The portal's home, laid out like Thermo's dealer dashboard. On a
  * contractor's team: the company's numbers, projects, quotes and activity,
- * plus the person's own Pro Hub account (orders, warranties, rewards). For an
- * account on no team: everything Pro Hub's home showed, in the same design.
+ * plus the person's own Pro Hub account (orders, warranties, rewards), with
+ * getting started's next step on top until the company is Qualified (then a
+ * Qualified badge). For an account on no team: everything Pro Hub's home
+ * showed, in the same design.
  */
 export default async function PortalDashboardPage() {
   const { account, viewer } = await requireAccount('dashboard.view')
   const showOrders = !viewer || can(viewer.role, 'orders.view')
 
-  const [summary, company, orders, invitation] = await Promise.all([
+  const [summary, company, orders, invitation, onboarding] = await Promise.all([
     loadAccountSummary(account.user),
     viewer ? getDashboard(viewer) : Promise.resolve(null),
     showOrders ? loadPortalOrders(account.user, viewer?.contractor ?? null).catch(() => null) : Promise.resolve(null),
     viewer ? Promise.resolve(null) : getPendingInvitation(),
+    viewer
+      ? loadOnboardingView(viewer).catch((err) => {
+          console.error('[portal] onboarding', err)
+          return null
+        })
+      : Promise.resolve(null),
   ])
 
   const place = viewer ? [viewer.contractor.city, viewer.contractor.state].filter(Boolean).join(', ') : ''
@@ -53,6 +63,7 @@ export default async function PortalDashboardPage() {
   return (
     <div className="space-y-6">
       {invitation && <InvitationBanner contractorName={invitation.contractorName} roleLabel={ROLE_INFO[invitation.role].label} />}
+      {onboarding && <OnboardingCard view={onboarding} />}
       <DashboardView
         firstName={account.firstName}
         kicker={kicker}

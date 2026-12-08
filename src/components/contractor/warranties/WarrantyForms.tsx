@@ -20,7 +20,9 @@ import { ProjectPhotoPicker } from './ProjectPhotoPicker'
  * (/api/upload/presign); the form posts to /api/portal/warranty/register or
  * /claim. Opened for a project, its gallery's before and after photos (claim
  * photos for a claim) come pre-picked (ProjectPhotoPicker), so nothing is
- * uploaded twice.
+ * uploaded twice. With `practice` (getting started's practice warranty) the
+ * registration form uploads nothing and files nothing: practice.submit gets
+ * the answers, with how many photos were picked.
  */
 
 export interface ProjectChoice {
@@ -382,16 +384,25 @@ function FormError({ error }: { error: string | null }) {
   )
 }
 
+/** Getting started's practice warranty: where the answers go instead, and what shows when it's done. */
+export interface PracticeWarrantyForm {
+  submit: (answers: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>
+  done: React.ReactNode
+}
+
 export function RegisterWarrantyForm({
   projects,
   orders,
   prefill,
   installer,
+  practice = null,
 }: {
   projects: ProjectChoice[]
   orders: OrderChoice[]
   prefill: WarrantyPrefill | null
   installer: { name: string; phone: string; email: string }
+  /** Practice: no uploads, nothing filed (/portal/get-started/warranty/). */
+  practice?: PracticeWarrantyForm | null
 }) {
   const router = useRouter()
   const [projectId, setProjectId] = useState(prefill?.projectId ?? '')
@@ -408,6 +419,7 @@ export function RegisterWarrantyForm({
   const [done, setDone] = useState<{ certificateUrl: string | null } | null>(null)
   const { formRef, valid, schedule } = useStepValidity()
 
+  if (done && practice) return <>{practice.done}</>
   if (done) {
     return (
       <Done
@@ -437,6 +449,22 @@ export function RegisterWarrantyForm({
     if (!rating) return setError('Rate this Crazy Seal job.')
     setSubmitting(true)
     try {
+      if (practice) {
+        // Practice: the photos stay on this device, and nothing is filed or emailed.
+        const r = await practice.submit({
+          order_number: orderNumber,
+          name: `${String(form.get('first_name') ?? '').trim()} ${String(form.get('last_name') ?? '').trim()}`.trim(),
+          email: form.get('email'),
+          project_type: projectType,
+          before_photos: beforeFiles.length + beforeChosen.length,
+          after_photos: afterFiles.length + afterChosen.length,
+          rating,
+          warranty_consent: form.get('warranty_consent') === 'on',
+        })
+        if (!r.ok) return setError(r.error)
+        setDone({ certificateUrl: null })
+        return
+      }
       const [beforeUploaded, afterUploaded] = await Promise.all([uploadPhotos(beforeFiles, 'warranty'), uploadPhotos(afterFiles, 'warranty')])
       if ((beforeFiles.length && !beforeUploaded.length) || (afterFiles.length && !afterUploaded.length)) {
         setError('Some photos didn’t upload. Check your connection and submit again; photos that already uploaded won’t upload twice.')
@@ -608,7 +636,7 @@ export function RegisterWarrantyForm({
                 label={fromProject?.before.length ? photoLabel('Add more before photos') : photoLabel('Before photos', true, HELP.before)}
                 hint="The roof before Crazy Seal"
                 inputLabel="Upload before photos"
-                folder="warranty"
+                folder={practice ? undefined : 'warranty'}
                 files={beforeFiles}
                 onChange={setBeforeFiles}
               />
@@ -626,7 +654,7 @@ export function RegisterWarrantyForm({
                 label={fromProject?.after.length ? photoLabel('Add more after photos') : photoLabel('After photos', true, HELP.after)}
                 hint="The finished roof"
                 inputLabel="Upload after photos"
-                folder="warranty"
+                folder={practice ? undefined : 'warranty'}
                 files={afterFiles}
                 onChange={setAfterFiles}
               />

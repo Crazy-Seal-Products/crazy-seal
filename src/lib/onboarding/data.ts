@@ -1,0 +1,167 @@
+import { cache } from 'react'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { isOnboardingStep, type OnboardingStep, type StepsDone } from './steps'
+
+/**
+ * Reading a contractor's onboarding (065): Qualified (contractor_onboarding)
+ * and the steps they finished (contractor_onboarding_steps). Server only.
+ * Before 065 is applied the tables aren't there: everything reads as "not
+ * available" (logged), the portal says onboarding isn't switched on yet, and
+ * no discount is locked (pricing_settings.qualified_discounts is 065's too).
+ */
+
+/** qualified_by when the contractor finished onboarding themselves (otherwise it's a staff email). */
+export const QUALIFIED_BY_ONBOARDING = 'onboarding'
+
+export interface StepRow {
+  at: string
+  byId: string | null
+  byName: string | null
+  data: Record<string, unknown>
+}
+
+export interface OnboardingRecord {
+  /** False before 065 is applied. */
+  available: boolean
+  qualifiedAt: string | null
+  /** QUALIFIED_BY_ONBOARDING, or the staff member who marked it. */
+  qualifiedBy: string | null
+  /** Staff's note when they marked or cleared it. */
+  note: string | null
+  updatedAt: string | null
+  updatedBy: string | null
+  steps: Partial<Record<OnboardingStep, StepRow>>
+}
+
+const EMPTY: Omit<OnboardingRecord, 'available'> = { qualifiedAt: null, qualifiedBy: null, note: null, updatedAt: null, updatedBy: null, steps: {} }
+
+/** PostgREST / Postgres saying the table isn't there (065 not applied). */
+export function missingTable(error: { code?: string } | null | undefined): boolean {
+  return error?.code === '42P01' || error?.code === 'PGRST205'
+}
+
+let warned = false
+function warnMissing() {
+  if (warned) return
+  warned = true
+  console.error('[onboarding] the onboarding tables are missing: apply supabase/migrations/065_contractor_onboarding.sql. Until then onboarding is off and no discount is locked.')
+}
+
+interface OnboardingRow {
+  contractor_id: string
+  qualified_at: string | null
+  qualified_by: string | null
+  note: string | null
+  updated_at: string | null
+  updated_by: string | null
+}
+
+interface StepDbRow {
+  contractor_id: string
+  step: string
+  completed_at: string
+  completed_by: string | null
+  completed_by_name: string | null
+  data: Record<string, unknown> | null
+}
+
+/** One contractor's onboarding, read fresh (for writes). Throws on a database error other than 065 missing. */
+export async function readOnboarding(contractorId: string): Promise<OnboardingRecord> {
+  const db = createAdminClient()
+  const [head, steps] = await Promise.all([
+    db.from('contractor_onboarding').select('contractor_id, qualified_at, qualified_by, note, updated_at, updated_by').eq('contractor_id', contractorId).maybeSingle<OnboardingRow>(),
+    db.from('contractor_onboarding_steps').select('contractor_id, step, completed_at, completed_by, completed_by_name, data').eq('contractor_id', contractorId).returns<StepDbRow[]>(),
+  ])
+  if (missingTable(head.error) || missingTable(steps.error)) {
+    warnMissing()
+    return { available: false, ...EMPTY }
+  }
+  if (head.error) throw new Error(`contractor_onboarding: ${head.error.message}`)
+  if (steps.error) throw new Error(`contractor_onboarding_steps: ${steps.error.message}`)
+  const out: OnboardingRecord = {
+    available: true,
+    qualifiedAt: head.data?.qualified_at ?? null,
+    qualifiedBy: head.data?.qualified_by ?? null,
+    note: head.data?.note ?? null,
+    updatedAt: head.data?.updated_at ?? null,
+    updatedBy: head.data?.updated_by ?? null,
+    steps: {},
+  }
+  for (const s of steps.data ?? []) {
+    if (!isOnboardingStep(s.step)) continue
+    out.steps[s.step] = { at: s.completed_at, byId: s.completed_by, byName: s.completed_by_name, data: s.data ?? {} }
+  }
+  return out
+}
+
+/** The same, once per request (pages). */
+export const getOnboarding = cache(readOnboarding)
+
+export function stepsDone(record: Pick<OnboardingRecord, 'steps'>): StepsDone {
+  const out: StepsDone = {}
+  for (const [step, row] of Object.entries(record.steps) as [OnboardingStep, StepRow][]) out[step] = { at: row.at, byName: row.byName }
+  return out
+}
+
+/**
+ * Whether the contractor is Qualified, for the discount gate. False before
+ * 065 (no discount can be picked then anyway). On any other error: `strict`
+ * throws (saving a quote stops, as when the order count can't be read);
+ * otherwise it's logged and read as not Qualified (a preview shows the price
+ * without the locked discounts).
+ */
+export async function contractorQualified(contractorId: string, opts: { strict?: boolean } = {}): Promise<boolean> {
+  const { data, error } = await createAdminClient().from('contractor_onboarding').select('qualified_at').eq('contractor_id', contractorId).maybeSingle<{ qualified_at: string | null }>()
+  if (missingTable(error)) {
+    warnMissing()
+    return false
+  }
+  if (error) {
+    if (opts.strict) throw new Error(`contractor_onboarding: ${error.message}`)
+    console.error('[onboarding] could not read Qualified; showing the price without locked discounts', error.message)
+    return false
+  }
+  return Boolean(data?.qualified_at)
+}
+
+export interface OnboardingSummary {
+  qualifiedAt: string | null
+  qualifiedBy: string | null
+  /** Steps finished (any, including the video). */
+  steps: number
+  lastStepAt: string | null
+}
+
+/** For the admin's Contractors list: each contractor's Qualified date and steps done. Empty before 065. */
+export async function onboardingSummaries(contractorIds: readonly string[]): Promise<{ available: boolean; byId: Map<string, OnboardingSummary> }> {
+  const byId = new Map<string, OnboardingSummary>()
+  const ids = [...new Set(contractorIds)].filter(Boolean)
+  if (!ids.length) return { available: true, byId }
+  const db = createAdminClient()
+  const get = (id: string) => {
+    let s = byId.get(id)
+    if (!s) byId.set(id, (s = { qualifiedAt: null, qualifiedBy: null, steps: 0, lastStepAt: null }))
+    return s
+  }
+  // A few hundred ids per request, so the address stays short.
+  for (let i = 0; i < ids.length; i += 150) {
+    const chunk = ids.slice(i, i + 150)
+    const [heads, steps] = await Promise.all([
+      db.from('contractor_onboarding').select('contractor_id, qualified_at, qualified_by').in('contractor_id', chunk).returns<Pick<OnboardingRow, 'contractor_id' | 'qualified_at' | 'qualified_by'>[]>(),
+      db.from('contractor_onboarding_steps').select('contractor_id, completed_at').in('contractor_id', chunk).returns<Pick<StepDbRow, 'contractor_id' | 'completed_at'>[]>(),
+    ])
+    if (missingTable(heads.error) || missingTable(steps.error)) {
+      warnMissing()
+      return { available: false, byId: new Map() }
+    }
+    if (heads.error) throw new Error(`contractor_onboarding: ${heads.error.message}`)
+    if (steps.error) throw new Error(`contractor_onboarding_steps: ${steps.error.message}`)
+    for (const h of heads.data ?? []) Object.assign(get(h.contractor_id), { qualifiedAt: h.qualified_at, qualifiedBy: h.qualified_by })
+    for (const s of steps.data ?? []) {
+      const x = get(s.contractor_id)
+      x.steps += 1
+      if (!x.lastStepAt || s.completed_at > x.lastStepAt) x.lastStepAt = s.completed_at
+    }
+  }
+  return { available: true, byId }
+}

@@ -2,6 +2,7 @@
 // and 036_price_list.sql). Plain module: safe to import from client components.
 
 import type { JobDiscount, PriceList } from './price-list-2027'
+import type { GatedDiscount } from '@/lib/onboarding/gate'
 
 export const APPLICATIONS = [
   { key: 'rv', label: 'RV' },
@@ -82,6 +83,10 @@ export interface PricingSettings {
   close_expired_checkouts: boolean
   /** Whether the row has 043's columns (the three rules above). */
   has_rules: boolean
+  /** The contractor discounts that need onboarding's Qualified (065; src/lib/onboarding/gate.ts). Empty: none. */
+  qualified_discounts: GatedDiscount[]
+  /** Whether the row has 065's qualified_discounts column. */
+  has_onboarding_gate: boolean
   coverage: Coverage
   updated_by: string | null
   updated_at: string | null
