@@ -117,6 +117,8 @@ const PRICES: Record<string, { input: number; cached: number; output: number }> 
   'gpt-6-luna': { input: 0.1, cached: 0.01, output: 0.5 },
   'gpt-6.1-terra': { input: 1, cached: 0.05, output: 5 },
   'gpt-6.1-sol': { input: 2, cached: 0.1, output: 10 },
+  // Decisions: input only (checked 2026-12-08). Gemini has no prompt cache for decisions.
+  'gemini-decision-1': { input: 0.1, cached: 0.1, output: 0 },
 }
 
 export interface Usage {

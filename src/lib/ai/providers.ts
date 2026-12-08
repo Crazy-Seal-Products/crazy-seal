@@ -6,7 +6,6 @@ import type {
   BetaToolResultBlockParam,
 } from '@anthropic-ai/sdk/resources/beta/messages/messages'
 import OpenAI from 'openai'
-import type { DecisionCreateParams } from 'openai/resources/decisions'
 import type { ResponseInput, Response as OpenAIResponse, FunctionTool } from 'openai/resources/responses/responses'
 import { getVercelOidcToken } from '@vercel/oidc'
 import { openaiRoute, providerFor, type Effort, type Usage } from './config'
@@ -47,6 +46,10 @@ export interface RunChatOptions {
   cacheKey?: string
   onText?: (delta: string) => void
   onTool?: (name: string) => void
+  /** Stops the turn (the agents' time limit). The provider's request is cancelled. */
+  signal?: AbortSignal
+  /** Rounds of lookups before the model must answer (default 5). */
+  maxToolRounds?: number
 }
 
 export interface RunChatResult {
@@ -82,11 +85,29 @@ function anthropic(): Anthropic {
  * OIDC token. On Vercel that token comes with each request and changes, so
  * it's fetched every time rather than cached.
  */
+export async function openaiClient(): Promise<OpenAI> {
+  return openai()
+}
+
 async function openai(): Promise<OpenAI> {
   if (openaiRoute() === 'direct') {
     directOpenAI ??= new OpenAI({ timeout: 90_000, maxRetries: 1 })
     return directOpenAI
   }
+  return gatewayClient()
+}
+
+/** Whether the Vercel AI Gateway can be reached: a gateway key, a pulled OIDC token (local dev), or running on Vercel. */
+export function gatewayConfigured(): boolean {
+  return Boolean(process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL)
+}
+
+/**
+ * An OpenAI-format client for the Vercel AI Gateway, whatever OPENAI_API_KEY
+ * says: models from other providers (google/gemini-decision-1) are only
+ * reachable this way.
+ */
+export async function gatewayClient(): Promise<OpenAI> {
   let apiKey = process.env.AI_GATEWAY_API_KEY
   if (!apiKey) {
     try {
@@ -157,7 +178,7 @@ async function runAnthropic(opts: RunChatOptions): Promise<RunChatResult> {
       ...(toolDefs.length ? { tools: toolDefs } : {}),
       output_config: { effort: opts.effort },
       ...(supportsFallback(opts.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-    })
+    }, opts.signal ? { signal: opts.signal } : undefined)
 
     for await (const event of stream) {
       if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
@@ -177,7 +198,7 @@ async function runAnthropic(opts: RunChatOptions): Promise<RunChatResult> {
     const uses = message.content.filter((b): b is Extract<BetaContentBlock, { type: 'tool_use' }> => b.type === 'tool_use')
     if (message.stop_reason === 'max_tokens') return done('max_tokens')
     if (message.stop_reason !== 'tool_use' || !uses.length) return done('end')
-    if (round >= MAX_TOOL_ROUNDS) return done('end')
+    if (round >= (opts.maxToolRounds ?? MAX_TOOL_ROUNDS)) return done('end')
 
     messages.push({ role: 'assistant', content: message.content })
     const results: BetaToolResultBlockParam[] = []
@@ -234,7 +255,7 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
       ...(previous ? { previous_response_id: previous } : {}),
       ...(opts.cacheKey ? { prompt_cache_key: opts.cacheKey } : {}),
       stream: true,
-    })
+    }, opts.signal ? { signal: opts.signal } : undefined)
 
     let final: OpenAIResponse | null = null
     for await (const event of stream) {
@@ -260,7 +281,7 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
     if (refused) return done('refusal')
     if (final.status === 'incomplete') return done('max_tokens')
     const calls = final.output.filter((o) => o.type === 'function_call')
-    if (!calls.length || round >= MAX_TOOL_ROUNDS) return done('end')
+    if (!calls.length || round >= (opts.maxToolRounds ?? MAX_TOOL_ROUNDS)) return done('end')
 
     const outputs: ResponseInput = []
     for (const call of calls) {
@@ -340,49 +361,7 @@ export async function runJson<T>(opts: {
   }
 }
 
-// ─── Decisions (OpenAI's typed yes/no, choice and score answers) ─────────
-
-export type DecisionQuestion = DecisionCreateParams['questions'][number] & { name: string }
-
-export type DecisionAnswer =
-  | { type: 'predicate'; probability: number }
-  | { type: 'choice'; choice: string; confidence: number }
-  | { type: 'score'; score: number; confidence: number }
-  | { type: 'refusal' }
-
-/**
- * Asks OpenAI's Decisions API a set of named questions about one input and
- * returns the answers by name. Only `gpt-6-luna` serves Decisions; through
- * the gateway it's called `openai/gpt-6-luna-decisions`.
- */
-export async function runDecisions(opts: {
-  input: string
-  questions: DecisionQuestion[]
-  cacheKey?: string
-}): Promise<{ answers: Record<string, DecisionAnswer>; usage: Usage; model: string }> {
-  const client = await openai()
-  const res = await client.decisions.create({
-    model: openaiRoute() === 'gateway' ? 'openai/gpt-6-luna-decisions' : 'gpt-6-luna',
-    input: opts.input,
-    questions: opts.questions,
-    ...(opts.cacheKey ? { prompt_cache_key: opts.cacheKey } : {}),
-  })
-  const answers: Record<string, DecisionAnswer> = {}
-  for (const a of res.answers) {
-    if (!a.name) continue
-    if (a.type === 'predicate') answers[a.name] = { type: 'predicate', probability: a.probability }
-    else if (a.type === 'choice') answers[a.name] = { type: 'choice', choice: String(a.choice), confidence: a.confidence }
-    else if (a.type === 'score') answers[a.name] = { type: 'score', score: a.score, confidence: a.confidence }
-    else answers[a.name] = { type: 'refusal' }
-  }
-  return {
-    answers,
-    usage: {
-      input: res.usage.input_tokens,
-      cached: res.usage.input_tokens_details.cached_tokens,
-      cacheWrite: res.usage.input_tokens_details.cache_write_tokens,
-      output: 0,
-    },
-    model: res.model,
-  }
+/** The model id OpenAI decisions go to: the gateway's `openai/gpt-6-luna-decisions`, or OpenAI's own `gpt-6-luna`. */
+export function openaiDecisionsModel(): string {
+  return openaiRoute() === 'gateway' ? 'openai/gpt-6-luna-decisions' : 'gpt-6-luna'
 }

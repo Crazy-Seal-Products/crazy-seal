@@ -1,7 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createTicket } from '@/lib/support/tickets'
 import { isConfigured, providerFor, screenModel } from './config'
-import { runDecisions, runJson, type DecisionQuestion } from './providers'
+import { runJson } from './providers'
+import { decide, decisionsConfigured, isGeminiDecisions, yes, type DecisionQuestion } from './decisions'
 import { getConversation, getMessages, type StoredMessage } from './store'
 
 /**
@@ -60,10 +61,11 @@ function transcript(messages: StoredMessage[]): string {
     .slice(-12_000)
 }
 
-// ─── OpenAI Decisions ────────────────────────────────────────────────────
+// ─── Decisions (src/lib/ai/decisions) ────────────────────────────────────
 // Typed answers instead of written JSON: a probability for each check, and a
 // score for priority. Decisions can't write, so the summary is the
-// customer's first message.
+// customer's first message. Asked through the decisions layer since
+// 2026-12-08, with the same questions, thresholds and cache key as before.
 
 /** At or above this probability a chat is filed as a support issue. Tune it from reviewed tickets. */
 const SUPPORT_THRESHOLD = 0.5
@@ -81,16 +83,15 @@ const REASON_CHECKS: [name: string, reason: string, instructions: string][] = [
   ['assistant_failed', 'assistant couldn’t answer', 'Did the assistant fail, decline, or say it couldn’t answer something about Crazy Seal products, orders or installation that the company should be able to answer?'],
 ]
 
-const DECISION_QUESTIONS: DecisionQuestion[] = [
-  {
-    type: 'predicate',
-    name: 'support_issue',
+/** The screen's questions, in the order they have always been asked (the order matters to OpenAI's prompt cache). */
+export const SCREEN_QUESTIONS: Record<string, DecisionQuestion> = {
+  support_issue: {
+    type: 'yesno',
     instructions: `${CONTEXT} Did something go wrong that the support team should look at? Yes if the customer reports a problem with an order, delivery, product or install, wants a warranty claim, refund or return, says an answer was wrong or unhelpful, is frustrated, asks for a person, or the assistant failed or couldn’t answer. No for ordinary questions about products, installation, prices, shipping or becoming a dealer where nothing went wrong.`,
   },
-  ...REASON_CHECKS.map(([name, , instructions]): DecisionQuestion => ({ type: 'predicate', name, instructions: `${CONTEXT} ${instructions}` })),
-  {
+  ...Object.fromEntries(REASON_CHECKS.map(([name, , instructions]) => [name, { type: 'yesno', instructions: `${CONTEXT} ${instructions}` } as DecisionQuestion])),
+  priority: {
     type: 'score',
-    name: 'priority',
     instructions: `${CONTEXT} How urgently should the support team respond?`,
     levels: [
       { label: 'low', description: 'Minor confusion or a question; nothing is at risk.' },
@@ -98,14 +99,22 @@ const DECISION_QUESTIONS: DecisionQuestion[] = [
       { label: 'high', description: 'An active leak or damaged property, an angry customer, or a safety issue.' },
     ],
   },
-]
+}
 
-async function decisionScreen(messages: StoredMessage[]): Promise<ScreenResult> {
-  const { answers } = await runDecisions({ input: transcript(messages), questions: DECISION_QUESTIONS, cacheKey: 'cs-chat-screen' })
-  const probability = (name: string) => {
-    const a = answers[name]
-    return a?.type === 'predicate' ? a.probability : null
-  }
+/**
+ * Which decisions model screens chats, or null for a model that writes JSON
+ * instead (a claude-… model). Any OpenAI model setting has always meant
+ * gpt-6-luna, the one OpenAI model that serves decisions; a Gemini decisions
+ * model can be chosen with AI_SCREEN_MODEL=gemini-decision-1.
+ */
+export function screenDecisionsModel(model: string): string | null {
+  if (isGeminiDecisions(model)) return 'gemini-decision-1'
+  return providerFor(model) === 'openai' ? 'gpt-6-luna' : null
+}
+
+async function decisionScreen(messages: StoredMessage[], model: string): Promise<ScreenResult> {
+  const { answers } = await decide({ task: 'screen_chat', model, input: transcript(messages), questions: SCREEN_QUESTIONS, cacheKey: 'cs-chat-screen' })
+  const probability = (name: string) => yes(answers[name])
   const support = probability('support_issue')
   if (support === null) throw new Error('Decisions declined to screen this chat')
   const reasons = REASON_CHECKS.filter(([name]) => (probability(name) ?? 0) >= REASON_THRESHOLD).map(([, reason]) => reason)
@@ -141,12 +150,12 @@ export async function screenCustomerConversation(conversationId: string): Promis
 
   let result = ruleScreen(messages)
   const model = screenModel()
-  if (isConfigured(model)) {
+  const decisions = screenDecisionsModel(model)
+  if (decisions ? decisionsConfigured(decisions) : isConfigured(model)) {
     try {
-      const data =
-        providerFor(model) === 'openai'
-          ? await decisionScreen(messages)
-          : (await runJson<ScreenResult>({ model, system: SYSTEM, prompt: transcript(messages), name: 'chat_screen', schema: SCHEMA })).data
+      const data = decisions
+        ? await decisionScreen(messages, decisions)
+        : (await runJson<ScreenResult>({ model, system: SYSTEM, prompt: transcript(messages), name: 'chat_screen', schema: SCHEMA })).data
       // The rules can only add a flag, never clear one the model raised.
       result =
         data.kind === 'support_issue' || result.kind === 'inquiry'
