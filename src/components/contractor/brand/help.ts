@@ -22,7 +22,7 @@ export const HELP = {
   companyName: 'Your company name comes from Crazy Seal’s dealer list. To change it, call Crazy Seal: changing it also changes your page’s address.',
   pageAddress: 'Your page on the Crazy Seal website, where customers find you on the map and ask you for a quote. Crazy Seal turns it on.',
   tagline: 'A short line under the big headline on your page, like “Flat roofs, sealed for good.” It also goes on your flyers and proposals.',
-  logo: 'Your company logo. It goes on your page, the Find a Contractor map, your proposals and everything in your marketing kit. A PNG with a see-through background looks best. Nothing changes until you tap Publish brand.',
+  logo: 'Your company logo. It goes on your page, the Find a Contractor map, your proposals and everything in your marketing kit, always on a white tile so it reads on any color. A PNG with a see-through background looks best; an all-white logo won’t show on the white tile, so use a colored version. Nothing changes until you tap Publish brand.',
   colors: {
     what: 'The colors of your page and your marketing kit.',
     points: [

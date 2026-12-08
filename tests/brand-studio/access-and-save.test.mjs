@@ -221,3 +221,18 @@ test('a website column that goes away between the read and the write still saves
     console.warn = original
   }
 })
+
+test('when Crazy Seal’s photos can’t be reached, the download says to try again', async () => {
+  await world()
+  globalThis.fetch = async () => new Response('down', { status: 503 })
+  const quiet = [console.error, console.warn]
+  console.error = () => {}
+  console.warn = () => {}
+  try {
+    const res = await get('rv-before-after')
+    assert.equal(res.status, 502)
+    assert.match((await res.json()).error, /photos can’t be reached right now. Try again/)
+  } finally {
+    ;[console.error, console.warn] = quiet
+  }
+})

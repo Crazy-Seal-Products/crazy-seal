@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { portalAction } from '@/lib/contractor/guard'
 import { brandOfRow, downloadName } from '@/lib/brand-studio/brand'
 import { findAsset } from '@/lib/brand-studio/catalog'
-import { BrochureUnavailable, brochurePdf, designPng, flyerPdf } from '@/lib/brand-studio/render'
+import { BrochureUnavailable, PicturesUnavailable, brochurePdf, designPng, flyerPdf } from '@/lib/brand-studio/render'
 import { overLimit, secondsLeftInWindow } from '@/lib/security/rate-limit'
 
 /**
@@ -27,7 +27,8 @@ const LIMIT = { max: 120, windowSeconds: 600 }
 
 export async function GET(request: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const g = await portalAction('resources.view')
-  if (!g.ok) return NextResponse.json({ error: g.error }, { status: 403 })
+  // portalAction words its refusals for saving; this route only makes files.
+  if (!g.ok) return NextResponse.json({ error: g.error.replace('no company to save this to', 'no company brand to put on the kit') }, { status: 403 })
   const { id } = await ctx.params
   const asset = findAsset(id)
   if (!asset || asset.kind === 'video') return NextResponse.json({ error: 'That piece isn’t in the marketing kit.' }, { status: 404 })
@@ -49,7 +50,12 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
     else body = await designPng(asset, brand)
   } catch (err) {
     console.error(`[brand-studio] ${asset.id} for contractor ${contractor.id} failed`, err)
-    const message = err instanceof BrochureUnavailable ? 'Crazy Seal’s brochure can’t be reached right now. Try again in a minute.' : 'This file couldn’t be made. Try again.'
+    const message =
+      err instanceof BrochureUnavailable
+        ? 'Crazy Seal’s brochure can’t be reached right now. Try again in a minute.'
+        : err instanceof PicturesUnavailable
+          ? 'Crazy Seal’s photos can’t be reached right now. Try again in a minute.'
+          : 'This file couldn’t be made. Try again.'
     return NextResponse.json({ error: message }, { status: 502 })
   }
 

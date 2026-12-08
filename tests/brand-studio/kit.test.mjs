@@ -344,3 +344,40 @@ test('a huge logo is scaled down before it is drawn, and a small PNG is left as 
     console.error = errors
   }
 })
+
+const { bandLayout, accentText, contrast } = await import('@/lib/brand-studio/templates')
+const { PicturesUnavailable } = await import('@/lib/brand-studio/render')
+
+test('a contact block always leaves the name room: the widest logo and a two-number phone', () => {
+  const brand = studioBrand(brandInput({ name: 'Southwest Commercial Roofing & Coatings Group', phone: '303-555-0101 or 720-555-0199', website: null, slug: 'southwest-commercial-roofing-coatings-group' }))
+  const ren = { font: 'x', src: (u) => u, logoAspect: 6 }
+  const row = { width: 988, logo: 120, pill: 32, padX: 22, gap: 22 }
+  const l = bandLayout(brand, ren, 1, row)
+  assert.ok(l.nameWidth >= 600, `the name keeps ${l.nameWidth}px beside a 6:1 logo`)
+  assert.ok(l.callWidth <= row.width * 0.55 + 1, 'the phone pill stays within 55% of its row')
+  assert.ok(l.siteWidth >= row.width * 0.4, 'the web address gets the rest')
+  assert.ok(l.pillFont < 32 && l.pillFont > 14, 'a long phone gets smaller type, not a wider pill')
+  // A plain phone stays at full size.
+  assert.equal(bandLayout(studioBrand(brandInput()), ren, 1, row).pillFont, 32)
+})
+
+test('accent text that wouldn’t read on the main color falls back to the main color’s ink', () => {
+  assert.ok(contrast('#ffffff', '#000000') > 20)
+  assert.equal(accentText(studioBrand(brandInput())), '#f9ea1c', 'Crazy Seal yellow on navy reads')
+  const same = studioBrand(brandInput({ primary: '#7a1f2b', accent: '#7a1f2b' }))
+  assert.equal(accentText(same), same.onPrimary)
+  const pale = studioBrand(brandInput({ primary: '#ffffff', accent: '#f9ea1c' }))
+  assert.equal(accentText(pale), pale.onPrimary, 'yellow on white falls back')
+})
+
+test('a download with Crazy Seal’s photos unreachable isn’t made with holes in it', async () => {
+  forgetFetched()
+  setup({ fetch: (url) => (url.includes('/contractors/') ? new Response(PNG_1x1, { headers: { 'content-type': 'image/png' } }) : new Response('down', { status: 503 })) })
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    await assert.rejects(designPng(DESIGNS[0], studioBrand(brandInput())), PicturesUnavailable)
+  } finally {
+    console.warn = warn
+  }
+})

@@ -119,7 +119,9 @@ function DialogBody({
   const share = () =>
     run('share', async () => {
       if (!ready) throw new Error('not ready')
-      if (asset.kind !== 'brochure') await copyText(text) // most apps drop shared text; it's on the clipboard to paste
+      // Most apps drop shared text, so it goes on the clipboard to paste. Started, not waited on: the share
+      // menu has to open from the tap itself, and iOS refuses one that comes after an await.
+      if (asset.kind !== 'brochure') void copyText(text)
       await navigator.share({ files: [ready], title: `${asset.title} - ${brand.name}`, ...(asset.kind === 'brochure' ? {} : { text }) })
     })
 

@@ -208,10 +208,19 @@ export function fetchPicture(url: string): Promise<Picture | null> {
   return entry.value
 }
 
+/** Crazy Seal's own photos couldn't be fetched: the file would have dark holes, so it isn't made. */
+export class PicturesUnavailable extends Error {}
+
+/**
+ * What a design draws pictures from. Crazy Seal's photos (`urls`) must all load or the file isn't
+ * made (PicturesUnavailable); the contractor's logo may fail, and then their initials stand in.
+ */
 async function rendererFor(urls: string[], brand: StudioBrand): Promise<Renderer> {
   const wanted = [...new Set([...urls, ...(brand.logoUrl ? [brand.logoUrl] : [])])]
   const got = await Promise.all(wanted.map((u) => fetchPicture(u)))
   const map = new Map(wanted.map((u, i) => [u, got[i]]))
+  const missing = urls.filter((u) => !map.get(u))
+  if (missing.length) throw new PicturesUnavailable(`Crazy Seal pictures unavailable: ${missing.join(', ')}`)
   const logo = brand.logoUrl ? map.get(brand.logoUrl) : null
   return {
     font: FONT_NAME,

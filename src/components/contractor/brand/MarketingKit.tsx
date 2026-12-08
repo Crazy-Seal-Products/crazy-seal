@@ -243,13 +243,13 @@ function Connections({ links }: { links: KitLinks }) {
       title: 'More downloads',
       body: 'Brochures, guides, presentation pages and videos from your training.',
     })
-  // The library's other marketing: ready-made emails and AI prompts (public pages, so a new tab).
+  // The library's marketing hub: ready-made emails, AI prompts, video and picture packs (a public page, so a new tab).
   cards.push({
-    href: '/marketing/email-templates/',
+    href: '/resources/marketing/',
     external: true,
     icon: Mail,
     title: 'Emails and AI prompts',
-    body: 'Ready-made marketing emails, and prompts to write your own ads.',
+    body: 'Ready-made marketing emails, prompts to write your own ads, and the full video and picture packs.',
   })
   if (!cards.length) return null
   return (

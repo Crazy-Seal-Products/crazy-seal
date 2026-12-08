@@ -60,7 +60,8 @@ const LETTER = 0.6
  * A wrapped line rarely fills its width, so a second line counts as 85% of one.
  */
 export function fitWidth(text: string | null | undefined, size: number, width: number, lines = 1): number {
-  if (!text || width <= 0) return size
+  if (!text) return size
+  if (width <= 0) return size * 0.45
   const room = width * (1 + (lines - 1) * 0.85)
   return Math.max(size * 0.45, Math.min(size, room / (text.length * LETTER)))
 }
@@ -72,6 +73,27 @@ function pillWidth(text: string, fontSize: number, padX: number): number {
 
 /** One line, cut at its box's edge if it still doesn't fit: never pushed into what's beside it. */
 const oneLine: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }
+
+/** WCAG contrast between two #rrggbb colors (1 to 21). */
+export function contrast(a: string, b: string): number {
+  const lum = (hex: string) => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex)
+    if (!m) return 0
+    const n = parseInt(m[1], 16)
+    const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+      const x = v / 255
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  }
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** Their accent as text on their main color, or the main color's own ink when the accent wouldn't read on it. */
+export function accentText(brand: Pick<StudioBrand, 'primary' | 'accent' | 'onPrimary'>): string {
+  return contrast(brand.accent, brand.primary) >= 2.2 ? brand.accent : brand.onPrimary
+}
 
 /** Their color that reads on a dark photo: the accent if it's light, else the main color if it is, else white. */
 export function onDark(brand: Pick<StudioBrand, 'primary' | 'accent'>): string {
@@ -99,20 +121,21 @@ function PhotoBox({ photo, w, h, r = 0, ren, style }: { photo: Photo | null | un
 }
 
 /** The width LogoChip takes at height h (a wide logo makes a wide tile). */
-function chipWidth(brand: StudioBrand, h: number, ren: Renderer): number {
+function chipWidth(brand: StudioBrand, h: number, ren: Renderer, maxAspect = 3.2): number {
   if (!brand.logoUrl || !ren.src(brand.logoUrl)) return h
   const pad = h * 0.12
-  return (h - pad * 2) * Math.min(Math.max(ren.logoAspect ?? 1.6, 0.6), 3.2) + pad * 2
+  return (h - pad * 2) * Math.min(Math.max(ren.logoAspect ?? 1.6, 0.6), maxAspect) + pad * 2
 }
 
 /** Their logo on a white tile (any logo reads on any color), or their initials in their accent color. */
-function LogoChip({ brand, h, ren, radius, shadow = true }: { brand: StudioBrand; h: number; ren: Renderer; radius?: number; shadow?: boolean }) {
+function LogoChip({ brand, h, ren, radius, shadow = true, maxAspect = 3.2 }: { brand: StudioBrand; h: number; ren: Renderer; radius?: number; shadow?: boolean; maxAspect?: number }) {
   const src = brand.logoUrl ? ren.src(brand.logoUrl) : null
   const r = radius ?? h * 0.18
   if (src) {
     const pad = h * 0.12
     const inner = h - pad * 2
-    const aspect = Math.min(Math.max(ren.logoAspect ?? 1.6, 0.6), 3.2)
+    // A very wide logo is drawn smaller inside a tile no wider than maxAspect, so it leaves room for the name.
+    const aspect = Math.min(Math.max(ren.logoAspect ?? 1.6, 0.6), maxAspect)
     const iw = inner * aspect
     return (
       <div
@@ -182,55 +205,94 @@ function Check({ size, color, ink }: { size: number; color: string; ink: string 
   )
 }
 
-function Pill({ text, bg, color, fontSize, padX, padY }: { text: string; bg: string; color: string; fontSize: number; padX: number; padY: number }) {
+/** An outline for an accent pill that would vanish into the main color behind it (an accent the same as the main color). */
+function ringFor(brand: Pick<StudioBrand, 'primary' | 'accent' | 'onPrimary'>): string | undefined {
+  return contrast(brand.accent, brand.primary) < 1.5 ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.6) : undefined
+}
+
+function Pill({ text, bg, color, fontSize, padX, padY, ring }: { text: string; bg: string; color: string; fontSize: number; padX: number; padY: number; ring?: string }) {
   return (
-    <div style={flex({ alignItems: 'center', flexShrink: 0, backgroundColor: bg, color, fontSize, fontWeight: 800, padding: `${padY}px ${padX}px`, borderRadius: 9999, whiteSpace: 'nowrap' })}>
+    <div
+      style={flex({
+        alignItems: 'center',
+        flexShrink: 0,
+        backgroundColor: bg,
+        color,
+        fontSize,
+        fontWeight: 800,
+        padding: `${padY}px ${padX}px`,
+        borderRadius: 9999,
+        whiteSpace: 'nowrap',
+        border: ring ? `${Math.max(1, fontSize * 0.08)}px solid ${ring}` : undefined,
+      })}
+    >
       {text}
     </div>
   )
 }
 
-/** The web address under a name, in `width` pixels: quiet beside a phone pill, in their accent color when it's the only way to reach them. */
-function WebUnderName({ brand, k, size, width }: { brand: StudioBrand; k: number; size: number; width: number }) {
+/** The widest a logo tile gets in a contact block, so the name always has room beside it. */
+const BAND_LOGO_ASPECT = 2.2
+
+/**
+ * How a contact block shares out its width (exported for tests): the name beside the logo; then a
+ * row with the phone pill, which shrinks its type once it would pass 55% of the row, and the web
+ * address in the rest.
+ */
+export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { width: number; logo: number; pill: number; padX: number; gap: number }) {
+  const call = brand.phone ? `Call ${brand.phone}` : null
+  const nameWidth = row.width - chipWidth(brand, row.logo, ren, BAND_LOGO_ASPECT) - row.gap
+  const pillFont = call ? Math.min(row.pill, fitWidth(call, row.pill, row.width * 0.55 - row.padX * 2)) : 0
+  const callWidth = call ? pillWidth(call, pillFont, row.padX) : 0
+  const siteWidth = row.width - (call ? callWidth + row.gap : 0)
+  return { call, nameWidth, pillFont, callWidth, siteWidth }
+}
+
+/**
+ * Their contact block: logo, name and badge on one row; the phone pill and web address on a row
+ * of their own under it, so neither squeezes the name.
+ */
+function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 22 }: { brand: StudioBrand; ren: Renderer; k: number; width: number; logo: number; name: number; sub: number; pill: number; web: number; gap?: number }) {
   const site = webLine(brand)
-  if (!site) return null
+  const soft = rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.78)
+  const l = bandLayout(brand, ren, k, { width, logo: logo * k, pill: pill * k, padX: 22 * k, gap: gap * k })
   return (
-    <div
-      style={flex({
-        ...oneLine,
-        fontSize: fitWidth(site, size * k, width),
-        fontWeight: brand.phone ? 600 : 800,
-        color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.82) : brand.accent,
-        marginTop: 6 * k,
-      })}
-    >
-      {site}
+    <div style={flex({ flexDirection: 'column', width })}>
+      <div style={flex({ alignItems: 'center', gap: gap * k })}>
+        <LogoChip brand={brand} h={logo * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
+        <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
+          <div style={flex({ fontSize: fitWidth(brand.name, name * k, l.nameWidth, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
+          <div style={flex({ ...oneLine, fontSize: fitWidth(brand.badge, sub * k, l.nameWidth), fontWeight: 700, color: soft, marginTop: 6 * k })}>{brand.badge}</div>
+        </div>
+      </div>
+      {l.call || site ? (
+        <div style={flex({ alignItems: 'center', gap: gap * k, marginTop: 16 * k })}>
+          {l.call ? <Pill text={l.call} bg={brand.accent} color={brand.onAccent} fontSize={l.pillFont} padX={22 * k} padY={11 * k} ring={ringFor(brand)} /> : null}
+          {site ? (
+            <div
+              style={flex({
+                ...oneLine,
+                flexShrink: 1,
+                minWidth: 0,
+                fontSize: fitWidth(site, web * k, l.siteWidth),
+                fontWeight: l.call ? 600 : 800,
+                color: l.call ? soft : accentText(brand),
+              })}
+            >
+              {site}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
 
-/** Logo, name and "Certified…" on the left; the phone pill and web address on the right (under the name without a phone). */
+/** Their contact block across the foot of a square post. */
 function ContactBand({ brand, ren, k, height, padX, logo, name, sub, pill, web }: { brand: StudioBrand; ren: Renderer; k: number; height: number; padX: number; logo: number; name: number; sub: number; pill: number; web: number }) {
-  const site = webLine(brand)
-  const soft = rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.78)
-  const call = brand.phone ? `Call ${brand.phone}` : null
-  const callWidth = call ? pillWidth(call, pill * k, 24 * k) : 0
-  // What's left for the name between the logo and the phone pill.
-  const nameWidth = 1080 * k - padX * 2 * k - chipWidth(brand, logo * k, ren) - 26 * k * (call ? 2 : 1) - callWidth
   return (
-    <div style={flex({ alignItems: 'center', height: height * k, padding: `0 ${padX * k}px`, gap: 26 * k })}>
-      <LogoChip brand={brand} h={logo * k} ren={ren} />
-      <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
-        <div style={flex({ fontSize: fitWidth(brand.name, name * k, nameWidth, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
-        <div style={flex({ ...oneLine, fontSize: sub * k, fontWeight: 700, color: soft, marginTop: 6 * k })}>{brand.badge}</div>
-        {!call && site ? <div style={flex({ ...oneLine, fontSize: fitWidth(site, web * k, nameWidth), fontWeight: 700, color: brand.accent, marginTop: 8 * k })}>{site}</div> : null}
-      </div>
-      {call ? (
-        <div style={flex({ flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0, maxWidth: callWidth + 40 * k })}>
-          <Pill text={call} bg={brand.accent} color={brand.onAccent} fontSize={pill * k} padX={24 * k} padY={13 * k} />
-          {site ? <div style={flex({ ...oneLine, fontSize: fitWidth(site, web * k, callWidth + 40 * k), fontWeight: 600, color: soft, marginTop: 10 * k })}>{site}</div> : null}
-        </div>
-      ) : null}
+    <div style={flex({ alignItems: 'center', height: height * k, padding: `0 ${padX * k}px` })}>
+      <ContactBlock brand={brand} ren={ren} k={k} width={(1080 - padX * 2) * k} logo={logo} name={name} sub={sub} pill={pill} web={web} />
     </div>
   )
 }
@@ -243,9 +305,9 @@ export function headlineText(line: string): string {
 function Headline({ asset, brand, k, kicker, size, gap = 12 }: { asset: DesignAsset; brand: StudioBrand; k: number; kicker: number; size: number; gap?: number }) {
   return (
     <div style={flex({ flexDirection: 'column' })}>
-      <div style={flex({ fontSize: kicker * k, fontWeight: 800, letterSpacing: kicker * 0.18 * k, textTransform: 'uppercase', color: brand.accent })}>{asset.kicker}</div>
+      <div style={flex({ fontSize: kicker * k, fontWeight: 800, letterSpacing: kicker * 0.18 * k, textTransform: 'uppercase', color: accentText(brand) })}>{asset.kicker}</div>
       <div style={flex({ fontSize: size * k, fontWeight: 800, lineHeight: 1.04, color: brand.onPrimary, marginTop: gap * k })}>{headlineText(asset.headline[0])}</div>
-      {asset.headline[1] ? <div style={flex({ fontSize: size * k, fontWeight: 800, lineHeight: 1.04, color: brand.accent })}>{headlineText(asset.headline[1])}</div> : null}
+      {asset.headline[1] ? <div style={flex({ fontSize: size * k, fontWeight: 800, lineHeight: 1.04, color: accentText(brand) })}>{headlineText(asset.headline[1])}</div> : null}
     </div>
   )
 }
@@ -304,9 +366,6 @@ function BeforeAfter({ asset, brand, ren, k }: Props) {
 
 /** Square post: a full photo fading into their color, the headline and their details over it. */
 function Hero({ asset, brand, ren, k }: Props) {
-  const call = brand.phone ? `Call ${brand.phone}` : null
-  // What's left for the name and web address between the logo and the phone pill.
-  const heroText = 952 * k - chipWidth(brand, 108 * k, ren) - 24 * k * (call ? 2 : 1) - (call ? pillWidth(call, 32 * k, 24 * k) : 0)
   return (
     <Root w={1080 * k} h={1080 * k} ren={ren} bg={brand.primary}>
       <PhotoBox photo={asset.photos[0]} w={1080 * k} h={1080 * k} ren={ren} style={{ position: 'absolute', left: 0, top: 0 }} />
@@ -332,13 +391,8 @@ function Hero({ asset, brand, ren, k }: Props) {
             ))}
           </div>
         ) : null}
-        <div style={flex({ alignItems: 'center', marginTop: 40 * k, gap: 24 * k })}>
-          <LogoChip brand={brand} h={108 * k} ren={ren} />
-          <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
-            <div style={flex({ fontSize: fitWidth(brand.name, 40 * k, heroText, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
-            <WebUnderName brand={brand} k={k} size={22} width={heroText} />
-          </div>
-          {call ? <Pill text={call} bg={brand.accent} color={brand.onAccent} fontSize={32 * k} padX={24 * k} padY={13 * k} /> : null}
+        <div style={flex({ marginTop: 34 * k })}>
+          <ContactBlock brand={brand} ren={ren} k={k} width={952 * k} logo={100} name={40} sub={20} pill={30} web={22} />
         </div>
       </div>
     </Root>
@@ -383,9 +437,9 @@ function Wide({ asset, brand, ren, k }: Props) {
           <Headline asset={asset} brand={brand} k={k} kicker={19} size={50} gap={10} />
           <div style={flex({ flexGrow: 1 })} />
           <div style={flex({ alignItems: 'center', gap: 18 * k })}>
-            <LogoChip brand={brand} h={84 * k} ren={ren} />
+            <LogoChip brand={brand} h={84 * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
             <div style={flex({ flexDirection: 'column', flexShrink: 1, minWidth: 0 })}>
-              <div style={flex({ fontSize: fitWidth(brand.name, 30 * k, 464 * k - chipWidth(brand, 84 * k, ren) - 18 * k, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
+              <div style={flex({ fontSize: fitWidth(brand.name, 30 * k, 464 * k - chipWidth(brand, 84 * k, ren, BAND_LOGO_ASPECT) - 18 * k, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
               <div style={flex({ ...oneLine, fontSize: 16 * k, fontWeight: 700, color: rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72), marginTop: 4 * k })}>
                 {brand.badge}
               </div>
@@ -393,7 +447,7 @@ function Wide({ asset, brand, ren, k }: Props) {
           </div>
           {brand.phone ? (
             <div style={flex({ marginTop: 20 * k })}>
-              <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={26 * k} padX={22 * k} padY={11 * k} />
+              <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={fitWidth(`Call ${brand.phone}`, 26 * k, 464 * k - 44 * k)} padX={22 * k} padY={11 * k} ring={ringFor(brand)} />
             </div>
           ) : null}
           {site ? (
@@ -403,7 +457,7 @@ function Wide({ asset, brand, ren, k }: Props) {
                 marginTop: (brand.phone ? 10 : 20) * k,
                 fontSize: fitWidth(site, (brand.phone ? 18 : 24) * k, 464 * k),
                 fontWeight: brand.phone ? 600 : 800,
-                color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.82) : brand.accent,
+                color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.82) : accentText(brand),
               })}
             >
               {site}
@@ -435,21 +489,21 @@ function Story({ asset, brand, ren, k }: Props) {
         </div>
         <div style={flex({ flexGrow: 1 })} />
         <div style={flex({ alignItems: 'center', gap: 26 * k })}>
-          <LogoChip brand={brand} h={128 * k} ren={ren} />
+          <LogoChip brand={brand} h={128 * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
           <div style={flex({ flexDirection: 'column', flexShrink: 1, minWidth: 0 })}>
-            <div style={flex({ fontSize: fitWidth(brand.name, 48 * k, 936 * k - chipWidth(brand, 128 * k, ren) - 26 * k, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
+            <div style={flex({ fontSize: fitWidth(brand.name, 48 * k, 936 * k - chipWidth(brand, 128 * k, ren, BAND_LOGO_ASPECT) - 26 * k, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
             <div style={flex({ ...oneLine, fontSize: 24 * k, fontWeight: 700, color: rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72), marginTop: 6 * k })}>
               {brand.badge}
             </div>
           </div>
         </div>
         {brand.phone ? (
-          <div style={flex({ justifyContent: 'center', marginTop: 34 * k, backgroundColor: brand.accent, color: brand.onAccent, fontSize: 48 * k, fontWeight: 800, padding: `${26 * k}px 0`, borderRadius: 9999 })}>
+          <div style={flex({ justifyContent: 'center', marginTop: 34 * k, backgroundColor: brand.accent, color: brand.onAccent, fontSize: fitWidth(`Call ${brand.phone}`, 48 * k, 860 * k), fontWeight: 800, padding: `${26 * k}px 0`, borderRadius: 9999, whiteSpace: 'nowrap', border: ringFor(brand) ? `${3 * k}px solid ${ringFor(brand)}` : undefined })}>
             {`Call ${brand.phone}`}
           </div>
         ) : null}
         {webLine(brand) ? (
-          <div style={flex({ ...oneLine, justifyContent: 'center', marginTop: (brand.phone ? 20 : 34) * k, fontSize: fitWidth(webLine(brand), (brand.phone ? 28 : 34) * k, 936 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : brand.accent })}>
+          <div style={flex({ ...oneLine, justifyContent: 'center', marginTop: (brand.phone ? 20 : 34) * k, fontSize: fitWidth(webLine(brand), (brand.phone ? 28 : 34) * k, 936 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : accentText(brand) })}>
             {webLine(brand) ?? ''}
           </div>
         ) : null}
@@ -465,19 +519,21 @@ function Flyer({ asset, brand, ren, k }: Props) {
   const site = webLine(brand)
   const contactLine = [brand.email, brand.place].filter(Boolean).join('  ·  ')
   // The header's name: what's left beside the logo and the phone.
-  const headerText = 1275 * k - 128 * k - chipWidth(brand, 136 * k, ren) - 30 * k * (brand.phone ? 2 : 1) - (brand.phone ? brand.phone.length * LETTER * 44 * k : 0)
+  const phoneFont = brand.phone ? fitWidth(brand.phone, 44 * k, 1147 * k * 0.32) : 0
+  const headerText = 1147 * k - chipWidth(brand, 136 * k, ren, BAND_LOGO_ASPECT) - 30 * k * (brand.phone ? 2 : 1) - (brand.phone ? brand.phone.length * LETTER * phoneFont : 0)
   // The footer's words: what's left beside the phone pill.
-  const footerText = 1147 * k - (brand.phone ? pillWidth(brand.phone, 38 * k, 30 * k) + 24 * k : 0)
+  const footerPill = brand.phone ? fitWidth(brand.phone, 38 * k, 1147 * k * 0.42 - 60 * k) : 0
+  const footerText = 1147 * k - (brand.phone ? pillWidth(brand.phone, footerPill, 30 * k) + 24 * k : 0)
   const ask = `Ask ${brand.name} for a quote`
   return (
     <Root w={1275 * k} h={1650 * k} ren={ren} bg="#ffffff">
       <div style={flex({ alignItems: 'center', height: 214 * k, padding: `0 ${64 * k}px`, gap: 30 * k, backgroundColor: brand.primary })}>
-        <LogoChip brand={brand} h={136 * k} ren={ren} />
+        <LogoChip brand={brand} h={136 * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
         <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
           <div style={flex({ fontSize: fitWidth(brand.name, 52 * k, headerText, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.08 })}>{brand.name}</div>
           <div style={flex({ ...oneLine, fontSize: fitWidth(brand.tagline ?? brand.badge, 25 * k, headerText), fontWeight: 600, color: onP, marginTop: 8 * k })}>{brand.tagline ?? brand.badge}</div>
         </div>
-        {brand.phone ? <div style={flex({ flexShrink: 0, whiteSpace: 'nowrap', fontSize: 44 * k, fontWeight: 800, color: brand.accent })}>{brand.phone}</div> : null}
+        {brand.phone ? <div style={flex({ flexShrink: 0, whiteSpace: 'nowrap', fontSize: phoneFont, fontWeight: 800, color: accentText(brand) })}>{brand.phone}</div> : null}
       </div>
       <div style={flex({ position: 'relative', width: 1275 * k, height: 430 * k })}>
         <PhotoBox photo={asset.photos[0]} w={1275 * k} h={430 * k} ren={ren} />
@@ -530,13 +586,13 @@ function Flyer({ asset, brand, ren, k }: Props) {
           <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
             <div style={flex({ ...oneLine, fontSize: fitWidth(ask, 36 * k, footerText), fontWeight: 800, color: brand.onPrimary })}>{ask}</div>
             {site ? (
-              <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 24 : 28) * k, footerText), fontWeight: 800, color: brand.accent, marginTop: 8 * k })}>
+              <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 24 : 28) * k, footerText), fontWeight: 800, color: accentText(brand), marginTop: 8 * k })}>
                 {site}
               </div>
             ) : null}
             {contactLine ? <div style={flex({ ...oneLine, fontSize: fitWidth(contactLine, 22 * k, footerText), fontWeight: 600, color: onP, marginTop: 6 * k })}>{contactLine}</div> : null}
           </div>
-          {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={38 * k} padX={30 * k} padY={14 * k} /> : null}
+          {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={footerPill} padX={30 * k} padY={14 * k} ring={ringFor(brand)} /> : null}
         </div>
         <div style={flex({ alignItems: 'center', marginTop: 24 * k, paddingTop: 18 * k, borderTop: `${1.5 * k}px solid ${rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.22)}` })}>
           <CertifiedMark h={46 * k} color={onP} ren={ren} fontSize={19 * k} label={`${brand.badge}  ·  The Crazy Seal Roofing System`} />
@@ -555,14 +611,14 @@ function EndCard({ brand, ren, k }: Props) {
       <div style={flex({ position: 'absolute', left: 0, top: 0, width: 1920 * k, height: 1080 * k, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' })}>
         <LogoChip brand={brand} h={230 * k} ren={ren} />
         <div style={flex({ ...oneLine, fontSize: fitWidth(brand.name, 92 * k, 1700 * k), fontWeight: 800, color: brand.onPrimary, marginTop: 46 * k })}>{brand.name}</div>
-        <div style={flex({ fontSize: 38 * k, fontWeight: 700, color: brand.accent, marginTop: 10 * k })}>{brand.badge}</div>
+        <div style={flex({ fontSize: 38 * k, fontWeight: 700, color: accentText(brand), marginTop: 10 * k })}>{brand.badge}</div>
         {brand.phone ? (
           <div style={flex({ marginTop: 50 * k })}>
-            <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={74 * k} padX={64 * k} padY={22 * k} />
+            <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={fitWidth(`Call ${brand.phone}`, 74 * k, 1500 * k)} padX={64 * k} padY={22 * k} ring={ringFor(brand)} />
           </div>
         ) : null}
         {site ? (
-          <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 38 : 56) * k, 1700 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : brand.accent, marginTop: (brand.phone ? 28 : 50) * k })}>
+          <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 38 : 56) * k, 1700 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : accentText(brand), marginTop: (brand.phone ? 28 : 50) * k })}>
             {site}
           </div>
         ) : null}
@@ -606,7 +662,8 @@ export function renderStamp(brochure: BrochureAsset, brand: StudioBrand, ren: Re
   const label = 'YOUR CRAZY SEAL INSTALLER'
   if (tone === 'light') {
     // One row 38 points high: the label, the name and a web or email line stacked beside the logo, the phone on the right.
-    const right = brand.phone ? pillWidth(brand.phone, 11 * k, 8 * k) : 0
+    const boxPill = brand.phone ? fitWidth(brand.phone, 11 * k, 150 * k - 16 * k) : 0
+    const right = brand.phone ? pillWidth(brand.phone, boxPill, 8 * k) : 0
     const nameWidth = w * k - 18 * k - 4 * k - chipWidth(brand, (h - 11) * k, ren) - 9 * k * (brand.phone ? 3 : 2) - right
     const detailFull = [site, brand.email].filter(Boolean).join('  ·  ')
     // Both when they fit at a readable size; else the web address alone.
@@ -620,26 +677,29 @@ export function renderStamp(brochure: BrochureAsset, brand: StudioBrand, ren: Re
           <div style={flex({ ...oneLine, fontSize: fitWidth(brand.name, 12.5 * k, nameWidth), fontWeight: 800, color: '#0B2240', lineHeight: 1.15, marginTop: 1 * k })}>{brand.name}</div>
           {detail ? <div style={flex({ ...oneLine, fontSize: fitWidth(detail, 6.6 * k, nameWidth), fontWeight: 700, color: CS_BLUE, marginTop: 1 * k })}>{detail}</div> : null}
         </div>
-        {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={11 * k} padX={8 * k} padY={2.6 * k} /> : null}
+        {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={boxPill} padX={8 * k} padY={2.6 * k} /> : null}
       </div>
     )
   }
   // The dark box is narrow and tall: the label, the logo and name (two lines at most), then the phone and the web address each on a line.
   const inner = (w - 20) * k
-  const nameWidth = inner - chipWidth(brand, 24 * k, ren) - 7 * k
+  const nameWidth = inner - chipWidth(brand, 24 * k, ren, BAND_LOGO_ASPECT) - 7 * k
+  // One line at 12 points if it fits; two at 11 (or smaller) if not.
+  const oneLineSize = fitWidth(brand.name, 12 * k, nameWidth)
+  const nameSize = oneLineSize >= 10 * k ? oneLineSize : Math.min(11 * k, fitWidth(brand.name, 11 * k, nameWidth, 2))
   return (
-    <div style={flex({ flexDirection: 'column', width: w * k, height: h * k, borderRadius: r * k, backgroundColor: '#1C73A4', padding: `${7 * k}px ${10 * k}px`, fontFamily: ren.font, overflow: 'hidden' })}>
+    <div style={flex({ flexDirection: 'column', width: w * k, height: h * k, borderRadius: r * k, backgroundColor: '#1C73A4', padding: `${6 * k}px ${10 * k}px`, fontFamily: ren.font, overflow: 'hidden' })}>
       <div style={flex({ ...oneLine, fontSize: 7 * k, fontWeight: 800, letterSpacing: 0.9 * k, color: CS_YELLOW })}>{label}</div>
-      <div style={flex({ alignItems: 'center', gap: 7 * k, marginTop: 4 * k, height: 26 * k, flexShrink: 0 })}>
-        <LogoChip brand={brand} h={24 * k} ren={ren} shadow={false} radius={4 * k} />
-        <div style={flex({ fontSize: fitWidth(brand.name, 12 * k, nameWidth, 2), fontWeight: 800, color: '#ffffff', lineHeight: 1.1, flexShrink: 1, minWidth: 0, maxHeight: 26 * k, overflow: 'hidden' })}>
+      <div style={flex({ alignItems: 'center', gap: 7 * k, marginTop: 3 * k, height: 30 * k, flexShrink: 0 })}>
+        <LogoChip brand={brand} h={24 * k} ren={ren} shadow={false} radius={4 * k} maxAspect={BAND_LOGO_ASPECT} />
+        <div style={flex({ fontSize: nameSize, fontWeight: 800, color: '#ffffff', lineHeight: 1.12, flexShrink: 1, minWidth: 0, maxHeight: 30 * k, overflow: 'hidden' })}>
           {brand.name}
         </div>
       </div>
       <div style={flex({ flexGrow: 1 })} />
       {brand.phone ? (
         <div style={flex({ flexShrink: 0 })}>
-          <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={10.5 * k} padX={8 * k} padY={2.2 * k} />
+          <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={fitWidth(brand.phone, 10.5 * k, inner - 16 * k)} padX={8 * k} padY={1.8 * k} />
         </div>
       ) : null}
       {site ? <div style={flex({ ...oneLine, fontSize: fitWidth(site, 7 * k, inner), fontWeight: 700, color: '#ffffff', marginTop: 2.5 * k, flexShrink: 0 })}>{site}</div> : null}
