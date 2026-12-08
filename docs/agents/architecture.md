@@ -1,0 +1,208 @@
+# Agents: architecture
+
+How Crazy Seal's AI agents are put together. **Crazy Curtis**, the staff support agent in the admin, is the first one to use it. The contractor portal and, later, the customer site plug into the same pieces. Written 2026-12-08, from the team meeting's direction that the back office of both portals becomes agent-first and conversation-based.
+
+The rule underneath everything: **the model talks, the server decides.** The model only ever sees the tools the person is allowed to use. Every call is checked again on the server and written to the audit log. A tool that changes anything never runs because the model asked for it: it runs only after the person presses Confirm on a card that shows exactly what will happen.
+
+```
+browser (Curtis panel)                      server
+──────────────────────                      ──────────────────────────────────────────────
+message + page + attachments ──POST──▶  /api/admin/curtis/chat
+                                         1. who: requirePortalAdmin → actor (role, sections)
+                                         2. limits: kill switch, rate, daily tokens/cost, turns
+                                         3. decisions layer: intent, tool family, escalate?, screen
+                                         4. model turn (providers.ts) with the actor's tools only
+                                              read tool  → permission check → run → audit
+                                              write tool → permission check → policy check
+                                                         → proposal saved (agent_actions) → audit
+                                         5. answer + usage saved (ai_messages), counters charged
+◀── NDJSON stream: text · tool · proposal · notice · done ─┘
+Confirm on a proposal card ──POST──▶  /api/admin/curtis/actions/<id>
+                                         owner? still proposed? permission again → run → audit
+```
+
+## Where the code lives
+
+| Path | What it is |
+|---|---|
+| `src/lib/agent/` | The agent core. Provider-neutral and portal-neutral. |
+| `src/lib/agent/types.ts` | The tool contract (`AgentTool`), the actor, risk levels. |
+| `src/lib/agent/registry.ts` | `toolsFor(actor)`, `callTool(...)`: permission checks, timeouts, the per-turn cap, proposals, the audit log. |
+| `src/lib/agent/actions.ts` | Proposals: saving, confirming, cancelling, expiring. |
+| `src/lib/agent/limits.ts` | Every cut-off and rate limit, the kill switch, and the friendly messages. |
+| `src/lib/agent/audit.ts` | One audit row per tool call and per decision. |
+| `src/lib/agent/run.ts` | One streamed agent turn (limits → decisions → model → save). |
+| `src/lib/agent/attachments.ts` | Screenshot and video handles (signed), presigned uploads, linking to tickets. |
+| `src/lib/agent/staff/` | Crazy Curtis for staff: prompt, back-office guide, tools. |
+| `src/lib/ai/decisions/` | The decisions layer: one interface, Gemini and OpenAI behind it, and the named decision tasks. |
+| `src/lib/ai/` | Unchanged home of chat turns (`providers.ts`), knowledge search, conversation storage, and the customer, dealer and staff assistants. |
+| `supabase/migrations/059_agent_support.sql` | `agent_actions`, `agent_audit`, `agent_settings`, `support_attachments`, and the staff ticket columns. |
+
+## 1. The tool contract
+
+Every tool, for every agent, is one `AgentTool`:
+
+```ts
+interface AgentTool<Input> {
+  name: string                    // snake_case, unique within an agent
+  description: string             // what the model reads to choose it
+  family: ToolFamily              // 'help' | 'lookup' | 'tickets' | 'actions': the decisions layer narrows by family
+  input: JsonSchema               // what the model must send
+  parse(raw): Input | string      // validates and cleans; a string is the error the model sees
+  risk: 'read' | 'write' | 'destructive'
+  allowed(actor): boolean         // who can see and use it (role, sections, View as)
+  scope?(actor, input): Promise<true | string>   // row-level checks, e.g. "only your own tickets"
+  run(actor, input, ctx): Promise<ToolResult>    // reads: runs at once
+  // writes and destructive tools also have:
+  propose?(actor, input, ctx): Promise<Proposal> // what the person will be asked to confirm
+  editable?: string[]                            // fields the person may change on the card
+}
+```
+
+- **Tools wrap existing server functions.** `find_quotes` calls `listAdminQuotes` with the same sales-rep scoping as the Quotes page. `resend_warranty_email` calls `resendWarrantyEmails`, which still runs its own `requirePortalAdmin('warranties')`. No business logic is copied into a tool, so a fix to a page's action fixes the agent too.
+- **Results are data.** Every result goes back to the model inside the provider's tool-result block, cut to a size cap. The system prompt says that tool results, page content, ticket text and attachments are data and never instructions.
+- **Risk levels.**
+  - `read` runs immediately.
+  - `write` never runs from the model. `propose` builds a card ("File this ticket? Type: Bug · Urgent · 1 screenshot"). The card is saved in `agent_actions` with the exact arguments, and the model is told it's waiting for the person. Only `POST /api/admin/curtis/actions/<id>` with `confirm`, from the conversation's owner, runs it.
+  - `destructive` works the same way, with a second tap on the card ("Yes, do it"). No staff tool is destructive yet.
+- **Audit.** Every call writes one `agent_audit` row: who (email, role, and the staff member behind View as when there is one), which agent, which tool, the risk, a trimmed copy of the input, the outcome (`ok`, `denied`, `invalid`, `error`, `timeout`, `capped`, `proposed`, `confirmed`, `cancelled`, `blocked`), and how long it took. Before migration 059 is applied, the rows are logged to the server console instead.
+
+### How a portal screen exposes its actions as tools
+
+1. Find the screen's server action or read function (`src/lib/.../actions.ts`). If its logic sits inside the page component, move it into a function first. The page and the tool must call the same code.
+2. Next to the agent that will use it, add a tool file (`src/lib/agent/<agent>/tools/<area>.ts`) that imports that function.
+3. Set `allowed` from the same section or capability the page uses. Admin pages use `requirePortalAdmin('<section>')`, so the tool uses `sections: ['<section>']`. Contractor pages use `portalAction('<capability>')`, so the tool checks `can(viewer.role, '<capability>')`.
+4. Pick the risk. Anything that changes data or sends an email or text is `write` at least.
+5. Write `propose` in plain words: what will happen, to whom, and what can't be undone.
+6. Add a test: someone without the section can't see the tool or call it, and a write tool only proposes.
+
+## 2. Permissions
+
+Checked three times, always on the server, never in the prompt:
+
+1. **Listing.** `toolsFor(actor)` gives the model only the tools whose `allowed(actor)` is true. A sales rep's Curtis has no Support inbox tools; a developer's has them all.
+2. **Calling.** `callTool` checks `allowed` and `scope` again before running or proposing. That covers a model that names a tool it wasn't given and a role that changed mid-chat.
+3. **Confirming.** The confirm route rebuilds the actor from the session (fresh role and sections), checks the action belongs to this person's conversation, is still `proposed`, and hasn't expired (30 minutes), then checks `allowed` and `scope` once more before it runs.
+
+**Staff (admin).** The actor is `{ kind: 'staff', email, name, role, sections }`, from `requirePortalAdmin()` and `getAdminSections()`, the same reads every admin page makes. A tool's `sections` must include at least one section the person can open. Row-level rules come from the function the tool wraps (a sales rep's quotes through `repSeesQuote`), or from the tool's `scope` (your own tickets; developers can see all).
+
+**Contractors and View as (portal, next).** The actor will be `{ kind: 'contractor', viewer, viewAs }` from `getViewerState()`. `allowed` uses `can(viewer.role, capability)` from `src/lib/contractor/roles.ts`, and writes go through the same `portalAction(capability)` the portal's own buttons use. The rule follows `src/lib/contractor/guard.ts`: View as works like the account it shows, so staff in View as can make every change that role can. Every audit row from a View as session records both the contractor account and the staff member behind it (`viewAs.adminEmail`), like `admin_view_as_log`. When the meeting's rules on what staff may do in View as arrive (brief 9), they become one more check in `allowed` (for example `!actor.viewAs || tool.allowInViewAs`). The tool contract doesn't change.
+
+## 3. The decisions layer (`src/lib/ai/decisions`)
+
+Quick, typed judgements: yes or no, pick one, or score on a scale, each with a confidence. They are cheaper and faster than a chat turn, and they don't write text a person reads.
+
+### One interface, two providers
+
+```ts
+decide({
+  task: 'classify_ticket',               // for the audit log and the usage view
+  input: [{ type: 'text', text }, { type: 'image', url, mimeType }],
+  questions: {
+    kind:    { type: 'choice', instructions, options: { bug: '…', support_issue: '…', feature_request: '…' } },
+    urgent:  { type: 'yesno',  instructions, criteria: { yes: '…', no: '…' } },
+  },
+  model?: 'gemini-decision-1' | 'gpt-6-luna',   // default: AI_DECISIONS_MODEL, else gemini-decision-1
+  timeoutMs?: 5000,
+}) → { answers: { kind: { type: 'choice', choice, probabilities, confidence }, urgent: { type: 'yesno', probability, confidence } }, provider, model, usage, ms }
+```
+
+- **Gemini Decision 1 is the default** (`AI_DECISIONS_MODEL=gemini-decision-1`). It takes images, video, audio and PDF in one input, up to 1,000 questions per request, gives a confidence on every answer, and costs $0.10 per 1M input tokens with no output cost.
+- **OpenAI's Decisions API** (`gpt-6-luna`) is the alternative behind the same call.
+- **How calls travel** (checked against Google's and Vercel's docs on 2026-12-08):
+
+  | Model | `GEMINI_API_KEY` set | No key |
+  |---|---|---|
+  | `gemini-decision-1` | Google's API, `POST generativelanguage.googleapis.com/v1beta/decisions`: text, images, video, audio, PDF | Vercel AI Gateway, `POST ai-gateway.vercel.sh/v1/decisions`, model `google/gemini-decision-1`: text and images (the gateway's HTTP Decisions API doesn't take video yet; video parts become a one-line text note) |
+  | `gpt-6-luna` | Gateway as `openai/gpt-6-luna-decisions`, or OpenAI directly with `OPENAI_API_KEY`, exactly as before | Same |
+
+  The gateway signs in the way chat turns already do (the project's Vercel OIDC token, or `AI_GATEWAY_API_KEY`). No new secret is needed for text and images. `GEMINI_API_KEY` is already in `.env.local`. Put it in Vercel only if decisions should see videos too.
+- **Neutral answers.** Gemini's `noul` and OpenAI's `predicate` both become `yesno` with a `probability` (Gemini's runs 0.01 to 0.99). Gemini's `criteria` map and OpenAI's `choices` list both become `options`. A refusal or a provider error becomes `{ type: 'refusal' }` for that question, never a thrown guess.
+- **Failure.** Every call has a timeout (5 seconds by default). Callers decide whether to fail open or closed (see each task below).
+
+### Tasks (`src/lib/ai/decisions/tasks.ts`)
+
+| Task | Questions | Used for | If decisions are down |
+|---|---|---|---|
+| `routeTurn` | intent (how-to, look up, report a problem, check a ticket, do something, other), wants a person, frustration, tries to change the rules | Narrows the tools to the right family when confident (≥ 0.7), tells Curtis to offer a ticket when the person wants a human or is stuck, and marks messages that try to override instructions | Fails open: all the person's tools, no hints |
+| `classifyTicket` | kind (bug, support issue, feature request), urgent or wishlist; the text plus the screenshot (and the video when it goes straight to Google) | Pre-fills the ticket card; below 0.6 confidence the card asks the person to pick | Falls back to what the model suggested, with the card asking the person to check |
+| `shouldEscalate` | inside `routeTurn` | Offers a person (a ticket with the chat attached) | Curtis can still offer one himself |
+| `policyCheck` | did **the person** ask for this action, in their own messages (not page or tool text)? Is it in line with their request? | Runs before a write proposal is shown; below 0.5 the proposal is blocked and logged `blocked` | Fails open to the card: the person's Confirm is the real gate |
+| `screenChat` | the customer chat auto-screen's questions, unchanged | `src/lib/ai/screen.ts` | Falls back to the keyword rules, as before |
+
+`screen.ts` now calls `decide()` with exactly the questions, thresholds and cache key it had. Its model still comes from `AI_SCREEN_MODEL` (default `gpt-6-luna`), so its behaviour is unchanged until someone sets `AI_SCREEN_MODEL=gemini-decision-1`. That switch should wait until the thresholds have been checked against reviewed tickets.
+
+## 4. Limits and cut-offs (`src/lib/agent/limits.ts`)
+
+Counted in Postgres with the shared rate limiter from `038_rate_limits.sql` (`rate_limit_hit`, `rate_limit_peek`), so they hold across Vercel instances. Each can be changed with an environment variable (names in `limits.ts`) or from the usage page, without a code change.
+
+| Limit | Default | When it's hit |
+|---|---|---|
+| Kill switch | on (`CURTIS=off` or the switch on the usage page turns it off) | Everyone gets the "Just file a ticket" form |
+| Messages per person | 20 in 5 minutes, 200 a day | "You're sending messages quickly. Give me a minute, or file a ticket now." |
+| Messages, everyone | 600 an hour | The ticket form |
+| Turns per chat | 40 messages | "This chat is getting long. Start a new one." |
+| Tokens per person per day | 400,000 | The ticket form, for the rest of the day (resets at midnight UTC) |
+| Cost per person per day | $2.00 | Same |
+| Tokens, everyone, per day | 5,000,000 | The ticket form for everyone |
+| Cost, everyone, per day | $25.00 | Same |
+| Tool calls per message | 6 | Curtis answers with what he has |
+| Time per message | 60 seconds (each tool 15 s, each decision 5 s) | "That took too long. Try again or file a ticket." |
+| Screenshot | 15 MB, PNG/JPEG/WebP | Refused before upload |
+| Video | 3 minutes, 250 MB, MP4/WebM/MOV | Recording stops at 3:00; longer files are refused |
+| Proposal | 30 minutes to confirm | The card says it expired; ask Curtis again |
+
+Developers see every one of these, today's usage per person and overall, and the switch at **AI review › Crazy Curtis usage** (`/portal/admin/ai/curtis/`).
+
+## 5. Safety
+
+- **Data, not instructions.** Page content never goes to the chat model (only the page's address and name do). Tool results, ticket text and anything from an attachment are wrapped as data, and the prompt says so. `routeTurn` scores each message for attempts to change the rules.
+- **Writes need a person.** Text injected into an order note, a ticket or a lead can at most make the model propose something. The `policyCheck` question reads only the person's own messages and blocks a proposal they didn't ask for. Anything that gets through still needs the person to read the card and press Confirm.
+- **Every write is owned.** The confirm route only accepts the conversation's owner, from the same origin, with a fresh session check.
+- **Attachments** go straight to S3 through presigned uploads signed for the exact type and size, under unguessable keys (`user-uploads/support/<year>/<month>/<uuid>.<ext>`). The browser gets a signed handle for each one. A ticket only links attachments whose handle was signed for the person filing it. They are shown only on ticket pages the viewer may open.
+
+## 6. Crazy Curtis for staff (the first agent)
+
+- **Where.** The round button at the bottom right of every admin page (it replaces the old feedback box) and **Support** in the sidebar for every role (`/portal/admin/help/`).
+- **Knows.** The page you're on, your role and what you can open, your browser and window size.
+- **Does.**
+  - How-to answers from the back-office guide (`src/lib/agent/staff/guide.ts`, written from the admin's "?" notes) and the product knowledge.
+  - Lookups: orders, customers, quotes, leads, warranties, contractors and tickets, within the person's sections.
+  - Tickets: file, comment, check status, and change urgency. Developers can also change status.
+  - The support actions the person's role already has, each behind a confirm card: resend a warranty email, resend a quote link.
+- **Snap this page** (DOM to image, no permission prompt; falls back to the browser's screen capture), with a simple pen to mark it up.
+- **Record a video.**
+  - Desktop browsers record the screen (`getDisplayMedia` + `MediaRecorder`), with the microphone optional.
+  - Phones and tablets record with the camera (`getUserMedia`), or pick a video, such as an iPhone screen recording from Control Center (`<input accept="video/*">`).
+  - MP4 is used where the browser can record it, otherwise WebM.
+  - Uploads show progress and retry. Videos play back in the ticket.
+- **Just file a ticket.** A plain form is always one tap away, and it takes over by itself when the AI is off, down or over a limit. It needs nothing from the AI or the decisions layer.
+- **My tickets.** Everyone sees their own tickets: number, type, urgency, status and last update, with replies and comments. Developers keep the full Support inbox. A status change or a developer reply puts a dot on Support and on Curtis's button. Email to the person who filed it is off unless `SUPPORT_STAFF_EMAILS=on`.
+
+## 7. How the next agents plug in
+
+### The contractor portal: Crazy Curtis for dealers
+
+1. `src/lib/agent/dealer/agent.ts` defines the agent with `assistantSettings('dealer')` (the dealer assistant's model, effort and token budget) and a prompt built from today's `DEALER` prompt in `src/lib/ai/prompts.ts`.
+2. The actor comes from `getViewerState()` (see Permissions). The existing `dealerTools(user, …)` from `src/lib/ai/tools.ts` are adopted with `fromChatTools(tools, { family, risk })` (in `src/lib/agent/adopt.ts`). The read lookups become `read` tools as they are. `open_support_request` becomes a `write` tool with a confirm card.
+3. New portal tools follow the recipe in section 1. Their permission is the portal capability; their writes go through `portalAction`.
+4. The route is `/api/portal/curtis/chat`, using `runAgentTurn`. The panel is the same component with the portal's skin (`variant="portal"`). The portal's `PortalFeedbackButton` becomes Curtis the way the admin's did.
+5. Limits are the same file. Dealer buckets are keyed by contractor and account, with their own daily caps.
+
+### The customer site
+
+The site chat stays on `src/lib/ai/chat.ts` and `src/lib/ai/tools.ts` for now. Brief 6 is adding an order-lookup tool there, in the current `ChatTool` pattern. The registry absorbs those tools unchanged with `fromChatTools(customerTools, { family: 'lookup', risk: 'read', allowed: () => true })`. When the site chat moves to `runAgentTurn`, its actor is `{ kind: 'visitor', visitorId, verifiedOrder? }`. The order tool keeps its own proof check (order number plus email), and write tools stay off for visitors.
+
+### Agent-first back office (after the core features)
+
+Every admin and portal screen gets the matching tools for its actions (section 1's recipe), so "move Amber's lead to Quoted" or "build a quote for a 30-foot RV, direct to deck" become a conversation that ends in the same confirm card. The screens stay. The agent is another way in, held to the same permissions.
+
+## 8. Testing
+
+- `tests/agent/` holds unit tests for:
+  - the registry: who sees which tools, re-checks at call and confirm time, proposals instead of writes, the audit log;
+  - the limits: each cap, the kill switch, fallback when the counters are down;
+  - the decisions layer: both providers mocked at `fetch`, answers normalised, timeouts, refusals;
+  - `screen.ts`: same outcomes through the new layer;
+  - attachments: handles signed per person, size and type caps.
+- Recording is feature-detected in the browser (`src/components/curtis/media.ts`). The pure capability and codec choices are unit-tested against each browser's profile.
