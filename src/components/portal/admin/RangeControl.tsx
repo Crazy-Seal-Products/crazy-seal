@@ -65,10 +65,15 @@ export function RangeControl({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
-  // What was just clicked, shown as on while its page loads. Tied to what was on screen when clicked, so the
-  // new page (new `value` or dates) takes over as soon as it arrives.
+  // What was just clicked, shown as on while its page loads. Forgotten as soon as the page shows other dates
+  // (the new page, or Back), so it can never light up a range the page isn't showing.
   const now = `${value}:${shown.from}:${shown.to}`
   const [chosen, setChosen] = useState<{ at: string; key: RangeKey | 'all'; from?: string; to?: string } | null>(null)
+  const [seen, setSeen] = useState(now)
+  if (seen !== now) {
+    setSeen(now)
+    setChosen(null)
+  }
   const live = chosen && chosen.at === now ? chosen : null
   const active = live?.key ?? value
   const customDates = live?.key === 'custom' ? { from: live.from!, to: live.to! } : value === 'custom' ? shown : null
@@ -104,6 +109,7 @@ export function RangeControl({
           type="button"
           aria-haspopup="dialog"
           aria-expanded={open}
+          aria-current={active === 'custom' ? 'true' : undefined}
           aria-label={customDates ? `Custom dates: ${shortDatesLabel(customDates.from, customDates.to, today)}. Change` : 'Custom dates'}
           onClick={() => setOpen((o) => !o)}
           className={twMerge(segmentClass(active === 'custom'), TIGHT, open && active !== 'custom' && 'bg-adm-ink/[0.06] text-adm-ink')}

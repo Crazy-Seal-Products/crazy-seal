@@ -51,9 +51,14 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
   // One day (Today, or one day picked with Custom) charts by hour and lists times.
   const daily = o.window.days === 1
   const custom = o.key === 'custom'
+  const rangeLabel = periodLabel(o.key, o.window, today)
   // Today and Custom list their own orders below; month and year to date the newest ones.
   const listed = o.key === 'today' || custom
-  const rangeLabel = periodLabel(o.key, o.window, today)
+  // The order list shows times instead of dates only when it lists one day's orders (not, say, month to date's
+  // newest orders on the 1st, which can be from last month).
+  const timesOnly = daily && listed
+  // A one-day view still names its range ("Month to date" on the 1st), or says Today or Yesterday.
+  const dayName = !custom || rangeLabel === 'Today' || rangeLabel === 'Yesterday' ? rangeLabel : null
   // The comparisons there's saved history for: the period before, then the same days last year.
   const compared = o.compare.flatMap((c) => (c.totals ? [{ ...c, totals: c.totals }] : []))
   const noLastYear = o.compare.some((c) => c.kind === 'lastYear' && !c.totals)
@@ -85,7 +90,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         description={
           <>
             {daily
-              ? `${rangeLabel === 'Today' || rangeLabel === 'Yesterday' ? `${rangeLabel} · ` : ''}${dateLong(`${o.window.from}T12:00:00Z`)} · by hour`
+              ? `${dayName ? `${dayName} · ` : ''}${dateLong(`${o.window.from}T12:00:00Z`)} · by hour`
               : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${o.window.from}T12:00:00Z`)} – ${dateLong(`${o.window.to}T12:00:00Z`)}`}
             {versus && ` · ${versus}`}
             {noLastYear && <span className="text-adm-faint"> · last year isn’t in the saved order history yet</span>}
@@ -240,9 +245,9 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         <Panel
           title={listed ? `Orders · ${rangeLabel}` : 'Recent orders'}
           meta={listed ? `${num(o.recentCount)} placed` : undefined}
-          helpLabel={daily ? 'Orders on this day' : custom ? 'Orders in these dates' : undefined}
+          helpLabel={timesOnly ? 'Orders on this day' : custom ? 'Orders in these dates' : undefined}
           help={
-            daily
+            timesOnly
               ? 'Orders placed on this day, newest first. Only the newest 8 are listed. Click View all for the rest.'
               : custom
                 ? 'Orders placed in the dates picked, newest first. Only the newest 8 are listed. Click View all for the rest.'
@@ -268,7 +273,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
                   <Tr key={r.shopify_id}>
                     <Td>
                       <CellLink href={`/portal/admin/orders/${legacyId(r.shopify_id)}/`}>{r.name}</CellLink>
-                      <span className="ml-1.5 hidden text-[11px] text-adm-faint @xs:inline">{daily ? timeOfDay(r.shopify_created_at) : dateShort(r.shopify_created_at)}</span>
+                      <span className="ml-1.5 hidden text-[11px] text-adm-faint @xs:inline">{timesOnly ? timeOfDay(r.shopify_created_at) : dateShort(r.shopify_created_at)}</span>
                     </Td>
                     <Td className="max-w-[7rem] truncate @xs:max-w-[10rem]">{r.customer_display_name ?? r.email ?? '—'}</Td>
                     <Td muted className="hidden max-w-[12rem] truncate @2xl:table-cell">
@@ -285,7 +290,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
               </TBody>
             </Table>
           ) : (
-            <Empty>{daily ? 'No orders on this day.' : custom ? 'No orders in these dates.' : 'No orders yet.'}</Empty>
+            <Empty>{timesOnly ? 'No orders on this day.' : custom ? 'No orders in these dates.' : 'No orders yet.'}</Empty>
           )}
         </Panel>
       </div>

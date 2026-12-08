@@ -112,7 +112,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         description={
           <>
             {daily
-              ? `${/^(Today|Yesterday)$/.test(rangeLabel) ? `${rangeLabel} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
+              ? `${(!custom && !r.clamped) || /^(Today|Yesterday)$/.test(rangeLabel) ? `${rangeLabel} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
               : `${custom ? 'Custom' : presetLabel} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`}
             {versus && ` · ${versus}`}
             {noLastYear && <span className="text-adm-faint"> · visit tracking doesn’t reach back to last year yet</span>}

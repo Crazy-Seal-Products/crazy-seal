@@ -426,7 +426,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
     external: { orders: !sections.includes('orders'), customers: !sections.includes('customers') },
   }
   const span = daily
-    ? `${/^(Today|Yesterday)$/.test(label) ? `${label} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
+    ? `${r.key !== 'custom' || /^(Today|Yesterday)$/.test(label) ? `${label} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
     : `${r.key === 'custom' ? 'Custom' : label} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`
   const typeLabel = ORDER_TYPES.find((t) => t.key === type)!.label
 

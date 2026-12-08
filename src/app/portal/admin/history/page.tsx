@@ -35,7 +35,7 @@ const VIEWS = [
   { key: 'month', label: 'Monthly' },
 ] as const
 
-/** With All history, Daily shows this many days; weeks and months go back to the start of the history. */
+/** Until dates are picked (every date), Daily shows this many days; weeks and months go back to the start of the history. */
 const DAILY_DAYS = 90
 /** With picked dates, Daily shows at most this many days (the latest ones). */
 const MAX_DAILY_DAYS = 366
@@ -104,7 +104,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         help={{
           what: 'Our sales over time, by day, week or month, so you can compare one time with another.',
           points: [
-            'Pick Daily, Weekly or Monthly at the top right. With All history, Daily shows the last 90 days.',
+            'Pick Daily, Weekly or Monthly at the top right. Until you pick dates, Daily shows the last 90 days.',
             'Every date shows until you pick dates next to it: Today, Month to date (from the 1st), Year to date (from January 1), or Custom for any dates you like. “All dates” shows the whole history again.',
             'The dates change the order numbers, the sales chart and the breakdown table. The customer numbers stay all-time.',
             'Sales are order totals after refunds, with tax and shipping. Cancelled and test orders are not counted.',

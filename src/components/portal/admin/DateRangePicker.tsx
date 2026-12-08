@@ -418,6 +418,10 @@ export function DateRangePicker({
         <p id={statusId} role="status" className="sr-only">
           {status}
         </p>
+        {/* The months on screen, announced when the arrows or keys change them (the captions are replaced, so they can't be). */}
+        <p aria-live="polite" className="sr-only">
+          {months.map((m) => `${MONTH_NAMES[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`).join(' and ')}
+        </p>
         <button
           type="button"
           onClick={onCancel}
@@ -489,6 +493,16 @@ function longDay(day: string): string {
   return `${WEEKDAY_NAMES[weekdayOf(day)]}, ${MONTH_NAMES[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}, ${day.slice(0, 4)}`
 }
 
+/** What a screen reader adds to a day's name: whether it starts, ends or is inside the range picked. */
+function pickedWord(day: string, start: string | null, end: string | null, low: string | null, high: string | null, previewing: boolean): string {
+  if (!start || previewing) return day === start ? ', first day picked' : ''
+  if (!end) return day === start ? ', first day picked' : ''
+  if (start === end) return day === start ? ', picked' : ''
+  if (day === low) return ', first day picked'
+  if (day === high) return ', last day picked'
+  return low && high && day > low && day < high ? ', in the dates picked' : ''
+}
+
 /** "Dec 1 – Dec 8", with the year when it isn't this one. */
 function rangeText(a: string, b: string, today: string): string {
   const year = today.slice(0, 4)
@@ -511,14 +525,15 @@ function useWide() {
   )
 }
 
+/** A month arrow. At the end of the months it can show it's dimmed but keeps keyboard focus (aria-disabled, not disabled). */
 function NavButton({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
       aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      className="pointer-events-auto grid h-8 w-8 place-items-center rounded-md text-adm-soft transition hover:bg-adm-ink/[0.06] hover:text-adm-ink disabled:pointer-events-none disabled:opacity-30 pointer-coarse:h-10 pointer-coarse:w-10"
+      aria-disabled={disabled || undefined}
+      onClick={() => !disabled && onClick()}
+      className="pointer-events-auto grid h-8 w-8 place-items-center rounded-md text-adm-soft transition hover:bg-adm-ink/[0.06] hover:text-adm-ink aria-disabled:cursor-default aria-disabled:opacity-30 aria-disabled:hover:bg-transparent pointer-coarse:h-10 pointer-coarse:w-10"
     >
       {children}
     </button>
@@ -627,7 +642,7 @@ function Month({
   return (
     <div className={twMerge('min-w-0 flex-1', dir === 'next' ? 'adm-month-next' : dir === 'prev' ? 'adm-month-prev' : undefined)}>
       <div className="mb-1 flex h-9 items-center px-10">
-        <p id={captionId} aria-live="polite" className="flex-1 text-center text-[13px] font-semibold text-adm-ink">
+        <p id={captionId} className="flex-1 text-center text-[13px] font-semibold text-adm-ink">
           {label}
         </p>
       </div>
@@ -671,7 +686,7 @@ function Month({
                       type="button"
                       data-day={day}
                       tabIndex={day === tabbable ? 0 : -1}
-                      aria-label={`${longDay(day)}${day === today ? ', today' : ''}${off ? ', not available' : ''}`}
+                      aria-label={`${longDay(day)}${day === today ? ', today' : ''}${off ? ', not available' : ''}${pickedWord(day, start, end, lowDay, highDay, previewing)}`}
                       aria-disabled={off || undefined}
                       aria-current={day === today ? 'date' : undefined}
                       onClick={() => onPick(day)}

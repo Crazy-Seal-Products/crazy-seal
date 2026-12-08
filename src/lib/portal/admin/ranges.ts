@@ -223,7 +223,13 @@ export function lastYearWindow(w: Pick<Window, 'from' | 'to'>): Window {
   return span(sameDayLastYear(w.from), sameDayLastYear(w.to))
 }
 
-/** What a range is compared with: the period before it (not for Year to date), then the same dates last year. */
+/** Longest range that gets a "same days last year" comparison: anything longer would overlap its own last year. */
+export const LAST_YEAR_MAX_DAYS = 366
+
+/**
+ * What a range is compared with: the period before it (not for Year to date), then the same dates last
+ * year (not for a Custom range longer than a year, which would overlap it).
+ */
 export function comparisonsFor(key: RangeKey, w: Window): Comparison[] {
   const out: Comparison[] = []
   const prev = previousWindow(key, w)
@@ -238,6 +244,7 @@ export function comparisonsFor(key: RangeKey, w: Window): Comparison[] {
       short,
     })
   }
+  if (w.days > LAST_YEAR_MAX_DAYS) return out
   out.push({
     kind: 'lastYear',
     window: lastYearWindow(w),
@@ -350,11 +357,13 @@ function monthFromName(name: string): number | null {
   return i < 0 ? null : i + 1
 }
 
-function build(y: number | null, m: number, d: number, today: string): string | null {
+/** `y` is the year as typed: two digits are this century, or the last one when that's still to come (99 → 1999). */
+function build(y: string | null, m: number, d: number, today: string): string | null {
   if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null
   const pad = (n: number, w = 2) => String(n).padStart(w, '0')
   if (y != null) {
-    const full = y < 100 ? 2000 + y : y
+    const n = Number(y)
+    const full = y.length === 2 ? (2000 + n > Number(today.slice(0, 4)) ? 1900 + n : 2000 + n) : n
     const key = `${pad(full, 4)}-${pad(m)}-${pad(d)}`
     return isDay(key) ? key : null
   }
@@ -378,15 +387,15 @@ export function parseTypedDate(text: string, today: string): string | null {
   if (t === 'today') return today
   if (t === 'yesterday') return shiftDay(today, -1)
   let m: RegExpMatchArray | null
-  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) return build(Number(m[1]), Number(m[2]), Number(m[3]), today)
-  if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2}|\d{4}))?$/))) return build(m[3] ? Number(m[3]) : null, Number(m[1]), Number(m[2]), today)
+  if ((m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/))) return build(m[1], Number(m[2]), Number(m[3]), today)
+  if ((m = t.match(/^(\d{1,2})[-/.](\d{1,2})(?:[-/.](\d{2}|\d{4}))?$/))) return build(m[3] ?? null, Number(m[1]), Number(m[2]), today)
   if ((m = t.match(/^([a-z]+\.?) (\d{1,2})(?:st|nd|rd|th)?(?: (\d{2}|\d{4}))?$/))) {
     const month = monthFromName(m[1])
-    return month ? build(m[3] ? Number(m[3]) : null, month, Number(m[2]), today) : null
+    return month ? build(m[3] ?? null, month, Number(m[2]), today) : null
   }
   if ((m = t.match(/^(\d{1,2})(?:st|nd|rd|th)? ([a-z]+\.?)(?: (\d{2}|\d{4}))?$/))) {
     const month = monthFromName(m[2])
-    return month ? build(m[3] ? Number(m[3]) : null, month, Number(m[1]), today) : null
+    return month ? build(m[3] ?? null, month, Number(m[1]), today) : null
   }
   return null
 }
