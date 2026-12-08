@@ -164,10 +164,18 @@ test('each range lists its comparisons, with labels that say which days', () => 
     ['lastYear', 'vs same days last year', '2025-11-03', '2025-12-02'],
   ])
   assert.deepEqual(list('custom', win('2026-12-03', '2026-12-03'))[0].slice(0, 2), ['previous', 'vs the day before'])
-  // A Custom range longer than a year has no "last year" (it would overlap itself); a leap year to date still does.
+  // A Custom range of a year or more has no "last year" (it would share days with it); a leap year to date still does.
   assert.deepEqual(
     comparisonsFor('custom', win('2025-01-01', '2026-06-30')).map((c) => c.kind),
     ['previous'],
+  )
+  assert.deepEqual(
+    comparisonsFor('custom', win('2025-12-08', '2026-12-08')).map((c) => c.kind),
+    ['previous'],
+  )
+  assert.deepEqual(
+    comparisonsFor('custom', win('2025-12-09', '2026-12-08')).map((c) => c.kind),
+    ['previous', 'lastYear'],
   )
   assert.deepEqual(
     comparisonsFor('ytd', win('2028-01-01', '2028-12-31')).map((c) => c.kind),
@@ -247,9 +255,10 @@ test('typed dates: numbers, month names, no year, and the words today and yester
   ]
   for (const [text, want] of cases) assert.equal(parseTypedDate(text, today), want, text)
   for (const bad of ['', 'soon', '13/1/2026', '2/30/2026', '2/29/2027', 'Ju 4', '12//3']) assert.equal(parseTypedDate(bad, today), null, bad)
-  // Two-digit years: this century unless that's still to come. A four-digit year is taken as written.
+  // Two-digit years: 20xx up to ten years ahead, else 19xx. A four-digit year is taken as written.
   assert.equal(parseTypedDate('12/31/99', today), '1999-12-31')
   assert.equal(parseTypedDate('1/1/26', today), '2026-01-01')
+  assert.equal(parseTypedDate('1/5/27', today), '2027-01-05')
   assert.notEqual(parseTypedDate('1/1/0001', today), '2001-01-01')
   // Feb 29 typed without a year, in a year without one: last year’s, when last year had one.
   assert.equal(parseTypedDate('2/29', '2029-03-01'), '2028-02-29')

@@ -2,7 +2,7 @@
 
 import React, { useRef, useState, useTransition } from 'react'
 import Link, { useLinkStatus } from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { CalendarDays, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { RANGES, shortDatesLabel, type RangeKey } from '@/lib/portal/admin/ranges'
@@ -65,9 +65,11 @@ export function RangeControl({
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
-  // What was just clicked, shown as on while its page loads. Forgotten as soon as the page shows other dates
-  // (the new page, or Back), so it can never light up a range the page isn't showing.
-  const now = `${value}:${shown.from}:${shown.to}`
+  // What was just clicked, shown as on while its page loads. Set only when the click really navigates here (not
+  // a click that opens a new tab), and forgotten as soon as the page's address or dates change (the new page,
+  // Back, or another link that got there first), so it can never light a range the page isn't showing.
+  const search = useSearchParams()
+  const now = `${value}:${shown.from}:${shown.to}:${search.toString()}`
   const [chosen, setChosen] = useState<{ at: string; key: RangeKey | 'all'; from?: string; to?: string } | null>(null)
   const [seen, setSeen] = useState(now)
   if (seen !== now) {
@@ -97,7 +99,7 @@ export function RangeControl({
             href={href(r.key)}
             scroll={false}
             aria-current={active === r.key ? 'page' : undefined}
-            onClick={() => setChosen({ at: now, key: r.key })}
+            onNavigate={() => setChosen({ at: now, key: r.key })}
             className={twMerge(segmentClass(active === r.key), TIGHT)}
           >
             {r.label}
@@ -123,7 +125,7 @@ export function RangeControl({
         <Link
           href={hrefWith(base, keep, {})}
           scroll={false}
-          onClick={() => setChosen({ at: now, key: 'all' })}
+          onNavigate={() => setChosen({ at: now, key: 'all' })}
           title="Show every date again"
           className={twMerge(
             'relative inline-flex h-[30px] shrink-0 items-center gap-1 overflow-hidden rounded-md border bg-adm-input px-2 text-[12px] font-medium text-adm-soft transition hover:text-adm-ink',

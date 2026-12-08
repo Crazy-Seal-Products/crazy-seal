@@ -223,12 +223,9 @@ export function lastYearWindow(w: Pick<Window, 'from' | 'to'>): Window {
   return span(sameDayLastYear(w.from), sameDayLastYear(w.to))
 }
 
-/** Longest range that gets a "same days last year" comparison: anything longer would overlap its own last year. */
-export const LAST_YEAR_MAX_DAYS = 366
-
 /**
  * What a range is compared with: the period before it (not for Year to date), then the same dates last
- * year (not for a Custom range longer than a year, which would overlap it).
+ * year (not for a Custom range a year or longer, whose last year would share days with it).
  */
 export function comparisonsFor(key: RangeKey, w: Window): Comparison[] {
   const out: Comparison[] = []
@@ -244,10 +241,11 @@ export function comparisonsFor(key: RangeKey, w: Window): Comparison[] {
       short,
     })
   }
-  if (w.days > LAST_YEAR_MAX_DAYS) return out
+  const lastYear = lastYearWindow(w)
+  if (lastYear.to >= w.from) return out
   out.push({
     kind: 'lastYear',
-    window: lastYearWindow(w),
+    window: lastYear,
     label: w.days === 1 ? 'vs same day last year' : 'vs same days last year',
     brief: 'vs last year',
     short: 'Last year',
@@ -357,13 +355,13 @@ function monthFromName(name: string): number | null {
   return i < 0 ? null : i + 1
 }
 
-/** `y` is the year as typed: two digits are this century, or the last one when that's still to come (99 → 1999). */
+/** `y` is the year as typed: two digits are 20xx up to ten years ahead, else 19xx (27 → 2027, 99 → 1999). */
 function build(y: string | null, m: number, d: number, today: string): string | null {
   if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null
   const pad = (n: number, w = 2) => String(n).padStart(w, '0')
   if (y != null) {
     const n = Number(y)
-    const full = y.length === 2 ? (2000 + n > Number(today.slice(0, 4)) ? 1900 + n : 2000 + n) : n
+    const full = y.length === 2 ? (2000 + n > Number(today.slice(0, 4)) + 10 ? 1900 + n : 2000 + n) : n
     const key = `${pad(full, 4)}-${pad(m)}-${pad(d)}`
     return isDay(key) ? key : null
   }

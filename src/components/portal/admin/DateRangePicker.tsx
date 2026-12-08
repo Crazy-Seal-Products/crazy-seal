@@ -192,11 +192,7 @@ export function DateRangePicker({
       case 'PageDown':
         next = month(e.shiftKey ? 12 : 1)
         break
-      case 'Enter':
-      case ' ':
-        e.preventDefault()
-        pick(day)
-        return
+      // Enter and Space press the day's button, whose click picks it (handling them here too would pick twice).
       default:
         return
     }
@@ -458,7 +454,9 @@ export function DateRangePicker({
           aria-describedby={statusId}
           data-range-sheet=""
           style={pos ?? { top: 0, left: 0, visibility: 'hidden' }}
-          className="adm-glass adm-pop-in fixed z-[65] w-[min(37rem,calc(100vw-1rem))] overflow-hidden rounded-xl shadow-2xl"
+          // Never taller than the window (a phone held sideways, a zoomed-in laptop): the calendar scrolls, and
+          // the dates, Cancel and Apply stay in view.
+          className="adm-glass adm-pop-in fixed z-[65] flex max-h-[calc(100dvh-1rem)] w-[min(37rem,calc(100vw-1rem))] flex-col overflow-hidden rounded-xl shadow-2xl"
         >
           {body}
         </div>
