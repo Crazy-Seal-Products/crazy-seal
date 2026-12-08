@@ -70,7 +70,7 @@ export function QuizView({ questions, done }: { questions: QuizQuestionForm[]; d
         </motion.span>
         <h2 className="relative mt-5 text-2xl font-extrabold text-[var(--p-ink)] md:text-3xl">{result.qualified ? 'You’re Qualified!' : 'Quiz done'}</h2>
         <p className="relative mx-auto mt-2 max-w-md text-sm text-[var(--p-muted)]">
-          {result.qualified ? 'Your company is a Qualified Crazy Seal contractor. Your contractor discounts now apply to your quotes.' : 'Every answer right. Nice work.'}
+          {result.qualified ? 'Your company is a Qualified Crazy Seal contractor. Your contractor discounts apply to the quotes you price from now on. A quote you saved earlier: open it and tap Refresh my price.' : 'Every answer right. Nice work.'}
         </p>
         <div className="relative mt-6 flex flex-wrap justify-center gap-2">
           <Link href={GET_STARTED} className={portalButton}>

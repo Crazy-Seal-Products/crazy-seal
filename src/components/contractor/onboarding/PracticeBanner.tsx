@@ -5,7 +5,7 @@ import { InfoTip, type Help } from '@/components/portal/ui'
 const HELP: Help = {
   what: 'This is the real screen, in practice mode, so you learn it by using it.',
   points: [
-    'Nothing here is real: no quote is saved to My quotes, nothing is ordered or charged, no warranty is filed, and no one gets an email.',
+    'Nothing here is real: no quote is added to your saved quotes, nothing is ordered or charged, no warranty is filed, and no one gets an email.',
     'Photos you pick stay on your phone or computer. They aren’t uploaded.',
     'When you finish, it counts as this getting-started step for your whole company.',
   ],

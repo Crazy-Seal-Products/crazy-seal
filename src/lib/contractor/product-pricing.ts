@@ -48,7 +48,7 @@ export async function loadContractorPricing(viewer: ContractorViewer): Promise<C
   ])
   // Without the live catalog the prices still come from the database (an error there is the page's error, as on quotes).
   const [settings, tiers] = ctx ? [ctx.settings, ctx.tiers] : await Promise.all([getPricingSettings(), listTiers()])
-  const { contractorTierId, orderCount, locked } = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount: counted }, { gated: settings.qualified_discounts, qualified })
+  const { contractorTierId, orderCount, locked } = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount: counted }, { gated: settings.qualified_discounts, qualified, jobLevels: settings.job_discounts })
   const discount = pickDiscount({
     offerPct: settings.offer_discount_pct,
     jobDiscounts: settings.job_discounts,

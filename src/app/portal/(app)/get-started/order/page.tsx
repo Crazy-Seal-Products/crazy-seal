@@ -37,7 +37,7 @@ export default async function PracticeOrderPage() {
       <ViewHeader
         kicker="Practice quote"
         title="Order your practice kit"
-        description="This is how a saved quote looks. On a real one, you open it from My quotes, change it if you need to, then place the order."
+        description="This is how a saved quote looks. On a real one, you open it from your saved quotes (Quote builder in the menu), change it if you need to, then place the order."
         help={{
           what: 'Your practice kit as a quote, ready to order. It’s practice: nothing is charged, shipped or sent to your customer.',
           points: ['Change it: back to the quote builder with your answers.', 'Place practice order: finishes this step.'],

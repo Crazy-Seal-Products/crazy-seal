@@ -82,7 +82,7 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
 
   const c = viewer.contractor
   // Their tier and order count, less what needs onboarding's Qualified (the server prices it the same way).
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
   const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })
   const names = quotes.length ? await projectNames(c.id, quotes.map((q) => q.project_id ?? '')) : new Map<string, string>()
 

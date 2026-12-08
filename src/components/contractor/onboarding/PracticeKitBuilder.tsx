@@ -11,7 +11,7 @@ import { GET_STARTED } from '@/lib/onboarding/steps'
 /**
  * Getting started's practice kit: the real quote builder, whose Save checks
  * and keeps the answers as practice (savePracticeKit) and goes on to the
- * practice order. Nothing goes into My quotes.
+ * practice order. Nothing goes into the saved quotes list.
  */
 export function PracticeKitBuilder({
   pricing,

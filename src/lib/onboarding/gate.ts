@@ -12,6 +12,8 @@
  * Plain module: the browser's price preview uses the same answer.
  */
 
+import type { JobDiscount } from '@/lib/pricing/price-list-2027'
+
 export const GATEABLE_DISCOUNTS = ['jobs', 'tier'] as const
 export type GatedDiscount = (typeof GATEABLE_DISCOUNTS)[number]
 
@@ -41,23 +43,32 @@ export interface ContractorDiscountInputs {
 }
 
 export interface GatedInputs extends ContractorDiscountInputs {
-  /** The picked discounts this contractor can't use yet; empty once Qualified or when none is picked. */
+  /** The picked discounts this contractor would get now but can't until Qualified; empty once Qualified or when none is picked. */
   locked: GatedDiscount[]
+}
+
+/** Whether an order count reaches one of the order-count levels (pricing_settings.job_discounts). */
+function reachesLevel(orderCount: number | null, levels: readonly Pick<JobDiscount, 'minOrders'>[]): boolean {
+  return orderCount != null && Number.isFinite(orderCount) && levels.some((l) => orderCount >= l.minOrders)
 }
 
 /**
  * The contractor's tier and order count as the engine should see them: a
  * picked discount is dropped until they're Qualified. `locked` lists what was
- * dropped (the tier only when they have one), for the portal to explain.
+ * dropped that they'd get today (a tier they have, an order-count level they
+ * reach), so the portal never promises a discount they wouldn't get.
  */
-export function gateDiscounts(raw: ContractorDiscountInputs, gate: { gated: readonly GatedDiscount[]; qualified: boolean }): GatedInputs {
+export function gateDiscounts(
+  raw: ContractorDiscountInputs,
+  gate: { gated: readonly GatedDiscount[]; qualified: boolean; jobLevels: readonly Pick<JobDiscount, 'minOrders'>[] },
+): GatedInputs {
   if (gate.qualified || !gate.gated.length) return { ...raw, locked: [] }
   const tier = gate.gated.includes('tier')
   const jobs = gate.gated.includes('jobs')
   return {
     contractorTierId: tier ? null : raw.contractorTierId,
     orderCount: jobs ? null : raw.orderCount,
-    locked: GATEABLE_DISCOUNTS.filter((d) => (d === 'tier' ? tier && Boolean(raw.contractorTierId) : jobs)),
+    locked: GATEABLE_DISCOUNTS.filter((d) => (d === 'tier' ? tier && Boolean(raw.contractorTierId) : jobs && reachesLevel(raw.orderCount, gate.jobLevels))),
   }
 }
 

@@ -11,6 +11,7 @@ import { stripCosts, usd, type Handoff, type RoofInputs, type ShipTo } from '@/l
 import { CLAIM_MS, closeCheckoutFirst, createCheckout } from './checkout'
 import { CheckoutNotClosed, createQuote, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
 import { getQuote } from './data'
+import { lockedSincePriced } from '@/lib/onboarding/requote'
 import { emailStaff } from './emails'
 import { requestHandoff } from './handoff'
 import { deleteLock, editLock, termsOrderRequested } from './locks'
@@ -320,16 +321,27 @@ export async function refreshPortalQuote(id: string): Promise<QuoteActionResult>
   if (!g.ok) return g
   const quote = await ownQuote(g.viewer, id)
   if (!quote) return { ok: false, error: 'Quote not found.' }
-  // The price is a live offer: it can be refreshed once it has ended.
-  if (!isExpired(quote)) return { ok: false, error: 'This price is still held. You can refresh it once the hold ends.' }
+  // The price is a live offer: it can be refreshed once it has ended, or sooner when it was priced
+  // without a discount that needed Qualified and the contractor is Qualified now.
+  const expired = isExpired(quote)
+  const unlocked = !expired && (await lockedSincePriced(quote))
+  if (!expired && !unlocked) return { ok: false, error: 'This price is still held. You can refresh it once the hold ends.' }
+  // The early refresh changes a held price, so it follows Save changes' rule (not once Crazy Seal was asked to invoice it).
+  if (unlocked) {
+    const locked = editLock(quote, await termsOrdered(quote.id))
+    if (locked) return { ok: false, error: locked }
+  }
   try {
-    const next = await repriceQuote(quote, { actor: actorOf(g.viewer), reason: 'Refreshed from the contractor portal after the offer ended.' })
+    const next = await repriceQuote(quote, {
+      actor: actorOf(g.viewer),
+      reason: unlocked ? 'Refreshed from the contractor portal to add the contractor discount Qualified unlocked.' : 'Refreshed from the contractor portal after the offer ended.',
+    })
     await logActivity(g.viewer, { entity: 'quotes', entityId: id, action: 'update', summary: `${g.viewer.name} refreshed prices on ${quote.number}: ${usd(next.total)}` })
   } catch (err) {
     return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'Couldn’t refresh prices. Try again.' }
   }
   revalidatePath(`/portal/quotes/${id}`)
-  return { ok: true, message: 'Price refreshed at today’s prices, and held again.' }
+  return { ok: true, message: unlocked ? 'Price refreshed with your contractor discount, and held again.' : 'Price refreshed at today’s prices, and held again.' }
 }
 
 /**

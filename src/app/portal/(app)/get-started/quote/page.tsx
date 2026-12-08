@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: 'Practice kit' }
  * Getting started's practice kit: the real quote builder at this contractor's
  * own prices (through the onboarding gate, as a real quote), whose Save keeps
  * the answers as practice and goes on to the practice order. Nothing is saved
- * to My quotes. Opens with the last practice kit's answers when there is one.
+ * to the saved quotes list. Opens with the last practice kit's answers when there is one.
  */
 export default async function PracticeKitPage() {
   const viewer = await requirePortal(STEP_INFO.quote.needs)
@@ -60,7 +60,7 @@ export default async function PracticeKitPage() {
       </>
     )
   }
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
   const kit = readPracticeKit(record.steps.quote?.data)
   return (
     <>

@@ -34,6 +34,7 @@ const staffName = (admin: PortalAdmin) => admin.name || admin.email
 export async function setContractorQualified(contractorId: string, qualified: boolean, note?: string): Promise<ActionResult> {
   const admin = await requirePortalAdmin('contractors')
   if (!UUID.test(String(contractorId ?? ''))) return { ok: false, error: 'This contractor no longer exists.' }
+  if (typeof qualified !== 'boolean') return { ok: false, error: 'Pick Mark Qualified or Take away Qualified.' }
   const reason = String(note ?? '').trim().slice(0, 300) || null
 
   // Qualified unlocks discounts the way a pricing tier does, so it follows the same "Admins only" rule.
@@ -142,7 +143,7 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
   const { by, at } = await trainingEditor()
   const url = typeof input?.url === 'string' ? input.url.trim().slice(0, 600) : ''
   const posterRaw = typeof input?.poster === 'string' ? input.poster.trim().slice(0, 600) : ''
-  if (url && !parseVideo(url)) return { ok: false, error: 'Use a YouTube or Vimeo link, or upload a video file (MP4, MOV or WebM).' }
+  if (url && !parseVideo(url)) return { ok: false, error: 'Use a YouTube or Vimeo link, or upload a video file (MP4 or WebM).' }
   if (posterRaw && !/^https:\/\/\S+$/.test(posterRaw)) return { ok: false, error: 'The picture needs a link that starts with https://, or leave it empty.' }
   const title = typeof input?.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : INTRO_VIDEO_TITLE
   await getAcceleratorAdmin()

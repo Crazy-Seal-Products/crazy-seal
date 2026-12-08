@@ -100,13 +100,15 @@ async function pricingFor(contractor: QuoteContractor | null | undefined): Promi
   locked: GatedDiscount[]
 }> {
   try {
-    const [ctx, orderCount, qualified] = await Promise.all([
+    const [ctx, orderCount] = await Promise.all([
       loadPricing(),
       contractor ? contractorOrderCount({ id: contractor.id, shopify_customer_ids: contractor.shopify_customer_ids ?? [] }) : Promise.resolve(null),
-      contractor ? contractorQualified(contractor.id, { strict: true }) : Promise.resolve(false),
     ])
     if (!contractor) return { ctx, orderCount, engine: { contractor: null, orderCount }, locked: [] }
-    const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+    // Qualified only matters while Pricing picks a discount that needs it; otherwise it isn't read at all.
+    const gated = ctx.settings.qualified_discounts
+    const qualified = gated.length ? await contractorQualified(contractor.id, { strict: true }) : true
+    const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated, qualified, jobLevels: ctx.settings.job_discounts })
     return { ctx, orderCount, engine: { contractor: { ...contractor, pricing_tier_id: own.contractorTierId }, orderCount: own.orderCount }, locked: own.locked }
   } catch (err) {
     console.error('[quotes] pricing load failed', err)

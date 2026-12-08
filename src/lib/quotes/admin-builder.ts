@@ -186,7 +186,7 @@ export async function adminQuoteContractorContext(
     openProjects(c.id),
   ])
   // The discounts that need onboarding's Qualified are left out until they are, as createQuote prices it.
-  const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+  const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
   const name = displayName(c)
   return {
     contractor: {

@@ -110,7 +110,7 @@ export function defaultQuiz(offerHours: number): QuizQuestion[] {
       question: 'Your customer wants a change before you order. What do you do?',
       options: ['Open the quote, change it and save it, then place the order', 'Start a new account', 'Order it anyway and fix it later'],
       answer: 0,
-      explain: 'Open the quote from My quotes, change it and save. Then order the materials from that quote.',
+      explain: 'Open the quote from your saved quotes (Quote builder in the menu), change it and save. Then order the materials from that quote.',
     },
     {
       question: 'When do you register the warranty?',

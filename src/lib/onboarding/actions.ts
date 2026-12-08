@@ -151,7 +151,7 @@ async function practicePrice(viewer: ContractorViewer, inputs: ReturnType<typeof
   if ('error' in inputs) throw new Error(inputs.error)
   const c = viewer.contractor
   const [ctx, orderCount, qualified] = await Promise.all([loadPricing(), contractorOrderCount(c).catch(() => null), contractorQualified(c.id)])
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
   return priceQuote({
     inputs,
     catalog: ctx.catalog,

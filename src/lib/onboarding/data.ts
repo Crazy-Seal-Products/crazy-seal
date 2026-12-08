@@ -143,9 +143,9 @@ export async function onboardingSummaries(contractorIds: readonly string[]): Pro
     if (!s) byId.set(id, (s = { qualifiedAt: null, qualifiedBy: null, steps: 0, lastStepAt: null }))
     return s
   }
-  // A few hundred ids per request, so the address stays short.
-  for (let i = 0; i < ids.length; i += 150) {
-    const chunk = ids.slice(i, i + 150)
+  // 100 ids per request: the address stays short, and their steps (7 at most each) stay under the 1,000 rows a read returns.
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100)
     const [heads, steps] = await Promise.all([
       db.from('contractor_onboarding').select('contractor_id, qualified_at, qualified_by').in('contractor_id', chunk).returns<Pick<OnboardingRow, 'contractor_id' | 'qualified_at' | 'qualified_by'>[]>(),
       db.from('contractor_onboarding_steps').select('contractor_id, completed_at').in('contractor_id', chunk).returns<Pick<StepDbRow, 'contractor_id' | 'completed_at'>[]>(),

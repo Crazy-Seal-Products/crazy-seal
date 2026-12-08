@@ -17,7 +17,7 @@ const ORDER_HELP: Help = {
   what: 'On a real quote, Place order opens Crazy Seal’s secure payment page for it, at the prices shown. Nothing is bought until you pay there.',
   points: [
     'Here it’s practice: nothing opens, nothing is charged and nothing ships.',
-    'On a real quote you can change it first: open it from My quotes, tap Change, save, then order.',
+    'On a real quote you can change it first: open it from your saved quotes (Quote builder in the menu), change it, save, then order.',
   ],
 }
 

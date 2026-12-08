@@ -12,7 +12,8 @@ import { objectName, presignExactPut, uploadedUrl } from '@/lib/storage/uploads'
  * in front of contractors until that save.
  */
 
-const TYPES: Record<string, string> = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' }
+// MP4 (and WebM) play on every phone and browser. MOV, an iPhone's own format, doesn't, so it isn't taken.
+const TYPES: Record<string, string> = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/x-m4v': 'm4v' }
 
 /** 2 GB: a long, high-quality welcome video still fits. */
 const MAX_BYTES = 2 * 1024 * 1024 * 1024
@@ -25,7 +26,7 @@ export async function POST(request: Request) {
   const contentType = typeof body?.contentType === 'string' ? body.contentType : ''
   const bytes = Number(body?.bytes)
   const ext = TYPES[contentType]
-  if (!ext) return NextResponse.json({ error: 'Upload an MP4, MOV or WebM video.' }, { status: 400 })
+  if (!ext) return NextResponse.json({ error: 'Upload an MP4 video (or WebM). A MOV from an iPhone won’t play on every phone: export it as MP4, or put it on YouTube or Vimeo and paste the link.' }, { status: 400 })
   if (!Number.isInteger(bytes) || bytes <= 0) return NextResponse.json({ error: 'That file is empty.' }, { status: 400 })
   if (bytes > MAX_BYTES) return NextResponse.json({ error: 'That video is over 2 GB. Make it smaller, or put it on YouTube or Vimeo and paste the link.' }, { status: 400 })
   const key = `site-assets/training/intro-video/${objectName(ext)}`

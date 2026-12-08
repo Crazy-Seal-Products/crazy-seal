@@ -1,6 +1,8 @@
 import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
 import { can } from '@/lib/contractor/roles'
 import type { ContractorViewer } from '@/lib/contractor/viewer'
+import { contractorOrderCount } from '@/lib/pricing/order-count'
+import type { JobDiscount } from '@/lib/pricing/price-list-2027'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { getOnboardingContent } from './content'
 import type { IntroVideo } from './content-shared'
@@ -54,6 +56,9 @@ export function buildOnboardingView(input: {
   gated: readonly GatedDiscount[]
   role: ContractorViewer['role']
   tierId: string | null
+  /** Their Crazy Seal orders (null when not counted), and the order-count levels, so a locked order discount is one they'd really get. */
+  orderCount: number | null
+  jobLevels: readonly Pick<JobDiscount, 'minOrders'>[]
   viewAs: boolean
 }): OnboardingView {
   const hasVideo = Boolean(input.video)
@@ -87,7 +92,7 @@ export function buildOnboardingView(input: {
     steps,
     next,
     progress: onboardingProgress(done, hasVideo),
-    locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: 0 }, { gated: input.gated, qualified }).locked,
+    locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: input.orderCount }, { gated: input.gated, qualified, jobLevels: input.jobLevels }).locked,
     viewAs: input.viewAs,
   }
 }
@@ -103,12 +108,23 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
       return null
     }),
   ])
+  const gated = settings?.qualified_discounts ?? []
+  // Counted only when it can be locked: the order-count discount needs Qualified and they aren't yet.
+  const orderCount =
+    gated.includes('jobs') && !record.qualifiedAt
+      ? await contractorOrderCount(viewer.contractor).catch((err) => {
+          console.error('[onboarding] order count', err)
+          return null
+        })
+      : null
   return buildOnboardingView({
     record,
     video: content.video,
-    gated: settings?.qualified_discounts ?? [],
+    gated,
     role: viewer.role,
     tierId: viewer.contractor.pricing_tier_id,
+    orderCount,
+    jobLevels: settings?.job_discounts ?? [],
     viewAs: Boolean(viewer.viewAs),
   })
 }

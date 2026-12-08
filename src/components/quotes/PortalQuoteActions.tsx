@@ -90,6 +90,7 @@ export function PortalQuoteActions({
   shipTo,
   invoiceUrl,
   orderRequestedAt,
+  unlocked = false,
 }: {
   quoteId: string
   status: QuoteStatus
@@ -104,6 +105,8 @@ export function PortalQuoteActions({
   invoiceUrl: string | null
   /** When a contractor on terms already asked Crazy Seal to invoice this quote. */
   orderRequestedAt: string | null
+  /** Priced before the contractor was Qualified, and they are now: a refresh adds the discount (lockedSincePriced). */
+  unlocked?: boolean
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -227,6 +230,14 @@ export function PortalQuoteActions({
 
   return (
     <div className="space-y-2.5">
+      {unlocked && !expired && canEdit && (status === 'open' || status === 'checkout') && (
+        <div className="space-y-2">
+          <Note tone="good">You’re Qualified now. Refresh this quote to add your contractor discount; it’s priced again at today’s prices and held again.</Note>
+          <button type="button" className={BIG} disabled={pending} onClick={() => run('refresh', () => refreshPortalQuote(quoteId))}>
+            {busy === 'refresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh my price
+          </button>
+        </div>
+      )}
       {main}
       {error && (
         <p role="alert" className="rounded-xl bg-red-500/10 px-3 py-2 text-sm font-medium text-red-200 ring-1 ring-red-400/30">

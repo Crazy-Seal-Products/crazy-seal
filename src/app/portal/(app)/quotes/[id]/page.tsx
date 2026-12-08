@@ -15,6 +15,7 @@ import { deleteLock, editLock, termsOrderRequested } from '@/lib/quotes/locks'
 import { getPortalQuote, projectNames, proposalPrefill } from '@/lib/quotes/portal'
 import { normalizeProposal } from '@/lib/quotes/proposal'
 import { isExpired } from '@/lib/quotes/types'
+import { lockedSincePriced } from '@/lib/onboarding/requote'
 import { DeleteQuoteButton } from '@/components/quotes/DeleteQuote'
 import { OfferCountdown } from '@/components/quotes/OfferCountdown'
 import { PortalQuoteActions } from '@/components/quotes/PortalQuoteActions'
@@ -92,6 +93,8 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   const termsOrder = events.find((e) => e.kind === 'handoff' && (e.data as { request?: string } | null)?.request === 'terms_order')
   const termsOrdered = termsOrderRequested(events)
   const canChange = canEdit && !editLock(quote, termsOrdered)
+  // Priced while a discount waited for Qualified, and they're Qualified now: offer the refresh before the hold ends.
+  const unlocked = active && !expired && canChange && (await lockedSincePriced(quote))
   const canDelete = canEdit && !deleteLock(quote, termsOrdered)
   const shipTo = quote.ship_to?.street ? [quote.ship_to.street, quote.ship_to.city, [quote.ship_to.state, quote.ship_to.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null
   const place = [quote.ship_to?.city, quote.ship_to?.state].filter(Boolean).join(', ')
@@ -268,6 +271,7 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
                 shipTo={quote.ship_to}
                 invoiceUrl={quote.draft_revision === quote.revision && !expired ? quote.invoice_url : null}
                 orderRequestedAt={termsOrder?.at ?? null}
+                unlocked={unlocked}
               />
             </div>
             {canDelete && (

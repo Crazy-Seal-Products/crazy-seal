@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { adminCan } from '@/lib/portal/admin/auth'
+import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { dateShort } from '@/lib/portal/admin/format'
 import { getOnboardingContent } from '@/lib/onboarding/content'
 import { getOnboarding, QUALIFIED_BY_ONBOARDING, stepsDone } from '@/lib/onboarding/data'
@@ -16,12 +16,15 @@ import { QualifiedControls } from './QualifiedControls'
  * Qualified. Loads its own data so the page only has to place it.
  */
 export async function ContractorOnboardingPanel({ contractorId, name }: { contractorId: string; name: string }) {
-  const [record, content, settings, canPricing] = await Promise.all([
+  const [record, content, settings, canPricing, admin] = await Promise.all([
     getOnboarding(contractorId),
     getOnboardingContent(),
     getPricingSettings().catch(() => null),
     adminCan('pricing'),
+    getPortalAdmin(),
   ])
+  // The same rule setContractorQualified checks: with "Admins only" on in Pricing, only an Admin or Developer.
+  const canChange = admin?.role === 'admin' || admin?.role === 'developer' || (settings != null && !settings.account_terms_admin_only)
   const help = {
     what: `The short getting-started steps ${name} takes in their portal. Finishing them makes them Qualified.`,
     points: [
@@ -92,7 +95,11 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
           )}
           {record.note ? ` · Last note: ${record.note}` : ''}
         </p>
-        <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
+        {canChange ? (
+          <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
+        ) : (
+          <p className="text-[12px] text-adm-muted">Only an Admin can mark or take away Qualified (Pricing says only Admins change tiers and terms). Ask an Admin.</p>
+        )}
       </div>
     </Panel>
   )

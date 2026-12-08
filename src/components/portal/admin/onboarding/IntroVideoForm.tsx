@@ -88,7 +88,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
           <input
             ref={file}
             type="file"
-            accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
+            accept="video/mp4,video/webm,video/x-m4v"
             className="absolute inset-0 cursor-pointer opacity-0"
             onChange={(e) => {
               const f = e.target.files?.[0]
@@ -98,7 +98,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
             aria-label="Upload a video file"
           />
         </label>
-        <span className="text-[11px] text-adm-faint">MP4, MOV or WebM, up to 2 GB.</span>
+        <span className="text-[11px] text-adm-faint">MP4 (plays on every phone) or WebM, up to 2 GB.</span>
       </div>
       <label className={labelCls}>
         <span>Title</span>
@@ -108,7 +108,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
         }} maxLength={120} />
       </label>
       <label className={labelCls}>
-        <HelpLabel help="Optional: a link to a picture that shows before the video plays. YouTube and Vimeo videos show their own without one.">Picture before it plays</HelpLabel>
+        <HelpLabel help="Optional: a link to a picture that shows before the video plays. Without one, contractors see a plain blue box with a play button.">Picture before it plays</HelpLabel>
         <input className={inputCls} value={poster} onChange={(e) => {
           setPoster(e.target.value)
           setResult(null)

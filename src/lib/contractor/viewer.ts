@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getProUser, sessionTrusted, type ProUser } from '@/lib/pro/auth'
 import { getViewAs, NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { linkAsOwner, matchContractor } from './link'
+import { carryOnboarding } from '@/lib/onboarding/carry'
 import { isAutoCompany, previewCompany, provisionCompany, releaseAutoCompany } from './provision'
 import { can, type Capability, type ContractorRole } from './roles'
 import { contractorName, type MemberRow, type PortalContractor } from './types'
@@ -136,11 +137,14 @@ export const getViewerState = cache(async (): Promise<ViewerState> => {
   if (member && !viewAs && member.role === 'owner' && isAutoCompany(contractor)) {
     const match = await matchContractor(user)
     if (match.kind === 'match' && (await releaseAutoCompany(user.id))) {
+      const autoId = contractor.id
       const moved = await linkAsOwner(user, match.contractorId, 'sign_in')
       const real = moved ? await contractorById(moved.contractor_id) : null
       if (moved && real) {
         member = moved
         contractor = real
+        // Getting started done on the automatic company goes with them (best effort, never throws).
+        await carryOnboarding(autoId, real.id)
       }
     }
   }

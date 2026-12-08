@@ -85,6 +85,8 @@ function ComingSoon({ className }: { className?: string }) {
 function Player({ video, source, step, className }: { video: Video; source: NonNullable<ReturnType<typeof parseVideo>>; step: { done: boolean; canMark: boolean; viewAs: boolean } | null; className?: string }) {
   const router = useRouter()
   const [played, setPlayed] = useState(false)
+  // A file this phone or browser can't play never starts: they can still carry on.
+  const [failed, setFailed] = useState(false)
   const [pending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)
   const [marked, setMarked] = useState(false)
@@ -117,7 +119,7 @@ function Player({ video, source, step, className }: { video: Video; source: NonN
         )}
       </div>
       {source.kind === 'file' ? (
-        <div className="portal-own-colors relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10">
+        <div className="portal-own-colors relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10" onClickCapture={() => setPlayed(true)}>
           <video
             src={source.src}
             poster={video.poster ?? undefined}
@@ -125,6 +127,7 @@ function Player({ video, source, step, className }: { video: Video; source: NonN
             playsInline
             preload="metadata"
             onPlay={() => setPlayed(true)}
+            onError={() => setFailed(true)}
             className="absolute inset-0 h-full w-full"
           >
             <track kind="captions" />
@@ -144,7 +147,14 @@ function Player({ video, source, step, className }: { video: Video; source: NonN
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {step.viewAs ? (
             <p className="text-sm text-[var(--p-muted)]">You’re viewing as this contractor: they tick this themselves after watching.</p>
-          ) : !step.canMark ? null : played ? (
+          ) : !step.canMark ? null : failed ? (
+            <span className="flex flex-wrap items-center gap-3">
+              <span className="text-sm text-[var(--p-muted)]">This video won’t play on this phone or browser. Carry on for now; you can watch it later on a computer.</span>
+              <button type="button" onClick={watched} disabled={pending} className={portalButton}>
+                {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Carry on
+              </button>
+            </span>
+          ) : played ? (
             <button type="button" onClick={watched} disabled={pending} className={portalButton}>
               {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} I watched it
             </button>

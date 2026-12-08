@@ -19,7 +19,11 @@ const HELP: Help = {
 
 const QUALIFIED_HELP: Help = {
   what: 'Your company finished getting started, so it’s a Qualified Crazy Seal contractor.',
-  points: ['Your contractor discounts apply to your quotes automatically.', 'You can open Get started again any time to practice.'],
+  points: [
+    'Your contractor discounts apply to every quote you price from now on, automatically.',
+    'A quote you saved before you were Qualified keeps its price until you refresh it: open it and tap Refresh my price.',
+    'Practice again opens Get started, any time.',
+  ],
 }
 
 /**
@@ -37,12 +41,15 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
       <div className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--p-line)] bg-white/[0.03] px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
         <QualifiedBadge at={view.qualifiedAt} className="shrink-0" />
         <span className="min-w-0 text-sm text-[var(--p-muted)]">
-          Qualified Crazy Seal contractor: your contractor discounts apply to every quote.
+          Qualified Crazy Seal contractor: your contractor discounts apply to the quotes you price.
           <span className="whitespace-nowrap">
             {'\u2060'}
             <InfoTip label="Qualified" help={QUALIFIED_HELP} size="xs" className="-my-1.5 ml-0.5 align-middle" />
           </span>
         </span>
+        <Link href={GET_STARTED} className="shrink-0 text-sm font-semibold text-[var(--p-accent)] hover:underline sm:ml-auto">
+          Practice again
+        </Link>
       </div>
     )
   }
