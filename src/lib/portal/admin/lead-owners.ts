@@ -39,7 +39,8 @@ export function allStaff(): Promise<StaffLite[]> {
       name: (s.name as string | null)?.trim() || String(s.email ?? '').split('@')[0] || 'Someone',
       email: String(s.email ?? '').toLowerCase(),
       role: (s.role as string | null) ?? null,
-      active: s.is_active !== false,
+      // As sign-in and the database's lead_rep(): only TRUE counts as active (the column allows NULL).
+      active: s.is_active === true,
     }))
   })
 }

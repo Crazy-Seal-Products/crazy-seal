@@ -2,17 +2,18 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { DollarSign, PhoneCall, Timer } from 'lucide-react'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { describeLeadEvent, getLead, HOT_LABEL, isClosedStatus, leadInterest, leadSource, leadStatus, leadType, SOURCE_LABEL, statusLabel, statusOptions, type HotFlag } from '@/lib/portal/admin/leads'
+import { describeLeadEvent, getLead, HOT_LABEL, isClosedStatus, leadsMark, leadInterest, leadSource, leadStatus, leadType, SOURCE_LABEL, statusLabel, statusOptions, type HotFlag } from '@/lib/portal/admin/leads'
 import { leadPermissions, mayWorkLead, salesReps } from '@/lib/portal/admin/lead-owners'
-import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
 import { sendLeadToZoho } from '@/lib/portal/admin/delivery-actions'
 import { customerName } from '@/lib/portal/admin/sales'
 import { ago, dateTime, money0, num } from '@/lib/portal/admin/format'
 import { QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
 import { BackLink, Badge, CellLink, HelpLabel, InfoTip, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
-import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
+import { ActionButton } from '@/components/portal/admin/controls'
 import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
 import { AssignedNote } from '@/components/portal/admin/leads/AssignedNote'
+import { LeadStatusSelect } from '@/components/portal/admin/leads/LeadStatusSelect'
+import { LeadToaster } from '@/components/portal/admin/leads/LeadToaster'
 import { LiveRefresh } from '@/components/portal/admin/leads/LiveRefresh'
 import { ReferralPicker } from '@/components/portal/admin/leads/ReferralPicker'
 
@@ -37,7 +38,13 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
   if (!found) notFound()
   const { lead: r, customer, ready, owner, quotes, hot, events, referred } = found
   const t = leadType(r)
-  const [perms, reps, canOpenQuotes, canOpenContractors] = await Promise.all([leadPermissions(admin, ready), salesReps().catch(() => []), adminCan('quotes'), adminCan('contractors')])
+  const [perms, reps, canOpenQuotes, canOpenContractors, mark] = await Promise.all([
+    leadPermissions(admin, ready),
+    salesReps().catch(() => []),
+    adminCan('quotes'),
+    adminCan('contractors'),
+    leadsMark().catch(() => ''),
+  ])
   const canWork = mayWorkLead(perms, owner?.id ?? null)
   const mine = Boolean(owner && owner.id === perms.myStaffId)
   const lastAssign = events.find((e) => (e.kind === 'assign' || e.kind === 'reassign') && e.toStaffId === owner?.id)
@@ -71,7 +78,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
         }}
         actions={
           canWork ? (
-            <StatusSelect key={leadStatus(r)} value={leadStatus(r)} options={options} action={setLeadStatus.bind(null, r.id)} label="Lead status" />
+            <LeadStatusSelect leadId={r.id} leadName={r.name || r.email || 'This lead'} value={leadStatus(r)} options={options} label="Lead status" />
           ) : (
             <span className="inline-flex items-center gap-1 text-[12px] text-adm-muted">
               <Badge tone="neutral">{statusLabel(leadStatus(r))}</Badge>
@@ -312,8 +319,9 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
           </Panel>
         </div>
       </div>
-      {/* Changes others make (a new owner, a new status) show up here within a minute. */}
-      <LiveRefresh />
+      {/* Changes others make (a new owner, a new status) show up here within half a minute. */}
+      <LiveRefresh mark={mark} />
+      <LeadToaster />
     </>
   )
 }

@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react'
+import { useMemo, useOptimistic, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, CornerDownRight, DollarSign, Loader2, PhoneCall, Timer, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CornerDownRight, DollarSign, Loader2, PhoneCall, Timer } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { assignLead, claimLead, releaseLead, setLeadStatus } from '@/lib/portal/admin/lead-actions'
 import { HOT_LABEL, isClosedStatus, quoteValue, SOURCE_LABEL, type HotFlag, type OwnerRef } from '@/lib/portal/admin/lead-stages'
@@ -10,9 +10,9 @@ import type { BoardColumn, LeadItem } from '@/lib/portal/admin/leads'
 import { dateTime, money0 } from '@/lib/portal/admin/format'
 import type { ActionResult } from '../controls'
 import { InfoTip } from '../InfoTip'
-import { AdminPortal } from '../modal'
 import { Badge } from '../ui'
 import { LeadOwnerControl, type OwnerPerms } from './LeadOwnerControl'
+import { showLeadToast } from './LeadToaster'
 import { LiveRefresh } from './LiveRefresh'
 import { OwnerInitials } from './OwnerBadge'
 
@@ -37,13 +37,6 @@ type Group = 'status' | 'owner'
 export interface BoardPerms extends OwnerPerms {
   /** A Sales rep: changes only their own leads and unclaimed ones. */
   limitedToOwn: boolean
-}
-
-interface Toast {
-  id: number
-  tone: 'ok' | 'error'
-  text: string
-  undo?: () => Promise<ActionResult>
 }
 
 interface Move {
@@ -74,6 +67,7 @@ export function LeadBoard({
   targets,
   seeAll,
   canOpenQuotes,
+  mark,
 }: {
   group: Group
   columns: BoardColumn[]
@@ -84,12 +78,13 @@ export function LeadBoard({
   /** Per column: the list with only that column's leads, for "See all". */
   seeAll: Record<string, string>
   canOpenQuotes: boolean
+  /** What the leads looked like when the page was made (see LiveRefresh). */
+  mark: string
 }) {
   const [, start] = useTransition()
   const [moves, addMove] = useOptimistic<Move[], Move>([], (cur, m) => [...cur.filter((x) => x.id !== m.id), m])
   const [drag, setDrag] = useState<{ id: string; from: string } | null>(null)
   const [over, setOver] = useState<string | null>(null)
-  const [toast, setToast] = useState<Toast | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [active, setActive] = useState(columns[0]?.key ?? '')
 
@@ -119,8 +114,13 @@ export function LeadBoard({
     return to === 'unclaimed' ? { go: () => releaseLead(item.id), back: () => claimLead(item.id) } : { go: () => claimLead(item.id), back: () => releaseLead(item.id) }
   }
 
-  const toastSeq = useRef(0)
-  const say = (t: Omit<Toast, 'id'>) => setToast({ ...t, id: ++toastSeq.current })
+  /** Puts a move back (Undo), and says how that went. */
+  const undo = (back: () => Promise<ActionResult>) => {
+    start(async () => {
+      const r = await back()
+      showLeadToast(r.ok ? { tone: 'ok', text: 'Undone.' } : { tone: 'error', text: r.error })
+    })
+  }
 
   const move = (id: string, to: string) => {
     const found = items.get(id)
@@ -135,25 +135,15 @@ export function LeadBoard({
       setBusy(null)
       // A refusal comes with the board as it is now (the action re-renders it).
       if (!r.ok) {
-        say({ tone: 'error', text: r.error })
+        showLeadToast({ tone: 'error', text: r.error })
         return
       }
       const where = group === 'status' ? label(to) : to === 'unclaimed' ? 'Unclaimed' : label(to)
-      say({
+      showLeadToast({
         tone: 'ok',
         text: group === 'status' ? `${item.name} moved to ${where}.` : r.message ? `${item.name}: ${r.message}.` : `${item.name} moved to ${where}.`,
-        undo: closing ? back : undefined,
+        undo: closing ? () => undo(back) : undefined,
       })
-    })
-  }
-
-  const undo = (t: Toast) => {
-    if (!t.undo) return
-    const run = t.undo
-    setToast(null)
-    start(async () => {
-      const r = await run()
-      say(r.ok ? { tone: 'ok', text: 'Undone.' } : { tone: 'error', text: r.error })
     })
   }
 
@@ -293,8 +283,7 @@ export function LeadBoard({
         })}
       </div>
 
-      {toast && <BoardToast key={toast.id} toast={toast} onUndo={() => undo(toast)} onClose={() => setToast(null)} />}
-      <LiveRefresh paused={Boolean(drag) || busy !== null} />
+      <LiveRefresh paused={Boolean(drag) || busy !== null} mark={mark} />
     </div>
   )
 }
@@ -422,7 +411,7 @@ function Card({
             value=""
             disabled={busy}
             onChange={(e) => e.target.value && onMove(e.target.value)}
-            className="h-7 min-w-0 flex-1 rounded-md border border-adm-line bg-adm-input px-1.5 text-[11.5px] text-adm-soft focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60"
+            className="h-8 min-w-0 flex-1 rounded-md border border-adm-line bg-adm-input px-1.5 text-base text-adm-soft focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:h-7 sm:text-[11.5px]"
           >
             <option value="">{group === 'status' ? 'Move to…' : col === 'unclaimed' ? 'Give to…' : 'Move to…'}</option>
             {targets.map((t) => (
@@ -435,40 +424,6 @@ function Card({
         </div>
       )}
     </li>
-  )
-}
-
-function BoardToast({ toast, onUndo, onClose }: { toast: Toast; onUndo: () => void; onClose: () => void }) {
-  const close = useRef(onClose)
-  useEffect(() => {
-    close.current = onClose
-  })
-  useEffect(() => {
-    const t = window.setTimeout(() => close.current(), toast.undo ? 9000 : 5000)
-    return () => window.clearTimeout(t)
-  }, [toast])
-  return (
-    <AdminPortal>
-      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex justify-center px-4">
-        <div
-          role={toast.tone === 'error' ? 'alert' : 'status'}
-          className={twMerge(
-            'adm-glass pointer-events-auto flex max-w-[min(32rem,calc(100vw-6rem))] items-center gap-3 rounded-lg px-3.5 py-2.5 text-[12.5px] shadow-2xl',
-            toast.tone === 'error' ? 'text-adm-red ring-1 ring-red-400/40' : 'text-adm-ink',
-          )}
-        >
-          <span className="min-w-0">{toast.text}</span>
-          {toast.undo && (
-            <button type="button" onClick={onUndo} className="shrink-0 rounded px-1.5 py-0.5 text-[12.5px] font-semibold text-adm-blue-bright underline-offset-2 hover:underline">
-              Undo
-            </button>
-          )}
-          <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded p-0.5 text-adm-muted hover:text-adm-ink">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
-    </AdminPortal>
   )
 }
 

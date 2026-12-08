@@ -13,6 +13,11 @@ import { Panel } from '../ui'
 export function LeadSettingsForm({ settings, repCount }: { settings: LeadSettings; repCount: number }) {
   const [state, action, pending] = useActionState<LeadSettingsState, FormData>(saveLeadSettings, null)
   const disabled = pending || !settings.stored
+  // After a refusal the form shows what was typed (React resets a form to its defaults after it is sent).
+  const typed = state && !state.ok ? state.values : undefined
+  const text = (name: string, saved: string) => (typed ? (typed[name] ?? '') : saved)
+  const ticked = (name: string, saved: boolean) => (typed ? typed[name] === 'on' : saved)
+  const picked = (name: string, value: string, saved: string) => (typed ? typed[name] === value : saved === value)
   const check = 'mt-0.5 h-4 w-4 shrink-0 rounded border-adm-line accent-[var(--adm-blue)]'
 
   return (
@@ -27,7 +32,7 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
       >
         <div className="grid gap-3 px-3 py-3">
           <label className="flex items-start gap-2 text-[12.5px] text-adm-text">
-            <input type="checkbox" name="hot_wants_call" defaultChecked={settings.hotWantsCall} disabled={disabled} className={check} />
+            <input type="checkbox" name="hot_wants_call" defaultChecked={ticked('hot_wants_call', settings.hotWantsCall)} disabled={disabled} className={check} />
             <span>
               <span className="font-medium text-adm-ink">The buyer asked for a call</span>
               <span className="block text-[11.5px] text-adm-muted">They pressed “Talk to a specialist” or “Speak to a sales rep” on their quote.</span>
@@ -38,14 +43,14 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
               A quote of at least ($)
               <InfoTip label="Quote amount" help="An open quote this big or bigger makes the lead hot. 0 turns this off." size="xs" />
             </span>
-            <input name="hot_quote_over" inputMode="decimal" defaultValue={String(settings.hotQuoteOver)} disabled={disabled} className={twMerge(inputCls, 'max-w-[10rem]')} />
+            <input name="hot_quote_over" inputMode="decimal" defaultValue={text('hot_quote_over', String(settings.hotQuoteOver))} disabled={disabled} className={twMerge(inputCls, 'max-w-[10rem]')} />
           </label>
           <label className={labelCls}>
             <span className="inline-flex items-center gap-0.5">
               The price lock ends within (hours)
               <InfoTip label="Hours" help="An open quote whose price lock (the time its price is held) ends within this many hours makes the lead hot. 0 turns this off." size="xs" />
             </span>
-            <input name="hot_expiring_hours" type="number" min={0} max={720} step={1} defaultValue={settings.hotExpiringHours} disabled={disabled} className={twMerge(inputCls, 'max-w-[10rem]')} />
+            <input name="hot_expiring_hours" type="number" min={0} max={720} step={1} defaultValue={text('hot_expiring_hours', String(settings.hotExpiringHours))} disabled={disabled} className={twMerge(inputCls, 'max-w-[10rem]')} />
           </label>
         </div>
       </Panel>
@@ -64,7 +69,7 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
       >
         <div className="grid gap-3 px-3 py-3">
           <label className="flex items-start gap-2 text-[12.5px] text-adm-text">
-            <input type="checkbox" name="alerts_on" defaultChecked={settings.alertsOn} disabled={disabled} className={check} />
+            <input type="checkbox" name="alerts_on" defaultChecked={ticked('alerts_on', settings.alertsOn)} disabled={disabled} className={check} />
             <span>
               <span className="font-medium text-adm-ink">Alert every sales rep when a new lead comes in</span>
               <span className="block text-[11.5px] text-adm-muted">Off until you turn it on.</span>
@@ -73,11 +78,11 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
           <fieldset className="grid gap-1.5" disabled={disabled}>
             <legend className="mb-1 text-[11px] font-medium text-adm-muted">Which new leads</legend>
             <label className="flex items-center gap-2 text-[12.5px] text-adm-text">
-              <input type="radio" name="alert_leads" value="quote" defaultChecked={settings.alertLeads === 'quote'} className={check} />
+              <input type="radio" name="alert_leads" value="quote" defaultChecked={picked('alert_leads', 'quote', settings.alertLeads)} className={check} />
               Quote leads only (the quote builder and quote requests)
             </label>
             <label className="flex items-center gap-2 text-[12.5px] text-adm-text">
-              <input type="radio" name="alert_leads" value="all" defaultChecked={settings.alertLeads === 'all'} className={check} />
+              <input type="radio" name="alert_leads" value="all" defaultChecked={picked('alert_leads', 'all', settings.alertLeads)} className={check} />
               Every website lead, contact messages too
             </label>
           </fieldset>
@@ -94,7 +99,7 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
             </select>
           </label>
           <label className="flex items-start gap-2 text-[12.5px] text-adm-text">
-            <input type="checkbox" name="assign_email" defaultChecked={settings.assignEmail} disabled={disabled} className={check} />
+            <input type="checkbox" name="assign_email" defaultChecked={ticked('assign_email', settings.assignEmail)} disabled={disabled} className={check} />
             <span>
               <span className="font-medium text-adm-ink">Email a rep when an admin assigns them a lead</span>
               <span className="block text-[11.5px] text-adm-muted">They always see it on Leads, with a number beside Leads in the menu.</span>

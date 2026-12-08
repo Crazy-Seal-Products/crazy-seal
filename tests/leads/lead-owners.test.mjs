@@ -19,6 +19,8 @@ const { newLeadAlertRecipients, newLeadAlertJobs } = await import('@/lib/leads/a
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
 const { POST: leadForm } = await import('@/app/api/leads/route')
+const { GET: leadChanges } = await import('@/app/api/admin/leads/changes/route')
+const { salesReps } = await import('@/lib/portal/admin/lead-owners')
 
 const LEAD = '11111111-1111-4111-8111-111111111111'
 const LEAD2 = '22222222-2222-4222-8222-222222222222'
@@ -131,6 +133,7 @@ function world({ leads = [lead()], settings = null, migrated = true, quotes = []
       lead_settings: settings ? [{ id: true, ...settings }] : [],
       admin_preferences: [],
       quotes,
+      quote_events: [],
       contractors: [{ id: ACME, company: 'Acme Roofing', first_name: 'Al', last_name: 'Acme', email: 'al@acme.test' }],
       shopify_customers: [],
       outbox: [],
@@ -365,7 +368,9 @@ test('settings: only admins change them, and text alerts can’t be picked yet',
   assert.equal((await actions.saveLeadSettings(null, form())).ok, false)
   signIn('jordan')
   assert.equal((await actions.saveLeadSettings(null, form({ alert_channel: 'text' }))).ok, false)
-  assert.equal((await actions.saveLeadSettings(null, form({ hot_expiring_hours: '1.5' }))).ok, false)
+  const refused = await actions.saveLeadSettings(null, form({ hot_expiring_hours: '1.5' }))
+  assert.equal(refused.ok, false)
+  assert.equal(refused.values.hot_expiring_hours, '1.5', 'what was typed comes back, so the form shows it again')
   assert.equal((await actions.saveLeadSettings(null, form())).ok, true)
   assert.deepEqual(
     (({ hot_quote_over, hot_expiring_hours, alerts_on, alert_leads, assign_email }) => ({ hot_quote_over, hot_expiring_hours, alerts_on, alert_leads, assign_email }))(db.tables.lead_settings[0]),
@@ -457,6 +462,14 @@ test('hot flags, sources, ages, initials and history lines', () => {
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ handoff: 'specialist' }), settings, now), ['call'])
   assert.deepEqual(hotFlags({ status: 'new', message: 'Wants a sales rep to call.' }, null, settings, now), ['call'])
   assert.deepEqual(hotFlags({ status: 'contacted', message: 'Wants a sales rep to call.' }, q({ handoff: 'specialist' }), settings, now), [], 'once contacted, the call was made')
+  // A quote Mike built on the phone is Quoted from the start; the buyer then presses "Talk to a specialist".
+  const quoted = { status: 'quoted', message: null, created_at: '2026-12-08T09:00:00Z', status_changed_at: '2026-12-08T09:00:05Z' }
+  assert.deepEqual(hotFlags(quoted, q({ handoff: 'specialist', asked_at: '2026-12-08T11:00:00Z' }), settings, now), ['call'], 'a request after the last change of stage is hot, whatever the stage')
+  assert.deepEqual(
+    hotFlags({ ...quoted, status: 'contacted', status_changed_at: '2026-12-08T11:30:00Z' }, q({ handoff: 'specialist', asked_at: '2026-12-08T11:00:00Z' }), settings, now),
+    [],
+    'moving the lead on after the request answers it',
+  )
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-09T06:00:00Z' }), settings, now), ['expiring'])
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-08T06:00:00Z' }), settings, now), [], 'an expired lock isn’t "ending soon"')
   assert.deepEqual(hotFlags({ status: 'won', message: null }, q({ total: 9000 }), settings, now), [], 'closed leads are never hot')
@@ -478,4 +491,23 @@ test('hot flags, sources, ages, initials and history lines', () => {
   assert.equal(quoteValue(q({ total: 500, status: 'cancelled' })), 0)
   assert.equal(describeLeadEvent({ kind: 'reassign', actorName: 'Jordan', actorEmail: null, fromName: 'Mike Ward', toName: 'Amber Zep', detail: null }), 'Jordan moved it from Mike Ward to Amber Zep')
   assert.equal(describeLeadEvent({ kind: 'status', actorName: 'Mike Ward', actorEmail: null, fromName: null, toName: null, detail: { from: 'quoted', to: 'won' } }), 'Mike Ward moved it from Quoted to Won')
+})
+
+test('open pages ask cheaply whether leads changed: only staff with Leads, and the answer moves with a claim', async () => {
+  world()
+  globalThis.__cs.staffUserId = undefined
+  clearAdminCache()
+  assert.equal((await leadChanges()).status, 401)
+  signIn('mike')
+  const before = (await (await leadChanges()).json()).mark
+  await actions.claimLead(LEAD)
+  const after = (await (await leadChanges()).json()).mark
+  assert.ok(before && after && before !== after, `${before} → ${after}`)
+})
+
+test('a staff login whose active flag is empty is not offered as an owner (as sign-in treats it)', async () => {
+  const db = world()
+  db.tables.staff.push({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6', auth_user_id: 'auth-null', name: 'Null Rep', email: 'null@crazyseal.com', role: 'sales_rep', is_active: null })
+  clearAdminCache()
+  assert.deepEqual((await salesReps()).map((r) => r.name), ['Amber Zep', 'Mike Ward'])
 })

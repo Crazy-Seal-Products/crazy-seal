@@ -37,6 +37,12 @@ export function StatusSelect({
   const [pending, start] = useTransition()
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // When the page reloads with a different value (someone else changed it), show that one.
+  const [given, setGiven] = useState(value)
+  if (value !== given) {
+    setGiven(value)
+    setCurrent(value)
+  }
 
   return (
     <span className={twMerge('inline-flex items-center gap-1.5', className)}>

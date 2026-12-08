@@ -314,18 +314,20 @@ export async function saveLeadView(view: string, group: string): Promise<ActionR
   return { ok: true }
 }
 
-export type LeadSettingsState = { ok: true; message: string } | { ok: false; error: string } | null
+/** On a refusal, what was typed comes back too, so the form can show it again. */
+export type LeadSettingsState = { ok: true; message: string } | { ok: false; error: string; values?: Record<string, string> } | null
 
 /** Leads > Settings: the hot-lead thresholds and the alerts. Admins and Developers. */
 export async function saveLeadSettings(_prev: LeadSettingsState, form: FormData): Promise<LeadSettingsState> {
   const admin = await requirePortalAdmin('leads')
   if (!assignsLeads(admin)) return { ok: false, error: 'Only admins can change these settings.' }
+  const values = Object.fromEntries([...form.entries()].filter(([k]) => !k.startsWith('$')).map(([k, v]) => [k, String(v)]))
   const over = Number(String(form.get('hot_quote_over') ?? '').replace(/[$,\s]/g, ''))
   const hours = Number(String(form.get('hot_expiring_hours') ?? '').trim())
-  if (!Number.isFinite(over) || over < 0 || over > 10_000_000) return { ok: false, error: 'The quote amount has to be a number of dollars, 0 or more.' }
-  if (!Number.isInteger(hours) || hours < 0 || hours > 720) return { ok: false, error: 'The hours have to be a whole number from 0 to 720.' }
+  if (!Number.isFinite(over) || over < 0 || over > 10_000_000) return { ok: false, error: 'The quote amount has to be a number of dollars, 0 or more.', values }
+  if (!Number.isInteger(hours) || hours < 0 || hours > 720) return { ok: false, error: 'The hours have to be a whole number from 0 to 720.', values }
   const channel = form.get('alert_channel') === 'text' ? 'text' : 'email'
-  if (channel === 'text') return { ok: false, error: 'Text messages aren’t built yet. Pick Email.' }
+  if (channel === 'text') return { ok: false, error: 'Text messages aren’t built yet. Pick Email.', values }
   const row = {
     id: true,
     hot_wants_call: form.get('hot_wants_call') === 'on',

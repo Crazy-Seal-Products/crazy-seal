@@ -1,12 +1,13 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useTransition } from 'react'
 import { Hand, Loader2, Undo2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { assignLead, claimLead, releaseLead } from '@/lib/portal/admin/lead-actions'
 import type { OwnerRef } from '@/lib/portal/admin/lead-stages'
 import type { ActionResult } from '../controls'
 import { BUTTON } from '../styles'
+import { showLeadToast } from './LeadToaster'
 import { OwnerBadge } from './OwnerBadge'
 
 /** What the signed-in admin can do with owners (from leadPermissions on the server). */
@@ -24,7 +25,8 @@ export interface OwnerPerms {
  *   - an Admin or Developer: a menu of the active Sales reps (and Unclaimed);
  *   - anyone else: whose it is.
  * The server checks all of it again. When it says no (another rep claimed it
- * a moment ago), the message shows here and the page reloads to show who.
+ * a moment ago), the page comes back showing who has it, and the message
+ * shows at the bottom of the page (LeadToaster, which the page mounts).
  */
 export function LeadOwnerControl({
   leadId,
@@ -48,23 +50,17 @@ export function LeadOwnerControl({
   className?: string
 }) {
   const [pending, start] = useTransition()
-  const [result, setResult] = useState<ActionResult | null>(null)
   const mine = Boolean(owner && owner.id === perms.myStaffId)
 
+  // The answer goes to the page's message at the bottom (LeadToaster), not next to this control:
+  // when somebody else moved first, the page comes back as it is now (the action re-renders it),
+  // and this control may change or leave the view with it.
   const run = (action: () => Promise<ActionResult>) => {
-    setResult(null)
     start(async () => {
-      // When somebody else moved first, the answer comes with the page as it is now (the
-      // action re-renders it), so the new owner shows straight away.
-      setResult(await action())
+      const r = await action()
+      showLeadToast(r.ok ? { tone: 'ok', text: `${leadName}: ${r.message ?? 'Saved'}.` } : { tone: 'error', text: r.error })
     })
   }
-
-  const feedback = result && (
-    <span role={result.ok ? 'status' : 'alert'} className={twMerge('text-[11px] leading-tight', result.ok ? 'text-adm-green' : 'text-adm-red')}>
-      {result.ok ? result.message : result.error}
-    </span>
-  )
 
   if (!perms.ready) return <span className={twMerge('text-[12px] text-adm-faint', className)}>—</span>
 
@@ -84,7 +80,7 @@ export function LeadOwnerControl({
             run(() => assignLead(leadId, to, owner?.id ?? null))
           }}
           className={twMerge(
-            'h-7 max-w-[11rem] rounded-md border border-adm-line bg-adm-input px-1.5 text-[12px] text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60',
+            'h-8 max-w-[11rem] rounded-md border border-adm-line bg-adm-input px-1.5 text-base text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:h-7 sm:text-[12px]',
             !owner && 'text-adm-muted',
           )}
         >
@@ -98,7 +94,6 @@ export function LeadOwnerControl({
           ))}
         </select>
         {pending && <Loader2 aria-label="Saving" className="h-3.5 w-3.5 animate-spin text-adm-muted" />}
-        {feedback}
       </span>
     )
   }
@@ -110,7 +105,6 @@ export function LeadOwnerControl({
           {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Hand className="h-3.5 w-3.5" />}
           Claim
         </button>
-        {feedback}
       </span>
     )
   }
@@ -132,7 +126,6 @@ export function LeadOwnerControl({
           {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />}
           Release
         </button>
-        {feedback}
       </span>
     )
   }
@@ -140,7 +133,6 @@ export function LeadOwnerControl({
   return (
     <span className={twMerge('inline-flex flex-wrap items-center gap-1.5', className)}>
       <OwnerBadge owner={owner} you={mine} />
-      {feedback}
     </span>
   )
 }

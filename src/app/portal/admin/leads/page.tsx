@@ -9,6 +9,7 @@ import {
   HOT_LABEL,
   isClosedStatus,
   isOwnerFilter,
+  leadsMark,
   LEAD_SOURCES,
   LEAD_STATUS_FILTERS,
   LEAD_TYPES,
@@ -20,7 +21,7 @@ import {
   type OwnerScope,
 } from '@/lib/portal/admin/leads'
 import { claimsLeads, getMyStaffId, leadPermissions, mayWorkLead } from '@/lib/portal/admin/lead-owners'
-import { markAllLeadsSeen, setLeadStatus } from '@/lib/portal/admin/lead-actions'
+import { markAllLeadsSeen } from '@/lib/portal/admin/lead-actions'
 import { getLeadViewPref } from '@/lib/portal/admin/lead-view'
 import { dateShort, dateTime, money0, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
@@ -46,10 +47,12 @@ import {
   Toolbar,
   Tr,
 } from '@/components/portal/admin/ui'
-import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
+import { ActionButton } from '@/components/portal/admin/controls'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { LeadBoard } from '@/components/portal/admin/leads/LeadBoard'
 import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
+import { LeadStatusSelect } from '@/components/portal/admin/leads/LeadStatusSelect'
+import { LeadToaster } from '@/components/portal/admin/leads/LeadToaster'
 import { LiveRefresh } from '@/components/portal/admin/leads/LiveRefresh'
 import { LeadViewControls, ParamSelect } from '@/components/portal/admin/leads/LeadViewControls'
 
@@ -63,11 +66,12 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   const admin = await requirePortalAdmin('leads')
   const sp = await searchParams
   const isRep = claimsLeads(admin)
-  const [me, pref, canOpenQuotes] = await Promise.all([
+  const [me, pref, canOpenQuotes, mark] = await Promise.all([
     getMyStaffId().catch(() => null),
     // A Sales rep starts on the board (Mike and Amber work in Kanban), everyone else on the list.
     getLeadViewPref(admin, { view: isRep ? 'board' : 'list', group: 'status' }),
     adminCan('quotes'),
+    leadsMark().catch(() => ''),
   ])
 
   const view = pick(sp.view, LEAD_VIEWS, pref.view)
@@ -84,12 +88,12 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   const page = pageNum(sp.page)
   let board = view === 'board' ? group : null
 
-  let data = await getLeads({ type, status, source, owner, hot, q, page, board, me })
+  let data = await getLeads({ type, status, source, owner, hot, q, page, board, me, mark })
   // Before migration 058 there are no owners to group by: the board shows the stages.
   if (!data.ready && board === 'owner') {
     group = 'status'
     board = 'status'
-    data = await getLeads({ type, status, source, owner, hot, q, page, board, me })
+    data = await getLeads({ type, status, source, owner, hot, q, page, board, me, mark })
   }
   const perms = await leadPermissions(admin, data.ready)
   const ready = data.ready
@@ -114,6 +118,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
 
   return (
     <>
+      <LeadToaster />
       <PageHeader
         title="Leads"
         description="People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person."
@@ -302,6 +307,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             reps={data.reps}
             targets={targets}
             canOpenQuotes={canOpenQuotes}
+            mark={mark}
             seeAll={Object.fromEntries(
               data.columns.map((c) => [
                 c.key,
@@ -399,7 +405,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                       <Td className="hidden @7xl:table-cell">{r.zoho ? <Badge tone="info">Synced</Badge> : <span className="text-adm-faint">—</span>}</Td>
                       <Td>
                         {canWork ? (
-                          <StatusSelect key={r.status} value={r.status} options={options} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.name}`} />
+                          <LeadStatusSelect leadId={r.id} leadName={r.name} value={r.status} options={options} label={`Status for ${r.name}`} />
                         ) : (
                           <span title={`${r.owner?.name ?? 'Another rep'} is working this lead`}>
                             <Badge tone="neutral">{options.find((o) => o.key === r.status)?.label ?? 'New'}</Badge>
@@ -415,8 +421,8 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             <Empty>{q || hot || type !== 'all' || source !== 'all' ? 'No leads match these filters.' : owner === 'mine' ? 'You have no leads yet. Claim one from Unclaimed.' : 'No leads match.'}</Empty>
           )}
           <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />
-          {/* Owners and statuses others change show up here within a minute (the board has its own). */}
-          <LiveRefresh />
+          {/* Owners and statuses others change show up here within half a minute (the board has its own). */}
+          <LiveRefresh mark={mark} />
         </Panel>
       )}
     </>

@@ -151,6 +151,8 @@ export interface LeadQuote {
   status: string
   handoff: string | null
   expires_at: string
+  /** When the buyer last asked for someone to call ("Talk to a specialist"), if they did. */
+  asked_at?: string | null
 }
 
 const ACTIVE_QUOTE = ['open', 'checkout']
@@ -164,12 +166,16 @@ export function quoteValue(quote: LeadQuote | null | undefined): number {
 const WANTS_CALL = /Wants a sales rep to call\./
 
 /**
- * Why a lead stands out, for leads still being worked: the buyer asked for a
- * call (until someone moves the lead on from New, which means they were
- * contacted), a big open quote, or an open quote whose price lock ends soon.
+ * Why a lead stands out, for leads still being worked:
+ *   - the buyer asked for a call, and nobody has moved the lead on since: a
+ *     request on a New lead, or a "Talk to a specialist" newer than the
+ *     lead's last change of stage (a quote staff built is already Quoted when
+ *     the buyer asks; moving it on, to Contacted say, answers the request);
+ *   - a big open quote;
+ *   - an open quote whose price lock ends soon.
  */
 export function hotFlags(
-  lead: { status: string | null; message: string | null },
+  lead: { status: string | null; message: string | null; created_at?: string | null; status_changed_at?: string | null },
   quote: LeadQuote | null,
   settings: HotSettings,
   now = Date.now(),
@@ -177,7 +183,13 @@ export function hotFlags(
   if (isClosedStatus(lead.status ?? 'new')) return []
   const flags: HotFlag[] = []
   const active = quote && ACTIVE_QUOTE.includes(quote.status) ? quote : null
-  if (settings.hotWantsCall && (lead.status ?? 'new') === 'new' && (active?.handoff === 'specialist' || WANTS_CALL.test(lead.message ?? ''))) flags.push('call')
+  if (settings.hotWantsCall) {
+    const isNew = (lead.status ?? 'new') === 'new'
+    const asked = active?.handoff === 'specialist'
+    const stageSince = Date.parse(lead.status_changed_at ?? lead.created_at ?? '') || 0
+    const askedSince = Boolean(asked && active?.asked_at && Date.parse(active.asked_at) > stageSince)
+    if ((isNew && (asked || WANTS_CALL.test(lead.message ?? ''))) || askedSince) flags.push('call')
+  }
   if (active && settings.hotQuoteOver > 0 && active.total >= settings.hotQuoteOver) flags.push('big')
   if (active && settings.hotExpiringHours > 0) {
     const left = Date.parse(active.expires_at) - now

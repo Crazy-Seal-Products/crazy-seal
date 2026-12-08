@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { fetchAllRows, memo } from './cache'
+import { fetchAllRows, forget, memo } from './cache'
 import { allCustomers } from './sales'
 import {
   ageLabel,
@@ -116,6 +116,9 @@ export function leadInterest(r: LeadRow): string {
 export const LEADS_CACHE_KEY = 'leads'
 const LEADS_TTL_MS = 5_000
 
+/** Before 058: when the owner columns were last found missing, so they aren't tried (and logged) on every read. */
+let notReadyUntil = 0
+
 /** Every lead, newest first, and whether 058's columns came with them. */
 function allLeads(): Promise<{ rows: LeadRow[]; ready: boolean }> {
   // A few seconds only: each server keeps its own copy, and who owns a lead must look the same to
@@ -126,13 +129,16 @@ function allLeads(): Promise<{ rows: LeadRow[]; ready: boolean }> {
       fetchAllRows<LeadRow>((from, to) =>
         supabase.from('leads').select(cols).order('created_at', { ascending: false }).order('id').range(from, to).returns<LeadRow[]>(),
       )
+    const withoutOwners = async () => ({ rows: (await read(LEAD_COLS)).map((r) => ({ ...r, ...NO_OWNER })), ready: false })
+    if (Date.now() < notReadyUntil) return withoutOwners()
     try {
       return { rows: await read(`${LEAD_COLS}, ${OWNER_COLS}`), ready: true }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       if (!missingOwnerColumns(message)) throw err
       console.warn('[leads] lead owners need migration 058; showing leads without them')
-      return { rows: (await read(LEAD_COLS)).map((r) => ({ ...r, ...NO_OWNER })), ready: false }
+      notReadyUntil = Date.now() + 60_000
+      return withoutOwners()
     }
   })
 }
@@ -158,15 +164,36 @@ function leadQuotes(): Promise<Map<string, LeadQuote>> {
       console.error('[leads] quotes could not be read; leads show without their quote', err)
       return []
     })
+    const asked = await specialistRequests()
     const out = new Map<string, LeadQuote>()
     for (const q of rows) {
-      const quote = { id: q.id, number: q.number, total: Number(q.total) || 0, status: q.status, handoff: q.handoff ?? null, expires_at: q.expires_at }
+      const quote = { id: q.id, number: q.number, total: Number(q.total) || 0, status: q.status, handoff: q.handoff ?? null, expires_at: q.expires_at, asked_at: asked.get(q.id) ?? null }
       const had = out.get(q.lead_id)
       // Newest first: an older quote replaces the one kept only when it ranks higher.
       if (!had || quoteRank(quote.status) > quoteRank(had.status)) out.set(q.lead_id, quote)
     }
     return out
   })
+}
+
+/**
+ * When each quote's buyer last asked for someone to call ("Talk to a
+ * specialist", or "Speak to a sales rep" when saving): its newest handoff
+ * line with that request (src/lib/quotes/handoff.ts). By quote id.
+ */
+async function specialistRequests(quoteIds?: string[]): Promise<Map<string, string>> {
+  const supabase = createAdminClient()
+  const rows = await fetchAllRows<{ quote_id: string; at: string; data: { request?: string } | null }>((from, to) => {
+    let q = supabase.from('quote_events').select('quote_id, at, data').eq('kind', 'handoff')
+    if (quoteIds) q = q.in('quote_id', quoteIds)
+    return q.order('at', { ascending: false }).order('id').range(from, to).returns<{ quote_id: string; at: string; data: { request?: string } | null }[]>()
+  }).catch((err) => {
+    console.error('[leads] specialist requests could not be read', err)
+    return []
+  })
+  const out = new Map<string, string>()
+  for (const e of rows) if (e.data?.request === 'specialist' && !out.has(e.quote_id)) out.set(e.quote_id, e.at)
+  return out
 }
 
 /** Contractor names for the given ids (company, else the person). */
@@ -249,6 +276,8 @@ export interface LeadQuery {
   board: BoardGroup | null
   /** The signed-in admin's staff id (for Mine). */
   me: string | null
+  /** leadsMark() as the page read it: a cached copy older than that is read again. */
+  mark?: string
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -259,7 +288,17 @@ export function isOwnerFilter(v: string): boolean {
 
 const hotFirst = (a: LeadItem, b: LeadItem) => Number(b.hot.length > 0) - Number(a.hot.length > 0) || (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
 
+/** The leadsMark() the cached leads were read under (this server only). */
+let cachedUnder: string | null = null
+
 export async function getLeads(opts: LeadQuery) {
+  // Leads changed since the copy this server holds: read them again, so the page is never older
+  // than the mark it carries (LiveRefresh would otherwise not ask again).
+  if (opts.mark && opts.mark !== cachedUnder) {
+    forget(LEADS_CACHE_KEY)
+    forget('lead-quotes')
+    cachedUnder = opts.mark
+  }
   const [{ rows, ready }, quotes, settings, owners, reps] = await Promise.all([allLeads(), leadQuotes(), getLeadSettings(), ownerMap().catch(() => new Map<string, OwnerRef>()), salesReps().catch(() => [] as OwnerRef[])])
   const now = Date.now()
   const referred = ready ? await contractorNames(rows.flatMap((r) => (r.referred_contractor_id ? [r.referred_contractor_id] : []))) : new Map<string, string>()
@@ -456,10 +495,13 @@ export const getLead = cache(async (id: string) => {
     data.referred_contractor_id ? contractorNames([data.referred_contractor_id]).then((m) => m.get(data!.referred_contractor_id!) ?? 'Contractor') : Promise.resolve(null),
   ])
   const now = Date.now()
-  const quotes: LeadQuoteRow[] = ((quotesRes.data ?? []) as Omit<LeadQuoteRow, 'locked'>[]).map((q) => ({
+  const rawQuotes = (quotesRes.data ?? []) as Omit<LeadQuoteRow, 'locked' | 'asked_at'>[]
+  const asked = rawQuotes.length ? await specialistRequests(rawQuotes.map((q) => q.id)) : new Map<string, string>()
+  const quotes: LeadQuoteRow[] = rawQuotes.map((q) => ({
     ...q,
     total: Number(q.total) || 0,
     locked: ACTIVE_QUOTE.includes(q.status) && Date.parse(q.expires_at) > now,
+    asked_at: asked.get(q.id) ?? null,
   }))
   const main = [...quotes].sort((a, b) => quoteRank(b.status) - quoteRank(a.status))[0] ?? null
   const owner = data.owner_staff_id ? (owners.get(data.owner_staff_id) ?? { id: data.owner_staff_id, name: 'Former staff', initials: '?', active: false }) : null
@@ -475,6 +517,24 @@ export const getLead = cache(async (id: string) => {
     referred: data.referred_contractor_id ? { id: data.referred_contractor_id, name: referredName ?? 'Contractor' } : null,
   }
 })
+
+/**
+ * A short value that changes when the leads do: the newest history line (a
+ * claim, an assignment, a move), the newest lead, and the newest change to a
+ * lead's quote. Open Leads pages ask for it every half minute (LiveRefresh)
+ * and reload only when it has changed, instead of reading every lead each
+ * time. Three one-row reads; before 058 the history part is simply missing.
+ */
+export async function leadsMark(): Promise<string> {
+  const db = createAdminClient()
+  const [events, newest, quote] = await Promise.all([
+    db.from('lead_events').select('id').order('id', { ascending: false }).limit(1),
+    db.from('leads').select('id').order('created_at', { ascending: false }).limit(1),
+    db.from('quotes').select('updated_at').not('lead_id', 'is', null).order('updated_at', { ascending: false }).limit(1),
+  ])
+  const first = (r: { data: unknown[] | null }, key: string) => String((r.data?.[0] as Record<string, unknown> | undefined)?.[key] ?? '-')
+  return [first(events, 'id'), first(newest, 'id'), first(quote, 'updated_at')].join('|')
+}
 
 /** How many leads someone else assigned to this rep that they haven't opened (the Leads badge in the sidebar). */
 export function countLeadNotices(staffId: string): Promise<number> {
