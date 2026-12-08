@@ -24,7 +24,8 @@
 //     roof's width (RV_ROOF_WIDTH_FT, 8 ft; 8.5 ft for a wide body).
 //     2 x 8 = 16 ft, one gallon of Crazy Patch, which is what the
 //     over-existing RV kits ship (the four sizes whose contents we could
-//     read).
+//     read). That rests on a one-piece membrane staying in place: an
+//     aluminum or metal roof has seams of its own, so there it's only a hint.
 //
 //   RV, direct to deck: Lee's rule from the 2026-12-08 meeting, one seam
 //     every 4 ft of the RV's length, rounded down:
@@ -57,8 +58,9 @@
 //
 //   Flat roofs, direct to deck: a wood deck of 4 x 8 ft sheets has
 //     3/8 ft of joint per square foot, less half the outline (its edge sheets
-//     have no neighbour). Concrete, steel and gypsum decks, and metal roofs,
-//     can't be predicted.
+//     have no neighbour). Only 'medium' when the deck or roof type says wood;
+//     an assumed deck is a hint (older homes can have plank decks). Concrete,
+//     steel and gypsum decks, and metal roofs, can't be predicted.
 //
 //   Flat roofs, hybrid: the existing roof's seams on the part kept, the wood
 //     deck's joints on the part stripped, and the stripped part's outline
@@ -73,7 +75,11 @@
 import { RV_ROOF_WIDTH_FT } from './engine'
 import type { Application, InstallMethod } from './types'
 
-/** Width of a wide-body RV's roof seam, in feet (102 in body; the meeting's "8 and a half feet"). */
+/**
+ * Width of a wide-body RV's roof seam, in feet: the 102 in (8.5 ft) legal maximum body width. The meeting
+ * called 8 to 8.5 ft standard "unless you've got a wide body", so a standard roof may be up to 8.5 ft
+ * (the 8 ft default could be about 6% low) and what a wide body adds is open (report, question 5).
+ */
 export const WIDE_BODY_SEAM_FT = 8.5
 /** The narrowest RV deck seam documented (Entegra's 90.25 in deck on a 101 in coach). */
 export const NARROW_SEAM_FT = 7.5
@@ -216,7 +222,7 @@ const ROOF_TYPE_PATTERNS: Array<[RegExp, FlatRoofKind]> = [
   [/corrugat/, 'metal-corrugated'],
   [/mod(ified)?[\s-]*bit|\bsbs\b|torch/, 'modified-bitumen'],
   [/\btpo\b|\bpvc\b|vinyl|single[\s-]*ply|thermoplastic/, 'tpo-pvc'],
-  [/epdm|rubber/, 'epdm'],
+  [/epdm|\brubber\b/, 'epdm'],
   [/built[\s-]*up|\bbur\b|gravel|\btar\b/, 'built-up'],
   [/foam|\bspf\b/, 'foam'],
   [/concrete/, 'concrete'],
@@ -235,6 +241,8 @@ export function classifyRoofType(roofType: string | null | undefined): FlatRoofK
 
 /** RV roofs with no wood deck to strip to: aluminum or fiberglass skins, one-piece composite roofs. */
 const NO_WOOD_DECK = /alumin|fiberglass|fibreglass|composite|azdel|metal/
+/** RV roofs that are their own seams: aluminum or steel panels riveted or fastened together, not a one-piece membrane. */
+const METAL_RV_ROOF = /alumin|metal|steel|\btin\b/
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -317,17 +325,24 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
 
   if (method === 'over-existing') {
     const linearFt = up(2 * seamFt)
+    // The caps-only rule rests on a one-piece membrane staying in place. A metal roof has seams of its own.
+    const metalRoof = METAL_RV_ROOF.test((inputs.roofType ?? '').toLowerCase())
+    const confidence: SeamConfidence = metalRoof ? 'low' : 'high'
     return {
       count: 2,
       linearFt,
       seamLengthFt: seamFt,
       range: { low: down(2 * lowSeamFt), high: up(2 * highSeamFt) },
       edgeFt: null,
-      confidence: 'high',
-      suggestion: 'hide',
+      confidence,
+      suggestion: suggestionFor(confidence, 'rv-caps', linearFt),
       rule: 'rv-caps',
-      explanation: `Over an existing roof, an RV has 2 seams to patch, where the roof meets the front and rear caps: ${ft(linearFt)} in all.`,
-      assumptions: ['The old membrane stays, so its own joints stay sealed underneath.', widthNote],
+      explanation: metalRoof
+        ? `Over an existing roof, an RV usually has 2 seams to patch, where the roof meets the front and rear caps (${ft(linearFt)}), but an aluminum or metal roof has seams of its own as well.`
+        : `Over an existing roof, an RV has 2 seams to patch, where the roof meets the front and rear caps: ${ft(linearFt)} in all.`,
+      assumptions: metalRoof
+        ? [`“${inputs.roofType}” is panels riveted or fastened together, so its own seams aren’t counted here.`, widthNote]
+        : ['The old membrane stays, so its own joints stay sealed underneath.', widthNote],
     }
   }
 
@@ -422,18 +437,19 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
  * isn't one. Uses the deck when given, then the roof type, then the kind of
  * building.
  */
-function deckRule(inputs: SeamPredictionInputs, kind: FlatRoofKind | null): { wood: boolean; confidence: SeamConfidence; note: string } {
+function deckRule(inputs: SeamPredictionInputs, kind: FlatRoofKind | null): { wood: boolean; known: boolean; confidence: SeamConfidence; note: string } {
   const deck = (inputs.deck ?? '').toLowerCase().trim()
-  if (/concrete/.test(deck)) return { wood: false, confidence: 'none', note: 'A concrete deck’s joints depend on the slab.' }
-  if (/steel|metal|gypsum/.test(deck)) return { wood: false, confidence: 'none', note: 'A steel, metal or gypsum deck has no 4 by 8 ft sheet pattern to count.' }
-  if (/wood|plywood|osb/.test(deck)) return { wood: true, confidence: 'medium', note: 'Wood deck of 4 by 8 ft sheets.' }
-  if (kind === 'concrete') return { wood: false, confidence: 'none', note: 'A concrete roof’s joints depend on the slab.' }
-  if (kind && METAL_KINDS.includes(kind)) return { wood: false, confidence: 'none', note: 'A metal roof usually sits on purlins or a steel deck, with no 4 by 8 ft sheets to count.' }
-  if (kind === 'wood-deck') return { wood: true, confidence: 'medium', note: 'Wood deck of 4 by 8 ft sheets.' }
-  // Not given: homes have wood decks; commercial decks are often steel or concrete.
+  if (/concrete/.test(deck)) return { wood: false, known: true, confidence: 'none', note: 'A concrete deck’s joints depend on the slab.' }
+  if (/steel|metal|gypsum/.test(deck)) return { wood: false, known: true, confidence: 'none', note: 'A steel, metal or gypsum deck has no 4 by 8 ft sheet pattern to count.' }
+  if (/wood|plywood|osb/.test(deck)) return { wood: true, known: true, confidence: 'medium', note: 'Wood deck of 4 by 8 ft sheets.' }
+  if (kind === 'concrete') return { wood: false, known: true, confidence: 'none', note: 'A concrete roof’s joints depend on the slab.' }
+  if (kind && METAL_KINDS.includes(kind)) return { wood: false, known: true, confidence: 'none', note: 'A metal roof usually sits on purlins or a steel deck, with no 4 by 8 ft sheets to count.' }
+  if (kind === 'wood-deck') return { wood: true, known: true, confidence: 'medium', note: 'Wood deck of 4 by 8 ft sheets.' }
+  // Not given: assume 4 by 8 ft wood sheets, but only as a hint. Older homes can have plank decks with far
+  // more joints; commercial decks are often steel or concrete.
   return inputs.application === 'residential'
-    ? { wood: true, confidence: 'medium', note: 'Assumed a wood deck of 4 by 8 ft sheets (usual on homes).' }
-    : { wood: true, confidence: 'low', note: 'Assumed a wood deck of 4 by 8 ft sheets; commercial decks are often steel or concrete, so check.' }
+    ? { wood: true, known: false, confidence: 'low', note: 'Assumed a deck of 4 by 8 ft wood sheets; older homes can have plank decks with many more joints, so check.' }
+    : { wood: true, known: false, confidence: 'low', note: 'Assumed a deck of 4 by 8 ft wood sheets; commercial decks are often steel or concrete, so check.' }
 }
 
 function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
@@ -465,7 +481,9 @@ function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
       rule: 'flat-deck',
       explanation:
         linearFt > 0
-          ? `${article(area, `${sqftText(area)} wood deck`, true)} has about ${ft(linearFt)} of seams where its 4 by 8 ft sheets meet.`
+          ? deck.known
+            ? `${article(area, `${sqftText(area)} wood deck`, true)} has about ${ft(linearFt)} of seams where its 4 by 8 ft sheets meet.`
+            : `If the deck is 4 by 8 ft wood sheets, ${article(area, `${sqftText(area)} deck`)} has about ${ft(linearFt)} of seams where they meet.`
           : `${article(area, `${sqftText(area)} deck`, true)} is about one 4 by 8 ft sheet, with no seams between sheets.`,
       assumptions: [deck.note, `The roof’s outline (about ${ft(outline)} if it’s square) is counted separately.`],
     }

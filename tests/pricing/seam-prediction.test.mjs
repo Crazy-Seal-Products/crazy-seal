@@ -214,7 +214,11 @@ test('flat roofs we can’t estimate say so and ask', () => {
 test('flat roofs direct to deck: 4 by 8 sheets, 3/8 ft per sq ft less half the outline', () => {
   const home = predictSeams({ application: 'residential', installMethod: 'direct-to-deck', sqft: 1_600 })
   assert.equal(home.linearFt, 600 - 80)
-  assert.equal(home.confidence, 'medium', 'homes have wood decks')
+  assert.equal(home.confidence, 'low', 'an assumed deck is a hint: older homes can have plank decks')
+  assert.equal(home.suggestion, 'ask')
+  assert.match(home.explanation, /^If the deck is 4 by 8 ft wood sheets, a 1,600 sq ft deck has about 520 ft of seams/)
+  assert.match(predictSeams({ application: 'residential', installMethod: 'direct-to-deck', sqft: 1_600, deck: 'Plywood' }).explanation, /^A 1,600 sq ft wood deck has about 520 ft/)
+  assert.equal(predictSeams({ application: 'residential', installMethod: 'direct-to-deck', sqft: 1_600, deck: 'Plywood' }).suggestion, 'prefill')
   assert.equal(home.edgeFt, 160)
   const shop = flat(1_600, null, 'direct-to-deck')
   assert.equal(shop.linearFt, 520)
@@ -374,4 +378,25 @@ test('the flat-roof wording: an unrecognised type, one colon for metal, and a ba
   const hybridWood = flat(2_000, 'Plywood', 'hybrid', { directToDeckSqft: 400 })
   assert.deepEqual(hybridWood, flat(2_000, 'Plywood', 'direct-to-deck'))
   assert.doesNotMatch(hybridWood.explanation, /deck roof/)
+})
+
+test('over an existing aluminum or metal RV roof, caps only is a hint, not a silent fill', () => {
+  for (const roofType of ['Aluminum', 'Metal', 'steel']) {
+    const p = rv(30, 'over-existing', { roofType })
+    assert.equal(p.linearFt, 16, roofType)
+    assert.equal(p.confidence, 'low')
+    assert.equal(p.suggestion, 'ask')
+    assert.match(p.explanation, /aluminum or metal roof has seams of its own/)
+  }
+  // Membranes and one-piece skins keep the caps-only rule.
+  for (const roofType of ['TPO', 'EPDM', 'Rubber', 'Fiberglass', null]) {
+    const p = rv(30, 'over-existing', { roofType })
+    assert.equal(p.confidence, 'high', String(roofType))
+    assert.equal(p.suggestion, 'hide')
+  }
+})
+
+test('rubberized asphalt isn’t read as EPDM rubber', () => {
+  assert.equal(classifyRoofType('Rubberized asphalt'), null)
+  assert.equal(classifyRoofType('Rubber roof'), 'epdm')
 })
