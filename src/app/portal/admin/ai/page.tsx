@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { ago, dateTime, dayKey, dayStartIso, num, pct } from '@/lib/portal/admin/format'
 import { pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
@@ -90,8 +91,14 @@ export default async function AiReviewPage({ searchParams }: { searchParams: Sea
             'Knowledge: the facts the helpers answer from. You can add your own.',
             'Test cases: saved questions that check old problems stay fixed.',
             'Chats: every recent chat. Click one to read it.',
+            'Crazy Curtis usage: today’s use per person, his limits, and the switch that turns him off.',
           ],
         }}
+        actions={
+          <Link href="/portal/admin/ai/curtis/" className="text-[12px] font-medium text-adm-blue-bright hover:underline">
+            Crazy Curtis usage
+          </Link>
+        }
       >
         <Toolbar>
           <Segmented options={TABS} value={tab} param="tab" base={BASE} params={params} />

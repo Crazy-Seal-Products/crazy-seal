@@ -27,6 +27,8 @@ export type AccessAction =
   | 'leads_sent_to_zoho'
   // Scheduled jobs page: a Developer ran a job by hand.
   | 'job_run'
+  // Crazy Curtis usage page: switched on or off, or limits changed.
+  | 'curtis_settings'
 
 export interface AccessLogRow {
   id: string
