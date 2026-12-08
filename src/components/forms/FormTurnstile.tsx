@@ -14,6 +14,15 @@ type FormTurnstileProps = {
   appearance?: 'always' | 'execute' | 'interaction-only'
 }
 
+/**
+ * Cloudflare's test site key (always passes). The real key only works on the
+ * site's own domains, so on localhost or a LAN address the widget showed a
+ * Cloudflare error (110200, unknown domain) instead of the check. Used by
+ * `next dev` only; production builds always use the real key, and the forms
+ * that verify in development skip the check there (passesTurnstile).
+ */
+const DEV_TEST_SITE_KEY = '1x00000000000000000000AA'
+
 /** The flexible widget is at least this wide; a narrower spot gets the compact one (150px). */
 const FLEXIBLE_MIN_WIDTH = 300
 
@@ -32,7 +41,7 @@ export function FormTurnstile({
   theme = 'light',
   appearance,
 }: FormTurnstileProps) {
-  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+  const siteKey = process.env.NODE_ENV === 'development' ? DEV_TEST_SITE_KEY : process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
   const instance = useRef<TurnstileInstance | null>(null)
 
   // Turnstile can't show its checkbox inside a hidden container (earlier

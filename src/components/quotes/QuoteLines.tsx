@@ -44,7 +44,22 @@ const T = {
   },
 } as const
 
-export function QuoteLines({ lines, totals, theme = 'light', showFull = true, className }: { lines: PublicQuoteLine[]; totals: QuoteTotals; theme?: 'light' | 'dark'; showFull?: boolean; className?: string }) {
+export function QuoteLines({
+  lines,
+  totals,
+  theme = 'light',
+  showFull = true,
+  noCheckout = false,
+  className,
+}: {
+  lines: PublicQuoteLine[]
+  totals: QuoteTotals
+  theme?: 'light' | 'dark'
+  showFull?: boolean
+  /** A public quote: no checkout on the site, so shipping is "added when you order". */
+  noCheckout?: boolean
+  className?: string
+}) {
   const t = T[theme]
   return (
     <div className={className}>
@@ -87,7 +102,7 @@ export function QuoteLines({ lines, totals, theme = 'light', showFull = true, cl
         )}
         <div className="flex justify-between">
           <dt className={t.muted}>Shipping</dt>
-          <dd className={t.num}>{totals.shipping_total != null && totals.shipping_total > 0 ? usd(totals.shipping_total) : shippingCopy(totals)}</dd>
+          <dd className={t.num}>{totals.shipping_total != null && totals.shipping_total > 0 ? usd(totals.shipping_total) : shippingCopy(totals, { noCheckout })}</dd>
         </div>
         <div className={twMerge('flex justify-between pt-1 text-base font-extrabold', t.total)}>
           <dt>Total</dt>

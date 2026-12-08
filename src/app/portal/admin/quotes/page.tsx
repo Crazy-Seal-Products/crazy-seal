@@ -40,8 +40,8 @@ const STATUS_TONE: Record<QuoteStatus, 'good' | 'warn' | 'bad' | 'neutral' | 'in
 /**
  * Every quote: the public builder's, contractors' and staff's. Needs staff
  * lists open quotes handed to staff (freight, terms, a failed checkout,
- * details missing or a buyer asking for a specialist). A Sales rep sees only
- * the quotes whose rep is them.
+ * details missing or a buyer asking for a specialist). A Sales rep sees the
+ * quotes whose rep is them and the website's quotes no rep has yet.
  */
 export default async function AdminQuotesPage({ searchParams }: { searchParams: SearchParams }) {
   const admin = await requirePortalAdmin('quotes')
@@ -70,13 +70,13 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
             'Each price is a “live offer” that holds for a set time. After that, it must be priced again at today’s prices.',
             'The buyer pays through a checkout link from Shopify (the system that runs our online store). When that order is paid, the quote turns Ordered by itself.',
             admin.role === 'sales_rep'
-              ? 'You only see the quotes where you are the sales rep.'
+              ? 'You see the quotes where you are the sales rep, plus quotes from our website that no rep has yet.'
               : 'The numbers at the top change with the Everyone / Public builder / Contractors choice and the search box.',
           ],
         }}
         description={
           admin.role === 'sales_rep'
-            ? 'Quotes on your accounts. Prices come from the price book and tiers in Pricing.'
+            ? 'Quotes on your accounts, and quotes from our website that no rep has yet. Prices come from the price book and tiers in Pricing.'
             : 'Material quotes from the public builder, contractors’ portals and staff. Prices come from the price book and tiers in Pricing.'
         }
         actions={

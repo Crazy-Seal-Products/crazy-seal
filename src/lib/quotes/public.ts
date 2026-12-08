@@ -39,6 +39,8 @@ export interface PublicQuoteRequest {
   timeline: string
   shipTo: ShipTo | null
   notes: string
+  /** "Speak to a sales rep": the quote is saved and emailed as usual, and also handed to a rep. */
+  rep: boolean
 }
 
 export function cleanPublicQuote(body: Record<string, unknown>): PublicQuoteRequest | { error: string } {
@@ -53,9 +55,11 @@ export function cleanPublicQuote(body: Record<string, unknown>): PublicQuoteRequ
     timeline: clip(body.timeline, 60),
     shipTo: cleanShipTo(body.shipTo),
     notes: clip(body.notes, 2000),
+    rep: body.rep === true,
   }
   if (!req.name) return { error: 'Add your name.' }
   if (!EMAIL_RE.test(req.email)) return { error: 'Add an email we can send your quote to.' }
+  if (req.rep && !req.phone) return { error: 'Add a phone number so a sales rep can call you.' }
   if (req.phone && req.phone.replace(/\D/g, '').length < 10) return { error: 'Check the phone number.' }
   if (req.shipTo?.zip && !/^\d{5}(-\d{4})?$/.test(req.shipTo.zip)) return { error: 'The ZIP needs 5 digits.' }
   return req
@@ -69,6 +73,8 @@ export interface RequestMeta {
   referer?: string | null
   userAgent?: string | null
   ip?: string | null
+  /** The visitor's own Crazy Seal account, when they're signed in: the quote is saved to it. */
+  proUserId?: string | null
 }
 
 /**
@@ -77,7 +83,7 @@ export interface RequestMeta {
  * for a customer (source_page '/portal/admin/quotes/new/').
  */
 export function quoteLeadRow(
-  req: Pick<PublicQuoteRequest, 'inputs' | 'name' | 'email' | 'phone' | 'shipTo' | 'notes'>,
+  req: Pick<PublicQuoteRequest, 'inputs' | 'name' | 'email' | 'phone' | 'shipTo' | 'notes'> & { rep?: boolean },
   opts: { sourcePage: string; intro?: string },
 ): Record<string, unknown> {
   return {
@@ -90,7 +96,7 @@ export function quoteLeadRow(
     square_footage: String(roofSqft(req.inputs)),
     lead_type: 'quote',
     texting_consent: false,
-    message: [`${opts.intro ?? 'Quote builder'}: ${roofSummary(req.inputs)}.`, req.notes].filter(Boolean).join('\n\n'),
+    message: [`${opts.intro ?? 'Quote builder'}: ${roofSummary(req.inputs)}.`, req.rep ? 'Wants a sales rep to call.' : null, req.notes].filter(Boolean).join('\n\n'),
     source_page: opts.sourcePage,
   }
 }
@@ -149,6 +155,7 @@ export async function createPublicQuote(req: PublicQuoteRequest, meta: RequestMe
       inputs: req.inputs,
       buyer: { name: req.name, email: req.email, phone: req.phone || null, buyerRole: req.buyerRole || null, timeline: req.timeline || null, zip: req.shipTo?.zip ?? null, shipTo: req.shipTo },
       leadId: lead.id,
+      createdByProUser: meta.proUserId ?? null,
       notes: req.notes || null,
     },
     req.name,
@@ -180,7 +187,15 @@ export function quoteZohoJob(quote: QuoteRow): OutboxJob | null {
         State: quote.ship_to?.state || undefined,
         Zip_Code: quote.zip || undefined,
         Lead_Source: 'Website - Purchase Quote',
-        Lead_Form_Comments: [`Quote ${quote.number} from the quote builder`, roofSummary(quote.inputs), `Total $${quote.total.toFixed(2)}`, quote.notes].filter(Boolean).join('\n'),
+        Lead_Form_Comments: [
+          `Quote ${quote.number} from the quote builder`,
+          roofSummary(quote.inputs),
+          `Total $${quote.total.toFixed(2)}`,
+          quote.handoff === 'specialist' ? 'Wants a sales rep to call.' : null,
+          quote.notes,
+        ]
+          .filter(Boolean)
+          .join('\n'),
       },
     },
   }

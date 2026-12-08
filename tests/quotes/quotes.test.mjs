@@ -18,7 +18,9 @@ const { POST: specialist } = await import('@/app/api/quotes/[token]/specialist/r
 const { POST: checkout } = await import('@/app/api/quotes/[token]/checkout/route')
 const { requestHandoff } = await import('@/lib/quotes/handoff')
 const { runQuoteFollowups } = await import('@/lib/quotes/followups')
-const { overrideQuotePrice, linkQuoteOrder, cancelQuote } = await import('@/lib/quotes/admin-actions')
+const { overrideQuotePrice, linkQuoteOrder, cancelQuote, addQuoteNote } = await import('@/lib/quotes/admin-actions')
+const { listAdminQuotes } = await import('@/lib/quotes/data')
+const { repSeesQuote } = await import('@/lib/quotes/types')
 const { saveContractorAccount } = await import('@/lib/portal/admin/contractor-portal-actions')
 const { normalizeSettings, DEFAULT_SETTINGS } = await import('@/lib/pricing/settings')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
@@ -146,6 +148,38 @@ test('a sales rep cannot discount their own quote past the limit', async () => {
   // Another rep's quote stays out of reach whatever the discount.
   db.tables.quotes[0].rep_id = 'someone-else'
   assert.match((await overrideQuotePrice(QUOTE, { discountPct: '5', freight: '', reason: 'x' })).error, /belongs to another rep/)
+})
+
+test('sales reps see and work the website\'s quotes no rep has yet, emailed-only or not, but not another rep\'s', async () => {
+  // The rule itself.
+  assert.equal(repSeesQuote({ rep_id: null, audience: 'public' }, REP), true, 'a builder quote nobody has')
+  assert.equal(repSeesQuote({ rep_id: null, audience: 'public' }, null), true, 'even for a rep with no roster row')
+  assert.equal(repSeesQuote({ rep_id: REP, audience: 'contractor' }, REP), true, 'their own')
+  assert.equal(repSeesQuote({ rep_id: 'someone-else', audience: 'public' }, REP), false, 'another rep\'s')
+  assert.equal(repSeesQuote({ rep_id: null, audience: 'contractor' }, REP), false, 'a contractor quote with no rep stays with staff')
+
+  // An emailed-only builder quote (no handoff): a rep can add a note to it.
+  const db = world({ quotes: [quote({ rep_id: null, audience: 'public', handoff: null })] })
+  signIn('sales_rep')
+  const form = new FormData()
+  form.set('note', 'Called, left a message.')
+  assert.equal((await addQuoteNote(QUOTE, null, form)).ok, true)
+  assert.match(db.tables.quote_events.at(-1).summary, /Called, left a message/)
+  // Once another rep has it, it's theirs.
+  db.tables.quotes[0].rep_id = 'someone-else'
+  assert.match((await addQuoteNote(QUOTE, null, form)).error, /belongs to another rep/)
+
+  // The list: their own and the unassigned builder quotes, not another rep's.
+  const OTHER = '66666666-6666-4666-8666-666666666666'
+  db.tables.quotes.splice(0, db.tables.quotes.length,
+    quote({ id: QUOTE, number: 'Q-1', rep_id: null, audience: 'public' }),
+    quote({ id: OTHER, number: 'Q-2', token: 'c'.repeat(32), rep_id: 'someone-else', audience: 'public' }),
+    quote({ id: '77777777-7777-4777-8777-777777777777', number: 'Q-3', token: 'd'.repeat(32), rep_id: REP, audience: 'contractor' }),
+  )
+  const listed = await listAdminQuotes({ status: 'all', audience: 'all', page: 1, repId: REP })
+  assert.deepEqual(listed.rows.map((r) => r.number).sort(), ['Q-1', 'Q-3'])
+  const everyone = await listAdminQuotes({ status: 'all', audience: 'all', page: 1 })
+  assert.equal(everyone.rows.length, 3, 'staff and admins still see every quote')
 })
 
 test('expired invoices stay payable unless the setting says to close them', async () => {
@@ -545,4 +579,47 @@ test('when Shopify can\'t delete the draft, the quote\'s history says nothing wa
   const line = db.tables.quote_events.at(-1).summary
   assert.match(line, /couldn’t be deleted .*so nothing was changed \(cancelled\) and the quote keeps its invoice/)
   assert.doesNotMatch(line, /Checkout closed/)
+})
+
+// ── Quote mode, 2026-12-07: no checkout on the public site. A quote is emailed with its 72-hour
+// price lock, or saved with a request for a sales rep to call. ──
+
+test('"Speak to a sales rep" needs a phone number; "Email me my quote" doesn\'t', async () => {
+  const { cleanPublicQuote, quoteLeadRow } = await import('@/lib/quotes/public')
+  const inputs = { application: 'rv', installMethod: 'over-existing', rvLengthFt: 32, seamsFt: 0, color: 'White' }
+  const base = { inputs, name: 'Dana Lopez', email: 'Dana@Example.com' }
+  const email = cleanPublicQuote({ ...base })
+  assert.ok(!('error' in email))
+  assert.equal(email.rep, false)
+  assert.equal(email.email, 'dana@example.com')
+  assert.deepEqual(cleanPublicQuote({ ...base, rep: true }), { error: 'Add a phone number so a sales rep can call you.' })
+  assert.deepEqual(cleanPublicQuote({ ...base, rep: true, phone: '555' }), { error: 'Check the phone number.' })
+  const rep = cleanPublicQuote({ ...base, rep: true, phone: '813-555-0199' })
+  assert.equal(rep.rep, true)
+  assert.equal(cleanPublicQuote({ ...base, rep: 'yes', phone: '813-555-0199' }).rep, false, 'only a real true asks for a rep')
+  assert.match(quoteLeadRow(rep, { sourcePage: '/quote/' }).message, /Wants a sales rep to call\./, 'the lead says so for staff')
+  assert.doesNotMatch(quoteLeadRow(email, { sourcePage: '/quote/' }).message, /sales rep/)
+})
+
+test('a public buyer\'s email leads with the 72-hour price lock and how to order; a contractor\'s is unchanged', async () => {
+  const { quoteBuyerEmail } = await import('@/lib/quotes/emails')
+  const q = quote({ inputs: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 32, seamsFt: 0, color: 'White', sqft: null }, priced_at: '2026-12-07T20:15:00Z', expires_at: '2026-12-10T20:15:00Z' })
+  const pub = quoteBuyerEmail(q)
+  assert.equal(pub.subject, 'Your Crazy Seal quote Q-1001: price locked for 72 hours')
+  assert.match(pub.html, /72-hour price lock/)
+  assert.match(pub.html, /Your price of \$180\.00 is locked until December 10 at 3:15 PM EST\./)
+  assert.match(pub.html, /To order at this price, call your Crazy Seal sales rep/)
+  assert.doesNotMatch(pub.html, /checkout/i, 'no checkout to point at')
+  const contractor = quoteBuyerEmail({ ...q, audience: 'contractor', contractor_id: CONTRACTOR })
+  assert.equal(contractor.subject, 'Your Crazy Seal quote Q-1001')
+  assert.doesNotMatch(contractor.html, /price lock/)
+  const invoiced = quoteBuyerEmail({ ...q, status: 'checkout', invoice_url: 'https://buy.crazyseal.com/invoice/1' })
+  assert.equal(invoiced.subject, 'Your Crazy Seal quote Q-1001', 'an invoice staff sent is paid as before')
+})
+
+test('a public quote\'s shipping line says when it\'s added, not "at checkout"', async () => {
+  const { shippingCopy } = await import('@/lib/pricing/engine')
+  assert.equal(shippingCopy({ shipping: 'free', shipping_total: null }), 'Shipping calculated at checkout')
+  assert.equal(shippingCopy({ shipping: 'free', shipping_total: null }, { noCheckout: true }), 'Added when you order')
+  assert.equal(shippingCopy({ shipping: 'free', shipping_total: 0 }, { noCheckout: true }), 'Free shipping')
 })

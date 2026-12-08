@@ -43,7 +43,7 @@ function linesTable(q: QuoteRow): string {
     .join('')
   const totals: [string, string][] = [['Full price', usd(q.subtotal_full)]]
   if (q.discount_total > 0) totals.push([discountLabel(q.tier_name, q.discount_pct), `−${usd(q.discount_total)}`])
-  totals.push(['Shipping', q.shipping_total != null && q.shipping_total > 0 ? usd(q.shipping_total) : shippingCopy(q)])
+  totals.push(['Shipping', q.shipping_total != null && q.shipping_total > 0 ? usd(q.shipping_total) : shippingCopy(q, { noCheckout: q.audience === 'public' })])
   totals.push(['Total', usd(q.total)])
   const foot = totals
     .map(([k, v], i) => `<tr><td colspan="2" style="padding:4px 10px;text-align:right;${i === totals.length - 1 ? 'font-weight:700;' : 'color:#555;'}">${esc(k)}</td><td style="padding:4px 10px;text-align:right;${i === totals.length - 1 ? 'font-weight:700;' : ''}">${esc(v)}</td></tr>`)
@@ -76,15 +76,40 @@ async function repEmail(repId: string | null): Promise<string | null> {
   return data?.is_active && data.staff_email ? String(data.staff_email) : null
 }
 
+/** How many hours the quote's price holds: priced_at to expires_at (pricing_settings.offer_hours, 72). */
+function lockHours(q: Pick<QuoteRow, 'priced_at' | 'expires_at'>): number {
+  const ms = Date.parse(q.expires_at) - Date.parse(q.priced_at)
+  return Number.isFinite(ms) && ms > 0 ? Math.round(ms / 3_600_000) : 72
+}
+
+/**
+ * The price lock, first and loudest in a public buyer's email: a public quote has no checkout on
+ * the site, so it says the price holds until expires_at and how to order before then.
+ */
+function priceLockBlock(q: QuoteRow): string {
+  return (
+    `<div style="background:#fff8dc;border:2px solid #f5c542;border-radius:14px;padding:14px 16px;margin:14px 0;max-width:600px;">` +
+    `<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#8a5a00;">${lockHours(q)}-hour price lock</p>` +
+    `<p style="margin:4px 0 0;font-size:18px;font-weight:700;color:#002043;">Your price of ${esc(usd(q.total))} is locked until ${esc(expiry(q.expires_at))}.</p>` +
+    `<p style="margin:4px 0 0;color:#333;">To order at this price, call your Crazy Seal sales rep at ${esc(SUPPORT_PHONE)} or reply to this email before then.</p>` +
+    `</div>`
+  )
+}
+
 /** The buyer's quote and link, as a message (for the outbox). */
 export function quoteBuyerEmail(q: QuoteRow, intro?: string): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
+  // A public quote is ordered through a sales rep (no checkout), unless staff already sent its invoice.
+  const lock = q.audience === 'public' && !(q.status === 'checkout' && q.invoice_url)
   const body =
     `<p>Hi ${esc(first)},</p>` +
-    `<p>${esc(intro ?? `Here’s your Crazy Seal quote ${q.number} for ${roofSummary(q.inputs)}. ${offerLine(q)}`)}</p>` +
+    (lock
+      ? `<p>${esc(intro ?? `Here’s your Crazy Seal quote ${q.number} for ${roofSummary(q.inputs)}.`)}</p>` + priceLockBlock(q)
+      : `<p>${esc(intro ?? `Here’s your Crazy Seal quote ${q.number} for ${roofSummary(q.inputs)}. ${offerLine(q)}`)}</p>`) +
     linesTable(q) +
     button(quoteUrl(q.token), q.status === 'checkout' && q.invoice_url ? 'View quote and pay' : 'View your quote')
-  return { to: q.email, subject: `Your Crazy Seal quote ${q.number}`, html: wrap(body) }
+  const subject = lock ? `Your Crazy Seal quote ${q.number}: price locked for ${lockHours(q)} hours` : `Your Crazy Seal quote ${q.number}`
+  return { to: q.email, subject, html: wrap(body) }
 }
 
 /** The buyer's quote and link. */
@@ -147,11 +172,15 @@ function offerLine(q: QuoteRow): string {
 export function quoteReminderEmail(q: QuoteRow): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const off = q.discount_pct > 0 ? ` (${discountLabel(q.tier_name, q.discount_pct)} off)` : ''
+  // A public quote is ordered through a sales rep (no checkout on the site).
+  const viaRep = q.audience === 'public' && !(q.status === 'checkout' && q.invoice_url)
   const body =
     `<p>Hi ${esc(first)},</p>` +
-    `<p>Your live offer on Crazy Seal quote ${esc(q.number)}${esc(off)} ends ${esc(expiry(q.expires_at))}. Questions about coverage, colors or how to install? Reply here and a roofing specialist will help.</p>` +
+    (viaRep
+      ? `<p>The ${lockHours(q)}-hour price lock on Crazy Seal quote ${esc(q.number)}${esc(off)} ends ${esc(expiry(q.expires_at))}. To order at this price, call your sales rep at ${esc(SUPPORT_PHONE)} or reply here before then.</p>`
+      : `<p>Your live offer on Crazy Seal quote ${esc(q.number)}${esc(off)} ends ${esc(expiry(q.expires_at))}. Questions about coverage, colors or how to install? Reply here and a roofing specialist will help.</p>`) +
     linesTable(q) +
-    button(quoteUrl(q.token), 'Finish your order')
+    button(quoteUrl(q.token), viaRep ? 'View your quote' : 'Finish your order')
   return { to: q.email, subject: `Your Crazy Seal offer ends soon (${q.number})`, html: wrap(body) }
 }
 

@@ -12,7 +12,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getQuote } from '@/lib/quotes/data'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { quoteUrl } from '@/lib/quotes/token'
-import { isExpired, QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
+import { isExpired, QUOTE_STATUS_LABEL, repSeesQuote, type QuoteStatus } from '@/lib/quotes/types'
 import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { AdminQuoteLines } from '@/components/quotes/admin/AdminQuoteLines'
 import { OverrideForm, QuoteNoteForm, QuoteStaffActions } from '@/components/quotes/admin/QuoteAdminActions'
@@ -49,10 +49,8 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
   const quote = await getQuote((await params).id)
   if (!quote) notFound()
   const roster = await getRepRoster()
-  if (admin.role === 'sales_rep') {
-    const me = repForAdmin(admin, roster)
-    if (!me?.id || quote.rep_id !== me.id) notFound()
-  }
+  // A Sales rep: their own quotes and the website's quotes no rep has yet.
+  if (admin.role === 'sales_rep' && !repSeesQuote(quote, repForAdmin(admin, roster)?.id ?? null)) notFound()
 
   const db = createAdminClient()
   const [showCost, events, contractor, project, order] = await Promise.all([
