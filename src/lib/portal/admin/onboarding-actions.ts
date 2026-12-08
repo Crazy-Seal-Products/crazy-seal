@@ -53,6 +53,15 @@ export async function setContractorQualified(contractorId: string, qualified: bo
 
   const at = new Date().toISOString()
   const by = staffName(admin)
+  if (!qualified) {
+    // They start again, so the portal's checklist matches: Qualified comes back only when they finish it again.
+    // First, so a failure here leaves them Qualified (and says so) rather than one step from qualifying again.
+    const { error: stepsError } = await db.from('contractor_onboarding_steps').delete().eq('contractor_id', contractorId)
+    if (stepsError) {
+      console.error('[onboarding] clear steps', stepsError.message)
+      return { ok: false, error: 'Could not take Qualified away. Try again.' }
+    }
+  }
   const { error } = await db.from('contractor_onboarding').upsert(
     {
       contractor_id: contractorId,
@@ -67,11 +76,6 @@ export async function setContractorQualified(contractorId: string, qualified: bo
   if (error) {
     console.error('[onboarding] set qualified', error.message)
     return { ok: false, error: missingTable(error) ? NEEDS_065 : 'Could not save. Try again.' }
-  }
-  if (!qualified) {
-    // They start again, so the portal's checklist matches: Qualified comes back when they finish it.
-    const { error: stepsError } = await db.from('contractor_onboarding_steps').delete().eq('contractor_id', contractorId)
-    if (stepsError) console.error('[onboarding] clear steps', stepsError.message)
   }
 
   const who = contractor.company?.trim() || [contractor.first_name, contractor.last_name].filter(Boolean).join(' ') || 'a contractor'
@@ -160,7 +164,7 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
 
 /** The quiz's questions. Null (or none) goes back to the built-in questions. */
 export async function saveOnboardingQuiz(questions: unknown): Promise<ActionResult> {
-  const { by, at } = await trainingEditor()
+  await trainingEditor()
   let value: QuizQuestion[] | null = null
   if (Array.isArray(questions) && questions.length) {
     if (questions.length > QUIZ_LIMITS.questions) return { ok: false, error: `Up to ${QUIZ_LIMITS.questions} questions.` }
@@ -170,7 +174,8 @@ export async function saveOnboardingQuiz(questions: unknown): Promise<ActionResu
     value = cleaned as QuizQuestion[]
   }
   await getAcceleratorAdmin()
-  const { error } = await createAdminClient().from('accelerator_program').update({ onboarding_quiz: value, updated_at: at, updated_by: by }).eq('id', 1)
+  // Program details' "Saved" line stays about the program's own text (as for the video).
+  const { error } = await createAdminClient().from('accelerator_program').update({ onboarding_quiz: value }).eq('id', 1)
   if (error) {
     console.error('[onboarding] quiz', error.message)
     return { ok: false, error: ['42703', 'PGRST204'].includes(error.code ?? '') ? NEEDS_065 : 'Could not save. Try again.' }

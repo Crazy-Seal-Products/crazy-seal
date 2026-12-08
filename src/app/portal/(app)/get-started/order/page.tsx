@@ -48,6 +48,7 @@ export default async function PracticeOrderPage() {
         order={readPracticeOrder(record.steps.order?.data)}
         contractorName={viewer.contractorName}
         canOrder={can(viewer.role, STEP_INFO.order.needs)}
+        canQuote={can(viewer.role, STEP_INFO.quote.needs)}
         viewAs={view.viewAs}
       />
     </>

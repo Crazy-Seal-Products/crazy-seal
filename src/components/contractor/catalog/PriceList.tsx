@@ -64,11 +64,14 @@ export function PriceList({
   orders,
   discount,
   canQuote,
+  levelsWait = false,
 }: {
   settings: PricingSettings
   orders: number | null
   discount: Discount | null
   canQuote: boolean
+  /** Order-count discounts need onboarding's Qualified and this company isn't yet (Pricing's gate). */
+  levelsWait?: boolean
 }) {
   const list = settings.price_list
   const levels = settings.job_discounts
@@ -138,6 +141,14 @@ export function PriceList({
                         ? 'You’re at the top order level.'
                         : 'Your discount already beats the next order level.'}
                   </HelpLabel>
+                </p>
+              )}
+              {levelsWait && (
+                <p className="mt-3 text-xs text-[var(--p-muted)]">
+                  Order-count discounts wait until your company is Qualified.{' '}
+                  <Link href="/portal/get-started/" className="font-semibold text-[var(--p-accent)] hover:underline">
+                    Get started
+                  </Link>
                 </p>
               )}
               <ol className="mt-4 grid gap-2 sm:grid-cols-3">

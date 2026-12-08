@@ -531,7 +531,15 @@ export function RegisterWarrantyForm({
         >
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
           <span>
-            You’re filing for the <strong className="text-[var(--p-ink)]">RV or roof owner</strong>. The 50 year certificate goes to them.
+            {practice ? (
+              <>
+                Practice: use made-up details. On a real one you fill this in for the <strong className="text-[var(--p-ink)]">RV or roof owner</strong>, and their 50 year certificate goes to them. Nothing is sent here.
+              </>
+            ) : (
+              <>
+                You’re filing for the <strong className="text-[var(--p-ink)]">RV or roof owner</strong>. The 50 year certificate goes to them.
+              </>
+            )}
           </span>
         </motion.p>
 
@@ -558,7 +566,7 @@ export function RegisterWarrantyForm({
           </div>
         </StepPanel>
 
-        <StepPanel n={n('owner')} step={s('owner')} done={isDone('owner')} delay={0.08}>
+        <StepPanel n={n('owner')} step={practice ? { ...s('owner'), hint: 'Made-up details are fine' } : s('owner')} done={isDone('owner')} delay={0.08}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Owner’s first name" required>
               <input name="first_name" className={input} required maxLength={60} defaultValue={prefill?.firstName} />
@@ -566,7 +574,7 @@ export function RegisterWarrantyForm({
             <Field label="Owner’s last name" required>
               <input name="last_name" className={input} required maxLength={60} defaultValue={prefill?.lastName} />
             </Field>
-            <Field label="Owner’s email" required help={HELP.ownerEmail}>
+            <Field label="Owner’s email" required help={practice ? 'On a real one, we email the warranty certificate here. In practice nothing is sent, so any email will do.' : HELP.ownerEmail}>
               <input name="email" type="email" className={input} required maxLength={160} defaultValue={prefill?.email} />
             </Field>
             <Field label="Owner’s phone" required>

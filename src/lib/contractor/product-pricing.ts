@@ -26,6 +26,8 @@ export interface ContractorPricing {
   discount: Discount | null
   /** Their discounts that need onboarding's Qualified, while they aren't. */
   locked: GatedDiscount[]
+  /** The order-count levels need Qualified and they aren't yet (whether or not they reach one). */
+  levelsWait: boolean
   /** Safe for the browser. */
   priceList: ClientPriceList
   coverage: Coverage
@@ -48,7 +50,7 @@ export async function loadContractorPricing(viewer: ContractorViewer): Promise<C
   ])
   // Without the live catalog the prices still come from the database (an error there is the page's error, as on quotes).
   const [settings, tiers] = ctx ? [ctx.settings, ctx.tiers] : await Promise.all([getPricingSettings(), listTiers()])
-  const { contractorTierId, orderCount, locked } = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount: counted }, { gated: settings.qualified_discounts, qualified, jobLevels: settings.job_discounts })
+  const { contractorTierId, orderCount, locked } = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount: counted }, { gated: settings.qualified_discounts, qualified, jobLevels: settings.job_discounts, tiers, offerPct: settings.offer_discount_pct })
   const discount = pickDiscount({
     offerPct: settings.offer_discount_pct,
     jobDiscounts: settings.job_discounts,
@@ -64,6 +66,7 @@ export async function loadContractorPricing(viewer: ContractorViewer): Promise<C
     orderCount: counted,
     discount,
     locked,
+    levelsWait: settings.qualified_discounts.includes('jobs') && !qualified,
     priceList: clientPriceList(settings.price_list),
     coverage: settings.coverage,
     pricing: ctx ? clientPricing(ctx, { audience: 'contractor', contractorTierId, paymentTerms: c.payment_terms, orderCount }) : null,

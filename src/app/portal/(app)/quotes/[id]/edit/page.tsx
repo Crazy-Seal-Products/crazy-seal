@@ -96,7 +96,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
 
   const c = viewer.contractor
   // Their tier and order count, less what needs onboarding's Qualified (the server prices it the same way).
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
   const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })
 
   return (

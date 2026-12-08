@@ -134,17 +134,19 @@ test('the steps go in order; the video counts only once staff added one', () => 
   assert.deepEqual(steps.onboardingProgress({ marketing: now }, false), { done: 1, total: 6, minutesLeft: 11 })
 })
 
-test('the gate leaves out only the picked discounts, only until Qualified', () => {
+test('the gate leaves out only the picked discounts, only until Qualified, and promises only what would apply', () => {
   const raw = { contractorTierId: TIER, orderCount: 30 }
-  const jobLevels = [{ minOrders: 26, pct: 20 }, { minOrders: 51, pct: 30 }]
-  assert.deepEqual(gate.gateDiscounts(raw, { gated: [], qualified: false, jobLevels }), { ...raw, locked: [] }, 'nothing picked: nothing changes')
-  assert.deepEqual(gate.gateDiscounts(raw, { gated: ['jobs', 'tier'], qualified: true, jobLevels }), { ...raw, locked: [] }, 'Qualified: nothing changes')
-  assert.deepEqual(gate.gateDiscounts(raw, { gated: ['tier'], qualified: false, jobLevels }), { contractorTierId: null, orderCount: 30, locked: ['tier'] })
-  assert.deepEqual(gate.gateDiscounts(raw, { gated: ['jobs'], qualified: false, jobLevels }), { contractorTierId: TIER, orderCount: null, locked: ['jobs'] })
-  const few = gate.gateDiscounts({ contractorTierId: null, orderCount: 3 }, { gated: ['jobs', 'tier'], qualified: false, jobLevels })
+  const base = { jobLevels: [{ minOrders: 26, pct: 20 }, { minOrders: 51, pct: 30 }], tiers: [{ id: TIER, active: true, audience: 'contractor', discount_pct: 20 }], offerPct: 10 }
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: [], qualified: false }), { ...raw, locked: [] }, 'nothing picked: nothing changes')
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['jobs', 'tier'], qualified: true }), { ...raw, locked: [] }, 'Qualified: nothing changes')
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['tier'], qualified: false }), { contractorTierId: null, orderCount: 30, locked: ['tier'] })
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['jobs'], qualified: false }), { contractorTierId: TIER, orderCount: null, locked: ['jobs'] })
+  const few = gate.gateDiscounts({ contractorTierId: null, orderCount: 3 }, { ...base, gated: ['jobs', 'tier'], qualified: false })
   assert.deepEqual(few.locked, [], 'no tier and under 26 orders: nothing is promised')
   assert.equal(few.orderCount, null, 'the order count is still left out of the price')
-  assert.deepEqual(gate.gateDiscounts({ contractorTierId: null, orderCount: null }, { gated: ['jobs'], qualified: false, jobLevels }).locked, [], 'an order count that couldn’t be read promises nothing')
+  assert.deepEqual(gate.gateDiscounts({ contractorTierId: null, orderCount: null }, { ...base, gated: ['jobs'], qualified: false }).locked, [], 'an order count that couldn’t be read promises nothing')
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['tier'], qualified: false, offerPct: 25 }).locked, [], 'a tier smaller than the live offer wouldn’t apply, so it isn’t promised')
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['tier'], qualified: false, tiers: [{ id: TIER, active: false, audience: 'contractor', discount_pct: 20 }] }).locked, [], 'an inactive tier isn’t promised')
   assert.deepEqual(gate.normalizeGated(['tier', 'offer', 'jobs', 'tier', 7]), ['jobs', 'tier'], 'only the two contractor discounts, once each')
   assert.deepEqual(normalizeSettings({ id: true }).qualified_discounts, [], 'before 065: nothing is gated')
   assert.equal(normalizeSettings({ id: true }).has_onboarding_gate, false)
@@ -399,4 +401,56 @@ test('moving from an automatic company carries the steps and Qualified to the re
   // Nothing to carry: nothing changes.
   await carryOnboarding('66666666-6666-4666-8666-666666666666', US)
   assert.equal(db.tables.contractor_onboarding_steps.filter((s) => s.contractor_id === US).length, 2)
+})
+
+test('a locked tier smaller than the live offer records nothing, and an early refresh that wouldn’t lower the price is refused', async () => {
+  const db = await world({ settings: { qualified_discounts: ['tier'] } })
+  db.tables.contractors[0].pricing_tier_id = TIER
+  const contractor = { id: US, pricing_tier_id: TIER, payment_terms: 'card', rep_id: null, shopify_customer_ids: [] }
+  const make = () => createQuote({ audience: 'contractor', source: 'portal', inputs: KIT.inputs, buyer: { name: 'Chase', email: 'chase@roadsiderv.com', shipTo: KIT.shipTo }, contractor, createdByProUser: 'pro-owner' }, 'test')
+
+  // A 5% tier never beats the 10% sale: the quote records no locked discount, so no early refresh.
+  db.tables.pricing_tiers[0].discount_pct = 5
+  const small = await make()
+  assert.equal(db.tables.quote_events.find((e) => e.quote_id === small.id && e.kind === 'created').data.locked, undefined)
+
+  // A 20% tier does: locked is recorded. Then the tier is switched off before they qualify.
+  db.tables.pricing_tiers[0].discount_pct = 20
+  const big = await make()
+  assert.deepEqual(db.tables.quote_events.find((e) => e.quote_id === big.id && e.kind === 'created').data.locked, ['tier'])
+  db.tables.pricing_tiers[0].active = false
+  db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: new Date().toISOString(), qualified_by: 'onboarding' })
+  const refused = await refreshPortalQuote(big.id)
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /wouldn’t lower this price/)
+  assert.equal(db.tables.quotes.find((x) => x.id === big.id).revision, big.revision, 'the held price stays as it was')
+})
+
+test('re-saving the practice kit keeps the practice order in step; Finish qualifies when every step is done but Qualified didn’t save', async () => {
+  const at = '2026-12-08T00:00:00Z'
+  const done = (step, data = {}) => ({ contractor_id: US, step, completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data })
+  const db = await world({ tables: { contractor_onboarding_steps: [done('marketing'), done('page'), done('quote', {}), done('order', { number: 'PRACTICE-1001', total: 1, summary: 'old' })] } })
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true)
+  const order = db.tables.contractor_onboarding_steps.find((s) => s.step === 'order')
+  const kit = db.tables.contractor_onboarding_steps.find((s) => s.step === 'quote')
+  assert.equal(order.data.total, kit.data.total, 'the order is the kit as saved now')
+
+  db.tables.contractor_onboarding_steps.push(done('warranty'), done('quiz'))
+  assert.equal(db.tables.contractor_onboarding.length, 0, 'every step is done, but Qualified was never written')
+  const finished = await actions.finishOnboarding()
+  assert.equal(finished.ok, true, finished.error)
+  assert.equal(finished.qualified, true)
+  assert.ok(db.tables.contractor_onboarding[0].qualified_at)
+})
+
+test('taking Qualified away fails loudly, and leaves them Qualified, when their steps can’t be cleared', async () => {
+  const db = await world({ as: null, tables: { contractor_onboarding: [{ contractor_id: US, qualified_at: '2026-12-08T00:00:00Z', qualified_by: 'onboarding' }] } })
+  db.tables.staff.push({ id: 'staff-admin', auth_user_id: 'auth-admin', name: 'Sam Admin', email: 'sam@crazyseal.com', role: 'admin', is_active: true })
+  globalThis.__cs.staffUserId = 'auth-admin'
+  db.hooks.before.push(({ table, op, query }) => {
+    if (table === 'contractor_onboarding_steps' && op === 'delete') query.failWith = { code: '08006', message: 'fake: lost the connection' }
+  })
+  const r = await admin.setContractorQualified(US, false)
+  assert.equal(r.ok, false)
+  assert.ok(db.tables.contractor_onboarding[0].qualified_at, 'still Qualified')
 })

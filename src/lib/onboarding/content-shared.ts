@@ -23,7 +23,8 @@ export const INTRO_VIDEO_TITLE = 'Welcome to the Crazy Seal dealer portal'
 
 export type VideoSource = { kind: 'youtube'; id: string } | { kind: 'vimeo'; id: string } | { kind: 'file'; src: string }
 
-const FILE_TYPES = /\.(mp4|m4v|webm|mov)$/i
+// MP4 and WebM play on every phone and browser; MOV (an iPhone's own format) doesn't, so it's refused here as at upload.
+const FILE_TYPES = /\.(mp4|m4v|webm)$/i
 
 /**
  * What a video link plays: a YouTube or Vimeo video by its id, or a video

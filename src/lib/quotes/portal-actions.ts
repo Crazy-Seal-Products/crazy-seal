@@ -9,7 +9,7 @@ import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { parseRoofInputs, roofSummary, round2 } from '@/lib/pricing/engine'
 import { stripCosts, usd, type Handoff, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { CLAIM_MS, closeCheckoutFirst, createCheckout } from './checkout'
-import { CheckoutNotClosed, createQuote, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
+import { CheckoutNotClosed, createQuote, priceQuoteAsNow, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
 import { getQuote } from './data'
 import { lockedSincePriced } from '@/lib/onboarding/requote'
 import { emailStaff } from './emails'
@@ -330,9 +330,17 @@ export async function refreshPortalQuote(id: string): Promise<QuoteActionResult>
   if (unlocked) {
     const locked = editLock(quote, await termsOrdered(quote.id))
     if (locked) return { ok: false, error: locked }
+    // Only when it really lowers the price: never trade a held price for a higher one.
+    try {
+      const preview = await priceQuoteAsNow(quote)
+      if (!(preview.total < quote.total)) return { ok: false, error: 'Refreshing wouldn’t lower this price today, so it keeps the price it’s held at.' }
+    } catch (err) {
+      return { ok: false, error: err instanceof QuoteError ? err.message : 'Couldn’t check the price. Try again.' }
+    }
   }
+  let next: QuoteRow
   try {
-    const next = await repriceQuote(quote, {
+    next = await repriceQuote(quote, {
       actor: actorOf(g.viewer),
       reason: unlocked ? 'Refreshed from the contractor portal to add the contractor discount Qualified unlocked.' : 'Refreshed from the contractor portal after the offer ended.',
     })
@@ -341,7 +349,8 @@ export async function refreshPortalQuote(id: string): Promise<QuoteActionResult>
     return { ok: false, error: err instanceof QuoteError || err instanceof CheckoutNotClosed ? err.message : 'Couldn’t refresh prices. Try again.' }
   }
   revalidatePath(`/portal/quotes/${id}`)
-  return { ok: true, message: unlocked ? 'Price refreshed with your contractor discount, and held again.' : 'Price refreshed at today’s prices, and held again.' }
+  if (unlocked && next.total < quote.total) return { ok: true, message: `Price refreshed with your contractor discount: ${usd(next.total)}, down from ${usd(quote.total)}. Held again.` }
+  return { ok: true, message: `Price refreshed at today’s prices: ${usd(next.total)}. Held again.` }
 }
 
 /**

@@ -151,7 +151,7 @@ async function practicePrice(viewer: ContractorViewer, inputs: ReturnType<typeof
   if ('error' in inputs) throw new Error(inputs.error)
   const c = viewer.contractor
   const [ctx, orderCount, qualified] = await Promise.all([loadPricing(), contractorOrderCount(c).catch(() => null), contractorQualified(c.id)])
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
   return priceQuote({
     inputs,
     catalog: ctx.catalog,
@@ -212,6 +212,12 @@ export async function savePracticeKit(input: { inputs?: unknown; shipTo?: unknow
   }
   const saved = await finish(b, 'quote', kit as unknown as Record<string, unknown>, { replace: true })
   if (!saved.ok) return saved
+  // A practice order placed before stays the order of this kit.
+  if (b.record.steps.order) {
+    const order: PracticeOrder = { number: PRACTICE_ORDER_NUMBER, total: kit.total, summary: kit.summary }
+    const { error } = await createAdminClient().from('contractor_onboarding_steps').update({ data: order }).eq('contractor_id', b.viewer.contractor.id).eq('step', 'order')
+    if (error) console.error('[onboarding] practice order total', error.message)
+  }
   return done(saved, 'Practice kit saved', `${GET_STARTED}order/`)
 }
 
@@ -273,4 +279,22 @@ export async function submitOnboardingQuiz(answers: unknown): Promise<QuizResult
   const r = await finish(b, 'quiz', { questions: quiz.length })
   if (!r.ok) return r
   return { ok: true, passed: true, qualified: r.qualified, message: r.qualified ? 'You’re Qualified!' : 'Every answer right', next: GET_STARTED }
+}
+
+/**
+ * Every step is done but Qualified didn't save (a write that failed after the
+ * last step): tries again. Not in View as.
+ */
+export async function finishOnboarding(): Promise<OnboardingResult> {
+  const g = await portalAction('dashboard.view')
+  if (!g.ok) return g
+  if (g.viewer.viewAs) return { ok: false, error: VIEW_AS }
+  const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
+  if (!record.available) return { ok: false, error: NOT_ON }
+  if (record.qualifiedAt) return { ok: true, qualified: false, message: 'Already Qualified', next: GET_STARTED }
+  const hasVideo = Boolean(content.video)
+  if (!allStepsDone(stepsDone(record), hasVideo)) return { ok: false, error: 'Some steps aren’t done yet. Open Get started to see which.' }
+  const qualified = await qualifyIfDone(g.viewer, hasVideo)
+  revalidate()
+  return qualified ? { ok: true, qualified: true, message: 'You’re Qualified!', next: GET_STARTED } : { ok: false, error: 'That didn’t save. Try again in a minute, or ask Crazy Seal in Support.' }
 }

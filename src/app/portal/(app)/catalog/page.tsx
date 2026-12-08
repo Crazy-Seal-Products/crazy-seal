@@ -64,7 +64,7 @@ export default async function PortalCatalogPage({ searchParams }: { searchParams
       <CatalogTabs
         initial={sp.tab === 'prices' ? 'prices' : 'catalog'}
         catalog={<CatalogView pricing={data.pricing} priceList={data.priceList} coverage={data.coverage} discount={discount} canQuote={canQuote} />}
-        prices={<PriceList settings={data.settings} orders={data.orderCount} discount={data.discount} canQuote={canQuote} />}
+        prices={<PriceList settings={data.settings} orders={data.orderCount} discount={data.discount} canQuote={canQuote} levelsWait={data.levelsWait} />}
       />
     </>
   )

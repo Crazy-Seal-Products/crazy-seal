@@ -4,10 +4,11 @@ import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import type { JobDiscount } from '@/lib/pricing/price-list-2027'
 import { getPricingSettings } from '@/lib/pricing/settings'
+import { listTiers } from '@/lib/pricing/tiers'
 import { getOnboardingContent } from './content'
 import type { IntroVideo } from './content-shared'
 import { getOnboarding, QUALIFIED_BY_ONBOARDING, stepsDone, type OnboardingRecord } from './data'
-import { gateDiscounts, type GatedDiscount } from './gate'
+import { gateDiscounts, type GatedDiscount, type GateOptions } from './gate'
 import { nextStep, ONBOARDING_STEPS, onboardingProgress, requiredSteps, STEP_INFO, type OnboardingStep } from './steps'
 
 /**
@@ -56,9 +57,11 @@ export function buildOnboardingView(input: {
   gated: readonly GatedDiscount[]
   role: ContractorViewer['role']
   tierId: string | null
-  /** Their Crazy Seal orders (null when not counted), and the order-count levels, so a locked order discount is one they'd really get. */
+  /** Their Crazy Seal orders (null when not counted), the order-count levels, the tiers and the live offer, so a locked discount is one they'd really get. */
   orderCount: number | null
-  jobLevels: readonly Pick<JobDiscount, 'minOrders'>[]
+  jobLevels: readonly JobDiscount[]
+  tiers: GateOptions['tiers']
+  offerPct: number
   viewAs: boolean
 }): OnboardingView {
   const hasVideo = Boolean(input.video)
@@ -92,7 +95,7 @@ export function buildOnboardingView(input: {
     steps,
     next,
     progress: onboardingProgress(done, hasVideo),
-    locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: input.orderCount }, { gated: input.gated, qualified, jobLevels: input.jobLevels }).locked,
+    locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: input.orderCount }, { gated: input.gated, qualified, jobLevels: input.jobLevels, tiers: input.tiers, offerPct: input.offerPct }).locked,
     viewAs: input.viewAs,
   }
 }
@@ -109,14 +112,22 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
     }),
   ])
   const gated = settings?.qualified_discounts ?? []
-  // Counted only when it can be locked: the order-count discount needs Qualified and they aren't yet.
-  const orderCount =
-    gated.includes('jobs') && !record.qualifiedAt
-      ? await contractorOrderCount(viewer.contractor).catch((err) => {
+  // Read only when a discount can be locked: one needs Qualified and they aren't yet.
+  const locking = gated.length > 0 && !record.qualifiedAt
+  const [orderCount, tiers] = await Promise.all([
+    locking && gated.includes('jobs')
+      ? contractorOrderCount(viewer.contractor).catch((err) => {
           console.error('[onboarding] order count', err)
           return null
         })
-      : null
+      : Promise.resolve(null),
+    locking && gated.includes('tier') && viewer.contractor.pricing_tier_id
+      ? listTiers().catch((err) => {
+          console.error('[onboarding] tiers', err)
+          return []
+        })
+      : Promise.resolve([]),
+  ])
   return buildOnboardingView({
     record,
     video: content.video,
@@ -125,6 +136,8 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
     tierId: viewer.contractor.pricing_tier_id,
     orderCount,
     jobLevels: settings?.job_discounts ?? [],
+    tiers,
+    offerPct: settings?.offer_discount_pct ?? 0,
     viewAs: Boolean(viewer.viewAs),
   })
 }

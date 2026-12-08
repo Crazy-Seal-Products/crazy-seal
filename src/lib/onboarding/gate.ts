@@ -47,28 +47,45 @@ export interface GatedInputs extends ContractorDiscountInputs {
   locked: GatedDiscount[]
 }
 
-/** Whether an order count reaches one of the order-count levels (pricing_settings.job_discounts). */
-function reachesLevel(orderCount: number | null, levels: readonly Pick<JobDiscount, 'minOrders'>[]): boolean {
-  return orderCount != null && Number.isFinite(orderCount) && levels.some((l) => orderCount >= l.minOrders)
+/** What the gate needs to know about the contractor's discounts, to name only one that would really apply. */
+export interface GateOptions {
+  gated: readonly GatedDiscount[]
+  qualified: boolean
+  /** The order-count levels (pricing_settings.job_discounts). */
+  jobLevels: readonly JobDiscount[]
+  /** The pricing tiers (an assigned tier counts only while it's an active contractor tier). */
+  tiers: readonly { id: string; active: boolean; audience: string; discount_pct: number }[]
+  /** The live offer everyone gets: a locked discount no bigger than it would change nothing. */
+  offerPct: number
+}
+
+/** The best order-count level an order count reaches, as a percent, or 0. */
+function levelPct(orderCount: number | null, levels: readonly JobDiscount[]): number {
+  if (orderCount == null || !Number.isFinite(orderCount)) return 0
+  return levels.filter((l) => orderCount >= l.minOrders).reduce((best, l) => Math.max(best, Number(l.pct) || 0), 0)
 }
 
 /**
  * The contractor's tier and order count as the engine should see them: a
  * picked discount is dropped until they're Qualified. `locked` lists what was
- * dropped that they'd get today (a tier they have, an order-count level they
- * reach), so the portal never promises a discount they wouldn't get.
+ * dropped that they'd really get today, so the portal never promises a
+ * discount that wouldn't apply: an active contractor tier, or an order-count
+ * level they reach, bigger than the live offer. (A quote records exactly
+ * whether its price was lower without the gate: src/lib/quotes/create.ts.)
  */
-export function gateDiscounts(
-  raw: ContractorDiscountInputs,
-  gate: { gated: readonly GatedDiscount[]; qualified: boolean; jobLevels: readonly Pick<JobDiscount, 'minOrders'>[] },
-): GatedInputs {
+export function gateDiscounts(raw: ContractorDiscountInputs, gate: GateOptions): GatedInputs {
   if (gate.qualified || !gate.gated.length) return { ...raw, locked: [] }
   const tier = gate.gated.includes('tier')
   const jobs = gate.gated.includes('jobs')
+  const offer = Number(gate.offerPct) || 0
+  const tierPct = (() => {
+    const t = raw.contractorTierId ? gate.tiers.find((x) => x.id === raw.contractorTierId && x.active && x.audience === 'contractor') : undefined
+    return t ? Number(t.discount_pct) || 0 : 0
+  })()
   return {
     contractorTierId: tier ? null : raw.contractorTierId,
     orderCount: jobs ? null : raw.orderCount,
-    locked: GATEABLE_DISCOUNTS.filter((d) => (d === 'tier' ? tier && Boolean(raw.contractorTierId) : jobs && reachesLevel(raw.orderCount, gate.jobLevels))),
+    locked: GATEABLE_DISCOUNTS.filter((d) => (d === 'tier' ? tier && tierPct > offer : jobs && levelPct(raw.orderCount, gate.jobLevels) > offer)),
   }
 }
 

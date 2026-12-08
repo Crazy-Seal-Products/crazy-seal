@@ -42,12 +42,15 @@ export function PracticeOrderView({
   order,
   contractorName,
   canOrder,
+  canQuote,
   viewAs,
 }: {
   kit: PracticeKit
   order: PracticeOrder | null
   contractorName: string
   canOrder: boolean
+  /** Their role can build quotes (Change it opens the builder). */
+  canQuote: boolean
   viewAs: boolean
 }) {
   const router = useRouter()
@@ -130,9 +133,11 @@ export function PracticeOrderView({
             {viewAs && <p className="mt-3 text-xs text-[var(--p-muted)]">You’re viewing as this contractor: they place the practice order themselves.</p>}
             {!canOrder && !viewAs && <p className="mt-3 text-xs text-[var(--p-muted)]">Your role can’t place orders. Ask your company’s owner or an admin to do this step.</p>}
             <div className="mt-5 flex flex-wrap items-center gap-2">
-              <Link href={`${GET_STARTED}quote/`} className={portalGhostButton}>
-                <Pencil className="h-4 w-4" /> Change it
-              </Link>
+              {canQuote && (
+                <Link href={`${GET_STARTED}quote/`} className={portalGhostButton}>
+                  <Pencil className="h-4 w-4" /> Change it
+                </Link>
+              )}
               {canOrder && !viewAs && (
                 <span className="inline-flex items-center gap-1">
                   <button type="button" onClick={place} disabled={pending} className={portalButton}>

@@ -25,7 +25,7 @@ export const metadata: Metadata = { title: 'Practice kit' }
  * to the saved quotes list. Opens with the last practice kit's answers when there is one.
  */
 export default async function PracticeKitPage() {
-  const viewer = await requirePortal(STEP_INFO.quote.needs)
+  const viewer = await requirePortal()
   const c = viewer.contractor
   const [view, record, ctx, orderCount, qualified] = await Promise.all([
     loadOnboardingView(viewer),
@@ -50,6 +50,16 @@ export default async function PracticeKitPage() {
       </>
     )
   }
+  if (!step.canDo) {
+    return (
+      <>
+        {banner(false)}
+        <Panel>
+          <p className="text-sm text-[var(--p-muted)]">Your role can’t build quotes. Ask your company’s owner or an admin to do this step; it counts for everyone.</p>
+        </Panel>
+      </>
+    )
+  }
   if (!ctx) {
     return (
       <>
@@ -60,7 +70,7 @@ export default async function PracticeKitPage() {
       </>
     )
   }
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
   const kit = readPracticeKit(record.steps.quote?.data)
   return (
     <>

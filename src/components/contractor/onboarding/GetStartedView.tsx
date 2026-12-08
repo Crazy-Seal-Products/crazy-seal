@@ -5,6 +5,7 @@ import { InfoTip, Panel, PanelTitle, ViewHeader, type Help } from '@/components/
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { lockedPhrase } from '@/lib/onboarding/gate'
 import type { OnboardingView } from '@/lib/onboarding/view'
+import { FinishButton } from './FinishButton'
 import { IntroVideo } from './IntroVideo'
 import { QualifiedBadge, qualifiedDate } from './QualifiedBadge'
 
@@ -144,6 +145,11 @@ export function GetStartedView({ view, contractorName }: { view: OnboardingView;
               )
             })}
           </ol>
+          {!view.qualifiedAt && view.next === null && !view.viewAs && (
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--p-line)] pt-4 text-sm text-[var(--p-muted)]">
+              Every step is done. <FinishButton />
+            </div>
+          )}
         </Panel>
       </div>
     </>

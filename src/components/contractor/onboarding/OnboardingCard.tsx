@@ -5,6 +5,7 @@ import { portalButton, portalGhostButton } from '@/components/portal/portal-styl
 import { lockedPhrase } from '@/lib/onboarding/gate'
 import { GET_STARTED } from '@/lib/onboarding/steps'
 import type { OnboardingView } from '@/lib/onboarding/view'
+import { FinishButton } from './FinishButton'
 import { QualifiedBadge } from './QualifiedBadge'
 
 const HELP: Help = {
@@ -113,8 +114,11 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
             </div>
           </div>
         ) : (
-          <div className="flex items-center gap-2 text-sm text-[var(--p-muted)]">
-            <Check className="h-4 w-4 text-emerald-300" /> Every step is done.
+          <div className="flex flex-col items-start gap-3 text-sm text-[var(--p-muted)]">
+            <span className="flex items-center gap-2">
+              <Check className="h-4 w-4 text-emerald-300" /> Every step is done.
+            </span>
+            {!view.viewAs && <FinishButton />}
           </div>
         )}
       </div>

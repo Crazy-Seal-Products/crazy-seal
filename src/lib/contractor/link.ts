@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { emailProven, sessionTrusted, type ProUser } from '@/lib/pro/auth'
 import { logContractorActivity } from './activity'
 import { releaseAutoCompany } from './provision'
+import { carryOnboarding } from '@/lib/onboarding/carry'
 import type { MemberRow } from './types'
 
 /**
@@ -179,7 +180,10 @@ export async function syncProAccounts(staff: string): Promise<SyncReport> {
     const match = await matchContractor(user)
     // Someone who only owns their automatic company moves to their real contractor record when it's still empty.
     if (onAuto) {
+      const autoId = teamOf.get(user.id) ?? ''
       if (match.kind === 'match' && (await releaseAutoCompany(user.id)) && (await linkAsOwner(user, match.contractorId, 'staff_sync', staff))) {
+        // Getting started done on the automatic company goes with them, as on their own sign-in (best effort).
+        await carryOnboarding(autoId, match.contractorId)
         report.linked.push({ email: user.email, contractorId: match.contractorId })
       } else report.alreadyOnTeam++
       continue
