@@ -90,7 +90,10 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
           label="Coverage"
           help={{
             what: 'How much roof one unit of each product covers. We use these numbers to work out how many gallons and tubes a roof needs.',
-            points: ['Example: 1,000 sq ft over an existing roof, at 100 sq ft per gallon per coat and 2 coats, needs 20 gallons of Crazy Seal.'],
+            points: [
+              'Example: 1,000 sq ft over an existing roof, at 100 sq ft per gallon per coat and 2 coats, needs 20 gallons of Crazy Seal.',
+              'A hybrid job (part direct to deck, part over the existing roof) uses both Crazy Seal rates: each part at its own rate. It has no rate of its own.',
+            ],
           }}
         >
           Coverage (how the builder turns a roof into materials)
@@ -99,7 +102,7 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
       <div className="grid gap-2 sm:grid-cols-3">
         <Field name="coats" label="Coats of Crazy Seal" value={c.coats} step="1" />
         <Field name="seal_over_existing" label="Seal over an existing roof" value={c.sealSqftPerGallonPerCoat['over-existing']} suffix="sq ft / gal / coat" />
-        <Field name="seal_direct_to_deck" label="Seal direct to deck" value={c.sealSqftPerGallonPerCoat['direct-to-deck']} suffix="sq ft / gal / coat" />
+        <Field name="seal_direct_to_deck" label="Seal direct to deck" value={c.sealSqftPerGallonPerCoat['direct-to-deck']} suffix="sq ft / gal / coat" hint="Hybrid jobs use this for their direct-to-deck part, and the rate above for the rest." />
         <Field name="patchFtPerGallon" label="Crazy Patch" value={c.patchFtPerGallon} suffix="ft of seam / gal" />
         <Field name="caulkSqftPerTube" label="Crazy Caulk" value={c.caulkSqftPerTube} suffix="sq ft / tube" />
         <Field name="cleanSqftPerGallon" label="Crazy Clean" value={c.cleanSqftPerGallon} suffix="sq ft / gal" />

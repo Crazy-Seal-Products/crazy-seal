@@ -3,20 +3,20 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { animate, AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion'
 import { type TurnstileInstance } from '@marsidev/react-turnstile'
-import { ArrowLeft, ArrowRight, Caravan, Check, Hammer, Headset, House, Layers, Loader2, Mail, Phone, ShieldCheck, Sparkles, Truck, UserRound, Warehouse } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Caravan, Check, Hammer, Headset, House, Layers, Loader2, Mail, Phone, ShieldCheck, Sparkles, SquareSplitHorizontal, Truck, UserRound, Warehouse } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/components/forms/FormTurnstile'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { REP_GOLD, REP_HOURS, REP_PHONE, REP_TEL } from '@/components/store/SpeakToRep'
 import { useTracking } from '@/components/tracking'
 import { useQuoteModal } from '@/contexts/QuoteModalContext'
-import { parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { discountLabel, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofColor, type ShipTo } from '@/lib/pricing/types'
 import { BUYER_ROLES, TIMELINES } from '@/lib/quotes/types'
 import { HoursSeal, PriceLockBanner } from './PriceLock'
 import { QuoteLines } from './QuoteLines'
-import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
+import { EMPTY_ROOF, usePricePreview, withMethod, type RoofDraft } from './RoofQuestions'
 
 /**
  * The public builder (/quote/): build your kit, get your quote, one question
@@ -43,10 +43,13 @@ export interface QuoteAccount {
 }
 
 type Path = 'email' | 'rep'
-type StepKey = 'application' | 'method' | 'size' | 'seams' | 'color' | 'kit' | 'save'
+type StepKey = 'application' | 'method' | 'size' | 'deck' | 'seams' | 'color' | 'kit' | 'save'
 
+// A hybrid has one more question: how much of the roof goes direct to deck.
 const QUESTIONS: StepKey[] = ['application', 'method', 'size', 'seams', 'color']
-const ORDER: StepKey[] = [...QUESTIONS, 'kit', 'save']
+const HYBRID_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'deck', 'seams', 'color']
+const questionsFor = (draft: RoofDraft): StepKey[] => (draft.installMethod === 'hybrid' ? HYBRID_QUESTIONS : QUESTIONS)
+const orderFor = (draft: RoofDraft): StepKey[] => [...questionsFor(draft), 'kit', 'save']
 
 const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [
   { key: 'rv', title: 'RV', sub: 'Motorhomes, campers and trailers', icon: Caravan },
@@ -56,6 +59,7 @@ const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: t
 const METHOD_TILES: { key: InstallMethod; title: string; sub: string; icon: typeof Caravan }[] = [
   { key: 'over-existing', title: 'An existing roof', sub: 'Seal right over the roof you have', icon: Layers },
   { key: 'direct-to-deck', title: 'Bare wood decking', sub: 'New, or stripped down to the wood', icon: Hammer },
+  { key: 'hybrid', title: 'Hybrid: part of each', sub: 'For a repair where only some of the roof comes off', icon: SquareSplitHorizontal },
 ]
 const SWATCH: Record<RoofColor, string> = { White: '#f8fafc', Gray: '#9ca3af', Tan: '#d6c3a0' }
 
@@ -77,9 +81,11 @@ function lockedUntil(hours: number): string {
   return `${day} at ${time}`
 }
 
-/** The size or seams question's error, checking only what's been asked so far. */
-function roofError(draft: RoofDraft, upTo: 'size' | 'seams'): string | null {
-  const parsed = parseRoofInputs(upTo === 'size' ? { ...draft, seamsFt: '' } : draft)
+/** The size, direct-to-deck or seams question's error, checking only what's been asked so far. */
+function roofError(draft: RoofDraft, upTo: 'size' | 'deck' | 'seams'): string | null {
+  // At the size question a hybrid's direct-to-deck part isn't asked yet: check the size alone.
+  const asked = upTo === 'size' ? { ...draft, installMethod: 'over-existing', seamsFt: '' } : upTo === 'deck' ? { ...draft, seamsFt: '' } : draft
+  const parsed = parseRoofInputs(asked)
   return 'error' in parsed ? parsed.error : null
 }
 
@@ -342,7 +348,9 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
   const needsAddress = total >= pricing.settings.capture_address_at
   const priced = Boolean(result && result.lines.length)
   const step = nav.step
-  const qIndex = QUESTIONS.indexOf(step)
+  const questions = questionsFor(draft)
+  const order = orderFor(draft)
+  const qIndex = questions.indexOf(step)
   const isRv = draft.application === 'rv'
 
   // Keep the card in view as it changes: a long kit can leave its top above the screen.
@@ -359,12 +367,12 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
     setStepError(null)
     setError(null)
     if (target !== 'save') setToken(null)
-    setNav((prev) => ({ step: target, dir: ORDER.indexOf(target) >= ORDER.indexOf(prev.step) ? 1 : -1, moved: true }))
+    setNav((prev) => ({ step: target, dir: order.indexOf(target) >= order.indexOf(prev.step) ? 1 : -1, moved: true }))
   }
 
   function back() {
-    const i = ORDER.indexOf(step)
-    if (i > 0) go(ORDER[i - 1])
+    const i = order.indexOf(step)
+    if (i > 0) go(order[i - 1])
   }
 
   /** A choice answers its question: show it picked, then slide on. */
@@ -425,8 +433,11 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
     })
 
   const rvSqft = isRv && Number(draft.rvLengthFt) > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: Number(draft.rvLengthFt), seamsFt: 0, color: 'White' }) : null
-  const stepLabel = qIndex >= 0 ? `Question ${qIndex + 1} of ${QUESTIONS.length}` : step === 'kit' ? 'Your kit' : 'Lock your price'
-  const progress = ((ORDER.indexOf(step) + 1) / ORDER.length) * 100
+  const stepLabel = qIndex >= 0 ? `Question ${qIndex + 1} of ${questions.length}` : step === 'kit' ? 'Your kit' : 'Lock your price'
+  const progress = ((order.indexOf(step) + 1) / order.length) * 100
+  // A hybrid's split in words once both numbers check out: "8 ft direct to deck, 30 ft over the existing roof".
+  const deckChecked = draft.installMethod === 'hybrid' && draft.application ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
+  const split = deckChecked && !('error' in deckChecked) ? hybridText(deckChecked) : null
   const focusTitle = nav.moved
 
   function screen(): React.ReactNode {
@@ -451,12 +462,12 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
       case 'method':
         return (
           <Ask eyebrow="Build your kit" title="What does it go over?" sub="It changes what goes in your kit." focusTitle={focusTitle}>
-            <div className="mx-auto grid max-w-md gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-3">
               {METHOD_TILES.map((t) => (
                 <Tile
                   key={t.key}
                   selected={draft.installMethod === t.key}
-                  onClick={() => pick({ installMethod: t.key }, 'size')}
+                  onClick={() => pick(withMethod(draft, t.key), 'size')}
                   title={t.title}
                   sub={t.sub}
                   art={<TileIcon icon={t.icon} on={draft.installMethod === t.key} />}
@@ -486,6 +497,37 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               error={stepError}
               onNext={() => {
                 const err = roofError(draft, 'size')
+                if (err) setStepError(err)
+                else go(draft.installMethod === 'hybrid' ? 'deck' : 'seams')
+              }}
+            />
+          </Ask>
+        )
+      case 'deck':
+        return (
+          <Ask
+            eyebrow="Build your kit"
+            title="How much goes direct to deck?"
+            sub={
+              isRv
+                ? `The feet of ${draft.rvLengthFt ? `your ${draft.rvLengthFt} ft RV` : 'your RV'} where the old roof comes off down to the wood. The rest goes over the existing roof.`
+                : 'The square feet where the old roof comes off down to the wood. The rest goes over the existing roof.'
+            }
+            focusTitle={false}
+          >
+            <NumberAsk
+              label={isRv ? 'Feet of the RV direct to deck' : 'Square feet direct to deck'}
+              value={(isRv ? draft.deckLengthFt : draft.deckSqft) ?? ''}
+              onChange={(v) => {
+                setStepError(null)
+                setDraft((d) => (isRv ? { ...d, deckLengthFt: v.replace(/[^\d.]/g, '') } : { ...d, deckSqft: v.replace(/[^\d,]/g, '') }))
+              }}
+              unit={isRv ? 'ft' : 'sq ft'}
+              placeholder={isRv ? '8' : '400'}
+              hint={split ? `${split[0].toUpperCase()}${split.slice(1)}.` : 'Bare wood takes more Crazy Seal, so we work out each part on its own.'}
+              error={stepError}
+              onNext={() => {
+                const err = roofError(draft, 'deck')
                 if (err) setStepError(err)
                 else go('seams')
               }}

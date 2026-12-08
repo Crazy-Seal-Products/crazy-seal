@@ -7,7 +7,7 @@
 // Plain module: the proposal builder, the save action and the printable
 // proposal all price it with proposalBreakdown, so they always agree.
 
-import { round2, roofSqft } from '@/lib/pricing/engine'
+import { hybridSplit, round2, roofSqft } from '@/lib/pricing/engine'
 import type { PublicQuoteLine, RoofInputs } from '@/lib/pricing/types'
 import type { StoredProposal } from './types'
 
@@ -137,11 +137,19 @@ const APPLICATION_TITLE: Record<RoofInputs['application'], string> = {
   residential: 'Flat roof restoration',
 }
 
+/** A hybrid's part of the scope: "directly over the bare wood decking on 8 ft of it, and over the existing roof on the other 30 ft". */
+function hybridScope(inputs: RoofInputs): string {
+  const s = hybridSplit(inputs)!
+  const n = (v: number) => v.toLocaleString('en-US')
+  const [deck, over] = s.deckFt != null && s.overFt != null ? [`${n(s.deckFt)} ft`, `${n(s.overFt)} ft`] : [`${n(s.deckSqft)} sq ft`, `${n(s.overSqft)} sq ft`]
+  return `directly over the bare wood decking on ${deck} of it, where the old roof comes off, and over the existing roof on the other ${over}`
+}
+
 /** "Restore the 2,400 sq ft roof…": the default scope of work, from the roof the quote priced. */
 export function defaultScope(inputs: RoofInputs): string {
   const sqft = roofSqft(inputs)
   const roof = inputs.application === 'rv' && inputs.rvLengthFt ? `${inputs.rvLengthFt} ft RV roof` : `${sqft.toLocaleString('en-US')} sq ft roof`
-  const base = inputs.installMethod === 'direct-to-deck' ? 'directly over the bare wood decking' : 'over the existing roof, with no tear-off'
+  const base = inputs.installMethod === 'direct-to-deck' ? 'directly over the bare wood decking' : inputs.installMethod === 'hybrid' ? hybridScope(inputs) : 'over the existing roof, with no tear-off'
   const seams = inputs.seamsFt > 0 ? `reinforce ${inputs.seamsFt.toLocaleString('en-US')} ft of seams and flashing, ` : ''
   return `Restore the ${roof} with the Crazy Seal roof system, ${base}: clean and prep the surface, ${seams}seal every penetration and fastener, then roll on the fiber-infused silicone membrane in ${inputs.color.toLowerCase()} to one seamless, waterproof finish.`
 }

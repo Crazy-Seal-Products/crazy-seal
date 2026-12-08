@@ -8,7 +8,7 @@
 // import from client components.
 
 import type { ProductKey } from '@/lib/pricing/price-list-2027'
-import type { Application, InstallMethod } from '@/lib/pricing/types'
+import type { Application, BaseInstallMethod } from '@/lib/pricing/types'
 import { NEW_TPO_SHORT } from '@/lib/warranty/new-tpo'
 
 const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
@@ -32,9 +32,9 @@ export interface RoofSystem {
   id: string
   name: string
   family: SystemFamily
-  /** How quotes price it (the quote builder's answers). */
+  /** How quotes price it (the quote builder's answers). A hybrid is a mix of two systems, priced in the quote builder. */
   application: Application
-  installMethod: InstallMethod
+  installMethod: BaseInstallMethod
   summary: string
   /** Surfaces it goes over. */
   roofTypes: string[]

@@ -13,8 +13,14 @@ export type Application = (typeof APPLICATIONS)[number]['key']
 export const INSTALL_METHODS = [
   { key: 'over-existing', label: 'Over an existing roof' },
   { key: 'direct-to-deck', label: 'Direct to bare deck' },
+  { key: 'hybrid', label: 'Hybrid: part direct to deck, part over the existing roof' },
 ] as const
 export type InstallMethod = (typeof INSTALL_METHODS)[number]['key']
+/** The two ways the membrane goes on, each with its own coverage rate. A hybrid is some of each. */
+export type BaseInstallMethod = Exclude<InstallMethod, 'hybrid'>
+
+/** What a hybrid is, for the builders' choice of what the membrane goes over. */
+export const HYBRID_EXPLAINER = 'Part direct to deck, part over the existing roof: for repairs where only some of the roof comes off.'
 
 export const ROOF_COLORS = ['White', 'Gray', 'Tan'] as const
 export type RoofColor = (typeof ROOF_COLORS)[number]
@@ -27,6 +33,10 @@ export interface RoofInputs {
   sqft: number | null
   /** RVs only: the roof's length in feet. */
   rvLengthFt: number | null
+  /** Hybrid RVs only: the feet of the RV's length that go direct to deck (the rest goes over the existing roof). */
+  deckLengthFt?: number | null
+  /** Hybrid flat roofs only: the square feet that go direct to deck (the rest goes over the existing roof). */
+  deckSqft?: number | null
   /** Linear feet of seams to patch. */
   seamsFt: number
   color: RoofColor
@@ -34,13 +44,13 @@ export interface RoofInputs {
   roofType?: string | null
 }
 
-/** pricing_settings.coverage: how much roof each unit of material covers. */
+/** pricing_settings.coverage: how much roof each unit of material covers. A hybrid uses each method's rate for its own part. */
 export interface Coverage {
   coats: number
   caulkSqftPerTube: number
   patchFtPerGallon: number
   cleanSqftPerGallon: number
-  sealSqftPerGallonPerCoat: Record<InstallMethod, number>
+  sealSqftPerGallonPerCoat: Record<BaseInstallMethod, number>
 }
 
 export const DEFAULT_COVERAGE: Coverage = {

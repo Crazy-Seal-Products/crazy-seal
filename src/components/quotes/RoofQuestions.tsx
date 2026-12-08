@@ -2,9 +2,10 @@
 
 import React, { useMemo } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
+import { HelpLabel } from '@/components/portal/admin/ui'
+import { hybridText, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
-import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
+import { APPLICATIONS, HYBRID_EXPLAINER, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 
 /**
  * The roof questions the builders ask (the public /quote/, the contractor
@@ -18,9 +19,37 @@ export interface RoofDraft {
   installMethod: InstallMethod | ''
   sqft: string
   rvLengthFt: string
+  /** Hybrid only: the direct-to-deck part, in feet of an RV's length or square feet of a flat roof. */
+  deckLengthFt?: string
+  deckSqft?: string
   seamsFt: string
   color: RoofColor
   roofType?: string | null
+}
+
+/** What each install method is called in the builders' choice. */
+export const METHOD_CHOICE: Record<InstallMethod, string> = {
+  'over-existing': 'An existing roof',
+  'direct-to-deck': 'Bare wood decking',
+  hybrid: 'Hybrid: part of each',
+}
+
+/** Picking another install method: a hybrid's direct-to-deck part goes with it, so it isn't kept by mistake. */
+export function withMethod<T extends RoofDraft>(draft: T, installMethod: InstallMethod): T {
+  return installMethod === 'hybrid' ? { ...draft, installMethod } : { ...draft, installMethod, deckLengthFt: '', deckSqft: '' }
+}
+
+/** The direct-to-deck part's help: what it is and what happens to the rest. */
+export function deckHelp(rv: boolean): { what: string; points: string[] } {
+  return {
+    what: rv
+      ? 'How many feet of the RV’s length have the old roof cut back to the wood, for a repair. The rest of the RV gets Crazy Seal over the existing roof.'
+      : 'How many square feet have the old roof taken off down to the wood deck, for a repair. The rest of the roof gets Crazy Seal over the existing roof.',
+    points: [
+      'The bare wood takes more Crazy Seal than an existing roof, so each part is worked out at its own rate.',
+      'It must be more than 0 and less than the whole roof. All of it? Choose “Bare wood decking”. None of it? Choose “An existing roof”.',
+    ],
+  }
 }
 
 export const EMPTY_ROOF: RoofDraft = { application: '', installMethod: '', sqft: '', rvLengthFt: '', seamsFt: '', color: 'White' }
@@ -99,18 +128,26 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
   const t = T[theme]
   const set = (patch: Partial<RoofDraft>) => onChange({ ...draft, ...patch })
   const isRv = draft.application === 'rv'
+  const hybrid = draft.installMethod === 'hybrid'
   const rvSqft = isRv && Number(draft.rvLengthFt) > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: Number(draft.rvLengthFt), seamsFt: 0, color: 'White' }) : null
+  // The split in words once both numbers check out: "8 ft direct to deck, 30 ft over the existing roof".
+  const parsed = hybrid && draft.application ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
+  const split = parsed && !('error' in parsed) ? hybridText(parsed) : null
+  const deckLabel = isRv ? 'Direct to deck (ft of length)' : 'Direct to deck (sq ft)'
 
   return (
     <div className={twMerge('grid gap-5', className)}>
       <Choice theme={theme} label="What are you sealing?" options={APPLICATIONS} value={draft.application} onChange={(application) => set({ application })} />
-      <Choice
-        theme={theme}
-        label="What does it go over?"
-        options={INSTALL_METHODS.map((m) => ({ key: m.key, label: m.key === 'over-existing' ? 'An existing roof' : 'Bare wood decking' }))}
-        value={draft.installMethod}
-        onChange={(installMethod) => set({ installMethod })}
-      />
+      <div>
+        <Choice
+          theme={theme}
+          label="What does it go over?"
+          options={INSTALL_METHODS.map((m) => ({ key: m.key, label: METHOD_CHOICE[m.key] }))}
+          value={draft.installMethod}
+          onChange={(installMethod) => onChange(withMethod(draft, installMethod))}
+        />
+        {hybrid && <span className={t.hint}>{HYBRID_EXPLAINER}</span>}
+      </div>
       {draft.application && (
         <div className="grid gap-4 sm:grid-cols-2">
           {isRv ? (
@@ -124,6 +161,19 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
               <span className={t.label}>Roof size (sq ft)</span>
               <input className={t.input} inputMode="numeric" placeholder="e.g. 2,400" value={draft.sqft} onChange={(e) => set({ sqft: e.target.value.replace(/[^\d,]/g, '') })} />
               <span className={t.hint}>Length × width of the area to coat.</span>
+            </label>
+          )}
+          {hybrid && (
+            <label className="block">
+              <span className={t.label}>{theme === 'admin' ? <HelpLabel help={deckHelp(isRv)}>{deckLabel}</HelpLabel> : deckLabel}</span>
+              <input
+                className={t.input}
+                inputMode="numeric"
+                placeholder={isRv ? 'e.g. 8' : 'e.g. 400'}
+                value={(isRv ? draft.deckLengthFt : draft.deckSqft) ?? ''}
+                onChange={(e) => set(isRv ? { deckLengthFt: e.target.value.replace(/[^\d.]/g, '') } : { deckSqft: e.target.value.replace(/[^\d,]/g, '') })}
+              />
+              <span className={t.hint}>{split ? `${split[0].toUpperCase()}${split.slice(1)}.` : isRv ? 'Where the roof comes off down to the wood. The rest goes over the existing roof.' : 'The area taken down to the wood. The rest goes over the existing roof.'}</span>
             </label>
           )}
           <label className="block">

@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { ArrowLeft, Award, ShieldCheck } from 'lucide-react'
-import { roofSqft } from '@/lib/pricing/engine'
+import { hybridText, roofSqft } from '@/lib/pricing/engine'
 import { APPLICATIONS, INSTALL_METHODS, usd, type RoofInputs } from '@/lib/pricing/types'
 import { qtyLabel, type Proposal, type ProposalBreakdown } from '@/lib/quotes/proposal'
 import { PrintButton } from './PrintButton'
@@ -83,7 +83,7 @@ export function ProposalDocument({ number, backHref, inputs, proposal: p, breakd
   const spec: Array<[string, string]> = [
     ['Roof', APPLICATIONS.find((a) => a.key === inputs.application)?.label ?? 'Roof'],
     ['Area', inputs.application === 'rv' && inputs.rvLengthFt ? `${inputs.rvLengthFt} ft RV (${sqft.toLocaleString('en-US')} sq ft)` : `${sqft.toLocaleString('en-US')} sq ft`],
-    ['Applied', INSTALL_METHODS.find((m) => m.key === inputs.installMethod)?.label ?? ''],
+    ['Applied', inputs.installMethod === 'hybrid' ? `Hybrid: ${hybridText(inputs)}` : (INSTALL_METHODS.find((m) => m.key === inputs.installMethod)?.label ?? '')],
     ['Seams & flashing', inputs.seamsFt > 0 ? `${inputs.seamsFt.toLocaleString('en-US')} ln ft` : 'None to patch'],
     ['Finish', `${inputs.color} silicone`],
     ['System', 'Crazy Seal fiber-infused silicone'],

@@ -3,13 +3,13 @@
 import React, { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, BadgePercent, Caravan, Check, Clock, Hammer, House, Info, MapPin, PackageX, SquareStack, Truck, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, BadgePercent, Caravan, Check, Clock, Hammer, House, Info, MapPin, PackageX, SquareSplitHorizontal, SquareStack, Truck, Wallet, Warehouse, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalInput } from '@/components/portal/portal-styles'
-import { roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
+import { hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { createPortalQuote, updatePortalQuote, type SavedQuote } from '@/lib/quotes/portal-actions'
@@ -17,7 +17,7 @@ import { DeleteQuoteButton } from './DeleteQuote'
 import { ProposalSheet, SheetNote } from './ProposalSheet'
 import { portalDiscountName } from './portal-quote-rows'
 import { QuoteSavePanel, type SaveState } from './QuoteSavePanel'
-import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
+import { deckHelp, EMPTY_ROOF, usePricePreview, withMethod, type RoofDraft } from './RoofQuestions'
 
 /**
  * The contractor portal's quote builder, for a new materials quote
@@ -83,6 +83,9 @@ export function draftFromInputs(i: RoofInputs): RoofDraft {
     installMethod: i.installMethod,
     sqft: !rv && i.sqft ? String(i.sqft) : '',
     rvLengthFt: rv && i.rvLengthFt ? String(i.rvLengthFt) : '',
+    // A hybrid's direct-to-deck part; empty for the other methods, as a new answer would be.
+    deckLengthFt: i.installMethod === 'hybrid' && rv && i.deckLengthFt ? String(i.deckLengthFt) : '',
+    deckSqft: i.installMethod === 'hybrid' && !rv && i.deckSqft ? String(i.deckSqft) : '',
     seamsFt: i.seamsFt ? String(i.seamsFt) : '',
     color: i.color,
     roofType: i.roofType ?? null,
@@ -111,6 +114,7 @@ const APPLICATION_CARD: Record<Application, { icon: LucideIcon; sub: string }> =
 const METHOD_CARD: Record<InstallMethod, { icon: LucideIcon; title: string; sub: string }> = {
   'over-existing': { icon: SquareStack, title: 'An existing roof', sub: 'Restore over the roof that’s there' },
   'direct-to-deck': { icon: Hammer, title: 'Bare wood decking', sub: 'Seal new decking directly' },
+  hybrid: { icon: SquareSplitHorizontal, title: 'Hybrid', sub: 'Part bare deck, part existing roof, for repairs' },
 }
 
 const SWATCH: Record<(typeof ROOF_COLORS)[number], string> = {
@@ -231,6 +235,8 @@ function RangeField({
   range,
   hint,
   placeholder,
+  help,
+  closed = false,
 }: {
   label: string
   unit: string
@@ -239,6 +245,10 @@ function RangeField({
   range: { min: number; max: number; step: number }
   hint?: React.ReactNode
   placeholder: string
+  /** A "?" beside the label. */
+  help?: Help
+  /** The slider's top is the most allowed (a part of the roof), so no "+" after it. */
+  closed?: boolean
 }) {
   const n = toNum(value)
   const slider = n == null ? range.min : Math.min(range.max, Math.max(range.min, n))
@@ -247,9 +257,12 @@ function RangeField({
   return (
     <div>
       <div className="mb-2.5 flex items-center justify-between gap-3">
-        <label htmlFor={id} className="text-xs font-medium text-[var(--p-muted)]">
-          {label}
-        </label>
+        <span className="inline-flex items-center gap-0.5">
+          <label htmlFor={id} className="text-xs font-medium text-[var(--p-muted)]">
+            {label}
+          </label>
+          {help && <InfoTip label={label} help={help} size="xs" className="-my-1.5" />}
+        </span>
         <span className="flex items-center gap-1.5 rounded-xl border border-[var(--p-line)] bg-black/25 py-1 pl-2.5 pr-2.5 shadow-[inset_0_1px_3px_rgba(0,0,0,0.35)] transition focus-within:border-[var(--p-primary)] focus-within:ring-4 focus-within:ring-[color-mix(in_oklab,var(--p-primary)_20%,transparent)]">
           <input
             id={id}
@@ -278,7 +291,10 @@ function RangeField({
       <div className="mt-1.5 flex justify-between font-mono text-[10px] text-[var(--p-muted)] opacity-70">
         <span>{range.min.toLocaleString('en-US')}</span>
         {hint && <span className="text-center font-sans opacity-100">{hint}</span>}
-        <span>{range.max.toLocaleString('en-US')}+</span>
+        <span>
+          {range.max.toLocaleString('en-US')}
+          {closed ? '' : '+'}
+        </span>
       </div>
     </div>
   )
@@ -354,6 +370,13 @@ export function PortalQuoteBuilder({
   const isRv = app === 'rv'
   const rvLen = toNum(draft.rvLengthFt)
   const rvSqft = isRv && rvLen && rvLen > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: rvLen, seamsFt: 0, color: 'White' }) : null
+  const hybrid = draft.installMethod === 'hybrid'
+  // A hybrid's direct-to-deck part runs from 0 to the whole roof (less 1); the split in words once it checks out.
+  const whole = isRv ? rvLen : toNum(draft.sqft)
+  const wholeN = whole != null && whole > 1 ? Math.round(whole) : null
+  const deckRange = app ? { min: 0, max: wholeN ? wholeN - 1 : SIZE_RANGE[app].max, step: isRv ? 1 : SEAM_RANGE[app].step } : null
+  const parsedSplit = hybrid && app ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
+  const split = parsedSplit && !('error' in parsedSplit) ? hybridText(parsedSplit) : null
 
   function pickProject(id: string) {
     setProjectId(id)
@@ -464,7 +487,14 @@ export function PortalQuoteBuilder({
               </p>
             </Step>
 
-            <Step n={2} title="The roof" help="What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price.">
+            <Step
+              n={2}
+              title="The roof"
+              help={{
+                what: 'What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price.',
+                points: ['Hybrid: part of the roof comes off down to the wood for a repair, and the rest gets coated over the existing roof. You say how much goes direct to deck in the next step.'],
+              }}
+            >
               <fieldset>
                 <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What are you sealing?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
@@ -475,12 +505,13 @@ export function PortalQuoteBuilder({
               </fieldset>
               <fieldset className="mt-4">
                 <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What does it go over?</legend>
-                <div className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2">
+                <div className="grid gap-2 sm:grid-cols-3">
                   {INSTALL_METHODS.map((m) => (
                     <ToggleCard
                       key={m.key}
+                      stacked
                       on={draft.installMethod === m.key}
-                      onClick={() => set({ installMethod: m.key })}
+                      onClick={() => setDraft((d) => withMethod(d, m.key))}
                       icon={METHOD_CARD[m.key].icon}
                       title={METHOD_CARD[m.key].title}
                       sub={METHOD_CARD[m.key].sub}
@@ -506,6 +537,7 @@ export function PortalQuoteBuilder({
                     help={{
                       what: isRv ? `The RV’s length in feet. We figure the roof at ${RV_ROOF_WIDTH_FT} ft wide.` : 'The roof area to coat, in square feet (length × width).',
                       points: [
+                        ...(hybrid ? [`Direct to deck: ${isRv ? 'the feet of the RV’s length' : 'the square feet'} where the old roof comes off down to the wood. The rest is coated over the existing roof.`] : []),
                         'Seams and flashing: the feet of seams to patch first, or 0 if none. It sets how much Crazy Patch you need.',
                         'Drag the slider, or type the exact number in the box.',
                       ],
@@ -524,6 +556,19 @@ export function PortalQuoteBuilder({
                         />
                       ) : (
                         <RangeField label="Roof area" unit="sq ft" placeholder="2,400" value={draft.sqft} onChange={(sqft) => set({ sqft })} range={SIZE_RANGE[app]} hint="Length × width to coat" />
+                      )}
+                      {hybrid && deckRange && (
+                        <RangeField
+                          label={isRv ? 'Direct to deck (of the length)' : 'Direct to deck'}
+                          unit={isRv ? 'ft' : 'sq ft'}
+                          placeholder={isRv ? '8' : '400'}
+                          value={(isRv ? draft.deckLengthFt : draft.deckSqft) ?? ''}
+                          onChange={(v) => set(isRv ? { deckLengthFt: v } : { deckSqft: v })}
+                          range={deckRange}
+                          closed={wholeN != null}
+                          help={deckHelp(isRv)}
+                          hint={split ?? 'The rest goes over the existing roof'}
+                        />
                       )}
                       <RangeField
                         label="Seams and flashing"

@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: 'Systems' }
 const HELP: Help = {
   what: 'Each way to put Crazy Seal on a roof, with the products it needs and what a job costs you.',
   points: [
-    '“Over existing” goes over the old roof; “Direct to deck” goes onto bare wood boards.',
+    '“Over existing” goes over the old roof; “Direct to deck” goes onto bare wood boards. A repair that’s part of each is a “Hybrid” in the quote builder.',
     'Products are listed in the order they go on, with how far each one goes.',
     'Sample job shows what the materials cost you for a roof size you type in.',
   ],
