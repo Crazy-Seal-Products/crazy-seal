@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { needsClassification } from '@/lib/warranty/classification'
 import { MISSING_COLUMN, reviewIsOn } from '@/lib/warranty/review'
-import { queueOf, REVIEW_QUEUES, REVIEW_STATUS_LABEL, REVIEW_STATUSES, type ReviewQueue } from '@/lib/warranty/review-shared'
+import { queueOf, REVIEW_QUEUES, type ReviewQueue } from '@/lib/warranty/review-shared'
 import { fetchAllRows, memo } from './cache'
 import { allCustomers, allOrders } from './sales'
 
@@ -16,8 +16,6 @@ import { allCustomers, allOrders } from './sales'
  * classified for marketing: an image type and a "reviews for marketing" value.
  */
 
-/** A registration's statuses, as staff call them (the review's; see review-shared.ts). */
-export const REGISTRATION_STATUSES = REVIEW_STATUSES.map((key) => ({ key, label: REVIEW_STATUS_LABEL[key] }))
 export const CLAIM_STATUSES = [
   { key: 'submitted', label: 'Submitted' },
   { key: 'in_review', label: 'In review' },
