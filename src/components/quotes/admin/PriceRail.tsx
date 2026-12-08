@@ -31,6 +31,8 @@ export interface RailStep {
 }
 
 export interface RailProps {
+  /** The price lock, in a few words: a new one once saved, or (Edit) the one the buyer has. */
+  lockNote: string
   customer: { name: string; email: string; company: string } | null
   pricingLabel: string
   result: PriceResult | null
@@ -47,7 +49,7 @@ function Total({ result, size }: { result: PriceResult | null; size: 'lg' | 'sm'
   return <AnimatedUsd value={result!.total} className={twMerge('font-black tracking-tight text-adm-ink', size === 'lg' ? 'text-[2.1rem] leading-none' : 'text-xl leading-none')} />
 }
 
-function Summary({ customer, pricingLabel, result, hours, showCost }: Omit<RailProps, 'steps' | 'current' | 'onJump'>) {
+function Summary({ customer, pricingLabel, result, hours, showCost, lockNote }: Omit<RailProps, 'steps' | 'current' | 'onJump'>) {
   const priced = Boolean(result?.lines.length)
   const merchandise = result ? result.total - (result.shipping_total ?? 0) : 0
   const margin = showCost && result?.cost_total != null ? merchandise - result.cost_total : null
@@ -74,7 +76,7 @@ function Summary({ customer, pricingLabel, result, hours, showCost }: Omit<RailP
               what: 'What the customer will pay, worked out as you answer. It updates with every answer.',
               points: [
                 'It uses the same prices and discounts as our website, or the contractor’s own discount.',
-                `Once you send it, this price is locked for ${hours} hours.`,
+                `Once you save or send it, this price is locked for ${hours} hours.`,
                 'Tax isn’t included. Shipping shows as it will on the quote.',
                 ...(showCost ? ['Cost and margin show only to staff who can open Pricing. Customers never see them.'] : []),
               ],
@@ -92,7 +94,7 @@ function Summary({ customer, pricingLabel, result, hours, showCost }: Omit<RailP
         </div>
         {priced && (
           <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-adm-muted">
-            <Lock className="h-3.5 w-3.5 text-adm-gold-text" /> Locked for {hours} hours once sent
+            <Lock className="h-3.5 w-3.5 text-adm-gold-text" /> {lockNote}
           </p>
         )}
       </div>

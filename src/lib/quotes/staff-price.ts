@@ -26,14 +26,17 @@ const parse = (v: unknown, max: number) => {
 }
 
 /**
- * The override to save (null for none), or what's wrong with it. `keep`: the quote's override now;
- * the same price again (Edit before checkout, with the discount an Admin approved) isn't held to a
- * Sales rep's limit, since the rep isn't setting it.
+ * The override to save (null for none), or what's wrong with it.
+ *
+ * `keep` (Edit before checkout): the quote's override now. A Sales rep keeping the discount an
+ * Admin approved, on the same roof (`sameRoof`), isn't held to their limit: they aren't setting it,
+ * and may still add or change the freight. On a changed roof the approval doesn't carry over: the
+ * rep's limit applies, and an Admin approves the bigger discount again.
  */
 export async function staffPriceFrom(
   admin: Pick<PortalAdmin, 'role' | 'email'>,
   input: StaffPriceInput | null | undefined,
-  opts: { keep?: PriceOverride | null } = {},
+  opts: { keep?: PriceOverride | null; sameRoof?: boolean } = {},
 ): Promise<{ override: PriceOverride | null } | { error: string }> {
   if (!input) return { override: null }
   const discountPct = parse(input.discountPct, 99.99)
@@ -44,11 +47,18 @@ export async function staffPriceFrom(
   // Freight alone needs no reason typed: pricing the freight is the reason.
   const reason = String(input.reason ?? '').trim().slice(0, 500) || (discountPct == null ? 'Freight quoted by staff' : '')
   if (!reason) return { error: 'Say why you set a staff discount (the buyer won’t see it).' }
-  const unchanged = Boolean(opts.keep) && (opts.keep?.discountPct ?? null) === discountPct && (opts.keep?.freight ?? null) === freight
-  if (admin.role === 'sales_rep' && discountPct != null && !unchanged) {
+  const approvedBefore = opts.keep?.discountPct != null && opts.keep.discountPct === discountPct
+  const kept = approvedBefore && opts.sameRoof === true
+  if (admin.role === 'sales_rep' && discountPct != null && !kept) {
     const settings = await getPricingSettings().catch(() => null)
     if (!settings) return { error: 'Could not check the discount limit. Try again.' }
-    if (discountPct > settings.rep_max_discount_pct) return { error: `Sales reps can discount up to ${settings.rep_max_discount_pct}%. Ask an Admin for a bigger discount.` }
+    if (discountPct > settings.rep_max_discount_pct) {
+      return {
+        error: approvedBefore
+          ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. The ${discountPct}% an Admin approved was for the roof as it was: ask an Admin to approve it again for this one.`
+          : `Sales reps can discount up to ${settings.rep_max_discount_pct}%. Ask an Admin for a bigger discount.`,
+      }
+    }
   }
   return { override: { discountPct, freight, reason, by: admin.email, at: new Date().toISOString() } }
 }

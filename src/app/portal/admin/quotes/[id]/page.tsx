@@ -85,6 +85,8 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
         ? { tone: 'warn', text: 'Saved, but the email didn’t send. Press Resend.' }
         : saved === 'saved'
           ? { tone: 'good', text: 'Saved. Their old pay link no longer works: press Resend to send them the new quote.' }
+          : saved === 'saved_kept'
+            ? { tone: 'good', text: 'Saved. Nothing they pay for changed, so any pay link they have still works.' }
           : saved === 'unchanged'
             ? { tone: 'good', text: 'Nothing changed.' }
             : created === 'emailed'

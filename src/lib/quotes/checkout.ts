@@ -384,10 +384,12 @@ const money = (n: number) => ({ amount: n.toFixed(2), currencyCode: 'USD' })
  * The tags a staff quote's order carries so it counts the way reps' own Shopify drafts do (the
  * Sales reps page credits a rep with orders tagged with their name, and reads "Dealer",
  * "Commercial" and "Residential" as the kind of sale): the rep's name, and the kind. Only quotes
- * staff made (source 'admin'): a contractor's own portal order or a website quote isn't a rep's sale.
+ * staff made (source 'admin') and website quotes a rep took by sending them: a contractor's own
+ * portal order isn't a rep's sale.
  */
 export async function staffOrderTags(q: Pick<QuoteRow, 'source' | 'rep_id' | 'audience' | 'inputs'>): Promise<string[]> {
-  if (q.source !== 'admin') return []
+  // A website quote a rep sent (and so took: rep_id set) is their sale too.
+  if (q.source !== 'admin' && !(q.source === 'builder' && q.rep_id)) return []
   const tags: string[] = []
   if (q.rep_id) {
     const { data } = await createAdminClient().from('sales_reps').select('name').eq('id', q.rep_id).maybeSingle()

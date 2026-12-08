@@ -15,10 +15,11 @@ import type { QuoteRow } from './types'
  * notice that it may come in more than one box, and the warranty
  * registration link. Shopify still sends its own receipt.
  *
- * Only quotes staff sent (a 'sent' line in their history) and ordered in the
- * last CONFIRM_WINDOW_DAYS get one, so quotes ordered before this existed,
- * contractors' own portal orders and a Shopify history backfill never email
- * anyone. Each order is confirmed once: the email is queued in the outbox
+ * Only quotes staff sent (a 'sent' line in their history), or made in the
+ * staff builder since it shipped (STAFF_CONFIRMATIONS_FROM: a pay link texted
+ * by hand), and ordered in the last CONFIRM_WINDOW_DAYS get one, so quotes
+ * ordered before this existed, contractors' own portal orders and a Shopify
+ * history backfill never email anyone. Each order is confirmed once: the email is queued in the outbox
  * under a key made of the quote and its order (a second caller's copy is the
  * same email), and an 'order_confirmation' line marks it done.
  *
@@ -28,6 +29,15 @@ import type { QuoteRow } from './types'
  */
 
 export const CONFIRM_WINDOW_DAYS = 7
+/**
+ * Staff quotes made from this day on (the phone-call flow) get a confirmation even with no 'sent'
+ * line: a pay link the rep copied and texted when the email failed, or a quote saved without sending
+ * whose checkout staff opened. Older staff quotes, made before there were confirmations, don't.
+ */
+export const STAFF_CONFIRMATIONS_FROM = '2026-12-09T00:00:00Z'
+
+/** A quote staff made in the phone-call flow (see STAFF_CONFIRMATIONS_FROM). */
+const madeInTheNewFlow = (q: Pick<QuoteRow, 'source' | 'created_at'>) => q.source === 'admin' && Date.parse(q.created_at) >= Date.parse(STAFF_CONFIRMATIONS_FROM)
 /** How long a confirmation waits for its tracking link before it goes without one. */
 export const TRACKING_WAIT_HOURS = 24
 
@@ -67,7 +77,7 @@ async function confirm({ orderIds, now = Date.now(), limit = 25 }: { orderIds?: 
   if (eventsError) throw new Error(`quote_events: ${eventsError.message}`)
   const rows = (events ?? []) as { quote_id: string; kind: string; data: Record<string, unknown> | null }[]
   const due = quotes
-    .filter((x) => rows.some((e) => e.quote_id === x.id && e.kind === 'sent'))
+    .filter((x) => rows.some((e) => e.quote_id === x.id && e.kind === 'sent') || madeInTheNewFlow(x))
     .filter((x) => !rows.some((e) => e.quote_id === x.id && e.kind === 'order_confirmation' && e.data?.shopify_order_id === x.shopify_order_id))
     .slice(0, limit)
 

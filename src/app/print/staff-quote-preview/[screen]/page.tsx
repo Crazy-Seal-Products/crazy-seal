@@ -140,6 +140,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
     const fresh = quote('a', { status: 'open' })
     const opened = quote('bb', { viewed_at: iso(-2), expires_at: iso(9) })
     const ordered = quote('ccc', { status: 'ordered', viewed_at: iso(-30), ordered_at: iso(-3) })
+    const ended = quote('dddd', { viewed_at: iso(-50), expires_at: iso(-4), created_at: iso(-80) })
     const panel = (q: QuoteRow, events: Pick<QuoteEventRow, 'kind' | 'at' | 'summary' | 'data' | 'actor'>[], extra: { payUrl?: string | null; order?: { name: string; href: string | null } | null } = {}) => (
       <div className="mb-3">
         <QuoteSendPanel
@@ -160,9 +161,10 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
     )
     body = (
       <>
-        <PageHeader title="Quote page: “With the customer”" description="The card at the top of a quote’s page, in three states: saved but not sent, sent and opened with the lock ending soon, and ordered." />
+        <PageHeader title="Quote page: “With the customer”" description="The card at the top of a quote’s page, in four states: saved but not sent, sent and opened with the lock ending soon, sent with the lock ended (Reprice and send), and ordered." />
         {panel(fresh, [])}
         {panel(opened, [sentEvent(opened, -10)], { payUrl: 'https://crazy-seal.myshopify.com/00000/invoices/preview' })}
+        {panel(ended, [sentEvent(ended, -78)], { payUrl: null })}
         {panel(ordered, [sentEvent(ordered, -40), { kind: 'order_confirmation', at: iso(-3), summary: 'Order confirmation', data: {}, actor: 'Order confirmation' }], { order: { name: '#1042 · $1,499.40', href: '/print/staff-quote-preview/quote/' } })}
       </>
     )

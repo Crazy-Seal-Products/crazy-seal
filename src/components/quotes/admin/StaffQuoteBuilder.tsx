@@ -64,6 +64,8 @@ type Buyer = { name: string; email: string; phone: string; company: string }
 type StaffPrice = { discountPct: string; freight: string; reason: string }
 
 const ORDER: Step[] = ['customer', ...ROOF_STEPS, 'kit', 'send']
+/** The answers that make a roof (and its price). */
+const ROOF_KEYS = ['application', 'installMethod', 'sqft', 'rvLengthFt', 'seamsFt', 'color'] as const
 const EMPTY_BUYER: Buyer = { name: '', email: '', phone: '', company: '' }
 const EMPTY_SHIP: ShipTo = { street: '', city: '', state: '', zip: '' }
 const NO_PRICE: StaffPrice = { discountPct: '', freight: '', reason: '' }
@@ -236,9 +238,11 @@ export function StaffQuoteBuilder({
   const missing = priced && !onTerms ? result!.missing : []
   const freightNeeded = priced && result!.shipping === 'freight' && result!.shipping_total == null
   const discountTyped = overrideFrom({ ...staffPrice, freight: '' })?.discountPct ?? null
-  // The discount an Admin approved on a saved quote, kept as it is, isn't the rep's to justify.
-  const keptDiscount = editing?.staffPrice ? overrideFrom(editing.staffPrice)?.discountPct ?? null : null
-  const overLimit = repMaxDiscountPct != null && discountTyped != null && discountTyped > repMaxDiscountPct && discountTyped !== keptDiscount
+  // The discount an Admin approved on a saved quote, kept as it is on the same roof, isn't the rep's
+  // to justify (the server checks the same; a changed roof needs the approval again).
+  const keptDiscount = editing?.staffPrice ? (overrideFrom(editing.staffPrice)?.discountPct ?? null) : null
+  const sameRoof = Boolean(editing && preview.inputs && ROOF_KEYS.every((k) => (preview.inputs![k] ?? null) === (editing.inputs[k] ?? null)))
+  const overLimit = repMaxDiscountPct != null && discountTyped != null && discountTyped > repMaxDiscountPct && !(sameRoof && discountTyped === keptDiscount)
   const pctInvalid = staffPrice.discountPct.trim() !== '' && discountTyped == null
   const reasonNeeded = discountTyped != null && !staffPrice.reason.trim()
 
@@ -248,12 +252,17 @@ export function StaffQuoteBuilder({
   const priceWillChange = Boolean(
     editing &&
       (!preview.inputs ||
-        (['application', 'installMethod', 'sqft', 'rvLengthFt', 'seamsFt', 'color'] as const).some((k) => (preview.inputs![k] ?? null) !== (editing.inputs[k] ?? null)) ||
+        ROOF_KEYS.some((k) => (preview.inputs![k] ?? null) !== (editing.inputs[k] ?? null)) ||
         (['street', 'city', 'state', 'zip'] as const).some((k) => ((ship[k] ?? '') || null) !== ((editing.shipTo?.[k] ?? '') || null)) ||
         JSON.stringify(overrideFrom(staffPrice)) !== JSON.stringify(overrideFrom(editing.staffPrice ?? NO_PRICE))),
   )
   const lockEnded = Boolean(editing) && Date.parse(editing!.expiresAt) <= openedAt
   const keepsLock = Boolean(editing) && !priceWillChange && !lockEnded
+  // Edit: the buyer's details (in the pay link's draft) or a new price close the pay link they have.
+  const detailsWillChange = Boolean(
+    editing && (['name', 'email', 'phone', 'company'] as const).some((k) => buyer[k].trim().toLowerCase() !== editing.buyer[k].trim().toLowerCase()),
+  )
+  const closesPayLink = Boolean(editing) && (priceWillChange || detailsWillChange || lockEnded)
 
   const customerReady = who === 'details' && Boolean(buyer.name.trim()) && EMAIL_RE.test(buyer.email.trim()) && (isCustomer || Boolean(picked))
   const answered = (s: RoofStepKey, d = draft, chosen = colorChosen) => seen.has(s) && roofStepAnswered(s, d, chosen)
@@ -383,7 +392,10 @@ export function StaffQuoteBuilder({
     if (!preview.inputs || !result) return preview.error ?? 'Answer the roof questions first.'
     if (!priced) return 'Nothing on this roof can be priced. Quote it by hand.'
     if (pctInvalid) return 'The staff discount is a percent from 0 to 99.'
-    if (overLimit) return `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`
+    if (overLimit)
+      return discountTyped === keptDiscount
+        ? `Sales reps can discount up to ${repMaxDiscountPct}%. The ${keptDiscount}% an Admin approved was for the roof as it was: ask an Admin to approve it again.`
+        : `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`
     if (reasonNeeded) return 'Say why you set a staff discount (the buyer won’t see it).'
     // Missing details don't stop it: it's sent without a pay link (the Send screen says so), so
     // a caller who won't give an address yet still gets their quote.
@@ -441,7 +453,7 @@ export function StaffQuoteBuilder({
           setSavingAs(null)
           return setError(r.error)
         }
-        router.push(`/portal/admin/quotes/${editing.id}/?saved=${send ? (r.sent ? 'sent' : 'send_failed') : r.changed ? 'saved' : 'unchanged'}`)
+        router.push(`/portal/admin/quotes/${editing.id}/?saved=${send ? (r.sent ? 'sent' : 'send_failed') : r.payLinkClosed ? 'saved' : r.changed ? 'saved_kept' : 'unchanged'}`)
         return
       }
       const r = await createAdminQuote({
@@ -924,7 +936,7 @@ export function StaffQuoteBuilder({
           </li>
           <li className="flex gap-2">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-adm-green" />
-            <span>{isEdit ? 'The pay link they already have stops working: this one replaces it.' : `A link to the quote you can copy and text them${myRepName ? `. It’s your quote, ${firstName(myRepName)}` : ''}.`}</span>
+            <span>{isEdit ? (closesPayLink ? 'The pay link they already have stops working: this one replaces it.' : 'The pay link they already have keeps working: this email carries it again.') : `A link to the quote you can copy and text them${myRepName ? `. It’s your quote, ${firstName(myRepName)}` : ''}.`}</span>
           </li>
         </ul>
 
@@ -1056,6 +1068,7 @@ export function StaffQuoteBuilder({
   }
 
   const railProps = {
+    lockNote: keepsLock ? `Still locked until ${dateTime(editing!.expiresAt)}` : `Locked for ${hours} hours once saved`,
     customer: buyer.name.trim() || buyer.email.trim() ? { name: buyer.name.trim(), email: buyer.email.trim(), company: buyer.company.trim() } : null,
     pricingLabel,
     result,
@@ -1081,7 +1094,7 @@ export function StaffQuoteBuilder({
           points: editing
             ? [
                 'Changing the roof, ship-to, notes or staff price prices it again, with a new price lock.',
-                'The pay link they already have stops working. “Save and send” emails them the new one.',
+                'Changing their details, the roof, the ship-to or the staff price closes the pay link they have. “Save and send” emails them the new one. Notes alone change nothing they see.',
                 'Jump to any step from the list on the right (on a phone, tap the price bar at the bottom).',
               ]
             : [
@@ -1095,7 +1108,7 @@ export function StaffQuoteBuilder({
         }}
         description={
           editing
-            ? `Editing ${editing.number}. Saving closes the pay link they have; send them the new one.`
+            ? `Editing ${editing.number}. Changing their details or the price closes the pay link they have; send them the new one.`
             : `Take the call, build the kit, send it. The price holds ${hours} hours from when you save or send it.`
         }
       />

@@ -58,7 +58,8 @@ export interface StaffQuoteEdit {
   send?: boolean
 }
 
-export type StaffQuoteEditResult = { ok: true; message: string; changed: boolean; sent: boolean | null } | { ok: false; error: string }
+/** payLinkClosed: the buyer's pay link stopped working (their details or the price changed). */
+export type StaffQuoteEditResult = { ok: true; message: string; changed: boolean; payLinkClosed: boolean; sent: boolean | null } | { ok: false; error: string }
 
 const sameInputs = (a: unknown, b: unknown) => {
   const x = parseRoofInputs(a)
@@ -67,15 +68,16 @@ const sameInputs = (a: unknown, b: unknown) => {
   return x.application === y.application && x.installMethod === y.installMethod && x.sqft === y.sqft && x.rvLengthFt === y.rvLengthFt && x.seamsFt === y.seamsFt && x.color === y.color
 }
 
-type Found = { ok: true; admin: PortalAdmin; quote: QuoteRow } | { ok: false; error: string }
+type Found = { ok: true; admin: PortalAdmin; quote: QuoteRow; repId: string | null } | { ok: false; error: string }
 
 /** The quote, for staff who can open it (a Sales rep: repSeesQuote). */
 async function staffQuote(id: string): Promise<Found> {
   const admin = await requirePortalAdmin('quotes')
   const quote = await getQuote(String(id ?? ''))
   if (!quote) return { ok: false, error: 'Quote not found.' }
-  if (admin.role === 'sales_rep' && !repSeesQuote(quote, repForAdmin(admin, await getRepRoster())?.id ?? null)) return { ok: false, error: 'This quote belongs to another rep.' }
-  return { ok: true, admin, quote }
+  const repId = repForAdmin(admin, await getRepRoster())?.id ?? null
+  if (admin.role === 'sales_rep' && !repSeesQuote(quote, repId)) return { ok: false, error: 'This quote belongs to another rep.' }
+  return { ok: true, admin, quote, repId }
 }
 
 function revalidate(id: string) {
@@ -110,8 +112,8 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
   if (phone && phone.replace(/\D/g, '').length < 10) return { ok: false, error: 'Check the phone number.' }
   const shipTo = cleanShipTo(input?.shipTo)
   if (shipTo?.zip && !/^\d{5}(-\d{4})?$/.test(shipTo.zip)) return { ok: false, error: 'The ship-to ZIP needs 5 digits.' }
-  // The discount an Admin approved, kept as it is, isn't held to a Sales rep's limit.
-  const price = await staffPriceFrom(admin, input?.staffPrice, { keep: quote.price_override })
+  // The discount an Admin approved, kept as it is on the same roof, isn't held to a Sales rep's limit.
+  const price = await staffPriceFrom(admin, input?.staffPrice, { keep: quote.price_override, sameRoof: sameInputs(inputs, quote.inputs) })
   if ('error' in price) return { ok: false, error: price.error }
   const samePriceNow = samePrice(price.override, quote.price_override)
   // An unchanged staff price keeps who set it and when; only a new reason is saved (below).
@@ -163,12 +165,12 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
       if (err instanceof QuoteError || err instanceof CheckoutNotClosed) return { ok: false, error: `${changed ? 'Saved, but it' : 'It'} couldn’t be sent: ${err.message}` }
       throw err
     }
-    const out = await sendQuoteToBuyer(current, { actor })
+    const out = await sendQuoteToBuyer(current, { actor, repId: f.repId })
     sent = out.emailed
     message = `${changed ? message : ''} ${out.message}`.trim()
   }
   revalidate(id)
-  return { ok: true, message, changed, sent }
+  return { ok: true, message, changed, payLinkClosed: (detailsChanged || priceChanged) && Boolean(quote.shopify_draft_order_id), sent }
 }
 
 export type StaffSendResult =
@@ -195,7 +197,7 @@ export async function sendStaffQuote(id: string, opts: { reprice?: boolean } = {
       throw err
     }
   }
-  const out = await sendQuoteToBuyer(quote, { actor })
+  const out = await sendQuoteToBuyer(quote, { actor, repId: f.repId })
   revalidate(id)
   if (!out.emailed) return { ok: false, error: out.message, payUrl: out.payUrl, noPayLink: out.noPayLink }
   return {

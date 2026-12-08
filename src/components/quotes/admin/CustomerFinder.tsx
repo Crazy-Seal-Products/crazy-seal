@@ -104,7 +104,7 @@ export function CustomerFinder({
   return (
     <div className="mx-auto max-w-xl text-left">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-adm-faint" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-adm-faint" />
         <input
           // The first thing a rep does on a call: type who it is.
           autoFocus
@@ -117,7 +117,7 @@ export function CustomerFinder({
           aria-label="Find the customer"
           autoComplete="off"
           spellCheck={false}
-          placeholder="Name, email, phone or company"
+          placeholder="Name, email, phone, company"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
@@ -135,9 +135,9 @@ export function CustomerFinder({
               choose(Math.min(active, count - 1))
             }
           }}
-          className="h-14 w-full rounded-2xl border border-adm-line bg-adm-input pl-12 pr-12 text-base text-adm-ink shadow-[inset_0_2px_6px_rgb(0_0_0/0.08)] outline-none transition placeholder:text-adm-faint focus:border-accent focus:ring-4 focus:ring-accent/20 sm:text-[15px]"
+          className="h-14 w-full rounded-2xl border border-adm-line bg-adm-input pl-11 pr-10 text-base text-adm-ink shadow-[inset_0_2px_6px_rgb(0_0_0/0.08)] outline-none transition placeholder:text-adm-faint focus:border-accent focus:ring-4 focus:ring-accent/20 sm:text-[15px]"
         />
-        {searching && <Loader2 className="absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-adm-muted" aria-label="Searching" />}
+        {searching && <Loader2 className="absolute right-3.5 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-adm-muted" aria-label="Searching" />}
       </div>
       <p className="mt-2 min-h-5 text-[12px] text-adm-muted" role={error ? 'alert' : undefined}>
         {error ??

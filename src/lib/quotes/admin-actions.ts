@@ -199,7 +199,7 @@ export async function resendQuoteLink(id: string): Promise<ActionResult> {
     await addQuoteEvent(id, 'reminder', `Quote link emailed again to ${f.quote.email}`, { actor: actorOf(f.admin), data: { manual: true } })
     return done(id, `Sent to ${f.quote.email}`)
   }
-  const out = await sendQuoteToBuyer(f.quote, { actor: actorOf(f.admin) })
+  const out = await sendQuoteToBuyer(f.quote, { actor: actorOf(f.admin), repId: repForAdmin(f.admin, await getRepRoster())?.id ?? null })
   revalidatePath(`/portal/admin/quotes/${id}`)
   revalidatePath('/portal/admin/quotes')
   if (!out.emailed) return { ok: false, error: out.message }

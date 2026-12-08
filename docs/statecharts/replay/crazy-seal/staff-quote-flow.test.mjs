@@ -465,3 +465,62 @@ test('a contractor’s own portal quote is emailed again as it always was, with 
   const edit = await updateStaffQuote(q.id, { fromRevision: q.revision, name: 'Casey', email: c.email, inputs: ROOF })
   assert.equal(edit.ok, false, 'they change it in their portal')
 })
+
+test('a pay link the rep texted by hand still brings the order confirmation (the email failed, or it was saved without sending)', async () => {
+  setup()
+  // Made in the new flow: the fake clock is Dec 1, so this quote is dated as made after the cutoff.
+  const made = await call({ send: false })
+  db().tables.quotes.find((q) => q.id === made.id).created_at = '2026-12-10T15:00:00.000Z'
+  const { createQuoteCheckout } = await import('@/lib/quotes/admin-actions')
+  const opened = await createQuoteCheckout(made.id)
+  assert.equal(opened.ok, true, opened.ok ? '' : opened.error)
+  const q = await getQuote(made.id)
+  orderArrives(pay(draftOf(q.invoice_url).id))
+  assert.equal(events('sent').length, 0, 'never emailed')
+  assert.equal(await confirmQuoteOrders(), 1)
+  assert.match(mail().at(-1).subject, /is confirmed$/)
+})
+
+test('the kept Admin discount: freight can be added, but a changed roof needs the approval again', async () => {
+  setup({ admin: { email: 'lee@crazyseal.com', name: 'Lee', role: 'admin', via: 'staff' } })
+  db().tables.pricing_settings[0].rep_max_discount_pct = 15
+  const made = await call({ staffPrice: { discountPct: '25', freight: '', reason: 'Approved by Lee' } })
+  globalThis.__cs.admin = REP_ADMIN
+  let q = await getQuote(made.id)
+  const freight = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: ROOF, staffPrice: { discountPct: '25', freight: '150', reason: 'Approved by Lee' } })
+  assert.equal(freight.ok, true, freight.ok ? '' : freight.error)
+  q = await getQuote(made.id)
+  assert.equal(q.price_override.freight, 150)
+  assert.equal(q.discount_pct, 25)
+  const bigger = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: { ...ROOF, sqft: 3000 }, staffPrice: { discountPct: '25', freight: '150', reason: 'Approved by Lee' } })
+  assert.equal(bigger.ok, false)
+  assert.match(bigger.error, /approve it again/)
+  assert.equal((await getQuote(made.id)).inputs.sqft, 300, 'nothing changed')
+})
+
+test('follow-ups read past any number of unsent staff quotes to the website quotes behind them', async () => {
+  setup()
+  db().tables.pricing_settings[0].reminder_hours = 0
+  const soon = new Date(Date.now() - 2 * HOUR).toISOString()
+  for (let i = 0; i < 230; i++) {
+    db().tables.quotes.push({ ...structuredClone(db().tables.quotes[0] ?? {}), id: randomUUID(), number: `Q-U${i}`, token: randomUUID().replace(/-/g, ''), audience: 'public', source: 'admin', status: 'open', handoff: null, reoffered_at: null, expires_at: new Date(Date.now() - 3 * HOUR - i * 1000).toISOString(), inputs: ROOF, lines: [], email: `u${i}@example.com`, name: 'Unsent' })
+  }
+  const site = await createQuote({ audience: 'public', source: 'builder', inputs: ROOF, buyer: { name: 'Pat', email: 'pat@example.com', phone: '2055550111' } }, 'Pat')
+  db().tables.quotes.find((r) => r.id === site.id).expires_at = soon
+  const run = await runQuoteFollowups()
+  assert.equal(run.offers, 1, 'the website quote is offered again')
+  assert.ok(run.skipped >= 230)
+  assert.ok(mail().some((m) => m.to === 'pat@example.com'))
+})
+
+test('a rep who sends a website quote takes it: it is theirs, and its order is tagged for them', async () => {
+  setup()
+  const site = await createQuote({ audience: 'public', source: 'builder', inputs: { ...ROOF, application: 'residential' }, buyer: { name: 'Pat', email: 'pat@example.com', phone: '2055550111' } }, 'Pat')
+  assert.equal(site.rep_id, null)
+  const r = await sendStaffQuote(site.id)
+  assert.equal(r.ok, true, r.ok ? '' : r.error)
+  const q = await getQuote(site.id)
+  assert.equal(q.rep_id, AMBER.id)
+  assert.deepEqual(draftOf(q.invoice_url).input.tags, ['quote', q.number, 'Amber', 'Residential'])
+  assert.match(events('note').map((e) => e.summary).join('\n'), /took this quote by sending it/)
+})

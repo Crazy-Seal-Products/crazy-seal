@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createCheckout, checkoutBlocker } from './checkout'
-import { getQuote } from './data'
+import { getQuote, toQuote } from './data'
 import { emailQuoteSent, quoteRep, type SentHow } from './emails'
 import { addQuoteEvent } from './events'
 import { usd } from '@/lib/pricing/types'
@@ -78,10 +78,25 @@ export function cantSend(q: Pick<QuoteRow, 'status' | 'expires_at'>, now = Date.
   return null
 }
 
-export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string }): Promise<SendOutcome> {
+/**
+ * A website quote no rep has yet, sent by a rep: it becomes theirs (quotes.rep_id), so it shows in
+ * their Quotes and Your day and its order counts for them (staffOrderTags). Only while it has no
+ * rep; the price and the draft don't change, so updated_at is left alone.
+ */
+async function takeForRep(quote: QuoteRow, repId: string | null | undefined, actor: string): Promise<QuoteRow> {
+  if (!repId || quote.rep_id || quote.audience !== 'public') return quote
+  const { data } = await createAdminClient().from('quotes').update({ rep_id: repId }).eq('id', quote.id).is('rep_id', null).select('*').maybeSingle()
+  if (!data) return (await getQuote(quote.id)) ?? quote
+  await addQuoteEvent(quote.id, 'note', `${actor.replace(/ \(Crazy Seal\)$/, '')} took this quote by sending it`, { actor, data: { rep_id: repId } })
+  return toQuote(data as Record<string, unknown>)
+}
+
+/** `repId`: the sender's sales rep, who takes a website quote no rep has yet (takeForRep). */
+export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string; repId?: string | null }): Promise<SendOutcome> {
   let quote = input
   const refused = cantSend(quote)
   if (refused) return { ok: false, quote, emailed: false, payUrl: null, how: 'rep', noPayLink: refused, message: refused }
+  quote = await takeForRep(quote, opts.repId, opts.actor)
   let payUrl: string | null = null
   let noPayLink = noPayLinkReason(quote, Date.now(), await leftMaterialsOut(quote))
   if (!noPayLink) {
