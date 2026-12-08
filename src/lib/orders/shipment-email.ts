@@ -102,7 +102,7 @@ function boxHtml(s: Shipment, number: number): string {
   const items = s.items.length
     ? `<br><span style="color:#555;font-size:13px;">In this box: ${s.items.map((i) => escapeHtml(`${i.quantity} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`)).join(', ')}</span>`
     : ''
-  return `<tr><td style="padding:10px 12px;border-bottom:1px solid #eee;vertical-align:top;font-weight:bold;white-space:nowrap;">Box ${number}</td><td style="padding:10px 12px;border-bottom:1px solid #eee;">${tracking}${expected ? `<br><span style="color:#333;">Expected ${escapeHtml(expected)}</span>` : ''}${items}</td></tr>`
+  return `<tr><td style="padding:10px 12px;border-bottom:1px solid #eee;vertical-align:top;font-weight:bold;white-space:nowrap;width:56px;">Box ${number}</td><td style="padding:10px 12px;border-bottom:1px solid #eee;">${tracking}${expected ? `<br><span style="color:#333;">Expected ${escapeHtml(expected)}</span>` : ''}${items}</td></tr>`
 }
 
 /**
@@ -125,7 +125,7 @@ export function shipmentEmail(order: ShipmentOrder, boxes: Shipment[]): EmailMes
       ? `Part of your Crazy Seal order ${name} is on its way`
       : `Your Crazy Seal order ${name} is on its way`
   const first = firstNameHtml(order.shippingAddress?.firstName || order.billingAddress?.firstName || order.customer?.displayName || '') || 'there'
-  const count = boxes.length === 1 ? 'A box' : `${boxes.length} boxes`
+  const count = boxes.length === 1 ? 'a box' : `${boxes.length} boxes`
   const rows = boxes.map((b) => boxHtml(b, all.findIndex((s) => s.id === b.id) + 1)).join('')
   const pageUrl = orderPageUrl(order.id)
   const button = pageUrl
@@ -266,8 +266,9 @@ export async function shipmentEmailNotes(orderId: string, shipmentIds: string[])
       for (const r of (data ?? []) as { id: string; status: string; sent_at: string | null }[]) rows.set(r.id, r)
     }
     const out: Record<string, ShipmentEmailNote> = {}
+    const wanted = new Set(shipmentIds)
     for (const [shipment, outboxId] of emailOf) {
-      const row = outboxId ? rows.get(outboxId) : null
+      const row = outboxId && wanted.has(shipment) ? rows.get(outboxId) : null
       if (!row) continue
       out[shipment] =
         row.status === 'sent'

@@ -1,0 +1,123 @@
+// "Track your order" (/api/orders/track/): an order number and the email on that order open the
+// order's page. Nothing in the answer, its status or the limits says whether an order number exists
+// or whose it is.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup, post } from '../helpers.mjs'
+import { orderNode, orderRowFor, ORDER_ID } from './fixtures.mjs'
+
+process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
+process.env.PDF_SECRET = 'test-pdf-secret'
+process.env.TURNSTILE_SECRET_KEY = 'x'
+
+const { POST } = await import('@/app/api/orders/track/route')
+const { verifyOrderPageToken } = await import('@/lib/orders/links')
+const { contactMatches, parseOrderNumber, phoneKey, NO_MATCH_ANSWER } = await import('@/lib/orders/lookup')
+const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
+
+function world() {
+  resetLocalRateLimits()
+  const other = { ...orderRowFor(orderNode({ email: 'sam@example.com' })), shopify_id: 'gid://shopify/Order/2', legacy_resource_id: '2', number: 7174, name: '#7174' }
+  return setup({ tables: { shopify_orders: [orderRowFor(orderNode()), other], rate_limits: [] } })
+}
+
+const track = (body, opts) => post(POST, '/api/orders/track/', { turnstile_token: 'ok', ...body }, opts)
+
+test('the order number and its email open the order page', async () => {
+  world()
+  for (const order of ['7173', '#7173', ' #7173 ', 'Order #7173']) {
+    const res = await track({ order, email: 'Dana.Lopez@Example.com ' })
+    assert.equal(res.status, 200, order)
+    const body = await res.json()
+    assert.equal(body.found, true, order)
+    const url = new URL(body.url, 'https://crazyseal.com')
+    assert.equal(url.pathname, `/order-status/${ORDER_ID}/`)
+    assert.ok(verifyOrderPageToken(ORDER_ID, url.searchParams.get('t')))
+  }
+})
+
+test('no such order and the wrong email get exactly the same answer', async () => {
+  world()
+  const answers = []
+  for (const body of [
+    { order: '7173', email: 'someone@example.com' }, // a real order, the wrong email
+    { order: '9999', email: 'dana.lopez@example.com' }, // no such order
+    { order: '7174', email: 'dana.lopez@example.com' }, // someone else's order, Dana's email
+  ]) {
+    const res = await track(body)
+    answers.push({ status: res.status, body: await res.text() })
+  }
+  assert.ok(answers.every((a) => a.status === 200))
+  assert.equal(new Set(answers.map((a) => a.body)).size, 1, 'one answer for all three')
+  assert.deepEqual(JSON.parse(answers[0].body), { found: false, message: NO_MATCH_ANSWER })
+})
+
+test('a bot that fills the hidden field gets the ordinary "no match", even with the right details', async () => {
+  world()
+  const res = await track({ order: '7173', email: 'dana.lopez@example.com', website: 'spam.example' })
+  assert.deepEqual(await res.json(), { found: false, message: NO_MATCH_ANSWER })
+})
+
+test('without a Turnstile pass nothing is looked up', async () => {
+  world()
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false }), { headers: { 'content-type': 'application/json' } })
+  const original = console.error
+  console.error = () => {}
+  try {
+    const res = await track({ order: '7173', email: 'dana.lopez@example.com' })
+    assert.equal(res.status, 403)
+    assert.equal((await res.json()).url, undefined)
+  } finally {
+    console.error = original
+  }
+})
+
+test('too many tries from one IP are refused, whether or not the orders exist', async () => {
+  world()
+  const statuses = []
+  for (let i = 0; i < 9; i++) statuses.push((await track({ order: String(8000 + i), email: `guess${i}@example.com` })).status)
+  assert.deepEqual(statuses.slice(0, 8), Array(8).fill(200))
+  assert.equal(statuses[8], 429)
+  // Even the right details are refused from there until the window ends.
+  assert.equal((await track({ order: '7173', email: 'dana.lopez@example.com' })).status, 429)
+})
+
+test('guessing emails for one order number from many IPs is slowed too, the same for a number that does not exist', async () => {
+  for (const order of ['7173', '9999']) {
+    world()
+    const statuses = []
+    for (let i = 0; i < 11; i++) statuses.push((await track({ order, email: `guess${i}@example.com` }, { ip: `198.51.100.${i}` })).status)
+    assert.deepEqual(statuses.slice(0, 10), Array(10).fill(200), order)
+    assert.equal(statuses[10], 429, order)
+  }
+})
+
+test('guessing order numbers for one email from many IPs is slowed too', async () => {
+  world()
+  const statuses = []
+  for (let i = 0; i < 11; i++) statuses.push((await track({ order: String(7000 + i), email: 'dana.lopez@example.com' }, { ip: `198.51.100.${i}` })).status)
+  assert.equal(statuses[10], 429)
+})
+
+test('what the form says about a badly typed order number or email names the field, not the order', async () => {
+  world()
+  assert.equal((await track({ order: 'abc', email: 'dana.lopez@example.com' })).status, 400)
+  assert.equal((await track({ order: '7173', email: 'not an email' })).status, 400)
+})
+
+test('order numbers, phone numbers and contact matching', () => {
+  assert.equal(parseOrderNumber('#7173'), 7173)
+  assert.equal(parseOrderNumber('order no. 7173'), 7173)
+  assert.equal(parseOrderNumber(7173), 7173)
+  for (const bad of ['', '0', '#', '7173a', '71 73', '-7173', '1234567890', null, {}]) assert.equal(parseOrderNumber(bad), null, String(bad))
+  assert.equal(phoneKey('+1 (805) 555-0142'), '8055550142')
+  assert.equal(phoneKey('555-0142'), null, 'too short to identify anyone')
+  const order = orderRowFor(orderNode())
+  assert.ok(contactMatches(order, { email: 'DANA.LOPEZ@example.com' }))
+  assert.ok(contactMatches(order, { phone: '813.555.0199' }), 'the order phone')
+  assert.ok(contactMatches(order, { phone: '1-805-555-0142' }), 'the shipping address phone')
+  assert.ok(!contactMatches(order, { email: 'dana.lopez@example.co' }))
+  assert.ok(!contactMatches(order, { email: '' }))
+  assert.ok(!contactMatches(order, { phone: '0142' }))
+  assert.ok(!contactMatches({ ...order, email: null, customer_email: null }, { email: '' }), 'an order with no email never matches an empty one')
+})

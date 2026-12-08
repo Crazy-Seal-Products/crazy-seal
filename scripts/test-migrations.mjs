@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'order_shipment_notice']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -425,6 +425,20 @@ try { await one(`select pricing_change('quotes', $1, '{"status":"open"}', '{}', 
 ok(/not a logged table/.test(notLogged), 'only the two logged tables can be changed this way')
 const settingsSaved = (await one(`select pricing_change('pricing_settings', 'true', '{"offer_hours":48}', '{}', $1) r`, [log('settings', 'settings')])).r
 ok(settingsSaved === true && (await one(`select offer_hours from pricing_settings`)).offer_hours === 48, 'a settings change is saved with its line')
+
+// 062: the "on its way" email queued and its boxes claimed together, never twice for a box.
+const job = (key) => JSON.stringify({ kind: 'email', topic: 'order.shipment_on_its_way', dedupe_key: key, payload: { to: 'a@example.com', subject: 's', html: 'h' }, max_attempts: 8 })
+const notice = async (c, order, boxes, key) => (await c.query(`select order_shipment_notice($1, $2::text[], $3::jsonb) r`, [order, boxes, job(key)])).rows[0].r
+const n1 = await notice(db, 'gid://shopify/Order/1', ['F1', 'F2'], 'order.shipment:F1')
+ok(n1.status === 'queued' && (await one(`select count(*)::int n from order_shipment_notices where outbox_id = $1`, [n1.outbox_id])).n === 2, 'order_shipment_notice queues one email and claims both boxes', JSON.stringify(n1))
+const n2 = await notice(db, 'gid://shopify/Order/1', ['F2', 'F3'], 'order.shipment:F2')
+ok(n2.status === 'taken' && JSON.stringify(n2.taken) === '["F2"]' && (await one(`select count(*)::int n from outbox where dedupe_key = 'order.shipment:F2'`)).n === 0, 'a box already claimed: nothing queued, and it says which', JSON.stringify(n2))
+const n3 = await notice(db, 'gid://shopify/Order/1', ['F4'], 'order.shipment:F1')
+ok(n3.status === 'duplicate' && (await one(`select outbox_id from order_shipment_notices where fulfillment_id = 'F4'`)).outbox_id === null, 'an email key already used: no second email, the box is claimed', JSON.stringify(n3))
+ok((await notice(db, 'gid://shopify/Order/1', [], 'x')).status === 'empty', 'no boxes: nothing')
+const racers = await Promise.all(Array.from({ length: 8 }, async (_, i) => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await notice(c, 'gid://shopify/Order/2', ['G1', 'G2'], `order.shipment:G1-${i}`); await c.end(); return r.status }))
+ok(racers.filter((r) => r === 'queued').length === 1 && racers.filter((r) => r === 'taken').length === 7 && (await one(`select count(*)::int n from outbox where dedupe_key like 'order.shipment:G1-%'`)).n === 1, 'eight webhooks at once for the same boxes: exactly one email', racers.join(','))
+ok((await one(`select count(*)::int n from pg_indexes where indexname = 'idx_shopify_orders_number'`)).n === 1, 'shopify_orders is indexed by order number')
 
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
 ok(staffCol.n === 1, 'staff has sessions_valid_from')
