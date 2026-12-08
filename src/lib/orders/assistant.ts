@@ -30,7 +30,7 @@ const str = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 
 
 export const ASSISTANT_NO_MATCH =
   'NO MATCH. No order matches that order number together with that email or phone. Do not say or hint whether an order with that number exists. Ask the customer to check both (the email or phone they used when ordering), or to use https://crazyseal.com/track-order/, or to call ' +
-  `${SUPPORT_PHONE}.`
+  `${SUPPORT_PHONE}. If they ordered as a dealer or contractor, their orders and tracking are in their Pro Portal (https://crazyseal.com/pro/login/).`
 
 export async function lookUpOrderForAssistant(input: AssistantOrderLookup): Promise<string> {
   const orderNumber = parseOrderNumber(str(input.orderNumber, 40))

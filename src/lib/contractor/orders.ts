@@ -4,7 +4,7 @@ import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
 import { loadCustomerAndOrders } from '@/lib/shopify/commerce'
 import { orderPageUrl } from '@/lib/orders/links'
-import { boxCount, boxesOf, deliverySummary, isDone, needsAttention, shipmentsFromFulfillments } from '@/lib/orders/shipments'
+import { boxCount, boxesOf, isDone, needsAttention, shipmentsFromFulfillments } from '@/lib/orders/shipments'
 import type { PortalContractor } from './types'
 
 /**
@@ -59,10 +59,8 @@ export interface PortalShipment {
 /** Where an order's boxes are (withShipments), for the Orders page. */
 export interface OrderTracking {
   shipments: PortalShipment[]
-  /** Distinct tracking numbers. */
+  /** How many boxes (boxCount). */
   boxes: number
-  /** "Partly delivered", "On its way"… */
-  label: string
   /** The order's own page, with every box's timeline. */
   pageUrl: string | null
 }
@@ -334,7 +332,6 @@ export async function withShipments<T extends PortalOrder>(orders: T[]): Promise
           estimatedDeliveryAt: s.estimatedDeliveryAt,
         })),
         boxes: boxCount(shipments),
-        label: deliverySummary({ fulfillmentStatus: row.fulfillment_status, cancelled: Boolean(row.cancelled_at) }, shipments).label,
         pageUrl: row.legacy_resource_id ? orderPageUrl(row.legacy_resource_id) : null,
       },
     }

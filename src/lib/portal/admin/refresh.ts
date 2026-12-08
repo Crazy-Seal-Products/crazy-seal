@@ -4,7 +4,7 @@ import { CUSTOMER_NODE_FIELDS, ORDER_NODE_FIELDS } from '@/lib/shopify/commerce-
 import type { ConnectionPage, ShopifyCustomerNode, ShopifyOrderNode } from '@/lib/shopify/commerce-map'
 import { upsertShopifyCustomer, upsertShopifyOrder } from '@/lib/shopify/sync'
 import { deliverDue } from '@/lib/outbox'
-import { queueShipmentEmailsQuietly } from '@/lib/orders/shipment-email'
+import { queueShipmentEmailsQuietly, REFRESH_SETTLE_MS } from '@/lib/orders/shipment-email'
 import { clearAdminCache } from './cache'
 
 /**
@@ -116,7 +116,7 @@ async function run(): Promise<RefreshResult> {
     const emails: string[] = []
     const orders = await pull<ShopifyOrderNode>('orders', ORDERS_SINCE_QUERY, 12, async (node) => {
       await upsertShopifyOrder(node)
-      emails.push(...(await queueShipmentEmailsQuietly(node)))
+      emails.push(...(await queueShipmentEmailsQuietly(node, { settleMs: REFRESH_SETTLE_MS })))
     })
     if (emails.length) await deliverDue({ ids: emails })
     const customers = await pull<ShopifyCustomerNode>('customers', CUSTOMERS_SINCE_QUERY, 10, upsertShopifyCustomer)

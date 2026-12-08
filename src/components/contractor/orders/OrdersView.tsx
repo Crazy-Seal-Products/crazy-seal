@@ -90,17 +90,20 @@ function Tracking({ tracking, cancelled }: { tracking: OrderTracking | null; can
         const dot = s.done ? 'bg-[var(--p-primary)]' : s.attention ? 'bg-amber-400' : 'bg-[var(--p-accent)]'
         const body = (
           <>
-            <span aria-hidden="true" className={twMerge('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
-            <span className="font-mono">{number}</span>
-            <span className="text-[var(--p-muted)]">· {when}</span>
+            <span aria-hidden="true" className={twMerge('mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
+            <span>
+              {s.carrier && <span className="text-[var(--p-muted)]">{s.carrier} </span>}
+              <span className="font-mono">{number}</span>
+              <span className="text-[var(--p-muted)]"> · {when}</span>
+            </span>
           </>
         )
         return url ? (
-          <a key={number} href={url} target="_blank" rel="noopener noreferrer" title={`Track on ${s.carrier ?? 'the carrier’s site'}`} className="flex max-w-[17rem] items-center gap-1.5 truncate text-[11px] text-[var(--p-ink)] underline decoration-[var(--p-line)] underline-offset-4 hover:text-[var(--p-primary)]">
+          <a key={number} href={url} target="_blank" rel="noopener noreferrer" title={`Track on ${s.carrier ?? 'the carrier’s site'}`} className="flex max-w-[17rem] items-start gap-1.5 text-[11px] text-[var(--p-ink)] underline decoration-[var(--p-line)] underline-offset-4 hover:text-[var(--p-primary)]">
             {body}
           </a>
         ) : (
-          <p key={number} className="flex max-w-[17rem] items-center gap-1.5 truncate text-[11px] text-[var(--p-ink)]">
+          <p key={number} className="flex max-w-[17rem] items-start gap-1.5 text-[11px] text-[var(--p-ink)]">
             {body}
           </p>
         )

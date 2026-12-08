@@ -310,20 +310,13 @@ export function boxesOf(shipments: Shipment[]): Shipment[] {
   return groups.filter((g) => g.length).map(mergeInto).sort(byShipped)
 }
 
-/** How many boxes: distinct tracking numbers, plus boxes that have none. */
+/**
+ * How many boxes: one per box boxesOf() lists (a shipment Shopify gave two
+ * tracking numbers is one card with both, and counted once, so the count
+ * always matches what's listed).
+ */
 export function boxCount(shipments: Shipment[]): number {
-  return countBoxes(boxesOf(shipments), () => true)
-}
-
-function countBoxes(boxes: Shipment[], which: (box: Shipment) => boolean): number {
-  const numbers = new Set<string>()
-  let untracked = 0
-  for (const b of boxes) {
-    if (!which(b)) continue
-    if (!b.packages.length) untracked++
-    for (const p of b.packages) numbers.add(p.number)
-  }
-  return numbers.size + untracked
+  return boxesOf(shipments).length
 }
 
 export type OrderDelivery = 'cancelled' | 'preparing' | 'partly_shipped' | 'on_its_way' | 'partly_delivered' | 'delivered'
@@ -334,7 +327,7 @@ export interface DeliverySummary {
   label: string
   /** One plain sentence for the customer. */
   detail: string
-  /** Boxes shipped so far (distinct tracking numbers). */
+  /** Boxes shipped so far (boxCount: what the lists show). */
   boxes: number
   /** Of those, delivered (counted the same way). */
   delivered: number
@@ -351,8 +344,8 @@ export interface DeliverySummary {
  */
 export function deliverySummary(order: { fulfillmentStatus: string | null; cancelled: boolean; unshipped?: number | null }, shipments: Shipment[]): DeliverySummary {
   const live = boxesOf(shipments)
-  const boxes = countBoxes(live, () => true)
-  const delivered = countBoxes(live, (b) => isDone(b.stage))
+  const boxes = live.length
+  const delivered = live.filter((b) => isDone(b.stage)).length
   const status = (order.fulfillmentStatus ?? '').toUpperCase()
   const moreToShip = live.length > 0 && (status === 'PARTIALLY_FULFILLED' || (status !== 'FULFILLED' && Number(order.unshipped ?? 0) > 0))
   const base = { boxes, delivered, multipleBoxes: boxes > 1 || moreToShip, moreToShip }

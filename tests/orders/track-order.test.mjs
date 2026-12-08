@@ -14,9 +14,11 @@ const { POST } = await import('@/app/api/orders/track/route')
 const { verifyOrderPageToken } = await import('@/lib/orders/links')
 const { contactMatches, parseOrderNumber, phoneKey, NO_MATCH_ANSWER } = await import('@/lib/orders/lookup')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
+const { resetPublishedContacts } = await import('@/lib/orders/lookup')
 
 function world() {
   resetLocalRateLimits()
+  resetPublishedContacts()
   const other = { ...orderRowFor(orderNode({ email: 'sam@example.com' })), shopify_id: 'gid://shopify/Order/2', legacy_resource_id: '2', number: 7174, name: '#7174' }
   return setup({ tables: { shopify_orders: [orderRowFor(orderNode()), other], rate_limits: [] } })
 }
@@ -50,6 +52,26 @@ test('no such order and the wrong email get exactly the same answer', async () =
   assert.ok(answers.every((a) => a.status === 200))
   assert.equal(new Set(answers.map((a) => a.body)).size, 1, 'one answer for all three')
   assert.deepEqual(JSON.parse(answers[0].body), { found: false, message: NO_MATCH_ANSWER })
+})
+
+test('a dealer’s or contractor’s order is never found here, even with the right email: the same "no match"', async () => {
+  const cases = {
+    'the Shopify customer is tagged a dealer': (db) => db.tables.shopify_customers.push({ shopify_id: 'gid://shopify/Customer/1', is_dealer: true }),
+    'the customer is linked to a contractor': (db) => db.tables.contractors.push({ id: 'c1', shopify_customer_ids: ['gid://shopify/Customer/1'], email: null, phone: null }),
+    'the customer has a Pro account': (db) => db.tables.pro_users.push({ id: 'u1', email: 'someone.else@example.com', shopify_customer_id: 'gid://shopify/Customer/1' }),
+    'the order’s email has a Pro account': (db) => db.tables.pro_users.push({ id: 'u1', email: 'dana.lopez@example.com', shopify_customer_id: null }),
+    'the email typed is a contractor’s published one': (db) => db.tables.contractors.push({ id: 'c2', shopify_customer_ids: [], email: 'Dana.Lopez@example.com', phone: '805-555-0142' }),
+  }
+  for (const [name, make] of Object.entries(cases)) {
+    const db = world()
+    db.tables.shopify_customers ??= []
+    db.tables.contractors ??= []
+    db.tables.pro_users ??= []
+    make(db)
+    const res = await track({ order: '7173', email: 'dana.lopez@example.com' })
+    assert.deepEqual(await res.json(), { found: false, message: NO_MATCH_ANSWER }, name)
+  }
+  assert.match(NO_MATCH_ANSWER, /dealer or contractor\? Your orders and tracking are in your Pro Portal/)
 })
 
 test('a bot that fills the hidden field gets the ordinary "no match", even with the right details', async () => {

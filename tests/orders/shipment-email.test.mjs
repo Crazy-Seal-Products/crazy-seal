@@ -158,6 +158,31 @@ test('one box Shopify split into two fulfillments is one box in the email, and a
   assert.equal(db.tables.outbox.length, 1)
 })
 
+test('a box voided in Shopify and made again with the same number is not emailed about twice', async () => {
+  const first = orderNode({ boxes: [box(BOX_1, { number: '549519424233' })] })
+  const { set } = world({ node: first })
+  await hook('orders/fulfilled', { id: Number(ORDER_ID) })
+  await runAfter()
+  assert.equal(sent().length, 1)
+  set(orderNode({ boxes: [{ ...first.fulfillments[0], status: 'CANCELLED', displayStatus: 'CANCELED' }, box(BOX_2, { number: '549519424233', createdAt: ago(5 * 60_000) })] }))
+  await hook('orders/updated', { id: Number(ORDER_ID) })
+  await runAfter()
+  assert.equal(sent().length, 1)
+})
+
+test('before migration 062, a box Shopify split in two is still one email', async () => {
+  const split = orderNode({ boxes: [box(BOX_1, { number: '549519424233' }), box(BOX_2, { number: '549519424233' })] })
+  const { db } = world({ node: split, notices: false })
+  await quietly(async () => {
+    await hook('orders/fulfilled', { id: Number(ORDER_ID) })
+    await runAfter()
+    await hook('orders/updated', { id: Number(ORDER_ID) })
+    await runAfter()
+  })
+  assert.equal(sent().length, 1)
+  assert.deepEqual(db.tables.outbox.map((r) => r.dedupe_key), [`order.shipment:${BOX_1}`])
+})
+
 test('boxes that only just shipped wait a minute for the rest of the burst', () => {
   world()
   const node = orderNode({ boxes: [box(BOX_1, { number: '1', createdAt: ago(20_000) }), box(BOX_2, { number: '2', createdAt: ago(5_000) })] })

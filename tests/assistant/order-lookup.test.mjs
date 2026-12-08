@@ -100,3 +100,26 @@ test('the dealer assistant tracks only the dealer’s own orders', async () => {
   assert.deepEqual(mine.shipments.map((s) => s.tracking[0].number), ['549519423899', '549519423903'])
   assert.match(await track.run({ order_number: '7174' }), /^No order #7174 on this account/, 'another customer’s order is not found')
 })
+
+test('the chat screen doesn’t file a ticket for a "part of my order never arrived" chat the assistant answered with tracking', async () => {
+  for (const key of ['OPENAI_API_KEY', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'VERCEL', 'ANTHROPIC_API_KEY']) delete process.env[key]
+  process.env.AI_SCREEN_MODEL = 'gpt-6-luna'
+  const { screenCustomerConversation } = await import('@/lib/ai/screen')
+  const chat = (id, messages) => ({ conversation: { id, assistant: 'customer', sampled: false }, messages: messages.map((m, i) => ({ id: `${id}-${i}`, conversation_id: id, created_at: new Date(Date.now() + i * 1000).toISOString(), error: null, tool_calls: null, ...m })) })
+  const answered = chat('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', [
+    { role: 'user', content: 'Part of my order #7173 never arrived' },
+    { role: 'assistant', content: 'Box 2 is out for delivery today: [your order page](https://crazyseal.com/order-status/1/?t=x)', tool_calls: [{ name: 'look_up_order', input: {}, ok: true }] },
+  ])
+  const unanswered = chat('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', [{ role: 'user', content: 'Part of my order never arrived' }, { role: 'assistant', content: 'I couldn’t find an order with that number and email.', tool_calls: [{ name: 'look_up_order', input: {}, ok: true }] }])
+  const damaged = chat('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', [{ role: 'user', content: 'One box arrived damaged' }, answered.messages[1]])
+  const db = setup({ tables: { ai_conversations: [answered, unanswered, damaged].map((c) => c.conversation), ai_messages: [answered, unanswered, damaged].flatMap((c) => c.messages), support_tickets: [], support_messages: [], staff: [] } })
+  const original = console.error
+  console.error = () => {}
+  try {
+    for (const c of [answered, unanswered, damaged]) await screenCustomerConversation(c.conversation.id)
+  } finally {
+    console.error = original
+  }
+  const flagged = db.tables.support_tickets.filter((t) => t.kind === 'auto_flag').map((t) => t.conversation_id).sort()
+  assert.deepEqual(flagged, ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3'], 'the unanswered and the damaged box are flagged; the answered one isn’t')
+})

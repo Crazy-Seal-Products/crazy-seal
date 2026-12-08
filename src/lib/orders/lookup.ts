@@ -7,6 +7,15 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * email (or phone) on the order. Used by "Track your order" on the website
  * (/track-order/) and the website assistant's order lookup.
  *
+ * Trade orders are never found this way. A dealer's or contractor's email and
+ * phone are published on their Crazy Seal page, and order numbers count up,
+ * so anyone could otherwise walk through a dealer's orders (with the dealer's
+ * prices and their customer's name and town) using contact details the
+ * dealer didn't give them. An order is trade when its Shopify customer is
+ * tagged a dealer, is linked to a contractor, or has a Pro account, or when
+ * the email or phone typed is a contractor's published one. Dealers see their
+ * orders and tracking in the Pro Portal instead.
+ *
  * The order number alone proves nothing (they run 7001, 7002…), so an order
  * is only found when the number and the contact detail both match it. The
  * answer is the same "no match" whether the order doesn't exist or the email
@@ -61,6 +70,7 @@ interface OrderRow {
   shopify_id: string
   legacy_resource_id: string | null
   name: string
+  customer_shopify_id: string | null
   email: string | null
   customer_email: string | null
   phone: string | null
@@ -77,20 +87,70 @@ export function contactMatches(order: Pick<OrderRow, 'email' | 'customer_email' 
   return false
 }
 
+/** Contractors' published emails and phones, kept a few minutes per server. */
+let published: { at: number; emails: Set<string>; phones: Set<string> } | null = null
+const PUBLISHED_TTL_MS = 5 * 60_000
+
+async function publishedContacts(): Promise<{ emails: Set<string>; phones: Set<string> }> {
+  if (published && Date.now() - published.at < PUBLISHED_TTL_MS) return published
+  const { data, error } = await createAdminClient().from('contractors').select('email, phone, phone_alt').limit(5000)
+  if (error) throw new Error(`contractors: ${error.message}`)
+  const emails = new Set<string>()
+  const phones = new Set<string>()
+  for (const c of (data ?? []) as { email: string | null; phone: string | null; phone_alt: string | null }[]) {
+    if (lower(c.email)) emails.add(lower(c.email))
+    for (const p of [c.phone, c.phone_alt]) {
+      const key = phoneKey(p)
+      if (key) phones.add(key)
+    }
+  }
+  published = { at: Date.now(), emails, phones }
+  return published
+}
+
+/** For tests: forget the cached contractor contacts. */
+export function resetPublishedContacts(): void {
+  published = null
+}
+
+/** True when the order is a dealer's, a contractor's or a Pro account's (see the note at the top). */
+async function isTradeOrder(order: OrderRow): Promise<boolean> {
+  const db = createAdminClient()
+  const id = order.customer_shopify_id
+  const emails = [...new Set([lower(order.email), lower(order.customer_email)].filter(Boolean))]
+  const [dealer, contractor, proById, proByEmail] = await Promise.all([
+    id ? db.from('shopify_customers').select('is_dealer').eq('shopify_id', id).maybeSingle() : Promise.resolve({ data: null, error: null }),
+    id ? db.from('contractors').select('id').contains('shopify_customer_ids', [id]).limit(1) : Promise.resolve({ data: [], error: null }),
+    id ? db.from('pro_users').select('id').eq('shopify_customer_id', id).limit(1) : Promise.resolve({ data: [], error: null }),
+    emails.length ? db.from('pro_users').select('id').in('email', emails).limit(1) : Promise.resolve({ data: [], error: null }),
+  ])
+  for (const [name, r] of [['shopify_customers', dealer], ['contractors', contractor], ['pro_users', proById], ['pro_users', proByEmail]] as const) {
+    if (r.error) throw new Error(`${name}: ${r.error.message}`)
+  }
+  return Boolean((dealer.data as { is_dealer?: boolean } | null)?.is_dealer) || Boolean(contractor.data?.length) || Boolean(proById.data?.length) || Boolean(proByEmail.data?.length)
+}
+
 /**
- * The order with this number, when the email or phone given is on it; null
- * otherwise (no such order, a deleted one, or the wrong contact detail: the
- * caller can't tell which). Throws only when the database can't be read.
+ * The order with this number, when the email or phone given is on it and it
+ * isn't a trade order; null otherwise (no such order, a deleted one, the
+ * wrong contact detail, or a trade order: the caller can't tell which). Every
+ * check runs whether or not the contact detail matches, so how long the
+ * answer takes doesn't say either. Throws only when the database can't be read.
  */
 export async function findOrderForCustomer(orderNumber: number, contact: OrderContact): Promise<FoundOrder | null> {
   const { data, error } = await createAdminClient()
     .from('shopify_orders')
-    .select('shopify_id, legacy_resource_id, name, email, customer_email, phone, shipping_address, billing_address')
+    .select('shopify_id, legacy_resource_id, name, customer_shopify_id, email, customer_email, phone, shipping_address, billing_address')
     .eq('number', orderNumber)
     .is('deleted_at', null)
     .limit(3)
   if (error) throw new Error(`shopify_orders: ${error.message}`)
-  const match = ((data ?? []) as OrderRow[]).find((o) => contactMatches(o, contact))
+  const rows = (data ?? []) as OrderRow[]
+  const [contacts, trade] = await Promise.all([publishedContacts(), Promise.all(rows.map(isTradeOrder))])
+  const email = lower(contact.email)
+  const phone = phoneKey(contact.phone)
+  if ((email && contacts.emails.has(email)) || (phone && contacts.phones.has(phone))) return null
+  const match = rows.find((o, i) => !trade[i] && contactMatches(o, contact))
   if (!match?.legacy_resource_id) return null
   return { shopifyId: match.shopify_id, legacyId: match.legacy_resource_id, name: match.name }
 }
@@ -99,9 +159,8 @@ export async function findOrderForCustomer(orderNumber: number, contact: OrderCo
  * How many lookups are allowed. Per caller (an IP, or a chat): enough for a
  * few typos. Per order number and per contact detail, an hour and a day:
  * enough for a family sharing a computer, and few enough that spreading
- * guesses over many IPs doesn't help. A dealer's email or phone is public on
- * the dealer finder and order numbers count up, so the daily cap is what
- * stops someone walking through a dealer's recent orders.
+ * guesses over many IPs doesn't help. (What keeps dealers' orders out of
+ * reach is that trade orders are never found here, not these limits.)
  */
 export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact' | 'orderDaily' | 'contactDaily', RateRule> = {
   caller: { max: 8, windowSeconds: 15 * 60 },
@@ -149,4 +208,4 @@ export async function lookupOverLimit(callers: string[], orderNumber: number | n
 }
 
 /** What "no match" says, every time, whatever the reason. */
-export const NO_MATCH_ANSWER = `We couldn’t find an order with that order number and email. Check both (use the email you checked out with) and try again, or call us at ${SUPPORT_PHONE}.`
+export const NO_MATCH_ANSWER = `We couldn’t find an order with that order number and email. Check both (use the email you checked out with) and try again, or call us at ${SUPPORT_PHONE}. Ordered as a dealer or contractor? Your orders and tracking are in your Pro Portal.`

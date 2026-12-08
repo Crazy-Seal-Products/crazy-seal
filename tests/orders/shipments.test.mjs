@@ -56,6 +56,14 @@ test('a split box that is still moving: one box, the furthest-along status, and 
   assert.deepEqual([summary.boxes, summary.delivered], [2, 0])
 })
 
+test('a shipment Shopify gave two tracking numbers is one box with both, counted once', () => {
+  const two = { ...box(BOX_1, { number: '111' }), trackingInfo: [{ company: 'FedEx', number: '111', url: null }, { company: 'FedEx', number: '222', url: null }] }
+  const shipments = shipmentsFromFulfillments([two])
+  assert.deepEqual(boxesOf(shipments).map((b) => b.packages.map((p) => p.number)), [['111', '222']])
+  assert.equal(boxCount(shipments), 1)
+  assert.equal(deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, shipments).boxes, 1, 'the count matches the one card listed')
+})
+
 test('the overall state as boxes ship and arrive', () => {
   const s = (statuses) => shipmentsFromFulfillments(statuses.map((d, i) => box(i ? BOX_2 : BOX_1, { number: `10${i}`, displayStatus: d, deliveredAt: d === 'DELIVERED' ? new Date().toISOString() : null })))
   const state = (fulfillmentStatus, shipments, extra = {}) => deliverySummary({ fulfillmentStatus, cancelled: false, ...extra }, shipments).state

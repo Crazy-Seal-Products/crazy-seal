@@ -41,6 +41,8 @@ export const SHIPMENT_EMAIL_TOPIC = 'order.shipment_on_its_way'
 const WINDOW_MS = 3 * 86_400_000
 /** How long the newest box must have been shipped before the email goes, so a burst of boxes is one email. */
 export const SETTLE_MS = 60_000
+/** The same for the refresh: under its one-minute overlap (src/lib/portal/admin/refresh.ts). */
+export const REFRESH_SETTLE_MS = 45_000
 
 /** The outbox key of the email that first told the customer about a box. */
 export const shipmentEmailKey = (fulfillmentId: string) => `order.shipment:${fulfillmentId}`
@@ -184,10 +186,16 @@ async function covered(orderId: string, ids: string[]): Promise<{ ids: Set<strin
   return { ids: out, claims: !notices.error }
 }
 
-/** Before migration 062: one email per box, each kept to one by its dedupe key. */
-async function queuePerBox(order: ShipmentOrder, boxes: Shipment[]): Promise<string[]> {
+/**
+ * Before migration 062: one email per box (a box Shopify split into two
+ * fulfillments is one email), each kept to one by its dedupe key, the first
+ * fulfillment's. The others are then left out as already told (same tracking
+ * number). Apply 062 before switching the emails on, so a burst of boxes is
+ * one email.
+ */
+async function queuePerBox(order: ShipmentOrder, fresh: Shipment[]): Promise<string[]> {
   warnNoTable()
-  const queued = await queue(boxes.map((b) => emailJob(order, [b])))
+  const queued = await queue(boxesOf(fresh).map((b) => emailJob(order, [b])))
   if (!queued.queued) {
     console.error(`[shipment-email] the outbox can't be written; not emailing about ${order.name} rather than risk sending twice`)
     return []
@@ -208,7 +216,8 @@ export async function queueShipmentEmails(order: ShipmentOrder, opts: { now?: nu
     const done = await covered(order.id, plan.ready.map((s) => s.id))
     // Tracking numbers the customer already has: a fulfillment Shopify split off a box already
     // emailed about adds nothing new, so it's left out (and never emailed about on its own).
-    const told = new Set(liveShipments(shipmentsFromFulfillments(order.fulfillments)).filter((s) => done.ids.has(s.id)).flatMap((s) => s.packages.map((p) => p.number)))
+    // Cancelled ones count too: a box voided and made again with the same number is already told.
+    const told = new Set(shipmentsFromFulfillments(order.fulfillments).filter((s) => done.ids.has(s.id)).flatMap((s) => s.packages.map((p) => p.number)))
     const fresh = plan.ready.filter((s) => !done.ids.has(s.id) && !s.packages.every((p) => told.has(p.number)))
     if (!fresh.length) return []
     if (!done.claims) return queuePerBox(order, fresh)
@@ -228,10 +237,15 @@ export async function queueShipmentEmails(order: ShipmentOrder, opts: { now?: nu
   return []
 }
 
-/** queueShipmentEmails for the refresh and the webhook: logs instead of throwing. */
-export async function queueShipmentEmailsQuietly(order: ShipmentOrder): Promise<string[]> {
+/**
+ * queueShipmentEmails for the refresh and the webhook: logs instead of
+ * throwing. `settleMs` is shorter for the refresh (REFRESH_SETTLE_MS): it
+ * starts each run a minute before the last one asked Shopify, so an order it
+ * skipped because a box was only seconds old is read again next time.
+ */
+export async function queueShipmentEmailsQuietly(order: ShipmentOrder, opts: { settleMs?: number } = {}): Promise<string[]> {
   try {
-    return await queueShipmentEmails(order)
+    return await queueShipmentEmails(order, opts)
   } catch (err) {
     console.error(`[shipment-email] ${order.name}:`, err instanceof Error ? err.message : err)
     return []

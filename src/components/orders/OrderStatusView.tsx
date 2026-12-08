@@ -53,9 +53,10 @@ function stagePill(s: Shipment) {
   return <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold ring-1 ${tone}`}>{s.label}</span>
 }
 
+/** `step` is -1 while only the label is made (nothing has left yet). */
 function Steps({ step, attention }: { step: number; attention: boolean }) {
   return (
-    <ol className="mt-3 grid grid-cols-4 gap-1.5" aria-label={`${SHIPMENT_STEPS[step]}: step ${step + 1} of ${SHIPMENT_STEPS.length}`}>
+    <ol className="mt-3 grid grid-cols-4 gap-1.5" aria-label={step < 0 ? 'Label made, not shipped yet' : `${SHIPMENT_STEPS[step]}: step ${step + 1} of ${SHIPMENT_STEPS.length}`}>
       {SHIPMENT_STEPS.map((label, i) => (
         <li key={label} className="min-w-0">
           <span className={`block h-1.5 rounded-full ${i <= step ? (attention && i === step ? 'bg-amber-500' : 'bg-accent') : 'bg-gray-200'}`} />
@@ -74,7 +75,7 @@ function ShipmentCard({ s, index, count }: { s: Shipment; index: number; count: 
     : s.estimatedDeliveryAt
       ? `Expected ${day(s.estimatedDeliveryAt)}`
       : s.shippedAt
-        ? `Shipped ${day(s.shippedAt)}`
+        ? `${s.stage === 'preparing' ? 'Label created' : 'Shipped'} ${day(s.shippedAt)}`
         : null
   return (
     <li className="rounded-2xl bg-white p-4 ring-1 ring-black/[0.07] sm:p-5">
@@ -89,7 +90,7 @@ function ShipmentCard({ s, index, count }: { s: Shipment; index: number; count: 
         </div>
         {stagePill(s)}
       </div>
-      <Steps step={stepOf(s.stage)} attention={needsAttention(s.stage)} />
+      <Steps step={s.stage === 'preparing' ? -1 : stepOf(s.stage)} attention={needsAttention(s.stage)} />
 
       {s.packages.length > 0 ? (
         <ul className="mt-4 grid gap-2">
