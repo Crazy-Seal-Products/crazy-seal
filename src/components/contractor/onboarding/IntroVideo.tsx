@@ -10,7 +10,7 @@ import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
 import { InfoTip, Panel, type Help } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
 import { VideoFrame } from '@/components/contractor/training/VideoFrame'
-import { INTRO_VIDEO_TITLE, parseVideo, type IntroVideo as Video } from '@/lib/onboarding/content-shared'
+import { INTRO_VIDEO_TITLE, parseVideo, type PortalIntroVideo as Video } from '@/lib/onboarding/content-shared'
 import { confirmOnboardingStep } from '@/lib/onboarding/actions'
 
 const HELP: Help = {

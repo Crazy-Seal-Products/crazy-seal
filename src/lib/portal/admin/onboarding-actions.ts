@@ -19,8 +19,9 @@ import { requirePortalAdmin, type PortalAdmin } from './auth'
  *     discounts stop, and they start getting started again);
  *   - the welcome video and the quiz, in Contractors > Training;
  *   - which contractor discounts need Qualified, in Pricing.
- * Each change is logged: Qualified in the contractor's Activity and the
- * Pricing change log, the gate in the Pricing change log.
+ * Each change is logged: Qualified in the contractor's Activity (without
+ * staff's reason, since the contractor reads it) and in the Pricing change
+ * log (with it), the gate in the Pricing change log.
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -88,7 +89,8 @@ export async function setContractorQualified(contractorId: string, qualified: bo
     entity: 'onboarding',
     entityId: 'qualified',
     action: 'update',
-    summary: reason ? `${summary}: ${reason}` : summary,
+    // The contractor reads their Activity, so staff's reason stays out of it (it's in the Pricing change log and on the admin panel).
+    summary,
     changes: { qualified: [Boolean(record.qualifiedAt), qualified] },
   })
   // In the Pricing change log too: Qualified can unlock or lock discounts.
@@ -153,10 +155,14 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
   await getAcceleratorAdmin()
   const value = url ? { url, title, poster: posterRaw || null, updated_at: at, updated_by: by } : null
   // The video keeps its own saved-by line, so Program details' "Saved" stays about the program's text.
-  const { error } = await createAdminClient().from('accelerator_program').update({ intro_video: value }).eq('id', 1)
+  const { data, error } = await createAdminClient().from('accelerator_program').update({ intro_video: value }).eq('id', 1).select('id')
   if (error) {
     console.error('[onboarding] intro video', error.message)
     return { ok: false, error: ['42703', 'PGRST204'].includes(error.code ?? '') ? NEEDS_065 : 'Could not save. Try again.' }
+  }
+  if (!data?.length) {
+    console.error('[onboarding] intro video: no program row')
+    return { ok: false, error: 'Could not save. Reload the page and try again.' }
   }
   revalidatePath('/portal', 'layout')
   return { ok: true, message: url ? 'Saved: contractors see the video now' : 'Removed: contractors see “coming soon”' }
@@ -175,10 +181,14 @@ export async function saveOnboardingQuiz(questions: unknown): Promise<ActionResu
   }
   await getAcceleratorAdmin()
   // Program details' "Saved" line stays about the program's own text (as for the video).
-  const { error } = await createAdminClient().from('accelerator_program').update({ onboarding_quiz: value }).eq('id', 1)
+  const { data, error } = await createAdminClient().from('accelerator_program').update({ onboarding_quiz: value }).eq('id', 1).select('id')
   if (error) {
     console.error('[onboarding] quiz', error.message)
     return { ok: false, error: ['42703', 'PGRST204'].includes(error.code ?? '') ? NEEDS_065 : 'Could not save. Try again.' }
+  }
+  if (!data?.length) {
+    console.error('[onboarding] quiz: no program row')
+    return { ok: false, error: 'Could not save. Reload the page and try again.' }
   }
   revalidatePath('/portal', 'layout')
   return { ok: true, message: value ? 'Saved' : 'Back to the built-in questions' }

@@ -19,6 +19,13 @@ export interface IntroVideo {
   updatedBy: string | null
 }
 
+/** What the portal gets about the video: never who saved it (a staff name or email). */
+export type PortalIntroVideo = Pick<IntroVideo, 'url' | 'title' | 'poster'>
+
+export function portalVideo(video: IntroVideo | null): PortalIntroVideo | null {
+  return video ? { url: video.url, title: video.title, poster: video.poster } : null
+}
+
 export const INTRO_VIDEO_TITLE = 'Welcome to the Crazy Seal dealer portal'
 
 export type VideoSource = { kind: 'youtube'; id: string } | { kind: 'vimeo'; id: string } | { kind: 'file'; src: string }

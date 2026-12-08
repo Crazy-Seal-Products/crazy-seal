@@ -68,7 +68,7 @@ export function QuizEditor({ initial, custom, available }: { initial: QuizQuesti
               </span>
             </div>
             <label className={labelCls}>
-              <span>Question</span>
+              <HelpLabel help="What contractors are asked. Keep it short and plain, about something they just practiced.">Question</HelpLabel>
               <input className={inputCls} value={q.question} onChange={(e) => set(i, { question: e.target.value })} maxLength={QUIZ_LIMITS.text} required />
             </label>
             <fieldset className="mt-2 grid gap-1.5">

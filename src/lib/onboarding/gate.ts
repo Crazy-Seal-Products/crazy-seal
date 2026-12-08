@@ -68,10 +68,12 @@ function levelPct(orderCount: number | null, levels: readonly JobDiscount[]): nu
 /**
  * The contractor's tier and order count as the engine should see them: a
  * picked discount is dropped until they're Qualified. `locked` lists what was
- * dropped that they'd really get today, so the portal never promises a
- * discount that wouldn't apply: an active contractor tier, or an order-count
- * level they reach, bigger than the live offer. (A quote records exactly
- * whether its price was lower without the gate: src/lib/quotes/create.ts.)
+ * dropped that would really lower their price today, so the portal never
+ * promises a discount that changes nothing: an active contractor tier, or an
+ * order-count level they reach, bigger than what they get anyway (the live
+ * offer, and their other contractor discount when it isn't picked). Volume
+ * tiers depend on a quote's size, so a quote records exactly whether its
+ * price was lower without the gate (src/lib/quotes/create.ts).
  */
 export function gateDiscounts(raw: ContractorDiscountInputs, gate: GateOptions): GatedInputs {
   if (gate.qualified || !gate.gated.length) return { ...raw, locked: [] }
@@ -82,10 +84,13 @@ export function gateDiscounts(raw: ContractorDiscountInputs, gate: GateOptions):
     const t = raw.contractorTierId ? gate.tiers.find((x) => x.id === raw.contractorTierId && x.active && x.audience === 'contractor') : undefined
     return t ? Number(t.discount_pct) || 0 : 0
   })()
+  const jobPct = levelPct(raw.orderCount, gate.jobLevels)
+  // What they get without the picked discounts (the engine takes the single best one).
+  const anyway = Math.max(offer, tier ? 0 : tierPct, jobs ? 0 : jobPct)
   return {
     contractorTierId: tier ? null : raw.contractorTierId,
     orderCount: jobs ? null : raw.orderCount,
-    locked: GATEABLE_DISCOUNTS.filter((d) => (d === 'tier' ? tier && tierPct > offer : jobs && levelPct(raw.orderCount, gate.jobLevels) > offer)),
+    locked: GATEABLE_DISCOUNTS.filter((d) => (d === 'tier' ? tier && tierPct > anyway : jobs && jobPct > anyway)),
   }
 }
 

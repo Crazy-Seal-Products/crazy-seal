@@ -5,11 +5,14 @@ import { BadgeCheck, Loader2, Undo2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { setContractorQualified } from '@/lib/portal/admin/onboarding-actions'
 import type { ActionResult } from '../controls'
+import { InfoTip } from '../ui'
 import { BUTTON, inputCls } from '../styles'
 
 /**
  * Mark a contractor Qualified by hand, or take it away, with an optional
- * reason that goes in their Activity and the Pricing change log.
+ * reason for staff: it goes in the Pricing change log and shows here as the
+ * last note. The contractor never sees it (their Activity says only what
+ * changed).
  */
 export function QualifiedControls({ contractorId, name, qualified }: { contractorId: string; name: string; qualified: boolean }) {
   const [note, setNote] = useState('')
@@ -28,14 +31,24 @@ export function QualifiedControls({ contractorId, name, qualified }: { contracto
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <input
-        className={twMerge(inputCls, 'w-56 max-w-full')}
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        maxLength={300}
-        placeholder="Why (optional)"
-        aria-label="Why (optional)"
-      />
+      <span className="inline-flex max-w-full items-center gap-1">
+        <input
+          className={twMerge(inputCls, 'w-56 max-w-full')}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={300}
+          placeholder="Why (optional, staff only)"
+          aria-label="Why (optional, staff only)"
+        />
+        <InfoTip
+          label="Why"
+          size="xs"
+          help={{
+            what: 'An optional note for Crazy Seal staff about why you changed Qualified.',
+            points: ['It shows here as the last note and in the Pricing change log.', 'The contractor never sees it. Their Activity only says Qualified was marked or taken away.'],
+          }}
+        />
+      </span>
       {qualified ? (
         <button type="button" disabled={pending} onClick={() => run(false)} className={BUTTON.danger}>
           {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Undo2 className="h-3.5 w-3.5" />} Take away Qualified

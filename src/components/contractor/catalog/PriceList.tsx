@@ -138,7 +138,9 @@ export function PriceList({
                     {orders == null
                       ? 'Your order level shows once we can count your company’s orders.'
                       : reached && !next
-                        ? 'You’re at the top order level.'
+                        ? levelsWait
+                          ? `You’ve reached the top order level (${reached.pct}% off). It applies once your company is Qualified.`
+                          : 'You’re at the top order level.'
                         : 'Your discount already beats the next order level.'}
                   </HelpLabel>
                 </p>

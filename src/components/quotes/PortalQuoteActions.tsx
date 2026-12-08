@@ -6,7 +6,7 @@ import { CircleCheck, CircleAlert, Info, Loader2, RefreshCw, ShoppingCart } from
 import { twMerge } from 'tailwind-merge'
 import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { portalButton, portalGhostButton, portalInput } from '@/components/portal/portal-styles'
-import { MISSING_LABEL, type Handoff, type MissingKey, type ShipTo } from '@/lib/pricing/types'
+import { MISSING_LABEL, usd, type Handoff, type MissingKey, type ShipTo } from '@/lib/pricing/types'
 import { placePortalOrder, refreshPortalQuote, savePortalQuoteInfo } from '@/lib/quotes/portal-actions'
 import type { QuoteStatus } from '@/lib/quotes/types'
 
@@ -33,6 +33,15 @@ function WithTip({ label, help, children }: { label: string; help: Help; childre
 const REFRESH_HELP: Help = {
   what: 'The time Crazy Seal held this price is over. This prices the same materials again at today’s prices.',
   points: ['The new price may be higher or lower.', 'The new price is held for a set time again.', 'Nothing is ordered until you place the order.'],
+}
+
+const UNLOCKED_HELP: Help = {
+  what: 'This quote was priced before your company was Qualified, so it left out a contractor discount you get now.',
+  points: [
+    'Refresh prices the same materials again at today’s prices, with your discount, and holds the new price again.',
+    'You only see this when the new price is lower than the one held now.',
+    'Nothing is ordered until you place the order.',
+  ],
 }
 
 const CARD_ORDER_HELP: Help = {
@@ -91,6 +100,7 @@ export function PortalQuoteActions({
   invoiceUrl,
   orderRequestedAt,
   unlocked = false,
+  refreshTo = null,
 }: {
   quoteId: string
   status: QuoteStatus
@@ -107,6 +117,8 @@ export function PortalQuoteActions({
   orderRequestedAt: string | null
   /** Priced before the contractor was Qualified, and they are now: a refresh adds the discount (lockedSincePriced). */
   unlocked?: boolean
+  /** What the early refresh would price it at now (lower than the held price). */
+  refreshTo?: number | null
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -232,10 +244,14 @@ export function PortalQuoteActions({
     <div className="space-y-2.5">
       {unlocked && !expired && canEdit && (status === 'open' || status === 'checkout') && (
         <div className="space-y-2">
-          <Note tone="good">You’re Qualified now. Refresh this quote to add your contractor discount; it’s priced again at today’s prices and held again.</Note>
-          <button type="button" className={BIG} disabled={pending} onClick={() => run('refresh', () => refreshPortalQuote(quoteId))}>
-            {busy === 'refresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh my price
-          </button>
+          <Note tone="good">
+            You’re Qualified now. Refresh this quote to add your contractor discount{refreshTo != null ? `: ${usd(refreshTo)} at today’s prices` : ''}. The new price is held again.
+          </Note>
+          <WithTip label="Refresh my price" help={UNLOCKED_HELP}>
+            <button type="button" className={BIG} disabled={pending} onClick={() => run('refresh', () => refreshPortalQuote(quoteId))}>
+              {busy === 'refresh' ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh my price
+            </button>
+          </WithTip>
         </div>
       )}
       {main}

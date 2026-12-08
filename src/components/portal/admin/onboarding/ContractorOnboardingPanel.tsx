@@ -17,7 +17,11 @@ import { QualifiedControls } from './QualifiedControls'
  */
 export async function ContractorOnboardingPanel({ contractorId, name }: { contractorId: string; name: string }) {
   const [record, content, settings, canPricing, admin] = await Promise.all([
-    getOnboarding(contractorId),
+    // A failed read loses this panel only, never the contractor's whole page.
+    getOnboarding(contractorId).catch((err) => {
+      console.error('[onboarding] admin panel', err)
+      return null
+    }),
     getOnboardingContent(),
     getPricingSettings().catch(() => null),
     adminCan('pricing'),
@@ -34,6 +38,13 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
       'Take away Qualified: those discounts stop, and they start the steps again.',
       'Which discounts need Qualified is set on the Pricing page.',
     ],
+  }
+  if (!record) {
+    return (
+      <Panel title="Getting started" meta="couldn’t load" tone="dealers" className="mb-2" help={help}>
+        <Empty>Getting started couldn’t be loaded just now. Reload the page to try again.</Empty>
+      </Panel>
+    )
   }
   if (!record.available) {
     return (

@@ -1,4 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { priceQuoteAsNow } from '@/lib/quotes/create'
+import type { QuoteRow } from '@/lib/quotes/types'
 import { contractorQualified } from './data'
 
 /**
@@ -22,4 +24,21 @@ export async function lockedSincePriced(quote: { id: string; contractor_id: stri
   const locked = current?.data?.locked
   if (!Array.isArray(locked) || !locked.length) return false
   return contractorQualified(quote.contractor_id)
+}
+
+/**
+ * The price an early refresh would give a quote that lockedSincePriced, when
+ * it's lower than the held price; null when it isn't (prices went up since)
+ * or can't be worked out. The quote page offers the early Refresh my price
+ * only then, so the button never offers a refresh the server refuses
+ * (refreshPortalQuote checks the same). Read only. Server only.
+ */
+export async function earlyRefreshTotal(quote: QuoteRow): Promise<number | null> {
+  try {
+    const preview = await priceQuoteAsNow(quote)
+    return preview.total < quote.total ? preview.total : null
+  } catch (err) {
+    console.error('[onboarding] early refresh preview', err instanceof Error ? err.message : err)
+    return null
+  }
 }

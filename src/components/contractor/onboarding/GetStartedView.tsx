@@ -70,7 +70,9 @@ export function GetStartedView({ view, contractorName }: { view: OnboardingView;
             <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
               <QualifiedBadge at={view.qualifiedAt} className="shrink-0" />
               <p className="min-w-0 text-sm text-[var(--p-muted)]">
-                {view.qualifiedByStaff ? 'Crazy Seal marked your company Qualified' : 'Your company finished getting started'} on {qualifiedDate(view.qualifiedAt)}. Your contractor discounts apply to every quote you price from now on; open a quote you saved before then and tap Refresh my price. Practice any step again whenever you like.
+                {view.qualifiedByStaff ? 'Crazy Seal marked your company Qualified' : 'Your company finished getting started'} on {qualifiedDate(view.qualifiedAt)}.{' '}
+                {view.gatesDiscounts ? 'Your contractor discounts apply to every quote you price from now on. A quote saved before then shows Refresh my price when refreshing lowers it.' : 'Your contractor discounts apply to every quote you price.'} Practice any step
+                again whenever you like.
               </p>
             </div>
           </Panel>

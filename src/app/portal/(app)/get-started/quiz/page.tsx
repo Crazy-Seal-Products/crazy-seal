@@ -35,7 +35,7 @@ export default async function QuizPage() {
         description="A few questions on what you just practiced. Get them all right and you’re done."
         help={{ what: 'A few questions on the steps you just did.', points: ['You can check your answers as often as you like.', 'All right finishes getting started.'] }}
       />
-      <QuizView questions={quizForm(quiz)} done={step.status === 'done'} />
+      <QuizView questions={quizForm(quiz)} done={step.status === 'done'} gatesDiscounts={view.gatesDiscounts} />
     </>
   )
 }

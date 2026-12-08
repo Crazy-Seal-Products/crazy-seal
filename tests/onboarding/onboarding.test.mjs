@@ -20,8 +20,10 @@ const content = await import('@/lib/onboarding/content-shared')
 const actions = await import('@/lib/onboarding/actions')
 const admin = await import('@/lib/portal/admin/onboarding-actions')
 const { readOnboarding } = await import('@/lib/onboarding/data')
+const { buildOnboardingView } = await import('@/lib/onboarding/view')
 const { createQuote } = await import('@/lib/quotes/create')
 const { refreshPortalQuote } = await import('@/lib/quotes/portal-actions')
+const { earlyRefreshTotal, lockedSincePriced } = await import('@/lib/onboarding/requote')
 const { carryOnboarding } = await import('@/lib/onboarding/carry')
 const { createSession } = await import('@/lib/pro/auth')
 const { startViewAs } = await import('@/lib/pro/view-as')
@@ -139,8 +141,13 @@ test('the gate leaves out only the picked discounts, only until Qualified, and p
   const base = { jobLevels: [{ minOrders: 26, pct: 20 }, { minOrders: 51, pct: 30 }], tiers: [{ id: TIER, active: true, audience: 'contractor', discount_pct: 20 }], offerPct: 10 }
   assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: [], qualified: false }), { ...raw, locked: [] }, 'nothing picked: nothing changes')
   assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['jobs', 'tier'], qualified: true }), { ...raw, locked: [] }, 'Qualified: nothing changes')
-  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['tier'], qualified: false }), { contractorTierId: null, orderCount: 30, locked: ['tier'] })
-  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['jobs'], qualified: false }), { contractorTierId: TIER, orderCount: null, locked: ['jobs'] })
+  assert.deepEqual(gate.gateDiscounts({ contractorTierId: TIER, orderCount: 3 }, { ...base, gated: ['tier'], qualified: false }), { contractorTierId: null, orderCount: 3, locked: ['tier'] })
+  assert.deepEqual(gate.gateDiscounts({ contractorTierId: null, orderCount: 30 }, { ...base, gated: ['jobs'], qualified: false }), { contractorTierId: null, orderCount: null, locked: ['jobs'] })
+  // A picked discount no bigger than the one that isn't picked changes nothing, so it isn't promised (the engine takes the best one).
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['tier'], qualified: false }), { contractorTierId: null, orderCount: 30, locked: [] }, '20% tier, 20% order level not picked')
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['jobs'], qualified: false }).locked, [], '20% order level, 20% tier not picked')
+  assert.deepEqual(gate.gateDiscounts({ contractorTierId: TIER, orderCount: 60 }, { ...base, gated: ['jobs'], qualified: false }).locked, ['jobs'], 'a 30% order level beats the 20% tier')
+  assert.deepEqual(gate.gateDiscounts(raw, { ...base, gated: ['jobs', 'tier'], qualified: false }).locked, ['jobs', 'tier'], 'both picked: each beats the sale')
   const few = gate.gateDiscounts({ contractorTierId: null, orderCount: 3 }, { ...base, gated: ['jobs', 'tier'], qualified: false })
   assert.deepEqual(few.locked, [], 'no tier and under 26 orders: nothing is promised')
   assert.equal(few.orderCount, null, 'the order count is still left out of the price')
@@ -161,6 +168,17 @@ test('a welcome video is a YouTube or Vimeo link or a secure video file; anythin
   for (const bad of ['', 'http://youtu.be/C5FvTulPDaY', 'javascript:alert(1)', 'https://example.com/page', 'https://youtube.com/watch?v=<script>']) assert.equal(content.parseVideo(bad), null, bad)
   assert.equal(content.normalizeIntroVideo({ url: 'https://example.com/page' }), null)
   assert.equal(content.normalizeIntroVideo({ url: 'https://vimeo.com/937517485' }).title, content.INTRO_VIDEO_TITLE)
+})
+
+test('the portal’s view never carries who saved the video, and mentions a refresh only when a discount needs Qualified', () => {
+  const record = { available: true, qualifiedAt: '2026-12-08T00:00:00Z', qualifiedBy: 'onboarding', note: null, updatedAt: null, updatedBy: null, steps: {} }
+  const video = { url: 'https://youtu.be/abcdef12345', title: 'Welcome', poster: null, updatedAt: '2026-12-08T00:00:00Z', updatedBy: 'staff@crazyseal.com' }
+  const input = { record, video, gated: [], role: 'owner', tierId: null, orderCount: null, jobLevels: [], tiers: [], offerPct: 10, viewAs: false }
+  const view = buildOnboardingView(input)
+  assert.deepEqual(view.video, { url: 'https://youtu.be/abcdef12345', title: 'Welcome', poster: null })
+  assert.equal(JSON.stringify(view).includes('staff@crazyseal.com'), false)
+  assert.equal(view.gatesDiscounts, false)
+  assert.equal(buildOnboardingView({ ...input, gated: ['tier'] }).gatesDiscounts, true)
 })
 
 test('the quiz is checked against the answers and says why for each wrong one', () => {
@@ -297,6 +315,8 @@ test('staff mark a contractor Qualified and take it away; taking it away restart
   assert.equal(row.note, 'First order by phone')
   assert.ok(db.tables.pricing_log.some((l) => l.subject === 'contractor' && /marked Qualified/.test(l.summary)), 'in the Pricing change log')
   assert.ok(db.tables.contractor_activity.some((a) => /Amber \(Crazy Seal\) marked Roadside RV Repair Qualified/.test(a.summary)), 'in their Activity')
+  assert.ok(db.tables.pricing_log.some((l) => /First order by phone/.test(l.summary)), 'the reason is in the Pricing change log')
+  assert.ok(!db.tables.contractor_activity.some((a) => /First order by phone/.test(a.summary)), 'but not in the Activity the contractor reads')
 
   assert.deepEqual(await admin.setContractorQualified(US, false), { ok: true, message: 'Qualified taken away' })
   assert.equal(db.tables.contractor_onboarding[0].qualified_at, null)
@@ -362,7 +382,13 @@ test('a quote priced while its discount was locked can be refreshed early once t
   assert.equal(early.ok, false, 'not Qualified yet: the held price stays')
   assert.match(early.error, /still held/)
 
+  assert.equal(await lockedSincePriced(q), false, 'the quote page offers no early refresh yet')
+
   db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: new Date().toISOString(), qualified_by: 'onboarding' })
+  const held = db.tables.quotes.find((x) => x.id === q.id)
+  assert.equal(await lockedSincePriced(held), true)
+  const preview = await earlyRefreshTotal(held)
+  assert.ok(preview != null && preview < held.total, 'the page shows the lower price the refresh gives')
   const refreshed = await refreshPortalQuote(q.id)
   assert.equal(refreshed.ok, true, refreshed.error)
   assert.match(refreshed.message, /contractor discount/)
@@ -420,6 +446,8 @@ test('a locked tier smaller than the live offer records nothing, and an early re
   assert.deepEqual(db.tables.quote_events.find((e) => e.quote_id === big.id && e.kind === 'created').data.locked, ['tier'])
   db.tables.pricing_tiers[0].active = false
   db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: new Date().toISOString(), qualified_by: 'onboarding' })
+  const bigNow = db.tables.quotes.find((x) => x.id === big.id)
+  assert.equal(await earlyRefreshTotal(bigNow), null, 'the quote page doesn’t offer a refresh that wouldn’t lower it')
   const refused = await refreshPortalQuote(big.id)
   assert.equal(refused.ok, false)
   assert.match(refused.error, /wouldn’t lower this price/)

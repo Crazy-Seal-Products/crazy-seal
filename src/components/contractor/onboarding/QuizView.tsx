@@ -23,7 +23,16 @@ const HELP: Help = {
  * server (the right answers never reach the browser). A wrong answer shows
  * why; all right finishes the step, and with it, getting started.
  */
-export function QuizView({ questions, done }: { questions: QuizQuestionForm[]; done: boolean }) {
+export function QuizView({
+  questions,
+  done,
+  gatesDiscounts,
+}: {
+  questions: QuizQuestionForm[]
+  done: boolean
+  /** Some contractor discount needs Qualified: a saved quote may show Refresh my price. */
+  gatesDiscounts: boolean
+}) {
   const router = useRouter()
   const [answers, setAnswers] = useState<(number | null)[]>(() => questions.map(() => null))
   const [wrong, setWrong] = useState<Map<number, string>>(new Map())
@@ -70,7 +79,7 @@ export function QuizView({ questions, done }: { questions: QuizQuestionForm[]; d
         </motion.span>
         <h2 className="relative mt-5 text-2xl font-extrabold text-[var(--p-ink)] md:text-3xl">{result.qualified ? 'You’re Qualified!' : 'Quiz done'}</h2>
         <p className="relative mx-auto mt-2 max-w-md text-sm text-[var(--p-muted)]">
-          {result.qualified ? 'Your company is a Qualified Crazy Seal contractor. Your contractor discounts apply to the quotes you price from now on. A quote you saved earlier: open it and tap Refresh my price.' : 'Every answer right. Nice work.'}
+          {result.qualified ? `Your company is a Qualified Crazy Seal contractor. Your contractor discounts apply to the quotes you price from now on.${gatesDiscounts ? ' A quote you saved earlier shows Refresh my price when refreshing lowers it.' : ''}` : 'Every answer right. Nice work.'}
         </p>
         <div className="relative mt-6 flex flex-wrap justify-center gap-2">
           <Link href={GET_STARTED} className={portalButton}>

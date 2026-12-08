@@ -101,7 +101,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
         <span className="text-[11px] text-adm-faint">MP4 (plays on every phone) or WebM, up to 2 GB.</span>
       </div>
       <label className={labelCls}>
-        <span>Title</span>
+        <HelpLabel help={`The name contractors see above the video. Leave it empty for “${INTRO_VIDEO_TITLE}”.`}>Title</HelpLabel>
         <input className={inputCls} value={title} onChange={(e) => {
           setTitle(e.target.value)
           setResult(null)
