@@ -145,6 +145,7 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
           createdByStaff: admin.email,
           notes: notes || null,
           override,
+          createdData: { flow: 'staff_builder' },
         },
         actorOf(admin),
       )
@@ -179,6 +180,7 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
           createdByStaff: admin.email,
           notes: notes || null,
           override,
+          createdData: { flow: 'staff_builder' },
         },
         actorOf(admin),
       )

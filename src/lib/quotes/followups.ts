@@ -77,14 +77,20 @@ function queueFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.reoffer
 async function unsentStaffQuotes(rows: { id: unknown; source?: unknown }[]): Promise<Set<string>> {
   const ids = rows.filter((r) => r.source === 'admin').map((r) => String(r.id))
   if (!ids.length) return new Set()
-  const { data, error } = await createAdminClient().from('quote_events').select('quote_id, kind, summary, data').in('quote_id', ids).in('kind', ['sent', 'note', 'reminder'])
-  // Can't tell: treat them all as unsent (skipping a reminder beats emailing a quote nobody sent).
-  if (error) return new Set(ids)
-  const sent = new Set(
-    ((data ?? []) as { quote_id: string; kind: string; summary: string | null; data: { manual?: boolean } | null }[])
-      .filter((e) => e.kind === 'sent' || (e.kind === 'note' && /^Quote link emailed to /.test(e.summary ?? '')) || (e.kind === 'reminder' && e.data?.manual === true))
-      .map((e) => e.quote_id),
-  )
+  const db = createAdminClient()
+  const [sends, notes] = await Promise.all([
+    db.from('quote_events').select('quote_id, kind, data').in('quote_id', ids).in('kind', ['sent', 'reminder']),
+    db.from('quote_events').select('quote_id').in('quote_id', ids).eq('kind', 'note').ilike('summary', 'Quote link emailed to %'),
+  ])
+  if (sends.error || notes.error) {
+    // Can't tell: treat them all as unsent (skipping a reminder beats emailing a quote nobody sent).
+    console.error('[quote followups] send history unreadable; staff quotes skipped this run', sends.error?.message ?? notes.error?.message)
+    return new Set(ids)
+  }
+  const sent = new Set([
+    ...((sends.data ?? []) as { quote_id: string; kind: string; data: { manual?: boolean } | null }[]).filter((e) => e.kind === 'sent' || e.data?.manual === true).map((e) => e.quote_id),
+    ...((notes.data ?? []) as { quote_id: string }[]).map((e) => e.quote_id),
+  ])
   return new Set(ids.filter((id) => !sent.has(id)))
 }
 
@@ -92,15 +98,17 @@ async function unsentStaffQuotes(rows: { id: unknown; source?: unknown }[]): Pro
  * Up to `limit` quotes from `query` (oldest offer first) that may get a follow-up, reading past the
  * staff quotes nobody sent (unsentStaffQuotes) a page at a time, so however many of those wait in
  * the window they never crowd out the quotes behind them. `skipped`: the unsent ones passed over.
+ * The query orders by expires_at then id, so pages neither skip nor repeat a row.
  */
 type FollowupRow = Record<string, unknown> & { id: unknown; source?: unknown }
 type Ranged = { range: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> }
 
 async function eligibleFollowups(query: () => Ranged, limit: number): Promise<{ rows: FollowupRow[]; skipped: number }> {
-  const PAGE = 200
+  // 100 ids keep the history lookup's address well under request-line limits.
+  const PAGE = 100
   const rows: FollowupRow[] = []
   let skipped = 0
-  for (let from = 0; from < PAGE * 10 && rows.length < limit; from += PAGE) {
+  for (let from = 0; from < PAGE * 20 && rows.length < limit; from += PAGE) {
     const { data, error } = await query().range(from, from + PAGE - 1)
     if (error) throw new Error(`quotes: ${error.message}`)
     const page = (data ?? []) as FollowupRow[]
@@ -142,7 +150,8 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
           .is('handoff', null)
           .gt('expires_at', nowIso)
           .lte('expires_at', new Date(now + settings.reminder_hours * HOUR).toISOString())
-          .order('expires_at'),
+          .order('expires_at')
+          .order('id'),
       100,
     )
     run.skipped += skipped
@@ -176,7 +185,8 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
         .is('reoffered_at', null)
         .lte('expires_at', nowIso)
         .gt('expires_at', new Date(now - REOFFER_WINDOW_DAYS * 24 * HOUR).toISOString())
-        .order('expires_at'),
+        .order('expires_at')
+        .order('id'),
     50,
   )
   run.skipped += skippedExpired

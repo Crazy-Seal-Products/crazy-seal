@@ -58,8 +58,13 @@ export interface StaffQuoteEdit {
   send?: boolean
 }
 
-/** payLinkClosed: the buyer's pay link stopped working (their details or the price changed). */
-export type StaffQuoteEditResult = { ok: true; message: string; changed: boolean; payLinkClosed: boolean; sent: boolean | null } | { ok: false; error: string }
+/**
+ * What the save did: a new price (priceChanged, as `revision`), new buyer details, or only staff
+ * words (notes, a reason). payLinkClosed: the pay link the buyer had stopped working.
+ */
+export type StaffQuoteEditResult =
+  | { ok: true; message: string; changed: boolean; priceChanged: boolean; detailsChanged: boolean; payLinkClosed: boolean; revision: number; sent: boolean | null }
+  | { ok: false; error: string }
 
 const sameInputs = (a: unknown, b: unknown) => {
   const x = parseRoofInputs(a)
@@ -170,7 +175,16 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
     message = `${changed ? message : ''} ${out.message}`.trim()
   }
   revalidate(id)
-  return { ok: true, message, changed, payLinkClosed: (detailsChanged || priceChanged) && Boolean(quote.shopify_draft_order_id), sent }
+  return {
+    ok: true,
+    message,
+    changed,
+    priceChanged,
+    detailsChanged,
+    payLinkClosed: (detailsChanged || priceChanged) && Boolean(quote.shopify_draft_order_id),
+    revision: current.revision,
+    sent,
+  }
 }
 
 export type StaffSendResult =

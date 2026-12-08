@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { confirmOrdersSoon } from '@/lib/quotes/confirmation'
-import { quoteSendState } from '@/lib/quotes/send-state'
+import { editSavedNote, quoteSendState } from '@/lib/quotes/send-state'
 import { notFound } from 'next/navigation'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { dateTime, money } from '@/lib/portal/admin/format'
@@ -69,8 +69,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
     quote.shopify_order_id ? db.from('shopify_orders').select('legacy_resource_id, name, total_price').eq('shopify_id', quote.shopify_order_id).maybeSingle().then((r) => r.data) : null,
   ])
   const rep = quote.rep_id ? roster.reps.find((r) => r.id === quote.rep_id)?.name : null
-  // Just made on New quote (?created=1, or emailed / email_failed when staff asked to email the
-  // buyer), or saved from Edit (?saved=sent, send_failed, saved or unchanged).
+  // Just saved without sending on New quote (?created=1), or saved from Edit (?saved=, editSavedNote).
   const sp = await searchParams
   const created = one(sp.created)
   const saved = one(sp.saved)
@@ -79,23 +78,8 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
   const expired = isExpired(quote, now)
   const sendState = quoteSendState(quote, events, now)
   const justSaved: { tone: 'good' | 'warn'; text: string } | null =
-    saved === 'sent'
-      ? { tone: 'good', text: `Saved and sent to ${quote.email}.` }
-      : saved === 'send_failed'
-        ? { tone: 'warn', text: 'Saved, but the email didn’t send. Press Resend.' }
-        : saved === 'saved'
-          ? { tone: 'good', text: 'Saved. Their old pay link no longer works: press Resend to send them the new quote.' }
-          : saved === 'saved_kept'
-            ? { tone: 'good', text: 'Saved. Nothing they pay for changed, so any pay link they have still works.' }
-          : saved === 'unchanged'
-            ? { tone: 'good', text: 'Nothing changed.' }
-            : created === 'emailed'
-              ? { tone: 'good', text: `Saved and emailed to ${quote.email}.` }
-              : created === 'email_failed'
-                ? { tone: 'warn', text: 'Saved, but the email to the customer didn’t send. Press Resend.' }
-                : created
-                  ? { tone: 'good', text: 'Saved. Send it with “Send to customer”, or copy its link to text it.' }
-                  : null
+    editSavedNote(saved, { email: quote.email, revision: quote.revision, everSent: Boolean(sendState.lastSent) }) ??
+    (created ? { tone: 'good', text: 'Saved. Send it with “Send to customer”, or copy its link to text it.' } : null)
 
   return (
     <>

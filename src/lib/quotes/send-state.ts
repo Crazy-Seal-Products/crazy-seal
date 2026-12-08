@@ -96,3 +96,43 @@ export function quoteSendState(
     confirmationSent: (confirmation?.data as { sent?: boolean } | null | undefined)?.sent !== false,
   }
 }
+
+/**
+ * What an Edit save did, for the quote page it goes back to (?saved=): sent; a new price (its old
+ * pay link closed, or none to close); new details (likewise); or staff words only.
+ */
+export type EditSaved = 'sent' | 'send_failed' | 'repriced_closed' | 'repriced' | 'saved' | 'details' | 'saved_kept' | 'unchanged'
+
+export function editSaved(
+  r: { changed: boolean; priceChanged: boolean; detailsChanged: boolean; payLinkClosed: boolean; sent: boolean | null },
+  send: boolean,
+): EditSaved {
+  if (send) return r.sent ? 'sent' : 'send_failed'
+  if (r.priceChanged) return r.payLinkClosed ? 'repriced_closed' : 'repriced'
+  if (r.detailsChanged) return r.payLinkClosed ? 'saved' : 'details'
+  return r.changed ? 'saved_kept' : 'unchanged'
+}
+
+/** The note the quote page shows for an Edit save (?saved=), or null for anything else. */
+export function editSavedNote(saved: string | null | undefined, q: { email: string; revision: number; everSent: boolean }): { tone: 'good' | 'warn'; text: string } | null {
+  switch (saved) {
+    case 'sent':
+      return { tone: 'good', text: `Saved and sent to ${q.email}.` }
+    case 'send_failed':
+      return { tone: 'warn', text: 'Saved, but the email didn’t send. Press Resend.' }
+    case 'repriced_closed':
+      return { tone: 'warn', text: `Saved as a new price (revision ${q.revision}). Their old pay link no longer works: press Resend to send them the new quote.` }
+    case 'repriced':
+      return { tone: 'warn', text: `Saved as a new price (revision ${q.revision}). Press ${q.everSent ? 'Resend' : 'Send to customer'} so they have it.` }
+    case 'saved':
+      return { tone: 'warn', text: 'Saved their details. Their old pay link no longer works: press Resend to send them the quote again.' }
+    case 'details':
+      return { tone: 'good', text: `Saved their details.${q.everSent ? ' If their email changed, press Resend so the quote reaches them there.' : ''}` }
+    case 'saved_kept':
+      return { tone: 'good', text: 'Saved. Nothing they pay for changed, so any pay link they have still works.' }
+    case 'unchanged':
+      return { tone: 'good', text: 'Nothing changed.' }
+    default:
+      return null
+  }
+}

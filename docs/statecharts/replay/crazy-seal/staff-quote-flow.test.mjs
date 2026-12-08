@@ -24,7 +24,7 @@ const { createQuote } = await import('@/lib/quotes/create')
 const { getQuote } = await import('@/lib/quotes/data')
 const { searchQuoteCustomers } = await import('@/lib/quotes/customer-search')
 const { getMyDay } = await import('@/lib/quotes/my-day')
-const { quoteSendState } = await import('@/lib/quotes/send-state')
+const { editSaved, editSavedNote, quoteSendState } = await import('@/lib/quotes/send-state')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
 const { DEFAULT_PERMISSIONS } = await import('@/lib/portal/admin/sections')
 
@@ -468,9 +468,8 @@ test('a contractor’s own portal quote is emailed again as it always was, with 
 
 test('a pay link the rep texted by hand still brings the order confirmation (the email failed, or it was saved without sending)', async () => {
   setup()
-  // Made in the new flow: the fake clock is Dec 1, so this quote is dated as made after the cutoff.
+  // Made in the staff builder (its 'created' line says so), never emailed.
   const made = await call({ send: false })
-  db().tables.quotes.find((q) => q.id === made.id).created_at = '2026-12-10T15:00:00.000Z'
   const { createQuoteCheckout } = await import('@/lib/quotes/admin-actions')
   const opened = await createQuoteCheckout(made.id)
   assert.equal(opened.ok, true, opened.ok ? '' : opened.error)
@@ -523,4 +522,93 @@ test('a rep who sends a website quote takes it: it is theirs, and its order is t
   assert.equal(q.rep_id, AMBER.id)
   assert.deepEqual(draftOf(q.invoice_url).input.tags, ['quote', q.number, 'Amber', 'Residential'])
   assert.match(events('note').map((e) => e.summary).join('\n'), /took this quote by sending it/)
+})
+
+test('after an Edit, the quote page says what changed and what to press: a new price with or without an old pay link, new details, or notes only', async () => {
+  setup()
+  const ship = { street: '1 Main St', city: 'Tampa', state: 'FL', zip: '33601' }
+  const note = (r, send = false) => editSavedNote(editSaved(r, send), { email: 'x@example.com', revision: 2, everSent: false })
+  // Saved without sending: no pay link yet, so a new price closes none.
+  const quiet = await call({ send: false })
+  let q = await getQuote(quiet.id)
+  assert.equal(q.shopify_draft_order_id, null)
+  const repriced = await updateStaffQuote(quiet.id, { fromRevision: q.revision, ...CALLER, inputs: { ...ROOF, sqft: 400 }, shipTo: ship })
+  assert.equal(repriced.ok, true, repriced.ok ? '' : repriced.error)
+  assert.equal(repriced.priceChanged, true)
+  assert.equal(repriced.payLinkClosed, false)
+  assert.equal(editSaved(repriced, false), 'repriced')
+  assert.match(note(repriced).text, /Press Send to customer so they have it/)
+  // Sent with a pay link: a new price closes it.
+  const sent = await call({ email: 'sent@example.com' })
+  q = await getQuote(sent.id)
+  const closed = await updateStaffQuote(sent.id, { fromRevision: q.revision, ...CALLER, email: 'sent@example.com', inputs: { ...ROOF, sqft: 400 }, shipTo: ship })
+  assert.equal(editSaved(closed, false), 'repriced_closed')
+  assert.match(note(closed).text, /old pay link no longer works/)
+  assert.equal(liveDrafts().filter((d) => d.id === q.shopify_draft_order_id).length, 0, 'its draft is gone')
+  // New details on a quote with an open pay link: it carried the old details, so it closes.
+  q = await getQuote(sent.id)
+  await sendStaffQuote(sent.id)
+  q = await getQuote(sent.id)
+  assert.ok(q.shopify_draft_order_id)
+  const details = await updateStaffQuote(sent.id, { fromRevision: q.revision, ...CALLER, email: 'sent@example.com', phone: '205-555-0199', inputs: { ...ROOF, sqft: 400 }, shipTo: ship })
+  assert.equal(details.detailsChanged, true)
+  assert.equal(details.priceChanged, false)
+  assert.equal(editSaved(details, false), 'saved')
+  // Notes only: nothing they pay for.
+  q = await getQuote(sent.id)
+  const words = await updateStaffQuote(sent.id, { fromRevision: q.revision, ...CALLER, email: 'sent@example.com', phone: '205-555-0199', inputs: { ...ROOF, sqft: 400 }, shipTo: ship, notes: 'Call after 3' })
+  assert.equal(editSaved(words, false), 'saved_kept')
+  assert.equal(editSaved({ ...words, sent: true }, true), 'sent')
+  assert.equal(editSaved({ ...words, sent: false }, true), 'send_failed')
+  assert.equal(editSavedNote('nonsense', { email: 'x', revision: 1, everSent: true }), null)
+})
+
+test('a rep who sends a website quote the buyer already opened checkout on tags that same pay link for them', async () => {
+  setup()
+  const site = await createQuote({ audience: 'public', source: 'builder', inputs: { ...ROOF, application: 'residential' }, buyer: { name: 'Pat', email: 'pat@example.com', phone: '2055550111' } }, 'Pat')
+  db().tables.quotes.find((r) => r.id === site.id).ship_to = { street: '9 Elm St', city: 'Mobile', state: 'AL', zip: '36602' }
+  db().tables.quotes.find((r) => r.id === site.id).missing = []
+  const { createCheckout } = await import('@/lib/quotes/checkout')
+  const opened = await createCheckout(await getQuote(site.id), { actor: 'Pat' })
+  assert.equal(opened.ok, true, opened.ok ? '' : opened.error)
+  const draftId = (await getQuote(site.id)).shopify_draft_order_id
+  assert.deepEqual(globalThis.__cs.shop.drafts.find((d) => d.id === draftId).input.tags, ['quote', site.number], 'the buyer’s own checkout: no rep yet')
+  const r = await sendStaffQuote(site.id)
+  assert.equal(r.ok, true, r.ok ? '' : r.error)
+  const q = await getQuote(site.id)
+  assert.equal(q.shopify_draft_order_id, draftId, 'the same pay link, reused')
+  assert.deepEqual(globalThis.__cs.shop.drafts.find((d) => d.id === draftId).input.tags, ['quote', site.number, 'Amber', 'Residential'])
+  assert.equal(events('note').find((e) => e.data?.taken).data.draft_tagged, true)
+})
+
+test('a website quote a rep took, paid through the pay link they texted when the email failed, still gets its confirmation', async () => {
+  setup()
+  const site = await createQuote({ audience: 'public', source: 'builder', inputs: ROOF, buyer: { name: 'Pat', email: 'pat@example.com', phone: '2055550111' } }, 'Pat')
+  db().tables.quotes.find((r) => r.id === site.id).ship_to = { street: '9 Elm St', city: 'Mobile', state: 'AL', zip: '36602' }
+  db().tables.quotes.find((r) => r.id === site.id).missing = []
+  globalThis.__cs.mailDown = true
+  const r = await sendStaffQuote(site.id)
+  assert.equal(r.ok, false, 'the email didn’t go')
+  assert.ok(r.payUrl, 'but the rep has the pay link to text')
+  globalThis.__cs.mailDown = false
+  assert.equal(events('sent').length, 0)
+  orderArrives(pay(draftOf(r.payUrl).id))
+  assert.equal((await getQuote(site.id)).status, 'ordered')
+  assert.equal(await confirmQuoteOrders(), 1)
+  assert.equal(mail().at(-1).to, 'pat@example.com')
+  assert.match(mail().at(-1).subject, /is confirmed$/)
+  assert.equal(await confirmQuoteOrders(), 0, 'once')
+})
+
+test('follow-ups count a send the old code noted ("Quote link emailed to …") as sent', async () => {
+  setup()
+  const old = await call({ send: false, email: 'old@example.com' })
+  const { addQuoteEvent } = await import('@/lib/quotes/events')
+  await addQuoteEvent(old.id, 'note', 'Quote link emailed to old@example.com', { actor: 'Lee (Crazy Seal)' })
+  const quiet = await call({ send: false, email: 'quiet@example.com' })
+  for (const id of [old.id, quiet.id]) db().tables.quotes.find((r) => r.id === id).expires_at = new Date(Date.now() + 5 * HOUR).toISOString()
+  const before = mail().length
+  const run = await runQuoteFollowups()
+  assert.equal(run.reminders, 1)
+  assert.deepEqual(mail().slice(before).map((m) => m.to), ['old@example.com'])
 })

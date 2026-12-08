@@ -1,5 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { createCheckout, checkoutBlocker } from './checkout'
+import { addDraftTags, createCheckout, checkoutBlocker, staffOrderTags } from './checkout'
 import { getQuote, toQuote } from './data'
 import { emailQuoteSent, quoteRep, type SentHow } from './emails'
 import { addQuoteEvent } from './events'
@@ -87,8 +87,14 @@ async function takeForRep(quote: QuoteRow, repId: string | null | undefined, act
   if (!repId || quote.rep_id || quote.audience !== 'public') return quote
   const { data } = await createAdminClient().from('quotes').update({ rep_id: repId }).eq('id', quote.id).is('rep_id', null).select('*').maybeSingle()
   if (!data) return (await getQuote(quote.id)) ?? quote
-  await addQuoteEvent(quote.id, 'note', `${actor.replace(/ \(Crazy Seal\)$/, '')} took this quote by sending it`, { actor, data: { rep_id: repId } })
-  return toQuote(data as Record<string, unknown>)
+  const taken = toQuote(data as Record<string, unknown>)
+  // The buyer may have opened checkout already: the pay link this send reuses gets the rep's tags too.
+  const tagged = taken.shopify_draft_order_id ? await addDraftTags(taken.shopify_draft_order_id, await staffOrderTags(taken)) : null
+  await addQuoteEvent(quote.id, 'note', `${actor.replace(/ \(Crazy Seal\)$/, '')} took this quote by sending it${tagged === false ? ' (its open Shopify checkout couldn’t be tagged for them)' : ''}`, {
+    actor,
+    data: { rep_id: repId, taken: true, ...(tagged != null ? { draft_tagged: tagged } : {}) },
+  })
+  return taken
 }
 
 /** `repId`: the sender's sales rep, who takes a website quote no rep has yet (takeForRep). */

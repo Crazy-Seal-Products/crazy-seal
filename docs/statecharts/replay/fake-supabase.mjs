@@ -168,7 +168,8 @@ class Query {
   limit(n) { this.limitN = n; return this }
   // supabase-js's type-only cast.
   returns() { return this }
-  order(k, { ascending = true } = {}) { this.sortBy = { k, dir: ascending ? 1 : -1 }; return this }
+  // Each order() adds a sort key after the ones before it, as PostgREST's order=a,b does.
+  order(k, { ascending = true } = {}) { (this.sortKeys ??= []).push({ k, dir: ascending ? 1 : -1 }); return this }
   single() { this.mode = 'single'; return this }
   // supabase-js's returns<T>() only changes the TypeScript type.
   returns() { return this }
@@ -203,9 +204,15 @@ class Query {
     }
     if (this.op === 'select') {
       let list = rows.filter(match)
-      if (this.sortBy) {
-        const { k, dir } = this.sortBy
-        list = [...list].sort((a, b) => (a[k] < b[k] ? -dir : a[k] > b[k] ? dir : 0))
+      if (this.sortKeys) {
+        const keys = this.sortKeys
+        list = [...list].sort((a, b) => {
+          for (const { k, dir } of keys) {
+            if (a[k] < b[k]) return -dir
+            if (a[k] > b[k]) return dir
+          }
+          return 0
+        })
       }
       const count = list.length
       if (this.rangeArgs) list = list.slice(this.rangeArgs[0], this.rangeArgs[1] + 1)

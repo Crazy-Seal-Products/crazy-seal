@@ -402,6 +402,36 @@ export async function staffOrderTags(q: Pick<QuoteRow, 'source' | 'rep_id' | 'au
   return tags
 }
 
+const TAGS_ADD = /* GraphQL */ `
+  mutation QuoteDraftTagsAdd($id: ID!, $tags: [String!]!) {
+    tagsAdd(id: $id, tags: $tags) {
+      node {
+        id
+      }
+      userErrors {
+        message
+      }
+    }
+  }
+`
+
+/**
+ * Adds tags to a draft already made (a website quote a rep took by sending it, whose buyer had
+ * opened checkout before): its order carries them as a new draft's would. Best effort: false, and
+ * logged, when Shopify refuses or can't be reached.
+ */
+export async function addDraftTags(draftId: string, tags: string[]): Promise<boolean> {
+  if (!tags.length) return true
+  try {
+    const data = await shopifyAdminGraphql<{ tagsAdd: { userErrors: { message: string }[] } }>(TAGS_ADD, { id: draftId, tags })
+    if (data.tagsAdd.userErrors.length) throw new Error(data.tagsAdd.userErrors.map((e) => e.message).join('; '))
+    return true
+  } catch (err) {
+    console.error(`[quotes] tagging draft ${draftId} failed`, err)
+    return false
+  }
+}
+
 function draftInput(q: QuoteRow, extraTags: string[] = []): Record<string, unknown> {
   const [firstName, ...rest] = (q.ship_to?.name || q.name).trim().split(/\s+/)
   const input: Record<string, unknown> = {

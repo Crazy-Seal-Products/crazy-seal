@@ -63,6 +63,8 @@ export interface NewQuote {
   notes?: string | null
   /** A staff price set while building the quote (Admin > Quotes > New quote): saved with the price made with it. */
   override?: PriceOverride | null
+  /** More for the 'created' line's data (the staff builder marks its quotes: flow 'staff_builder'). */
+  createdData?: Record<string, unknown>
 }
 
 function price(
@@ -179,7 +181,7 @@ export async function createQuote(input: NewQuote, actor: string): Promise<Quote
     : ''
   await addQuoteEvent(quote.id, 'created', `${quote.number} created: ${roofSummary(quote.inputs)}, ${usd(quote.total)} (${discountText(quote)}, ${r.basis.label.toLowerCase()}), offer good ${ctx.settings.offer_hours} hours${staffPrice}`, {
     actor,
-    data: { total: quote.total, tier: quote.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, source: quote.source, ...(override ? { override } : {}) },
+    data: { total: quote.total, tier: quote.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, source: quote.source, ...(override ? { override } : {}), ...input.createdData },
   })
   if (r.unavailable.length) await addQuoteEvent(quote.id, 'handoff', `The store had nothing to price for: ${r.unavailable.join(', ')}`, { actor: 'Quote builder', data: { unavailable: r.unavailable } })
   else if (quote.handoff) await addQuoteEvent(quote.id, 'handoff', `Goes to staff: ${HANDOFF_LABEL[quote.handoff]}`, { actor: 'Quote builder', data: { handoff: quote.handoff } })

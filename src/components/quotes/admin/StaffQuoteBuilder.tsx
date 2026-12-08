@@ -13,6 +13,7 @@ import { discountLabel, MISSING_LABEL, type RoofInputs, type ShipTo } from '@/li
 import type { AdminQuoteContractorContext } from '@/lib/quotes/admin-builder'
 import { createAdminQuote, loadAdminQuoteContractor, type AdminQuoteSent } from '@/lib/quotes/admin-create'
 import type { QuoteCustomerHit } from '@/lib/quotes/customer-search'
+import { editSaved } from '@/lib/quotes/send-state'
 import { sendStaffQuote, updateStaffQuote } from '@/lib/quotes/staff-edit'
 import { BackLink, Badge, InfoTip, PageHeader } from '@/components/portal/admin/ui'
 import { BUTTON, inputCls, labelCls, textareaCls } from '@/components/portal/admin/styles'
@@ -259,8 +260,11 @@ export function StaffQuoteBuilder({
   const lockEnded = Boolean(editing) && Date.parse(editing!.expiresAt) <= openedAt
   const keepsLock = Boolean(editing) && !priceWillChange && !lockEnded
   // Edit: the buyer's details (in the pay link's draft) or a new price close the pay link they have.
+  // Compared as the server does (updateStaffQuote): the email ignoring case, the rest exactly.
   const detailsWillChange = Boolean(
-    editing && (['name', 'email', 'phone', 'company'] as const).some((k) => buyer[k].trim().toLowerCase() !== editing.buyer[k].trim().toLowerCase()),
+    editing &&
+      (buyer.email.trim().toLowerCase() !== editing.buyer.email.trim().toLowerCase() ||
+        (['name', 'phone', 'company'] as const).some((k) => buyer[k].trim() !== editing.buyer[k].trim())),
   )
   const closesPayLink = Boolean(editing) && (priceWillChange || detailsWillChange || lockEnded)
 
@@ -395,7 +399,9 @@ export function StaffQuoteBuilder({
     if (overLimit)
       return discountTyped === keptDiscount
         ? `Sales reps can discount up to ${repMaxDiscountPct}%. The ${keptDiscount}% an Admin approved was for the roof as it was: ask an Admin to approve it again.`
-        : `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`
+        : keptDiscount != null && discountTyped! < keptDiscount
+          ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change the ${keptDiscount}% an Admin approved, ask an Admin, or set ${repMaxDiscountPct}% or less.`
+          : `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`
     if (reasonNeeded) return 'Say why you set a staff discount (the buyer won’t see it).'
     // Missing details don't stop it: it's sent without a pay link (the Send screen says so), so
     // a caller who won't give an address yet still gets their quote.
@@ -453,7 +459,8 @@ export function StaffQuoteBuilder({
           setSavingAs(null)
           return setError(r.error)
         }
-        router.push(`/portal/admin/quotes/${editing.id}/?saved=${send ? (r.sent ? 'sent' : 'send_failed') : r.payLinkClosed ? 'saved' : r.changed ? 'saved_kept' : 'unchanged'}`)
+        // What the quote page says about it (editSavedNote): sent; a new price; new details; or staff words only.
+        router.push(`/portal/admin/quotes/${editing.id}/?saved=${editSaved(r, send)}`)
         return
       }
       const r = await createAdminQuote({
@@ -936,7 +943,7 @@ export function StaffQuoteBuilder({
           </li>
           <li className="flex gap-2">
             <Check className="mt-0.5 h-4 w-4 shrink-0 text-adm-green" />
-            <span>{isEdit ? (closesPayLink ? 'The pay link they already have stops working: this one replaces it.' : 'The pay link they already have keeps working: this email carries it again.') : `A link to the quote you can copy and text them${myRepName ? `. It’s your quote, ${firstName(myRepName)}` : ''}.`}</span>
+            <span>{isEdit ? (!editing!.payUrl ? 'They don’t have a pay link yet: this email brings one when it can.' : closesPayLink ? 'The pay link they already have stops working: this one replaces it.' : 'The pay link they already have keeps working: this email carries it again.') : `A link to the quote you can copy and text them${myRepName ? `. It’s your quote, ${firstName(myRepName)}` : ''}.`}</span>
           </li>
         </ul>
 
@@ -1068,7 +1075,11 @@ export function StaffQuoteBuilder({
   }
 
   const railProps = {
-    lockNote: keepsLock ? `Still locked until ${dateTime(editing!.expiresAt)}` : `Locked for ${hours} hours once saved`,
+    lockNote: keepsLock
+      ? `Still locked until ${dateTime(editing!.expiresAt)}`
+      : lockEnded && !priceWillChange
+        ? 'Lock ended: Save and send prices it again'
+        : `Locked for ${hours} hours once saved`,
     customer: buyer.name.trim() || buyer.email.trim() ? { name: buyer.name.trim(), email: buyer.email.trim(), company: buyer.company.trim() } : null,
     pricingLabel,
     result,

@@ -111,6 +111,13 @@ export async function shopifyAdminGraphql(query, variables) {
     if (d) d.deleted = true
     return { draftOrderDelete: { deletedId: d ? d.id : null, userErrors: [] } }
   }
+  // Tags added to a draft already made (send.ts takeForRep).
+  if (/tagsAdd/.test(query)) {
+    const d = shop.drafts.find((x) => x.id === variables.id)
+    if (!d) return { tagsAdd: { node: null, userErrors: [{ message: 'Draft order not found' }] } }
+    d.input.tags = [...new Set([...(d.input.tags ?? []), ...variables.tags])]
+    return { tagsAdd: { node: { id: d.id }, userErrors: [] } }
+  }
   // The order confirmation's tracking link (src/lib/quotes/order-links.ts): Shopify's order status
   // page for an order the fake holds.
   if (/QuoteOrderStatusPage/.test(query)) {
@@ -261,7 +268,9 @@ export function orderDeleted(order) {
 // src/lib/email/gmail.ts
 // src/lib/email/gmail.ts's refusal of an address that can't be delivered to (the outbox stops retrying it).
 export class UndeliverableEmailError extends Error {}
+// globalThis.__cs.mailDown: Gmail refuses every email (the send fails, nothing is delivered).
 export async function sendEmail(message) {
+  if (globalThis.__cs.mailDown) throw new Error('Gmail is down (fake)')
   ;(globalThis.__cs.mail ??= []).push(message)
   return { messageId: `fake-${globalThis.__cs.mail.length}` }
 }
