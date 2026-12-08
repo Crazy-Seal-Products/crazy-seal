@@ -47,7 +47,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   const ownQueue = reviewQueueOf(r, reviewOn)
   const queue = reviewOn ? pick(sp.queue, REVIEW_QUEUES, ownQueue) : 'all'
   const queueLabel = REVIEW_QUEUES.find((x) => x.key === queue)?.label ?? 'All'
-  const [orderCheck, position, events, emails] = await Promise.all([recordedOrderCheck(r.id), queuePosition(r.id, queue), reviewEvents(r.id), registrationEmails(r.id)])
+  const [orderCheck, position, events, emails] = await Promise.all([recordedOrderCheck(r.id), queuePosition(r.id, queue, r), reviewEvents(r.id), registrationEmails(r.id)])
   const href = (target: string | null) => (target ? `/portal/admin/warranties/${target}/${queue === 'all' ? '' : `?queue=${queue}`}` : null)
   const listHref = `/portal/admin/warranties/${queue === 'review' || !reviewOn ? '' : `?queue=${queue}`}`
   // When this one has just left the queue (approved, say), "next" is the queue's first.

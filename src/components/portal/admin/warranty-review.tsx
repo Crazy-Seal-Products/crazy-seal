@@ -85,7 +85,7 @@ export function PhotoLightbox({ slides, start, onClose }: { slides: Slide[]; sta
   }
 
   return createPortal(
-    <div role="dialog" aria-modal="true" aria-label="Photo viewer" className="fixed inset-0 z-[80] flex flex-col bg-[#07090d]/[0.97] text-zinc-100">
+    <div role="dialog" aria-modal="true" aria-label="Photo viewer" className="fixed inset-0 z-[80] flex flex-col bg-[#07090d] text-zinc-100">
       <header className="flex h-12 shrink-0 items-center gap-2 px-3 sm:px-4">
         <span className="rounded-full bg-white/[0.08] px-2.5 py-1 text-[12px] font-semibold">
           {slide.label === 'Photo' ? 'Photo' : slide.label} {nth} of {sameLabel.length}

@@ -241,9 +241,23 @@ export async function getRegistrations(opts: { queue: ReviewQueue; review: Revie
   }
 }
 
-/** Where a registration sits in a review queue, and the ones before and after it, for the review page's arrows and "Next in queue". */
-export async function queuePosition(id: string, queue: ReviewQueue): Promise<{ index: number; total: number; prevId: string | null; nextId: string | null }> {
-  const [rows, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+/**
+ * Where a registration sits in a review queue, and the ones before and after it, for the review
+ * page's arrows and "Next in queue". The list is the admin's minute-old copy; `current` (the
+ * registration as just read) replaces its row there, so the one on screen is always placed where it
+ * is now, even if the customer resubmitted a moment ago.
+ */
+export async function queuePosition(
+  id: string,
+  queue: ReviewQueue,
+  current?: Pick<Registration, 'id' | 'status' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>,
+): Promise<{ index: number; total: number; prevId: string | null; nextId: string | null }> {
+  const [cached, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+  let rows = cached
+  if (current) {
+    const fresh = { status: current.status, created_at: current.created_at, resubmitted_at: current.resubmitted_at, info_requested_at: current.info_requested_at, approved_at: current.approved_at }
+    rows = cached.some((r) => r.id === current.id) ? cached.map((r) => (r.id === current.id ? { ...r, ...fresh } : r)) : [...cached, { ...(current as Registration), ...fresh }]
+  }
   const list = inQueueOrder(rows, queue, reviewOn)
   const at = list.findIndex((r) => r.id === id)
   if (at < 0) return { index: -1, total: list.length, prevId: null, nextId: list[0]?.id ?? null }

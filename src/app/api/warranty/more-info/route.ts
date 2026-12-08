@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { jsonBody, text, tooManyPhotos, uploadUrls } from '@/lib/forms/input'
 import { flush } from '@/lib/outbox'
+import { clearAdminCache } from '@/lib/portal/admin/cache'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -131,6 +132,8 @@ export async function POST(request: NextRequest) {
       if (step.reason === 'not_found' || step.reason === 'off') return NextResponse.json({ error: NOT_FOUND }, { status: 404 })
       return NextResponse.json({ error: FAILED }, { status: 500 })
     }
+    // This server's copy of the admin's lists shows it back in the queue straight away.
+    clearAdminCache()
     after(() => flush({ queued: true, ids: step.outboxIds }))
     return NextResponse.json({ success: true })
   } catch (err) {

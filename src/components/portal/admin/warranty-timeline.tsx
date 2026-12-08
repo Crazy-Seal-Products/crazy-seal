@@ -78,7 +78,7 @@ export function buildTimeline(input: {
       case 'approved': {
         const c = (d.classification ?? {}) as { image_type?: string | null; reviews_for_marketing?: string | null }
         const saved = [c.image_type, c.reviews_for_marketing].filter(Boolean).join(' · ')
-        return { ...base, icon: CircleCheck, tone: 'good', title: 'Approved: certificate emailed', lines: saved ? [`Saved as ${saved}`] : [] }
+        return { ...base, icon: CircleCheck, tone: 'good', title: 'Approved', lines: saved ? [`Saved as ${saved}`] : [] }
       }
       case 'info_requested': {
         const items = Array.isArray(d.items) ? (d.items as unknown[]).filter(isInfoItem).map((k) => infoItem(k).label) : []

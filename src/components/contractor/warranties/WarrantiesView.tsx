@@ -254,16 +254,23 @@ export function WarrantiesView({
       <div>
         {needsMore.length > 0 && (
           <Panel className="mb-5 ring-1 ring-[rgba(255,106,61,0.3)]" delay={0.02}>
-            <div className="flex flex-wrap items-center gap-3">
-              <Badge icon={Camera} tone="warn" />
-              <p className="min-w-0 flex-1 text-sm text-[var(--p-ink)]">
-                <strong>
-                  Crazy Seal needs more for {needsMore.length === 1 ? `${needsMore[0].name}’s warranty` : `${needsMore.length} warranties`}.
-                </strong>{' '}
-                <span className="text-[var(--p-muted)]">Add the photos or details the warranty team asked for, and it goes back for review.</span>
-              </p>
+            {/* Stacked on a phone (the button under the words), in one row from sm. */}
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="flex min-w-0 flex-1 items-start gap-3">
+                <Badge icon={Camera} tone="warn" />
+                <p className="min-w-0 flex-1 text-sm text-[var(--p-ink)]">
+                  <strong>
+                    Crazy Seal needs more for {needsMore.length === 1 ? `${needsMore[0].name}’s warranty` : `${needsMore.length} warranties`}.
+                  </strong>{' '}
+                  <span className="text-[var(--p-muted)]">
+                    {needsMore.length === 1
+                      ? 'Add the photos or details the warranty team asked for, and it goes back for review.'
+                      : 'Tap “Add photos” on each one below. Once it’s sent, it goes back for review.'}
+                  </span>
+                </p>
+              </div>
               {needsMore.length === 1 && needsMore[0].moreInfoUrl && (
-                <a href={needsMore[0].moreInfoUrl} target="_blank" rel="noopener noreferrer" className={portalButton}>
+                <a href={needsMore[0].moreInfoUrl} target="_blank" rel="noopener noreferrer" className={twMerge(portalButton, 'justify-center')}>
                   <Camera className="h-4 w-4" /> Add photos
                 </a>
               )}
