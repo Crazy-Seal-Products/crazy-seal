@@ -14,6 +14,8 @@
 --     to, so they can follow up with them. Not leads.contractor_id, which
 --     means "the contractor whose page the request came from" (022).
 --   status_changed_at: when the status last changed.
+--   called_at: when someone last pressed "Called them" (they called the buyer
+--     back): it answers a request for a call without changing the stage.
 -- leads.status: adds 'quoted', 'won' and 'lost' to the five it had, so the
 --   statuses work as pipeline stages. 'closed' stays for the leads already
 --   marked closed. Only the CHECK widens; no row changes.
@@ -41,6 +43,7 @@
 --   lead_set_status(lead, status, actor, rep, only_business): a Sales rep
 --     (`rep`) can change only their own leads and unclaimed ones.
 --   lead_set_referral(lead, contractor, actor, rep): the same rule.
+--   lead_mark_called(lead, actor, rep): "Called them", the same rule.
 --
 -- Add-only and safe to re-run. Until it is applied the Leads page works as
 -- before (no owners, the five old statuses) and says the update is waiting.
@@ -48,12 +51,17 @@
 
 BEGIN;
 
+-- Waits at most 5 seconds for a lock on leads (or staff, contractors) instead of holding up the
+-- site's lead forms behind it; on a timeout nothing is applied and the file can be run again.
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS owner_staff_id UUID REFERENCES public.staff(id) ON DELETE SET NULL;
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMPTZ;
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS owner_notice_at TIMESTAMPTZ;
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS referred_contractor_id UUID REFERENCES public.contractors(id) ON DELETE SET NULL;
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS referred_at TIMESTAMPTZ;
 ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ;
+ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS called_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_leads_owner ON public.leads (owner_staff_id, created_at DESC) WHERE owner_staff_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_leads_referred_contractor ON public.leads (referred_contractor_id) WHERE referred_contractor_id IS NOT NULL;
@@ -71,7 +79,7 @@ CREATE TABLE IF NOT EXISTS public.lead_events (
   id BIGSERIAL PRIMARY KEY,
   lead_id UUID NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  kind TEXT NOT NULL CHECK (kind IN ('claim', 'release', 'assign', 'reassign', 'unassign', 'status', 'referral')),
+  kind TEXT NOT NULL CHECK (kind IN ('claim', 'release', 'assign', 'reassign', 'unassign', 'status', 'referral', 'called')),
   actor_email TEXT,
   actor_name TEXT,
   -- Owner changes: from whom to whom. Ids without a foreign key, and the names copied, so a line
@@ -321,16 +329,41 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.lead_mark_called(p_lead UUID, p_actor JSONB, p_rep UUID DEFAULT NULL)
+RETURNS JSONB
+LANGUAGE plpgsql
+SET search_path = public
+AS $function$
+DECLARE
+  lead_row RECORD;
+  right_now TIMESTAMPTZ := clock_timestamp();
+BEGIN
+  SELECT id, owner_staff_id INTO lead_row FROM leads WHERE id = p_lead FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_found');
+  END IF;
+  IF p_rep IS NOT NULL AND lead_row.owner_staff_id IS NOT NULL AND lead_row.owner_staff_id <> p_rep THEN
+    RETURN jsonb_build_object('ok', false, 'reason', 'not_yours', 'owner', lead_staff_ref(lead_row.owner_staff_id));
+  END IF;
+  UPDATE leads SET called_at = right_now WHERE id = p_lead;
+  INSERT INTO lead_events (lead_id, at, kind, actor_email, actor_name)
+  VALUES (p_lead, right_now, 'called', p_actor->>'email', p_actor->>'name');
+  RETURN jsonb_build_object('ok', true);
+END;
+$function$;
+
 REVOKE ALL ON FUNCTION public.lead_rep(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.lead_staff_ref(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.lead_set_owner(UUID, TEXT, UUID, UUID, JSONB) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.lead_set_status(UUID, TEXT, JSONB, UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.lead_set_referral(UUID, UUID, JSONB, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.lead_mark_called(UUID, JSONB, UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.lead_rep(UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION public.lead_staff_ref(UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION public.lead_set_owner(UUID, TEXT, UUID, UUID, JSONB) TO service_role;
 GRANT EXECUTE ON FUNCTION public.lead_set_status(UUID, TEXT, JSONB, UUID, BOOLEAN) TO service_role;
 GRANT EXECUTE ON FUNCTION public.lead_set_referral(UUID, UUID, JSONB, UUID) TO service_role;
+GRANT EXECUTE ON FUNCTION public.lead_mark_called(UUID, JSONB, UUID) TO service_role;
 
 -- Into the record of applied migrations (045), when it is there.
 DO $$

@@ -83,16 +83,18 @@ export interface LeadRow {
   referred_contractor_id: string | null
   referred_at: string | null
   status_changed_at: string | null
+  /** Someone pressed "Called them" (answers a request for a call). */
+  called_at: string | null
 }
 
 const LEAD_COLS =
   'id, created_at, name, email, phone, lead_type, status, source_page, location, message, project_type, square_footage, rv_year, rv_make, rv_model, rv_length, business_name, business_type, how_heard, website, photo_urls, first_utm_source, first_utm_medium, first_utm_campaign, first_landing_page, first_referrer, texting_consent, zoho_lead_id, zoho_synced_at, contractor_id'
-const OWNER_COLS = 'owner_staff_id, claimed_at, owner_notice_at, referred_contractor_id, referred_at, status_changed_at'
-const NO_OWNER = { owner_staff_id: null, claimed_at: null, owner_notice_at: null, referred_contractor_id: null, referred_at: null, status_changed_at: null }
+const OWNER_COLS = 'owner_staff_id, claimed_at, owner_notice_at, referred_contractor_id, referred_at, status_changed_at, called_at'
+const NO_OWNER = { owner_staff_id: null, claimed_at: null, owner_notice_at: null, referred_contractor_id: null, referred_at: null, status_changed_at: null, called_at: null }
 
 /** A read that names a column 058 adds, before 058 is applied. */
 function missingOwnerColumns(message: string): boolean {
-  return /(owner_staff_id|claimed_at|owner_notice_at|referred_contractor_id|referred_at|status_changed_at)/.test(message) && /does not exist|could not find|schema cache/i.test(message)
+  return /(owner_staff_id|claimed_at|owner_notice_at|referred_contractor_id|referred_at|status_changed_at|called_at)/.test(message) && /does not exist|could not find|schema cache/i.test(message)
 }
 
 export function leadType(r: Pick<LeadRow, 'lead_type'>): LeadType {
@@ -154,7 +156,7 @@ function leadQuotes(): Promise<Map<string, LeadQuote>> {
     const rows = await fetchAllRows<LeadQuote & { lead_id: string; created_at: string }>((from, to) =>
       supabase
         .from('quotes')
-        .select('id, lead_id, number, total, status, handoff, expires_at, created_at')
+        .select('id, lead_id, number, total, status, handoff, expires_at, created_at, company')
         .not('lead_id', 'is', null)
         .order('created_at', { ascending: false })
         .order('id')
@@ -167,7 +169,7 @@ function leadQuotes(): Promise<Map<string, LeadQuote>> {
     const asked = await specialistRequests()
     const out = new Map<string, LeadQuote>()
     for (const q of rows) {
-      const quote = { id: q.id, number: q.number, total: Number(q.total) || 0, status: q.status, handoff: q.handoff ?? null, expires_at: q.expires_at, asked_at: asked.get(q.id) ?? null }
+      const quote = { id: q.id, number: q.number, total: Number(q.total) || 0, status: q.status, handoff: q.handoff ?? null, expires_at: q.expires_at, asked_at: asked.get(q.id) ?? null, company: q.company ?? null }
       const had = out.get(q.lead_id)
       // Newest first: an older quote replaces the one kept only when it ranks higher.
       if (!had || quoteRank(quote.status) > quoteRank(had.status)) out.set(q.lead_id, quote)
@@ -312,7 +314,7 @@ export async function getLeads(opts: LeadQuery) {
     item = {
       id: r.id,
       name: r.name || r.email || 'Unnamed',
-      company: r.business_name || null,
+      company: r.business_name || quote?.company || null,
       email: r.email,
       phone: r.phone,
       location: r.location,
@@ -369,9 +371,16 @@ export async function getLeads(opts: LeadQuery) {
     // "Closed" is only for older leads: no column for it once none are left.
     columns = columns.filter((c) => c.key !== 'closed' || c.count > 0)
   } else if (opts.board === 'owner') {
-    const unclaimed = filtered.filter((r) => !r.owner_staff_id).map(toItem)
-    columns.push({ key: 'unclaimed', label: 'Unclaimed', help: 'Nobody is working these yet. A Sales rep can claim one, or an admin can assign it.', closed: false, ...columnOf(unclaimed) })
-    const ids = [...reps.map((r) => r.id), ...new Set(filtered.flatMap((r) => (r.owner_staff_id && !reps.some((x) => x.id === r.owner_staff_id) ? [r.owner_staff_id] : [])))]
+    // Only the columns the "whose leads" choice shows: Mine + unclaimed is Unclaimed and your own
+    // column, not every other rep's column standing empty.
+    const scope = opts.owner
+    const showUnclaimed = !ready || scope === 'all' || scope === 'unclaimed' || scope === 'mine_open'
+    const showRep = (id: string) => scope === 'all' || ((scope === 'mine' || scope === 'mine_open') && id === opts.me) || scope === id
+    if (showUnclaimed) {
+      const unclaimed = filtered.filter((r) => !r.owner_staff_id).map(toItem)
+      columns.push({ key: 'unclaimed', label: 'Unclaimed', help: 'Nobody is working these yet. A Sales rep can claim one, or an admin can assign it.', closed: false, ...columnOf(unclaimed) })
+    }
+    const ids = [...reps.map((r) => r.id), ...new Set(filtered.flatMap((r) => (r.owner_staff_id && !reps.some((x) => x.id === r.owner_staff_id) ? [r.owner_staff_id] : [])))].filter(showRep)
     for (const id of ids) {
       const ref = owners.get(id) ?? { id, name: 'Former staff', initials: '?', active: false }
       const inIt = filtered.filter((r) => r.owner_staff_id === id).map(toItem)
@@ -491,7 +500,7 @@ export const getLead = cache(async (id: string) => {
     ownerMap().catch(() => new Map<string, OwnerRef>()),
     getLeadSettings(),
     ready ? leadEvents(id) : Promise.resolve([] as LeadEvent[]),
-    supabase.from('quotes').select('id, number, total, status, handoff, expires_at, created_at').eq('lead_id', id).order('created_at', { ascending: false }),
+    supabase.from('quotes').select('id, number, total, status, handoff, expires_at, created_at, company').eq('lead_id', id).order('created_at', { ascending: false }),
     data.referred_contractor_id ? contractorNames([data.referred_contractor_id]).then((m) => m.get(data!.referred_contractor_id!) ?? 'Contractor') : Promise.resolve(null),
   ])
   const now = Date.now()
@@ -512,6 +521,8 @@ export const getLead = cache(async (id: string) => {
     owner,
     quotes,
     hot: hotFlags(data, main, settings, now),
+    /** The quote the flags and the board go by. */
+    mainQuoteId: main?.id ?? null,
     settings,
     events,
     referred: data.referred_contractor_id ? { id: data.referred_contractor_id, name: referredName ?? 'Contractor' } : null,
@@ -527,13 +538,15 @@ export const getLead = cache(async (id: string) => {
  */
 export async function leadsMark(): Promise<string> {
   const db = createAdminClient()
-  const [events, newest, quote] = await Promise.all([
+  const [events, newest, quote, asked] = await Promise.all([
     db.from('lead_events').select('id').order('id', { ascending: false }).limit(1),
     db.from('leads').select('id').order('created_at', { ascending: false }).limit(1),
     db.from('quotes').select('updated_at').not('lead_id', 'is', null).order('updated_at', { ascending: false }).limit(1),
+    // A buyer asking again on a quote already with staff doesn't change the quote itself.
+    db.from('quote_events').select('id').eq('kind', 'handoff').order('id', { ascending: false }).limit(1),
   ])
   const first = (r: { data: unknown[] | null }, key: string) => String((r.data?.[0] as Record<string, unknown> | undefined)?.[key] ?? '-')
-  return [first(events, 'id'), first(newest, 'id'), first(quote, 'updated_at')].join('|')
+  return [first(events, 'id'), first(newest, 'id'), first(quote, 'updated_at'), first(asked, 'id')].join('|')
 }
 
 /** How many leads someone else assigned to this rep that they haven't opened (the Leads badge in the sidebar). */

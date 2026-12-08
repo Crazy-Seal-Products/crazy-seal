@@ -35,7 +35,7 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
             <input type="checkbox" name="hot_wants_call" defaultChecked={ticked('hot_wants_call', settings.hotWantsCall)} disabled={disabled} className={check} />
             <span>
               <span className="font-medium text-adm-ink">The buyer asked for a call</span>
-              <span className="block text-[11.5px] text-adm-muted">They pressed “Talk to a specialist” or “Speak to a sales rep” on their quote.</span>
+              <span className="block text-[11.5px] text-adm-muted">They pressed “Talk to a specialist” or “Speak to a sales rep” on their quote. It stays hot until someone presses “Called them” or moves the lead to another stage.</span>
             </span>
           </label>
           <label className={labelCls}>
@@ -91,7 +91,7 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
               Send alerts by
               <InfoTip label="Send alerts by" help="Email goes to each rep’s login email. Text messages are planned and will be added here when they’re ready." size="xs" />
             </span>
-            <select name="alert_channel" defaultValue={settings.alertChannel} disabled={disabled} className={twMerge(inputCls, 'max-w-[14rem]')}>
+            <select name="alert_channel" defaultValue={text('alert_channel', settings.alertChannel)} disabled={disabled} className={twMerge(inputCls, 'max-w-[14rem]')}>
               <option value="email">Email</option>
               <option value="text" disabled>
                 Text message (coming later)

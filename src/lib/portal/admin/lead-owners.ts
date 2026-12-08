@@ -14,8 +14,11 @@ import { normalizeRole } from './sections'
  *   - Admins and Developers assign, reassign and unassign any lead.
  *   - Staff (and anyone else with Leads) see the owner but can't change it.
  *
- * The database function lead_set_owner enforces the same rules; the checks
- * here pick which call to make and say no early with a plain message.
+ * Who may do which is checked here, in the server actions (see
+ * ./lead-actions). The database function lead_set_owner then makes each
+ * change safe against the others: a claim only while nobody has the lead, a
+ * release only by its owner, an assignment only over the owner the admin
+ * saw, and an owner only ever an active Sales rep.
  */
 
 /** The column, for other code that reads a lead's owner (the sales rep's day page). */

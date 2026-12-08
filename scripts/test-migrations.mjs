@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'lead_rep', 'lead_staff_ref', 'lead_set_owner', 'lead_set_status', 'lead_set_referral']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'lead_rep', 'lead_staff_ref', 'lead_set_owner', 'lead_set_status', 'lead_set_referral', 'lead_mark_called']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -492,6 +492,10 @@ const noCtr = (await one(`select lead_set_referral($1, gen_random_uuid(), $2, nu
 const cleared = (await one(`select lead_set_referral($1, null, $2, null) r`, [leadId, actor(jordan, 'Jordan')])).r
 ok(noCtr.reason === 'no_contractor' && cleared.ok && (await one(`select referred_contractor_id, referred_at from leads where id = $1`, [leadId])).referred_contractor_id === null, 'a contractor that does not exist is refused; clearing works')
 ok((await one(`select contractor_id from leads where id = $1`, [leadId])).contractor_id === null, 'the referral is its own column: contractor_id (the page a request came from) is untouched')
+const amberCall = (await one(`select lead_mark_called($1, $2, $3) r`, [leadId, actor(amber, 'Amber Zep'), amber])).r
+const mikeCall = (await one(`select lead_mark_called($1, $2, $3) r`, [leadId, actor(mike, 'Mike Ward'), mike])).r
+const callLine = await one(`select kind, actor_name from lead_events where lead_id = $1 order by id desc limit 1`, [leadId])
+ok(!amberCall.ok && amberCall.reason === 'not_yours' && mikeCall.ok && (await one(`select called_at from leads where id = $1`, [leadId])).called_at && callLine.kind === 'called' && callLine.actor_name === 'Mike Ward', '"Called them" by the owner is saved with a history line; another rep can\'t')
 await db.query(`delete from leads where id = $1`, [leadId])
 ok((await one(`select count(*)::int n from lead_events where lead_id = $1`, [leadId])).n === 0, "a deleted lead's history goes with it")
 ok((await one(`select hot_quote_over::float8 v, hot_expiring_hours h, alerts_on a, assign_email e from lead_settings`)).a === false, 'lead alerts start off')

@@ -65,7 +65,8 @@ export function StatusSelect({
             }
           })
         }}
-        className="h-7 rounded-md border border-adm-line bg-adm-input px-1.5 text-[12px] text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60"
+        // 16px on phones, or iPhones zoom the page in when it's tapped.
+        className="h-8 rounded-md border border-adm-line bg-adm-input px-1.5 text-base text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:h-7 sm:text-[12px]"
       >
         {options.map((o) => (
           <option key={o.key} value={o.key}>

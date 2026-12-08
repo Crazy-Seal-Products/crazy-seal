@@ -1,6 +1,6 @@
 'use client'
 
-import { useTransition } from 'react'
+import { useOptimistic, useTransition } from 'react'
 import { Hand, Loader2, Undo2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { assignLead, claimLead, releaseLead } from '@/lib/portal/admin/lead-actions'
@@ -51,6 +51,8 @@ export function LeadOwnerControl({
 }) {
   const [pending, start] = useTransition()
   const mine = Boolean(owner && owner.id === perms.myStaffId)
+  // The admin's menu shows the new pick while it saves, instead of snapping back to the old owner.
+  const [picked, setPicked] = useOptimistic(owner?.id ?? '')
 
   // The answer goes to the page's message at the bottom (LeadToaster), not next to this control:
   // when somebody else moved first, the page comes back as it is now (the action re-renders it),
@@ -65,7 +67,7 @@ export function LeadOwnerControl({
   if (!perms.ready) return <span className={twMerge('text-[12px] text-adm-faint', className)}>—</span>
 
   if (perms.canAssign) {
-    const value = owner?.id ?? ''
+    const value = picked
     // An owner who is no longer an active rep still shows, so the menu says who has it now.
     const options = owner && !reps.some((r) => r.id === owner.id) ? [...reps, owner] : reps
     return (
@@ -77,7 +79,11 @@ export function LeadOwnerControl({
           onChange={(e) => {
             const to = e.target.value || null
             if (to === (owner?.id ?? null)) return
-            run(() => assignLead(leadId, to, owner?.id ?? null))
+            start(async () => {
+              setPicked(to ?? '')
+              const r = await assignLead(leadId, to, owner?.id ?? null)
+              showLeadToast(r.ok ? { tone: 'ok', text: `${leadName}: ${r.message ?? 'Saved'}.` } : { tone: 'error', text: r.error })
+            })
           }}
           className={twMerge(
             'h-8 max-w-[11rem] rounded-md border border-adm-line bg-adm-input px-1.5 text-base text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:h-7 sm:text-[12px]',

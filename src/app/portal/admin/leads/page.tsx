@@ -128,7 +128,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             'Each lead has an owner: the sales rep working it. Sales reps press Claim to take an unclaimed lead; then everyone sees it’s theirs and nobody else calls.',
             'Admins can give a lead to a rep, or move it to another rep, with the Owner menu.',
             'The status is where the lead is in the sales pipeline: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it.',
-            'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon.',
+            'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card.',
             'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
           ],
         }}

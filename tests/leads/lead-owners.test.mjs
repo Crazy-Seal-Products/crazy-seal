@@ -108,6 +108,14 @@ const leadFunctions = {
     event(db, { lead_id: p_lead, kind: 'status', actor_email: p_actor.email, actor_name: p_actor.name, detail: { from, to: p_status } })
     return { ok: true, status: p_status, previous: from }
   },
+  lead_mark_called: ({ p_lead, p_actor, p_rep = null }, db) => {
+    const l = db.rows('leads').find((r) => r.id === p_lead)
+    if (!l) return { ok: false, reason: 'not_found' }
+    if (p_rep && l.owner_staff_id && l.owner_staff_id !== p_rep) return { ok: false, reason: 'not_yours', owner: ref(db, l.owner_staff_id) }
+    l.called_at = new Date().toISOString()
+    event(db, { lead_id: p_lead, kind: 'called', actor_email: p_actor.email, actor_name: p_actor.name })
+    return { ok: true }
+  },
   lead_set_referral: ({ p_lead, p_contractor, p_actor, p_rep = null }, db) => {
     const l = db.rows('leads').find((r) => r.id === p_lead)
     if (!l) return { ok: false, reason: 'not_found' }
@@ -236,7 +244,7 @@ test('an admin assigns and reassigns a lead from a dropdown of active reps; reps
   assert.match((await actions.assignLead(LEAD, OLD, AMBER)).error, /active Sales rep/, 'not to a rep whose login is off')
   assert.match((await actions.assignLead(LEAD, JORDAN, AMBER)).error, /active Sales rep/, 'not to an admin')
   const stale = await actions.assignLead(LEAD, MIKE, null)
-  assert.match(stale.error, /^Amber Zep has this lead now/, 'a page that still showed it unclaimed is told who has it')
+  assert.match(stale.error, /^This lead went to Amber Zep just now. Look again/, 'a page that still showed it unclaimed is told who has it')
   assert.equal((await actions.assignLead(LEAD, null, AMBER)).message, 'Unassigned')
   assert.equal(row(db).owner_staff_id, null)
 })
@@ -343,6 +351,8 @@ test('the board: a column per stage with counts and quote totals; grouped by own
   assert.deepEqual(byOwner.columns.map((c) => c.label), ['Unclaimed', 'Amber Zep', 'Mike Ward'], 'Unclaimed, then each active rep from the staff logins (not hard-coded)')
   assert.equal(byOwner.columns[0].count, 2, 'open leads only: spam is filtered out here')
 
+  const minesBoard = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'mine_open', hot: false, page: 1, board: 'owner', me: MIKE })
+  assert.deepEqual(minesBoard.columns.map((c) => c.label), ['Unclaimed', 'Mike Ward'], 'Mine + unclaimed by owner: no other rep’s column standing empty')
   const mine = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'mine_open', hot: false, page: 1, board: null, me: MIKE })
   assert.deepEqual(mine.scopeCounts, { mine_open: 3, mine: 1, unclaimed: 2, all: 3 })
   const hotOnly = await getLeads({ type: 'all', status: 'all', source: 'builder', owner: 'mine', hot: true, page: 1, board: null, me: MIKE })
@@ -368,6 +378,7 @@ test('settings: only admins change them, and text alerts can’t be picked yet',
   assert.equal((await actions.saveLeadSettings(null, form())).ok, false)
   signIn('jordan')
   assert.equal((await actions.saveLeadSettings(null, form({ alert_channel: 'text' }))).ok, false)
+  assert.equal((await actions.saveLeadSettings(null, form({ hot_quote_over: '' }))).ok, false, 'an empty box isn’t read as 0')
   const refused = await actions.saveLeadSettings(null, form({ hot_expiring_hours: '1.5' }))
   assert.equal(refused.ok, false)
   assert.equal(refused.values.hot_expiring_hours, '1.5', 'what was typed comes back, so the form shows it again')
@@ -470,6 +481,8 @@ test('hot flags, sources, ages, initials and history lines', () => {
     [],
     'moving the lead on after the request answers it',
   )
+  assert.deepEqual(hotFlags({ ...quoted, called_at: '2026-12-08T11:20:00Z' }, q({ handoff: 'specialist', asked_at: '2026-12-08T11:00:00Z' }), settings, now), [], '“Called them” answers it without a new stage')
+  assert.deepEqual(hotFlags({ ...quoted, called_at: '2026-12-08T10:00:00Z' }, q({ handoff: 'specialist', asked_at: '2026-12-08T11:00:00Z' }), settings, now), ['call'], 'a new request after the last call is hot again')
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-09T06:00:00Z' }), settings, now), ['expiring'])
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-08T06:00:00Z' }), settings, now), [], 'an expired lock isn’t "ending soon"')
   assert.deepEqual(hotFlags({ status: 'won', message: null }, q({ total: 9000 }), settings, now), [], 'closed leads are never hot')
@@ -490,6 +503,7 @@ test('hot flags, sources, ages, initials and history lines', () => {
   assert.equal(quoteValue(q({ total: 500, status: 'ordered' })), 500)
   assert.equal(quoteValue(q({ total: 500, status: 'cancelled' })), 0)
   assert.equal(describeLeadEvent({ kind: 'reassign', actorName: 'Jordan', actorEmail: null, fromName: 'Mike Ward', toName: 'Amber Zep', detail: null }), 'Jordan moved it from Mike Ward to Amber Zep')
+  assert.equal(describeLeadEvent({ kind: 'called', actorName: 'Mike Ward', actorEmail: null, fromName: null, toName: null, detail: null }), 'Mike Ward called them back')
   assert.equal(describeLeadEvent({ kind: 'status', actorName: 'Mike Ward', actorEmail: null, fromName: null, toName: null, detail: { from: 'quoted', to: 'won' } }), 'Mike Ward moved it from Quoted to Won')
 })
 
@@ -510,4 +524,18 @@ test('a staff login whose active flag is empty is not offered as an owner (as si
   db.tables.staff.push({ id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6', auth_user_id: 'auth-null', name: 'Null Rep', email: 'null@crazyseal.com', role: 'sales_rep', is_active: null })
   clearAdminCache()
   assert.deepEqual((await salesReps()).map((r) => r.name), ['Amber Zep', 'Mike Ward'])
+})
+
+test('“Called them”: the owner (or anyone, while it’s unclaimed) marks the call made; it’s in the history and the flag goes', async () => {
+  const db = world({ leads: [lead({ owner_staff_id: MIKE, message: 'Quote builder: 32 ft RV.\n\nWants a sales rep to call.' })] })
+  signIn('amber')
+  assert.match((await actions.markLeadCalled(LEAD)).error, /Mike Ward’s lead/)
+  signIn('mike')
+  const before = await getLead(LEAD)
+  assert.deepEqual(before.hot, ['call'])
+  assert.equal((await actions.markLeadCalled(LEAD)).ok, true)
+  assert.equal(db.tables.lead_events.at(-1).kind, 'called')
+  clearAdminCache()
+  const after = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'all', hot: false, page: 1, board: null, me: MIKE })
+  assert.deepEqual(after.rows[0].hot, [])
 })

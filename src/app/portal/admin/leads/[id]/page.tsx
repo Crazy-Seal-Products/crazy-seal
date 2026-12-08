@@ -12,6 +12,7 @@ import { BackLink, Badge, CellLink, HelpLabel, InfoTip, KV, PageHeader, Panel } 
 import { ActionButton } from '@/components/portal/admin/controls'
 import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
 import { AssignedNote } from '@/components/portal/admin/leads/AssignedNote'
+import { CalledButton } from '@/components/portal/admin/leads/CalledButton'
 import { LeadStatusSelect } from '@/components/portal/admin/leads/LeadStatusSelect'
 import { LeadToaster } from '@/components/portal/admin/leads/LeadToaster'
 import { LiveRefresh } from '@/components/portal/admin/leads/LiveRefresh'
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 const TYPE_LABEL = { quote: 'Purchase quote', business: 'Dealer / partner inquiry', contact: 'Contact message' } as const
 const HOT_ICON: Record<HotFlag, typeof PhoneCall> = { call: PhoneCall, big: DollarSign, expiring: Timer }
 const HOT_WHY: Record<HotFlag, string> = {
-  call: 'They asked for a sales rep to call them.',
+  call: 'They asked for a sales rep to call them. Once you have, press “Called them”.',
   big: 'Their open quote is a big one.',
   expiring: 'The price lock on their open quote ends soon.',
 }
@@ -36,7 +37,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
   const admin = await requirePortalAdmin('leads')
   const found = await getLead((await params).id)
   if (!found) notFound()
-  const { lead: r, customer, ready, owner, quotes, hot, events, referred } = found
+  const { lead: r, customer, ready, owner, quotes, hot, events, referred, mainQuoteId } = found
   const t = leadType(r)
   const [perms, reps, canOpenQuotes, canOpenContractors, mark] = await Promise.all([
     leadPermissions(admin, ready),
@@ -128,7 +129,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
                     {canOpenQuotes ? <CellLink href={`/portal/admin/quotes/${q.id}/`}>{q.number}</CellLink> : <span className="font-semibold text-adm-ink">{q.number}</span>}
                     <span className="font-semibold tabular-nums text-adm-ink">{money0(q.total)}</span>
                     <Badge tone={q.status === 'ordered' ? 'good' : q.status === 'open' || q.status === 'checkout' ? 'info' : 'neutral'}>{QUOTE_STATUS_LABEL[q.status as QuoteStatus] ?? q.status}</Badge>
-                    {q.handoff === 'specialist' && (q.status === 'open' || q.status === 'checkout') && <Badge tone="gold">Wants a call</Badge>}
+                    {q.id === mainQuoteId && hot.includes('call') && <Badge tone="gold">Wants a call</Badge>}
                     <span className="ml-auto text-[11px] text-adm-faint">
                       {q.locked ? `price lock ends ${dateTime(q.expires_at)}` : `saved ${dateTime(q.created_at)}`}
                     </span>
@@ -146,6 +147,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
                     <li key={f} className="inline-flex items-center gap-1 text-[11.5px] text-adm-gold-text">
                       <Icon aria-hidden="true" className="h-3.5 w-3.5" />
                       {HOT_WHY[f]}
+                      {f === 'call' && canWork && ready && <CalledButton leadId={r.id} leadName={r.name || r.email || 'This lead'} compact />}
                     </li>
                   )
                 })}

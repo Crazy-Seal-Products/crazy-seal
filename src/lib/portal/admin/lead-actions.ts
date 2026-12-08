@@ -8,7 +8,7 @@ import type { ActionResult } from '@/components/portal/admin/controls'
 import { assignedLeadJob } from '@/lib/leads/alerts'
 import { flush, queue } from '@/lib/outbox'
 import { getAdminSections, requirePortalAdmin, type PortalAdmin } from './auth'
-import { clearAdminCache, forget } from './cache'
+import { forget } from './cache'
 import { ago } from './format'
 import { assignsLeads, claimsLeads, getMyStaffId } from './lead-owners'
 import { isNotMigrated, LEAD_SETTINGS_KEY } from './lead-settings'
@@ -93,8 +93,9 @@ export async function setLeadStatus(id: string, status: string): Promise<ActionR
     changed()
     return { ok: false, error: answer?.reason === 'not_yours' ? notYours(answer.owner ?? null) : 'That lead isn’t one you can change.' }
   }
-  // The "new applications" badge counts business leads with status new.
-  clearAdminCache()
+  // The "new applications" badge and the activity rail count business leads with status new.
+  forget('applications-new')
+  forget('applications-latest')
   changed()
   return { ok: true, message: `Moved to ${statusLabel(status)}` }
 }
@@ -107,7 +108,8 @@ async function setLeadStatusBefore058(id: string, status: string, onlyBusiness: 
   if (error?.code === '23514') return { ok: false, error: `${statusLabel(status)} can be used once the database update for lead stages (058) is applied.` }
   if (error) return { ok: false, error: 'Could not save' }
   if (!data?.length) return { ok: false, error: 'That lead isn’t one you can change.' }
-  clearAdminCache()
+  forget('applications-new')
+  forget('applications-latest')
   changed()
   return { ok: true }
 }
@@ -185,7 +187,7 @@ export async function assignLead(id: string, to: string | null, expect: string |
       return {
         ok: false,
         error: a.owner
-          ? `${a.owner.name} has this lead now (since ${a.claimed_at ? ago(a.claimed_at) : 'a moment ago'}). Look again, then pick again if you still want to move it.`
+          ? `${takenMessage(a.owner, a.claimed_at)} Look again, then pick again if you still want to move it.`
           : 'Someone unassigned this lead a moment ago. Look again, then pick again.',
       }
     }
@@ -274,6 +276,27 @@ export async function findContractors(q: string): Promise<ContractorHit[]> {
   }))
 }
 
+/**
+ * "Called them": someone called the buyer back, which answers their request
+ * for a call (the lead stops showing "Wants a call") without changing its
+ * stage. Saved with a history line. Same rule as status for Sales reps.
+ */
+export async function markLeadCalled(id: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('leads')
+  if (!UUID_RE.test(String(id))) return { ok: false, error: 'Not found' }
+  const me = await getMyStaffId().catch(() => null)
+  const { data, error } = await createAdminClient().rpc('lead_mark_called', { p_lead: id, p_actor: actorOf(admin, me), p_rep: claimsLeads(admin) ? (me ?? NOBODY) : null })
+  if (error && isNotMigrated(error)) return { ok: false, error: WAITING }
+  if (error) {
+    console.error('[leads] called', error)
+    return { ok: false, error: 'Could not save' }
+  }
+  const a = data as OwnerAnswer | null
+  changed()
+  if (!a?.ok) return { ok: false, error: a?.reason === 'not_yours' ? notYours(a.owner ?? null) : 'That lead is gone.' }
+  return { ok: true, message: 'Marked as called back' }
+}
+
 /** The signed-in rep has seen a lead someone assigned them: its notice goes. */
 export async function markLeadSeen(id: string): Promise<ActionResult> {
   await requirePortalAdmin('leads')
@@ -322,10 +345,13 @@ export async function saveLeadSettings(_prev: LeadSettingsState, form: FormData)
   const admin = await requirePortalAdmin('leads')
   if (!assignsLeads(admin)) return { ok: false, error: 'Only admins can change these settings.' }
   const values = Object.fromEntries([...form.entries()].filter(([k]) => !k.startsWith('$')).map(([k, v]) => [k, String(v)]))
-  const over = Number(String(form.get('hot_quote_over') ?? '').replace(/[$,\s]/g, ''))
-  const hours = Number(String(form.get('hot_expiring_hours') ?? '').trim())
-  if (!Number.isFinite(over) || over < 0 || over > 10_000_000) return { ok: false, error: 'The quote amount has to be a number of dollars, 0 or more.', values }
-  if (!Number.isInteger(hours) || hours < 0 || hours > 720) return { ok: false, error: 'The hours have to be a whole number from 0 to 720.', values }
+  const overText = String(form.get('hot_quote_over') ?? '').replace(/[$,\s]/g, '')
+  const hoursText = String(form.get('hot_expiring_hours') ?? '').trim()
+  const over = Number(overText)
+  const hours = Number(hoursText)
+  // An empty box would read as 0 and quietly turn the rule off: 0 has to be typed.
+  if (!overText || !Number.isFinite(over) || over < 0 || over > 10_000_000) return { ok: false, error: 'The quote amount has to be a number of dollars, 0 or more (0 turns it off).', values }
+  if (!hoursText || !Number.isInteger(hours) || hours < 0 || hours > 720) return { ok: false, error: 'The hours have to be a whole number from 0 to 720 (0 turns it off).', values }
   const channel = form.get('alert_channel') === 'text' ? 'text' : 'email'
   if (channel === 'text') return { ok: false, error: 'Text messages aren’t built yet. Pick Email.', values }
   const row = {

@@ -153,6 +153,8 @@ export interface LeadQuote {
   expires_at: string
   /** When the buyer last asked for someone to call ("Talk to a specialist"), if they did. */
   asked_at?: string | null
+  /** The company typed on the quote (the staff builder saves it there, not on the lead). */
+  company?: string | null
 }
 
 const ACTIVE_QUOTE = ['open', 'checkout']
@@ -167,15 +169,17 @@ const WANTS_CALL = /Wants a sales rep to call\./
 
 /**
  * Why a lead stands out, for leads still being worked:
- *   - the buyer asked for a call, and nobody has moved the lead on since: a
- *     request on a New lead, or a "Talk to a specialist" newer than the
- *     lead's last change of stage (a quote staff built is already Quoted when
- *     the buyer asks; moving it on, to Contacted say, answers the request);
+ *   - the buyer asked for a call and nobody has answered it yet. The request
+ *     is "Talk to a specialist" on their open quote (when they pressed it), or
+ *     "Speak to a sales rep" when the quote was saved (when the lead came in).
+ *     It is answered when someone presses "Called them", or moves the lead on
+ *     to another stage after the request (a quote staff built is already
+ *     Quoted when the buyer asks, so that stage doesn't answer it);
  *   - a big open quote;
  *   - an open quote whose price lock ends soon.
  */
 export function hotFlags(
-  lead: { status: string | null; message: string | null; created_at?: string | null; status_changed_at?: string | null },
+  lead: { status: string | null; message: string | null; created_at?: string | null; status_changed_at?: string | null; called_at?: string | null },
   quote: LeadQuote | null,
   settings: HotSettings,
   now = Date.now(),
@@ -183,19 +187,30 @@ export function hotFlags(
   if (isClosedStatus(lead.status ?? 'new')) return []
   const flags: HotFlag[] = []
   const active = quote && ACTIVE_QUOTE.includes(quote.status) ? quote : null
-  if (settings.hotWantsCall) {
-    const isNew = (lead.status ?? 'new') === 'new'
-    const asked = active?.handoff === 'specialist'
-    const stageSince = Date.parse(lead.status_changed_at ?? lead.created_at ?? '') || 0
-    const askedSince = Boolean(asked && active?.asked_at && Date.parse(active.asked_at) > stageSince)
-    if ((isNew && (asked || WANTS_CALL.test(lead.message ?? ''))) || askedSince) flags.push('call')
-  }
+  if (settings.hotWantsCall && callRequested(lead, active)) flags.push('call')
   if (active && settings.hotQuoteOver > 0 && active.total >= settings.hotQuoteOver) flags.push('big')
   if (active && settings.hotExpiringHours > 0) {
     const left = Date.parse(active.expires_at) - now
     if (left > 0 && left <= settings.hotExpiringHours * 3_600_000) flags.push('expiring')
   }
   return flags
+}
+
+/** A request for a call that nobody has answered yet (see hotFlags). */
+function callRequested(
+  lead: { status: string | null; message: string | null; created_at?: string | null; status_changed_at?: string | null; called_at?: string | null },
+  active: LeadQuote | null,
+): boolean {
+  const time = (iso: string | null | undefined) => (iso ? Date.parse(iso) || 0 : 0)
+  const came = time(lead.created_at)
+  const asked = Math.max(
+    active?.handoff === 'specialist' ? time(active.asked_at) || came : -1,
+    WANTS_CALL.test(lead.message ?? '') ? came : -1,
+  )
+  if (asked < 0) return false
+  // Moving a lead back to New means nobody has reached them: only another stage answers.
+  const stage = (lead.status ?? 'new') === 'new' ? -1 : time(lead.status_changed_at) || came
+  return asked > Math.max(time(lead.called_at) || -1, stage)
 }
 
 // ─── People ───
@@ -259,6 +274,8 @@ export function describeLeadEvent(e: {
       return `${who} took it off ${from}: it’s unclaimed again`
     case 'status':
       return `${who} moved it from ${statusLabel(String(d.from ?? 'new'))} to ${statusLabel(String(d.to ?? 'new'))}`
+    case 'called':
+      return `${who} called them back`
     case 'referral': {
       const was = typeof d.from_name === 'string' && d.from_name ? d.from_name : null
       const now = typeof d.to_name === 'string' && d.to_name ? d.to_name : null

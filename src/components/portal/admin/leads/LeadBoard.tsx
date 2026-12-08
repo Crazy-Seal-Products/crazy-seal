@@ -11,6 +11,7 @@ import { dateTime, money0 } from '@/lib/portal/admin/format'
 import type { ActionResult } from '../controls'
 import { InfoTip } from '../InfoTip'
 import { Badge } from '../ui'
+import { CalledButton } from './CalledButton'
 import { LeadOwnerControl, type OwnerPerms } from './LeadOwnerControl'
 import { showLeadToast } from './LeadToaster'
 import { LiveRefresh } from './LiveRefresh'
@@ -351,7 +352,7 @@ function Card({
       </div>
 
       {hot && (
-        <p className="mt-1 flex flex-wrap gap-1">
+        <p className="mt-1 flex flex-wrap items-center gap-1">
           {item.hot.map((f) => {
             const Icon = HOT_ICON[f]
             return (
@@ -361,6 +362,9 @@ function Card({
               </span>
             )
           })}
+          {item.hot.includes('call') && (!perms.limitedToOwn || !item.owner || item.owner.id === perms.myStaffId) && perms.ready && (
+            <CalledButton leadId={item.id} leadName={item.name} compact />
+          )}
         </p>
       )}
 
