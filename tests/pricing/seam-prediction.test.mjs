@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { predictSeams, rvDeckSeamCount, classifyRoofType, FLAT_ROOF_RULES } = await import('@/lib/pricing/seam-prediction')
+const { predictSeams, rvDeckSeamCount, classifyRoofType, aOrAn, FLAT_ROOF_RULES } = await import('@/lib/pricing/seam-prediction')
 const { parseRoofInputs, materialsFor, RV_ROOF_WIDTH_FT } = await import('@/lib/pricing/engine')
 const { DEFAULT_COVERAGE } = await import('@/lib/pricing/types')
 const { TAPE_ROLL_FT } = await import('@/lib/pricing/price-list-2027')
@@ -22,7 +22,7 @@ test('Lee’s rule: a 40 ft roof has 10 seams and a 36 ft roof one fewer, each t
   assert.equal(forty.rule, 'rv-deck')
   assert.equal(forty.confidence, 'medium')
   assert.equal(forty.suggestion, 'prefill')
-  assert.match(forty.explanation, /40 ft RV stripped to the deck has about 10 seams/)
+  assert.match(forty.explanation, /^A 40 ft RV stripped to the deck usually has about 10 seams/)
   const thirtySix = rv(36)
   assert.equal(thirtySix.count, 9)
   assert.equal(thirtySix.linearFt, 72)
@@ -35,7 +35,7 @@ test('length ÷ 4 is rounded down, never below the two caps', () => {
   assert.equal(rvDeckSeamCount(60), 15)
 })
 
-test('the Direct-to-Deck RV kits: Crazy Patch matches at the top of every size, Crazy Tape within one roll', () => {
+test('the Direct-to-Deck RV kits: seams plus the outline come within one roll of their Crazy Tape; patch agrees at the top of each size', () => {
   // crazyseal.com/store/direct-to-deck-rv-roofing-kit, 2026-12-08: the top of each size, and what it ships.
   // "Over 45 ft" is 375 to 450 sq ft, so its top is 450 / 8 ≈ 56 ft.
   const kits = [
@@ -52,9 +52,13 @@ test('the Direct-to-Deck RV kits: Crazy Patch matches at the top of every size, 
     const rolls = Math.ceil((p.linearFt + p.edgeFt) / TAPE_ROLL_FT)
     assert.ok(Math.abs(rolls - kit.tapeRolls) <= 1, `${kit.top} ft: ${rolls} rolls of tape vs the kit's ${kit.tapeRolls}`)
   }
+  // Below the top of a size the kit ships more: a 30 to 35 ft RV comes to 1 gallon, and its kit (30 to 38 ft) ships 2.
+  assert.equal(patchGallons(rv(30).linearFt), 1)
+  assert.equal(patchGallons(rv(35).linearFt), 1)
+  assert.equal(patchGallons(rv(36).linearFt), 2)
 })
 
-test('over an existing roof, an RV has just its two caps: 16 ft, the one gallon every RV kit ships', () => {
+test('over an existing roof, an RV has just its two caps: 16 ft, the one gallon the over-existing RV kits ship', () => {
   for (const len of [12, 25, 37, 50]) {
     const p = rv(len, 'over-existing')
     assert.equal(p.count, 2)
@@ -83,7 +87,7 @@ test('a wide body makes each seam 8.5 ft; not asking widens the range, not the c
   assert.equal(rv(40, 'over-existing', { wideBody: true }).linearFt, 17)
 })
 
-test('the range brackets the estimate, and covers 2 fewer to 1 more seam on the deck', () => {
+test('the range brackets the estimate: down to 8 ft panels or 2 fewer seams, up to 1 more', () => {
   for (const len of [5, 9, 12, 20, 33, 40, 47, 60]) {
     for (const wideBody of [true, false, null]) {
       for (const method of ['direct-to-deck', 'over-existing']) {
@@ -94,7 +98,11 @@ test('the range brackets the estimate, and covers 2 fewer to 1 more seam on the 
     }
   }
   const p = rv(40)
-  assert.equal(p.range.low, 8 * 7.5)
+  // 8 ft wide panels: floor(40 / 8) = 5 seams at 7.5 ft.
+  assert.equal(p.range.low, Math.floor(5 * 7.5))
+  assert.ok(p.assumptions.some((a) => /8 ft wide or one-piece panels/.test(a)))
+  // Short RVs: 2 fewer seams is already below the 8 ft panel count.
+  assert.equal(rv(12).range.low, Math.floor(2 * 7.5))
   assert.equal(p.range.high, Math.ceil(11 * 8.5))
 })
 
@@ -162,10 +170,12 @@ test('flat roofs over the existing roof: seams per square foot by type', () => {
   assert.equal(modBit.linearFt, 3650)
   assert.equal(modBit.count, null)
   assert.equal(modBit.seamLengthFt, null)
-  assert.equal(modBit.confidence, 'medium')
-  assert.equal(modBit.suggestion, 'prefill')
+  assert.equal(modBit.confidence, 'low', 'until Mike and Amber say which laps get patched')
+  assert.equal(modBit.suggestion, 'ask')
   assert.equal(modBit.edgeFt, 400)
-  assert.match(modBit.explanation, /10,000 sq ft modified bitumen roof has about 3,650 ft of seams/)
+  assert.match(modBit.explanation, /^A 10,000 sq ft modified bitumen roof has about 3,650 ft of seams/)
+  // Until Mike and Amber confirm which laps get patched, no roof covering is filled in (a bare wood deck is a deck, not a covering).
+  for (const k of Object.keys(FLAT_ROOF_RULES).filter((k) => k !== 'wood-deck')) assert.notEqual(flat(10_000, FLAT_ROOF_RULES[k].label).suggestion, 'prefill', k)
   assert.equal(flat(5_000, 'R-panel').linearFt, 1750)
   const tpo = flat(10_000, 'TPO')
   assert.equal(tpo.linearFt, 1200)
@@ -175,7 +185,9 @@ test('flat roofs over the existing roof: seams per square foot by type', () => {
   for (const roofType of ['Spray foam', 'Standing seam metal', 'Built-up (gravel)']) {
     const p = flat(10_000, roofType)
     assert.equal(p.linearFt, 0, roofType)
-    assert.match(p.explanation, /no field seams/)
+    assert.match(p.explanation, /^A [a-z -]+ roof usually has no field seams to patch: (its|it’s) /)
+    assert.equal(p.suggestion, 'ask', '0 ft must never be filled in: the engine would drop Crazy Patch')
+    assert.ok(p.assumptions.some((a) => /must not take Crazy Patch off the quote/.test(a)))
   }
   for (const [sqft, roofType] of [[1_000, 'Modified bitumen'], [12_345, 'TPO'], [800, 'Corrugated metal'], [20_000, 'Metal']]) {
     const p = flat(sqft, roofType)
@@ -220,7 +232,7 @@ test('flat hybrids: the kept roof’s laps, the bare part’s joints, and the li
   // 1,600 x 0.365 = 584; 400 sq ft of 4 x 8 sheets: 150 - 40 = 110; a 400 sq ft patch's outline: 80.
   assert.equal(p.linearFt, 584 + 110 + 80)
   assert.equal(p.rule, 'flat-hybrid')
-  assert.equal(p.confidence, 'medium')
+  assert.equal(p.confidence, 'low')
   assert.ok(p.range.low <= p.linearFt && p.linearFt <= p.range.high)
   assert.equal(flat(2_000, 'TPO', 'hybrid', { directToDeckSqft: 400 }).confidence, 'low')
   assert.equal(flat(2_000, null, 'hybrid', { directToDeckSqft: 400 }).linearFt, null)
@@ -243,6 +255,8 @@ test('roof type text is read the way the portal and the RV pages write it', () =
   // Words that only look like a type don't match.
   assert.equal(classifyRoofType('Start date tbd'), null)
   assert.equal(classifyRoofType('Apple orchard barn'), null)
+  assert.equal(classifyRoofType('App'), null)
+  for (const steep of ['Wood shake', 'Concrete tile', 'Clay tile', 'Slate', 'Asphalt shingle']) assert.equal(classifyRoofType(steep), null, steep)
   for (const rule of Object.values(FLAT_ROOF_RULES)) {
     assert.ok(rule.low <= rule.high)
     if (rule.ftPerSqft != null) assert.ok(rule.low <= rule.ftPerSqft && rule.ftPerSqft <= rule.high, rule.label)
@@ -260,4 +274,68 @@ test('it takes the engine’s own parsed inputs, changes nothing, and its feet s
   assert.equal(m.patchGallons, 2)
   const flatParsed = parseRoofInputs({ application: 'commercial', installMethod: 'over-existing', sqft: '10,000', seamsFt: '', color: 'Gray', roofType: 'Modified bitumen' })
   assert.equal(predictSeams(flatParsed).linearFt, 3650)
+})
+
+test('flat roofs direct to deck read the roof type when the deck isn’t given', () => {
+  for (const roofType of ['Concrete', 'Metal', 'R-panel', 'Standing seam metal']) {
+    const p = flat(1_600, roofType, 'direct-to-deck')
+    assert.equal(p.linearFt, null, roofType)
+    assert.equal(p.suggestion, 'ask')
+  }
+  assert.equal(flat(1_600, 'Plywood', 'direct-to-deck').confidence, 'medium')
+  // The deck, when given, wins over the roof type.
+  assert.equal(flat(1_600, 'Metal', 'direct-to-deck', { deck: 'Wood' }).linearFt, 520)
+  // A deck about one sheet in size has no joints: 0 ft, so ask.
+  const tiny = predictSeams({ application: 'residential', installMethod: 'direct-to-deck', sqft: 20 })
+  assert.equal(tiny.linearFt, 0)
+  assert.equal(tiny.suggestion, 'ask')
+  assert.match(tiny.explanation, /^A 20 sq ft deck is about one 4 by 8 ft sheet/)
+})
+
+test('a bare wood roof type over the existing roof uses the same outline correction as direct to deck', () => {
+  const p = flat(1_600, 'Plywood')
+  assert.equal(p.linearFt, 520)
+  assert.ok(p.range.low <= p.linearFt && p.linearFt <= p.range.high)
+})
+
+test('an install method it doesn’t know is never guessed at', () => {
+  for (const installMethod of ['partial', 'Hybrid', '', undefined, 'direct to deck']) {
+    for (const application of ['rv', 'commercial']) {
+      const p = predictSeams({ application, installMethod, rvLengthFt: 38, sqft: 2_000, roofType: 'TPO' })
+      assert.equal(p.rule, 'unknown', `${application} ${installMethod}`)
+      assert.equal(p.linearFt, null)
+      assert.equal(p.suggestion, 'ask')
+    }
+  }
+})
+
+test('the explanations read right: a or an, fractions kept, no instructions to staff', () => {
+  assert.deepEqual([1, 8, 10, 11, 18, 38, 80, 89, 110, 800, 1_100, 8_000, 11_000, 18_500, 80_000, 100_000].map(aOrAn), ['a', 'an', 'a', 'an', 'an', 'a', 'an', 'an', 'a', 'an', 'a', 'an', 'an', 'an', 'an', 'a'])
+  assert.match(rv(8).explanation, /^An 8 ft RV/)
+  assert.match(rv(18).explanation, /^An 18 ft RV/)
+  assert.match(rv(38, 'hybrid', { directToDeckFt: 8 }).explanation, /of a 38 ft RV/)
+  assert.match(rv(11, 'hybrid', { directToDeckFt: 4 }).explanation, /of an 11 ft RV/)
+  assert.match(flat(8_000, 'Modified bitumen').explanation, /^An 8,000 sq ft/)
+  assert.match(flat(11_000, 'TPO').explanation, /^An 11,000 sq ft/)
+  assert.match(rv(38, 'hybrid', { directToDeckFt: 6.5 }).explanation, /^With 6\.5 ft of a 38 ft RV/)
+  // A short RV's hybrid is capped at the whole roof's count, and says so instead of listing three parts.
+  const capped = rv(9, 'hybrid', { directToDeckFt: 6 })
+  assert.equal(capped.count, 2)
+  assert.match(capped.explanation, /as many as the whole roof stripped to the deck/)
+  assert.ok(capped.assumptions.some((a) => /length, not the width/.test(a)))
+  // Concrete given as the type is not "we need the roof type".
+  assert.match(flat(2_000, 'Concrete', 'hybrid', { directToDeckSqft: 400 }).explanation, /can’t estimate seams on a concrete roof/)
+  assert.match(flat(2_000, 'Spray foam', 'hybrid', { directToDeckSqft: 400 }).explanation, /no field seams on the 1,600 sq ft of spray foam that stays/)
+  // Every explanation is one plain sentence that works for a customer too.
+  const all = [
+    rv(38), rv(38, 'over-existing'), rv(38, 'hybrid', { directToDeckFt: 8 }), rv(38, 'hybrid'), rv(null),
+    flat(10_000, 'TPO'), flat(10_000, null), flat(10_000, 'Concrete'), flat(1_600, null, 'direct-to-deck', { deck: 'Steel' }),
+    flat(2_000, 'TPO', 'hybrid'), flat(2_000, null, 'hybrid', { directToDeckSqft: 400 }), predictSeams({ application: 'rv', installMethod: 'x' }),
+  ]
+  for (const p of all) {
+    assert.doesNotMatch(p.explanation, /\bAsk\b|\bask\b|Enter /, p.explanation)
+    assert.doesNotMatch(p.explanation, /\b(a|A) (8|11|18)\b/, p.explanation)
+    assert.doesNotMatch(p.explanation, /deck deck|we coat/, p.explanation)
+    assert.match(p.explanation, /[.]$/)
+  }
 })
