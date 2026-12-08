@@ -13,8 +13,7 @@ import { discountLabel, MISSING_LABEL, type RoofInputs, type ShipTo } from '@/li
 import type { AdminQuoteContractorContext } from '@/lib/quotes/admin-builder'
 import { createAdminQuote, loadAdminQuoteContractor, type AdminQuoteSent } from '@/lib/quotes/admin-create'
 import type { QuoteCustomerHit } from '@/lib/quotes/customer-search'
-import { updateStaffQuote } from '@/lib/quotes/staff-edit'
-import { resendQuoteLink } from '@/lib/quotes/admin-actions'
+import { sendStaffQuote, updateStaffQuote } from '@/lib/quotes/staff-edit'
 import { BackLink, Badge, InfoTip, PageHeader } from '@/components/portal/admin/ui'
 import { BUTTON, inputCls, labelCls, textareaCls } from '@/components/portal/admin/styles'
 import { PriceLockBanner } from '../PriceLock'
@@ -106,6 +105,8 @@ export interface StaffQuoteEditing {
   /** The buyer's quote page and the pay link they have now (it stops working once a change is saved). */
   link: string
   payUrl: string | null
+  /** When its current price lock ends (a change to the roof, ship-to or staff price starts a new one). */
+  expiresAt: string
 }
 
 function buyerFrom(ctx: AdminQuoteContractorContext | null): Buyer {
@@ -216,6 +217,8 @@ export function StaffQuoteBuilder({
   const [, startLoading] = useTransition()
   const [saving, startSaving] = useTransition()
   const timer = useRef<number | undefined>(undefined)
+  // When the builder was opened: whether an edited quote's lock had already ended.
+  const [openedAt] = useState(() => Date.now())
   const cardRef = useRef<HTMLDivElement>(null)
 
   const step = nav.step
@@ -233,9 +236,24 @@ export function StaffQuoteBuilder({
   const missing = priced && !onTerms ? result!.missing : []
   const freightNeeded = priced && result!.shipping === 'freight' && result!.shipping_total == null
   const discountTyped = overrideFrom({ ...staffPrice, freight: '' })?.discountPct ?? null
-  const overLimit = repMaxDiscountPct != null && discountTyped != null && discountTyped > repMaxDiscountPct
+  // The discount an Admin approved on a saved quote, kept as it is, isn't the rep's to justify.
+  const keptDiscount = editing?.staffPrice ? overrideFrom(editing.staffPrice)?.discountPct ?? null : null
+  const overLimit = repMaxDiscountPct != null && discountTyped != null && discountTyped > repMaxDiscountPct && discountTyped !== keptDiscount
   const pctInvalid = staffPrice.discountPct.trim() !== '' && discountTyped == null
   const reasonNeeded = discountTyped != null && !staffPrice.reason.trim()
+
+  // Edit: whether saving makes a new price (and a new lock), or keeps the lock the buyer has. Only
+  // the roof, the ship-to address and the staff price change the price; an ended lock is priced
+  // again when it's sent.
+  const priceWillChange = Boolean(
+    editing &&
+      (!preview.inputs ||
+        (['application', 'installMethod', 'sqft', 'rvLengthFt', 'seamsFt', 'color'] as const).some((k) => (preview.inputs![k] ?? null) !== (editing.inputs[k] ?? null)) ||
+        (['street', 'city', 'state', 'zip'] as const).some((k) => ((ship[k] ?? '') || null) !== ((editing.shipTo?.[k] ?? '') || null)) ||
+        JSON.stringify(overrideFrom(staffPrice)) !== JSON.stringify(overrideFrom(editing.staffPrice ?? NO_PRICE))),
+  )
+  const lockEnded = Boolean(editing) && Date.parse(editing!.expiresAt) <= openedAt
+  const keepsLock = Boolean(editing) && !priceWillChange && !lockEnded
 
   const customerReady = who === 'details' && Boolean(buyer.name.trim()) && EMAIL_RE.test(buyer.email.trim()) && (isCustomer || Boolean(picked))
   const answered = (s: RoofStepKey, d = draft, chosen = colorChosen) => seen.has(s) && roofStepAnswered(s, d, chosen)
@@ -455,9 +473,12 @@ export function StaffQuoteBuilder({
     setError(null)
     if (demo) return setSent({ ...sent, emailed: true, at: new Date().toISOString() })
     startSaving(async () => {
-      const r = await resendQuoteLink(sent.id)
-      if (!r.ok) return setError(r.error)
-      setSent({ ...sent, emailed: true, at: new Date().toISOString() })
+      const r = await sendStaffQuote(sent.id)
+      if (!r.ok) {
+        setSent({ ...sent, payUrl: r.payUrl ?? sent.payUrl, noPayLink: r.noPayLink ?? sent.noPayLink })
+        return setError(r.error)
+      }
+      setSent({ ...sent, emailed: true, at: r.at, payUrl: r.payUrl, noPayLink: r.noPayLink, expiresAt: r.expiresAt, total: r.total })
     })
   }
 
@@ -878,11 +899,16 @@ export function StaffQuoteBuilder({
           </p>
         </div>
 
-        {priced && (
-          <PriceLockBanner hours={hours} title={<>{money(result!.total)} is locked for {hours} hours</>} className="mt-5 text-left shadow-[0_18px_36px_-24px_rgb(138_90_0/0.6)]">
-            From when you send it: until about <strong>{lockedUntil(hours)}</strong>.
-          </PriceLockBanner>
-        )}
+        {priced &&
+          (keepsLock ? (
+            <PriceLockBanner hours={hours} title={<>{money(result!.total)} is still locked</>} className="mt-5 text-left shadow-[0_18px_36px_-24px_rgb(138_90_0/0.6)]">
+              Until <strong>{dateTime(editing!.expiresAt)}</strong>, as before: nothing you changed affects the price.
+            </PriceLockBanner>
+          ) : (
+            <PriceLockBanner hours={hours} title={<>{money(result!.total)} is locked for {hours} hours</>} className="mt-5 text-left shadow-[0_18px_36px_-24px_rgb(138_90_0/0.6)]">
+              {isEdit ? (lockEnded && !priceWillChange ? 'Its lock had ended, so sending prices it again' : 'Your changes price it again') : 'From when you send it'}: until about <strong>{lockedUntil(hours)}</strong>.
+            </PriceLockBanner>
+          ))}
 
         <ul className="mt-4 grid gap-2 text-left text-[13px] text-adm-text">
           <li className="flex gap-2">
@@ -916,7 +942,11 @@ export function StaffQuoteBuilder({
           <InfoTip
             label="Save without sending"
             size="xs"
-            help="Saves the quote (its price is locked from now) but emails nothing. Send it later from the quote’s page, or copy its link from there."
+            help={
+              isEdit
+                ? 'Saves your changes but emails nothing. If they changed the price, the pay link the customer has stops working: send the new one from the quote’s page.'
+                : 'Saves the quote but emails nothing. Its 72-hour price lock starts now, not when you send it. Send it later from the quote’s page, or copy its link from there.'
+            }
           />
         </div>
       </div>
@@ -1063,7 +1093,7 @@ export function StaffQuoteBuilder({
         description={
           editing
             ? `Editing ${editing.number}. Saving closes the pay link they have; send them the new one.`
-            : `Take the call, build the kit, send it. The price holds ${hours} hours from when you send it.`
+            : `Take the call, build the kit, send it. The price holds ${hours} hours from when you save or send it.`
         }
       />
       {blocked && (

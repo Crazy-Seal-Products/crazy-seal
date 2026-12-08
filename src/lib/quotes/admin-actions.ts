@@ -10,6 +10,7 @@ import { usd } from '@/lib/pricing/types'
 import { closeCheckoutFirst, createCheckout, linkOrderToProject, NO_DRAFT, retireDraft } from './checkout'
 import { CheckoutNotClosed, QuoteError, repriceQuote } from './create'
 import { getQuote } from './data'
+import { emailQuoteToBuyer } from './emails'
 import { addQuoteEvent } from './events'
 import { sendQuoteToBuyer } from './send'
 import { isActive, repSeesQuote, type PriceOverride, type QuoteRow } from './types'
@@ -183,14 +184,21 @@ export async function reopenQuote(id: string): Promise<ActionResult> {
 }
 
 /**
- * Send, or Resend, on the quote's page: the staff send (./send), the same as the staff builder's.
- * Its pay link is the current checkout, or a new one when there's none (an edit or a reprice
- * closed the old one); the email has the 72-hour price lock either way.
+ * Email the quote to the buyer again. A contractor's own portal quote is emailed as it always was
+ * (its link, and its invoice if one is open): the contractor orders it from their portal, so no
+ * checkout is opened for them here. Every other quote goes through the staff send (./send), the
+ * same as the staff builder's Send: its open pay link, or a new one when there's none, and the
+ * 72-hour price lock; a quote whose lock has ended isn't sent (Reprice and send does both).
  */
 export async function resendQuoteLink(id: string): Promise<ActionResult> {
   const f = await staffQuote(id)
   if (!f.ok) return f
-  if (!isActive(f.quote)) return { ok: false, error: `This quote is ${f.quote.status}.` }
+  if (f.quote.source === 'portal') {
+    const sent = await emailQuoteToBuyer(f.quote)
+    if (!sent) return { ok: false, error: 'The email didn’t send. Try again.' }
+    await addQuoteEvent(id, 'reminder', `Quote link emailed again to ${f.quote.email}`, { actor: actorOf(f.admin), data: { manual: true } })
+    return done(id, `Sent to ${f.quote.email}`)
+  }
   const out = await sendQuoteToBuyer(f.quote, { actor: actorOf(f.admin) })
   revalidatePath(`/portal/admin/quotes/${id}`)
   revalidatePath('/portal/admin/quotes')

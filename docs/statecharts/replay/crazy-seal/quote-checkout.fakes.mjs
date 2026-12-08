@@ -115,7 +115,8 @@ export async function shopifyAdminGraphql(query, variables) {
   // page for an order the fake holds.
   if (/QuoteOrderStatusPage/.test(query)) {
     const o = shop.orders.find((x) => x.id === variables.id)
-    return { order: o ? { id: o.id, statusPageUrl: `https://crazyseal.myshopify.com/orders/status/${o.id.split('/').pop()}` } : null }
+    // shop.noStatusPage: Shopify answers without one (its API down or slow).
+    return { order: o ? { id: o.id, statusPageUrl: shop.noStatusPage ? null : `https://crazyseal.myshopify.com/orders/status/${o.id.split('/').pop()}` } : null }
   }
   throw new Error('fake: the replay only fakes draft orders and order status pages')
 }

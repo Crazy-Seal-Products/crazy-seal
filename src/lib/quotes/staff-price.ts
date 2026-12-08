@@ -25,8 +25,16 @@ const parse = (v: unknown, max: number) => {
   return Number.isFinite(n) && n >= 0 && n <= max ? n : NaN
 }
 
-/** The override to save (null for none), or what's wrong with it. */
-export async function staffPriceFrom(admin: Pick<PortalAdmin, 'role' | 'email'>, input: StaffPriceInput | null | undefined): Promise<{ override: PriceOverride | null } | { error: string }> {
+/**
+ * The override to save (null for none), or what's wrong with it. `keep`: the quote's override now;
+ * the same price again (Edit before checkout, with the discount an Admin approved) isn't held to a
+ * Sales rep's limit, since the rep isn't setting it.
+ */
+export async function staffPriceFrom(
+  admin: Pick<PortalAdmin, 'role' | 'email'>,
+  input: StaffPriceInput | null | undefined,
+  opts: { keep?: PriceOverride | null } = {},
+): Promise<{ override: PriceOverride | null } | { error: string }> {
   if (!input) return { override: null }
   const discountPct = parse(input.discountPct, 99.99)
   const freight = parse(input.freight, 1_000_000)
@@ -36,7 +44,8 @@ export async function staffPriceFrom(admin: Pick<PortalAdmin, 'role' | 'email'>,
   // Freight alone needs no reason typed: pricing the freight is the reason.
   const reason = String(input.reason ?? '').trim().slice(0, 500) || (discountPct == null ? 'Freight quoted by staff' : '')
   if (!reason) return { error: 'Say why you set a staff discount (the buyer won’t see it).' }
-  if (admin.role === 'sales_rep' && discountPct != null) {
+  const unchanged = Boolean(opts.keep) && (opts.keep?.discountPct ?? null) === discountPct && (opts.keep?.freight ?? null) === freight
+  if (admin.role === 'sales_rep' && discountPct != null && !unchanged) {
     const settings = await getPricingSettings().catch(() => null)
     if (!settings) return { error: 'Could not check the discount limit. Try again.' }
     if (discountPct > settings.rep_max_discount_pct) return { error: `Sales reps can discount up to ${settings.rep_max_discount_pct}%. Ask an Admin for a bigger discount.` }

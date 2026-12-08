@@ -16,7 +16,8 @@ import { advance, CATALOG, HOUR, liveDrafts, newDb, newShop, orderArrives, pay }
 process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
 
 const { createAdminQuote } = await import('@/lib/quotes/admin-create')
-const { updateStaffQuote } = await import('@/lib/quotes/staff-edit')
+const { updateStaffQuote, sendStaffQuote } = await import('@/lib/quotes/staff-edit')
+const { runQuoteFollowups } = await import('@/lib/quotes/followups')
 const { resendQuoteLink, overrideQuotePrice } = await import('@/lib/quotes/admin-actions')
 const { confirmQuoteOrders } = await import('@/lib/quotes/confirmation')
 const { createQuote } = await import('@/lib/quotes/create')
@@ -358,4 +359,109 @@ test('a staff page sends a confirmation a missed webhook held up, after its resp
   await runAfter()
   assert.equal(mail().length, 2)
   assert.match(mail()[1].subject, /is confirmed$/)
+})
+
+test('an ended lock is never sent as it is: Resend refuses, Reprice and send prices it again first', async () => {
+  setup()
+  const made = await call()
+  const before = mail().length
+  advance(73 * HOUR)
+  const resent = await resendQuoteLink(made.id)
+  assert.equal(resent.ok, false)
+  assert.match(resent.error, /price lock has ended/)
+  const sent = await sendStaffQuote(made.id)
+  assert.equal(sent.ok, false)
+  assert.match(sent.error, /Reprice and send/)
+  assert.equal(mail().length, before, 'nothing promised a lock that ran out')
+
+  const again = await sendStaffQuote(made.id, { reprice: true })
+  assert.equal(again.ok, true, again.error)
+  const q = await getQuote(made.id)
+  assert.equal(q.revision, 2, 'priced again')
+  assert.ok(Date.parse(q.expires_at) > Date.now(), 'with a new lock')
+  assert.equal(liveDrafts().length, 1, 'the old invoice closed, the new one open')
+  assert.equal(again.payUrl, q.invoice_url)
+  assert.match(mail().at(-1).subject, /price locked until Dec 7$/)
+
+  // Edit's Save and send on an ended lock, with only the buyer's details changed, prices it again too.
+  advance(73 * HOUR)
+  const latest = await getQuote(made.id)
+  const edited = await updateStaffQuote(made.id, { fromRevision: latest.revision, ...CALLER, phone: '205-555-0111', inputs: ROOF, send: true })
+  assert.equal(edited.ok, true, edited.error)
+  assert.equal(edited.sent, true)
+  assert.equal((await getQuote(made.id)).revision, 3)
+})
+
+test('a Sales rep can edit a quote that keeps the bigger discount an Admin approved, but not raise it', async () => {
+  setup({ admin: { email: 'lee@crazyseal.com', name: 'Lee', role: 'admin', via: 'staff' } })
+  db().tables.pricing_settings[0].rep_max_discount_pct = 15
+  const made = await call({ staffPrice: { discountPct: '25', freight: '', reason: 'Approved by Lee' } })
+  assert.equal(made.ok, true, made.error)
+  globalThis.__cs.admin = REP_ADMIN
+  const q = await getQuote(made.id)
+  const ship = { street: '1 Main St', city: 'Tampa', state: 'FL', zip: '33601' }
+  const kept = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: ROOF, shipTo: ship, staffPrice: { discountPct: '25', freight: '', reason: 'Approved by Lee' } })
+  assert.equal(kept.ok, true, kept.ok ? '' : kept.error)
+  const after = await getQuote(made.id)
+  assert.equal(after.discount_pct, 25)
+  assert.equal(after.price_override.by, 'lee@crazyseal.com', 'still Lee’s approval')
+  const raised = await updateStaffQuote(made.id, { fromRevision: after.revision, ...CALLER, inputs: ROOF, shipTo: ship, staffPrice: { discountPct: '26', freight: '', reason: 'more' } })
+  assert.equal(raised.ok, false)
+  assert.match(raised.error, /up to 15%/)
+})
+
+test('a notes-only edit keeps the price, its lock and the customer’s pay link', async () => {
+  setup()
+  const made = await call()
+  const q = await getQuote(made.id)
+  const edited = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: ROOF, notes: 'Gate code 1234' })
+  assert.equal(edited.ok, true, edited.error)
+  const after = await getQuote(made.id)
+  assert.equal(after.notes, 'Gate code 1234')
+  assert.equal(after.revision, q.revision, 'no new price')
+  assert.equal(after.expires_at, q.expires_at, 'the same lock')
+  assert.equal(after.invoice_url, q.invoice_url, 'the pay link they have still works')
+  assert.equal(liveDrafts().length, 1)
+})
+
+test('follow-ups leave alone a staff quote nobody sent, and still remind a website quote', async () => {
+  setup()
+  const quiet = await call({ send: false, email: 'quiet@example.com' })
+  assert.equal(quiet.ok, true, quiet.error)
+  const site = await createQuote({ audience: 'public', source: 'builder', inputs: ROOF, buyer: { name: 'Pat', email: 'pat@example.com', phone: '2055550111' } }, 'Pat')
+  for (const id of [quiet.id, site.id]) db().tables.quotes.find((r) => r.id === id).expires_at = new Date(Date.now() + 5 * HOUR).toISOString()
+  const before = mail().length
+  const run = await runQuoteFollowups()
+  assert.equal(run.reminders, 1)
+  assert.ok(run.skipped >= 1)
+  const sentTo = mail().slice(before).map((m) => m.to)
+  assert.deepEqual(sentTo, ['pat@example.com'])
+})
+
+test('the confirmation waits for its tracking link, and goes without it after a day', async () => {
+  setup()
+  const made = await call()
+  orderArrives(pay(draftOf(made.sent.payUrl).id))
+  globalThis.__cs.shop.noStatusPage = true
+  const before = mail().length
+  assert.equal(await confirmQuoteOrders(), 0, 'waits for the link')
+  assert.equal(mail().length, before)
+  advance(25 * HOUR)
+  assert.equal(await confirmQuoteOrders(), 1)
+  assert.match(mail().at(-1).html, /We’ll email your tracking numbers as soon as your order ships/)
+  assert.ok(mail().at(-1).html.includes('https://crazyseal.com/warranty/#warranty-form'))
+})
+
+test('a contractor’s own portal quote is emailed again as it always was, with no new Shopify draft', async () => {
+  setup({ admin: { email: 'lee@crazyseal.com', name: 'Lee', role: 'admin', via: 'staff' }, rep: null })
+  const c = { id: randomUUID(), company: 'Roof Pros', email: 'casey@roofpros.example', phone: '3035550100', zip: '80022', payment_terms: 'card', pricing_tier_id: null, rep_id: null, shopify_customer_ids: [] }
+  db().tables.contractors.push(c)
+  const q = await createQuote({ audience: 'contractor', source: 'portal', inputs: ROOF, buyer: { name: 'Casey', email: c.email, phone: c.phone }, contractor: c }, 'Casey')
+  const r = await resendQuoteLink(q.id)
+  assert.equal(r.ok, true, r.ok ? '' : r.error)
+  assert.equal(globalThis.__cs.shop.drafts.length, 0, 'no checkout opened for them')
+  assert.equal(events('reminder').at(-1).data.manual, true)
+  assert.equal(events('sent').length, 0)
+  const edit = await updateStaffQuote(q.id, { fromRevision: q.revision, name: 'Casey', email: c.email, inputs: ROOF })
+  assert.equal(edit.ok, false, 'they change it in their portal')
 })

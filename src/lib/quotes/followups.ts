@@ -26,7 +26,8 @@ import type { QuoteRow } from './types'
  *     (reoffered_at). After that the buyer can still refresh it themselves.
  *
  * Contractor quotes get no reminder or re-offer: contractors work their own pipeline and
- * refresh their quotes in the portal. Each quote is claimed (its timestamp
+ * refresh their quotes in the portal. Nor does a staff quote that was saved without being sent
+ * (unsentStaffQuotes): the customer hasn't heard of it. Each quote is claimed (its timestamp
  * set where still empty) before anything is sent, so two runs at once can't
  * both email it. The email itself goes through the outbox (src/lib/outbox)
  * under a key made of the quote and its revision: if Gmail is down it is
@@ -68,6 +69,25 @@ function queueFollowup(quote: QuoteRow, topic: 'quote.reminder' | 'quote.reoffer
   return queue([{ kind: 'email', topic, dedupeKey: `quote:${quote.id}:${topic}:${quote.revision}`, subject: { table: 'quotes', id: quote.id }, payload: message }])
 }
 
+/**
+ * Staff quotes the customer was never sent (the staff builder's "Save without sending"): no 'sent'
+ * line, nor the older "Quote link emailed to" note or Email the link again. They get no reminder
+ * or re-offer, so a quote a rep only priced never reaches the customer by itself.
+ */
+async function unsentStaffQuotes(rows: { id: unknown; source?: unknown }[]): Promise<Set<string>> {
+  const ids = rows.filter((r) => r.source === 'admin').map((r) => String(r.id))
+  if (!ids.length) return new Set()
+  const { data, error } = await createAdminClient().from('quote_events').select('quote_id, kind, summary, data').in('quote_id', ids).in('kind', ['sent', 'note', 'reminder'])
+  // Can't tell: treat them all as unsent (skipping a reminder beats emailing a quote nobody sent).
+  if (error) return new Set(ids)
+  const sent = new Set(
+    ((data ?? []) as { quote_id: string; kind: string; summary: string | null; data: { manual?: boolean } | null }[])
+      .filter((e) => e.kind === 'sent' || (e.kind === 'note' && /^Quote link emailed to /.test(e.summary ?? '')) || (e.kind === 'reminder' && e.data?.manual === true))
+      .map((e) => e.quote_id),
+  )
+  return new Set(ids.filter((id) => !sent.has(id)))
+}
+
 export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> {
   const db = createAdminClient()
   const settings = await getPricingSettings()
@@ -98,7 +118,12 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
       .limit(100)
     if (error) throw new Error(`quotes: ${error.message}`)
 
+    const unsent = await unsentStaffQuotes(due ?? [])
     for (const row of due ?? []) {
+      if (unsent.has(String(row.id))) {
+        run.skipped++
+        continue
+      }
       // Queued before the quote is marked, so a run stopped in between can't leave it marked with
       // no email on its way. The key (the quote and its revision) makes a second run's copy the
       // same email; only the run that marks the quote sends it now.
@@ -129,7 +154,12 @@ export async function runQuoteFollowups(now = Date.now()): Promise<FollowupRun> 
     .limit(50)
   if (expiredError) throw new Error(`quotes: ${expiredError.message}`)
 
+  const unsentExpired = await unsentStaffQuotes(expired ?? [])
   for (const row of expired ?? []) {
+    if (unsentExpired.has(String(row.id))) {
+      run.skipped++
+      continue
+    }
     const { data: claimed } = await db.from('quotes').update({ reoffered_at: nowIso }).eq('id', row.id).is('reoffered_at', null).select('*').maybeSingle()
     if (!claimed) continue
     const quote = toQuote(claimed as Record<string, unknown>)

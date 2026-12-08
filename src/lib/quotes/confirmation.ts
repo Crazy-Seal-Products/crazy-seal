@@ -28,6 +28,8 @@ import type { QuoteRow } from './types'
  */
 
 export const CONFIRM_WINDOW_DAYS = 7
+/** How long a confirmation waits for its tracking link before it goes without one. */
+export const TRACKING_WAIT_HOURS = 24
 
 /** How many confirmations it queued. Never throws. */
 export async function confirmQuoteOrders(opts: { orderIds?: string[]; now?: number; limit?: number } = {}): Promise<number> {
@@ -74,6 +76,13 @@ async function confirm({ orderIds, now = Date.now(), limit = 25 }: { orderIds?: 
     const orderId = quote.shopify_order_id!
     const name = (await orderName(orderId)) ?? orderNameFromEvents(rows, quote) ?? 'your order'
     const [trackUrl, rep] = await Promise.all([orderStatusLink({ shopifyOrderId: orderId }), quoteRep(quote.rep_id)])
+    // No tracking link this time (Shopify didn't answer): left for the next run, which comes with the
+    // next webhook, staff page or Shopify catch-up, for up to TRACKING_WAIT_HOURS; after that it goes
+    // without one ("we'll email your tracking numbers").
+    if (!trackUrl && quote.ordered_at && now - Date.parse(quote.ordered_at) < TRACKING_WAIT_HOURS * 3_600_000) {
+      console.warn(`[quotes] order confirmation for ${quote.number} waits: no tracking link yet`)
+      continue
+    }
     const message = quoteOrderConfirmationEmail(quote, { name, trackUrl }, { replyTo: rep.email })
     const queued = await queue([
       { kind: 'email', topic: 'quote.order_confirmation', dedupeKey: `quote:${quote.id}:order-confirmation:${orderId}`, subject: { table: 'quotes', id: quote.id }, payload: message },

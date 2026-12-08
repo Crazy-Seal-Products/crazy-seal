@@ -130,7 +130,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
             ? {
                 id: 'preview', number: 'Q-1042', revision: 1, audience: 'public',
                 buyer: { name: 'Dana Lopez', email: 'dana@example.com', phone: '813-555-0199', company: 'Lopez Storage' },
-                inputs: roof, shipTo: null, notes: '', staffPrice: null, link: '/quote/sample/?state=open', payUrl: 'https://crazy-seal.myshopify.com/00000/invoices/preview',
+                inputs: roof, shipTo: null, notes: '', staffPrice: null, link: '/quote/sample/?state=open', payUrl: 'https://crazy-seal.myshopify.com/00000/invoices/preview', expiresAt: iso(30),
               }
             : null
         }
@@ -154,6 +154,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
           canEdit={q.status !== 'ordered'}
           active={q.status === 'open' || q.status === 'checkout'}
           justSaved={null}
+          demo
         />
       </div>
     )

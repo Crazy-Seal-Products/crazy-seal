@@ -4,12 +4,16 @@ import { getQuote } from './data'
 import { emailQuoteSent, quoteRep, type SentHow } from './emails'
 import { addQuoteEvent } from './events'
 import { usd } from '@/lib/pricing/types'
-import { isActive, type QuoteRow } from './types'
+import { isActive, isExpired, type QuoteRow } from './types'
 
 /**
  * Sending a quote to the buyer, the sales rep's "Send" (Admin > Quotes > New
  * quote, and Send / Resend on the quote's page). Server only; the callers
  * check the admin first.
+ *
+ * Nothing is sent for a closed quote or one whose price lock has ended
+ * (cantSend): the email would promise a price that has run out, so staff
+ * reprice it first (Reprice and send on the quote's page does both).
  *
  *   1. The pay link: the quote's checkout (a Shopify draft order at its
  *      prices, createCheckout as staff), reused when the current revision
@@ -67,10 +71,19 @@ async function leftMaterialsOut(quote: QuoteRow): Promise<boolean> {
   return false
 }
 
+/** Why this quote can't be sent at all, or null: a closed or paid quote, or a price lock that has ended (the email would promise it). */
+export function cantSend(q: Pick<QuoteRow, 'status' | 'expires_at'>, now = Date.now()): string | null {
+  if (!isActive(q)) return `This quote is ${q.status}, so there’s nothing to send.`
+  if (isExpired(q, now)) return 'Its 72-hour price lock has ended, so the email would promise a price that has run out. Reprice it first (Reprice and send).'
+  return null
+}
+
 export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string }): Promise<SendOutcome> {
   let quote = input
+  const refused = cantSend(quote)
+  if (refused) return { ok: false, quote, emailed: false, payUrl: null, how: 'rep', noPayLink: refused, message: refused }
   let payUrl: string | null = null
-  let noPayLink = isActive(quote) ? noPayLinkReason(quote, Date.now(), await leftMaterialsOut(quote)) : `This quote is ${quote.status}.`
+  let noPayLink = noPayLinkReason(quote, Date.now(), await leftMaterialsOut(quote))
   if (!noPayLink) {
     const checkout = await createCheckout(quote, { actor: opts.actor, staff: true })
     if (checkout.ok) payUrl = checkout.url

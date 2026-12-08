@@ -1,4 +1,4 @@
-import { CheckCircle2, ShieldCheck } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react'
 import { Container } from '@/lib/design-system'
 import { BuyerQuoteActions } from '@/components/quotes/BuyerQuoteActions'
 import { OfferCountdown } from '@/components/quotes/OfferCountdown'
@@ -19,13 +19,18 @@ const dateFmt = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long
  * new one), then the materials and the full price with the live offer taken
  * off, and how to order: through a sales rep, there is no checkout on the
  * site. `saved` ('email' or 'rep', from the builder) says the quote was
- * emailed, and that a rep will call.
+ * emailed, and that a rep will call. A contractor's quote is ordered from
+ * their portal, or, when Crazy Seal staff sent them an invoice (a contractor
+ * who called in), paid here.
  */
 export function BuyerQuoteView({ quote, now, hours, saved }: { quote: QuoteRow; now: number; hours: number; saved?: string }) {
   const expired = isExpired(quote, now)
   const active = quote.status === 'open' || quote.status === 'checkout'
   const until = dateFmt.format(new Date(quote.expires_at))
   const contractor = quote.audience === 'contractor'
+  // A quote Crazy Seal staff made and sent with an invoice (a contractor who called in): payable here.
+  // A contractor's own portal quote is ordered in the portal, where ordering follows the team's roles.
+  const staffInvoice = contractor && quote.source === 'admin' && active && !expired && quote.status === 'checkout' && Boolean(quote.invoice_url)
 
   return (
     <Container size="lg" className="py-8 sm:py-12">
@@ -96,10 +101,24 @@ export function BuyerQuoteView({ quote, now, hours, saved }: { quote: QuoteRow; 
               <p className="mb-4 text-sm text-gray-500 [overflow-wrap:anywhere]">{quote.email}</p>
               {!active && <p className="mb-4 text-[13px] font-semibold text-gray-700">{QUOTE_STATUS_LABEL[quote.status]}</p>}
               {contractor ? (
-                // Contractor quotes are ordered from the contractor portal, where ordering follows the team's roles.
-                <a href={`/portal/quotes/${quote.id}/`} className="inline-flex w-full items-center justify-center rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">
-                  Order from your contractor portal
-                </a>
+                // Contractor quotes are ordered from the contractor portal, where ordering follows the team's
+                // roles; an invoice Crazy Seal staff sent (a contractor who called in) can be paid here too.
+                <div className="space-y-2.5">
+                  {staffInvoice && (
+                    <>
+                      <p className="rounded-xl bg-accent/[0.08] px-4 py-3 text-sm text-gray-700">Your sales rep sent your invoice. Pay it before your price lock ends.</p>
+                      <a
+                        href={quote.invoice_url!}
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-b from-accent-light to-accent px-5 py-3 text-sm font-bold text-white shadow-[0_8px_22px_-8px_rgba(91,164,17,0.7)] transition hover:-translate-y-0.5"
+                      >
+                        Pay my invoice <ArrowRight className="h-4 w-4" />
+                      </a>
+                    </>
+                  )}
+                  <a href={`/portal/quotes/${quote.id}/`} className="inline-flex w-full items-center justify-center rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110">
+                    {staffInvoice ? 'Or order from your contractor portal' : 'Order from your contractor portal'}
+                  </a>
+                </div>
               ) : (
                 <BuyerQuoteActions
                   token={quote.token}

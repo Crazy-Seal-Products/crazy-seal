@@ -129,6 +129,9 @@ export function CustomerFinder({
               setActive((i) => Math.max(i - 1, 0))
             } else if (e.key === 'Enter') {
               e.preventDefault()
+              // Still searching for what was just typed: the rows on screen are for the last search, so
+              // Enter would pick the wrong person (or add a duplicate). Wait for the results.
+              if (searching) return
               choose(Math.min(active, count - 1))
             }
           }}

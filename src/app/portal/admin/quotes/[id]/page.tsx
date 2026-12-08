@@ -134,6 +134,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
           canEdit={staffCanEdit(quote)}
           active={active}
           justSaved={justSaved}
+          portal={quote.source === 'portal'}
         />
       </div>
 

@@ -82,6 +82,7 @@ export default async function EditAdminQuotePage({ params }: { params: Params })
         staffPrice: o ? { discountPct: o.discountPct != null ? String(o.discountPct) : '', freight: o.freight != null ? String(o.freight) : '', reason: o.reason } : null,
         link: quoteUrl(quote.token),
         payUrl: quote.invoice_url && quote.draft_revision === quote.revision ? quote.invoice_url : null,
+        expiresAt: quote.expires_at,
       }}
     />
   )

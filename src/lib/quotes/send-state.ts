@@ -44,8 +44,10 @@ export interface QuoteSendState {
   expiringSoon: boolean
   expired: boolean
   orderedAt: string | null
-  /** The order confirmation (warranty and tracking links), once it went. */
+  /** The order confirmation (warranty and tracking links), once it was emailed or queued. */
   confirmedAt: string | null
+  /** False while it waits in the outbox to be tried again. */
+  confirmationSent: boolean
 }
 
 /** A send in the history: the staff send, and the two kinds older code wrote ("Quote link emailed…", Email the link again). */
@@ -91,5 +93,6 @@ export function quoteSendState(
     expired,
     orderedAt: q.status === 'ordered' ? (q.ordered_at ?? null) : null,
     confirmedAt: confirmation?.at ?? null,
+    confirmationSent: (confirmation?.data as { sent?: boolean } | null | undefined)?.sent !== false,
   }
 }

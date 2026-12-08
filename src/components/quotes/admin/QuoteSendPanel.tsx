@@ -6,6 +6,7 @@ import { Check, Circle, Clock, ExternalLink, Lock, PenLine } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { dateTime } from '@/lib/portal/admin/format'
 import { resendQuoteLink } from '@/lib/quotes/admin-actions'
+import { sendStaffQuote } from '@/lib/quotes/staff-edit'
 import { SEND_STATUS_LABEL, SEND_STATUS_TONE, type QuoteSendState } from '@/lib/quotes/send-state'
 import { ActionButton } from '@/components/portal/admin/controls'
 import { BUTTON } from '@/components/portal/admin/styles'
@@ -32,6 +33,8 @@ export function QuoteSendPanel({
   canEdit,
   active,
   justSaved,
+  portal = false,
+  demo = false,
 }: {
   id: string
   createdAt: string
@@ -47,7 +50,15 @@ export function QuoteSendPanel({
   active: boolean
   /** A note from the builder after saving (?saved= / ?created=). */
   justSaved: { tone: 'good' | 'warn'; text: string } | null
+  /** A contractor's own portal quote: emailed as it always was (they order it in their portal). */
+  portal?: boolean
+  /** The developer preview: the buttons do nothing. */
+  demo?: boolean
 }) {
+  const stub = async () => ({ ok: true as const, message: 'Preview: nothing was sent.' })
+  const send = demo ? stub : sendStaffQuote.bind(null, id, {})
+  const repriceAndSend = demo ? stub : sendStaffQuote.bind(null, id, { reprice: true })
+  const emailAgain = demo ? stub : resendQuoteLink.bind(null, id)
   const sent = state.lastSent
   const stages: { key: string; label: string; done: boolean; when: string | null; detail: React.ReactNode }[] = [
     { key: 'saved', label: 'Saved', done: true, when: dateTime(createdAt), detail: 'Quote made' },
@@ -121,7 +132,7 @@ export function QuoteSendPanel({
           >
             {state.expired ? <Clock className="h-4 w-4 shrink-0" /> : <Lock className="h-4 w-4 shrink-0" />}
             {state.expired ? (
-              <span>The price lock ended {dateTime(expiresAt)}. Reprice it (under Checkout), then send it again.</span>
+              <span>The price lock ended {dateTime(expiresAt)}. Use Reprice and send to give them today’s price with a new lock.</span>
             ) : (
               <>
                 <span>
@@ -134,14 +145,23 @@ export function QuoteSendPanel({
         )}
         {state.confirmedAt && (
           <p className="flex items-center gap-2 text-[12px] text-adm-muted">
-            <Check className="h-3.5 w-3.5 text-adm-green" /> Order confirmation emailed {dateTime(state.confirmedAt)}, with the tracking and warranty links.
+            {state.confirmationSent ? <Check className="h-3.5 w-3.5 text-adm-green" /> : <Clock className="h-3.5 w-3.5 text-adm-warn" />}
+            {state.confirmationSent
+              ? `Order confirmation emailed ${dateTime(state.confirmedAt)}, with the tracking and warranty links.`
+              : `Order confirmation queued ${dateTime(state.confirmedAt)}: the email didn’t go yet and is tried again by itself.`}
           </p>
         )}
 
         <div className="flex flex-wrap items-start gap-2">
-          {active && (
+          {active && portal && <ActionButton action={emailAgain}>Email the link again</ActionButton>}
+          {active && !portal && state.expired && (
+            <ActionButton action={repriceAndSend} tone="gold" confirm="Price it again at today’s prices (a new 72-hour lock) and email it to the customer?">
+              Reprice and send
+            </ActionButton>
+          )}
+          {active && !portal && !state.expired && (
             <ActionButton
-              action={resendQuoteLink.bind(null, id)}
+              action={send}
               tone={sent ? 'default' : 'gold'}
               confirm={sent ? 'Email the quote to the customer again? If its pay link was closed by a change, a new one goes with it.' : undefined}
             >
@@ -167,6 +187,7 @@ export function QuoteSendPanel({
               what: 'What each button does.',
               points: [
                 'Send / Resend: emails the quote, its price lock and a Pay now link. If an edit or a reprice closed their old pay link, a new one is made.',
+                'Reprice and send: once the price lock has ended, prices it again at today’s prices (a new 72-hour lock) and emails it.',
                 'Copy link: their quote page, with the price lock and a Pay button. Paste it in a text message.',
                 'Copy pay link / Pay link: the Shopify checkout itself.',
                 'Edit: change their details, the roof, the ship-to address, notes or a staff price, until they pay. Their old pay link stops working.',

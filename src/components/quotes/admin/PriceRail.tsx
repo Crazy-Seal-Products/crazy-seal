@@ -171,7 +171,7 @@ function Steps({ steps, current, onJump }: Pick<RailProps, 'steps' | 'current' |
 /** The rail beside the questions, from the lg breakpoint up. */
 export function PriceRail(props: RailProps) {
   return (
-    <aside aria-label="Live price and steps" className="adm-glass sticky top-[60px] hidden max-h-[calc(100vh-76px)] overflow-y-auto rounded-2xl p-4 lg:block">
+    <aside aria-label="Live price and steps" className="adm-glass sticky top-[60px] hidden max-h-[calc(100vh-76px)] overflow-y-auto rounded-2xl p-4 pb-16 lg:block">
       <Summary {...props} />
       <div className="mt-4 border-t border-adm-line-soft pt-3">
         <p className="mb-1.5 flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-[0.16em] text-adm-muted">

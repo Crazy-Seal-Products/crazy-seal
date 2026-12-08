@@ -1,29 +1,40 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { parseRoofInputs } from '@/lib/pricing/engine'
 import { CheckoutNotClosed, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
-import { getQuote } from './data'
+import { getQuote, toQuote } from './data'
+import { addQuoteEvent } from './events'
 import { cleanShipTo } from './public'
 import { sendQuoteToBuyer } from './send'
 import { samePrice, staffPriceFrom, type StaffPriceInput } from './staff-price'
-import { isActive, repSeesQuote } from './types'
+import { isActive, isExpired, repSeesQuote, type QuoteRow } from './types'
 
 /**
- * Edit before checkout (Admin > Quotes > a quote > Edit): staff change a
- * quote they can open, from the staff builder, until it's paid. A 'use
- * server' module: only async functions are exported.
+ * Edit before checkout and Send (Admin > Quotes > a quote): staff change a
+ * quote they can open, from the staff builder, until it's paid, and send it.
+ * A 'use server' module: only async functions are exported.
  *
+ * updateStaffQuote:
  *   - The buyer's name, email, phone and company go through updateBuyerInfo,
  *     which closes the quote's checkout in Shopify first when the draft
  *     carries the old details.
- *   - A new roof, ship-to, notes or staff price reprices it (repriceQuote with
- *     the changes, from the revision the builder opened): a new revision and
- *     a new 72-hour lock, and the old checkout closed first.
- *   - With `send`, the new quote goes to the buyer straight after (./send),
- *     with a new pay link: the one they had stopped working.
+ *   - A new roof, ship-to or staff price reprices it (repriceQuote with the
+ *     changes, from the revision the builder opened): a new revision and a
+ *     new 72-hour lock, and the old checkout closed first.
+ *   - Notes, or the reason for an unchanged staff price, are staff-only and
+ *     change nothing the buyer pays: saved on their own, with no new price
+ *     and no new pay link.
+ *   - With `send`, the quote goes to the buyer straight after (./send), with
+ *     a new pay link when the old one was closed. A quote whose lock has
+ *     ended is priced again first, so the email never promises a lock that
+ *     has run out.
+ *
+ * sendStaffQuote: Send / Resend on the quote's page and the builder's "Try
+ * the email again" (and, with `reprice`, Reprice and send for an ended lock).
  *
  * A Sales rep reaches the quotes they can open in the admin (repSeesQuote).
  * Contractors' own portal quotes are edited in their portal, not here.
@@ -56,11 +67,33 @@ const sameInputs = (a: unknown, b: unknown) => {
   return x.application === y.application && x.installMethod === y.installMethod && x.sqft === y.sqft && x.rvLengthFt === y.rvLengthFt && x.seamsFt === y.seamsFt && x.color === y.color
 }
 
-export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promise<StaffQuoteEditResult> {
+type Found = { ok: true; admin: PortalAdmin; quote: QuoteRow } | { ok: false; error: string }
+
+/** The quote, for staff who can open it (a Sales rep: repSeesQuote). */
+async function staffQuote(id: string): Promise<Found> {
   const admin = await requirePortalAdmin('quotes')
   const quote = await getQuote(String(id ?? ''))
   if (!quote) return { ok: false, error: 'Quote not found.' }
   if (admin.role === 'sales_rep' && !repSeesQuote(quote, repForAdmin(admin, await getRepRoster())?.id ?? null)) return { ok: false, error: 'This quote belongs to another rep.' }
+  return { ok: true, admin, quote }
+}
+
+function revalidate(id: string) {
+  revalidatePath(`/portal/admin/quotes/${id}`)
+  revalidatePath('/portal/admin/quotes')
+  revalidatePath('/portal/admin/today')
+}
+
+/** An ended lock priced again by staff (repriceQuote), so what's sent holds. */
+async function priceAgainIfEnded(quote: QuoteRow, actor: string): Promise<QuoteRow> {
+  if (!isActive(quote) || !isExpired(quote)) return quote
+  return repriceQuote(quote, { actor, staff: true, reason: 'Repriced to send it again: its price lock had ended.' })
+}
+
+export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promise<StaffQuoteEditResult> {
+  const f = await staffQuote(id)
+  if (!f.ok) return f
+  const { admin, quote } = f
   if (quote.source === 'portal') return { ok: false, error: 'The contractor made this quote in their portal, so they change it there. Use Price override for a staff price.' }
   if (!isActive(quote) || quote.shopify_order_id) return { ok: false, error: quote.status === 'ordered' ? 'This quote is paid, so it can’t be changed.' : `This quote is ${quote.status}. Reopen it first.` }
   if (Number(input?.fromRevision) !== quote.revision) return { ok: false, error: 'This quote changed since you opened it (someone repriced or changed it). Reload to see it, then make your changes again.' }
@@ -77,14 +110,18 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
   if (phone && phone.replace(/\D/g, '').length < 10) return { ok: false, error: 'Check the phone number.' }
   const shipTo = cleanShipTo(input?.shipTo)
   if (shipTo?.zip && !/^\d{5}(-\d{4})?$/.test(shipTo.zip)) return { ok: false, error: 'The ship-to ZIP needs 5 digits.' }
-  const price = await staffPriceFrom(admin, input?.staffPrice)
+  // The discount an Admin approved, kept as it is, isn't held to a Sales rep's limit.
+  const price = await staffPriceFrom(admin, input?.staffPrice, { keep: quote.price_override })
   if ('error' in price) return { ok: false, error: price.error }
-  // An unchanged staff price keeps who set it and why.
-  const override = samePrice(price.override, quote.price_override) ? quote.price_override : price.override
+  const samePriceNow = samePrice(price.override, quote.price_override)
+  // An unchanged staff price keeps who set it and when; only a new reason is saved (below).
+  const override = samePriceNow ? quote.price_override : price.override
+  const newReason = samePriceNow && price.override && quote.price_override && price.override.reason !== quote.price_override.reason ? price.override.reason : null
 
   const actor = actorOf(admin)
   const detailsChanged = name !== quote.name || email !== quote.email || (phone || null) !== quote.phone || (company || null) !== quote.company
-  const priceChanged = !sameInputs(inputs, quote.inputs) || !sameShipTo(shipTo, quote.ship_to) || (notes || null) !== quote.notes || override !== quote.price_override
+  const priceChanged = !sameInputs(inputs, quote.inputs) || !sameShipTo(shipTo, quote.ship_to) || !samePriceNow
+  const notesChanged = (notes || null) !== quote.notes
   let current = quote
   try {
     if (detailsChanged) current = await updateBuyerInfo(current, { name, email, phone: phone || null, company: company || null }, actor)
@@ -96,23 +133,79 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
         reason: 'Edited by staff.',
         changes: { inputs, shipTo, notes: notes || null, projectId: current.project_id, fromRevision: current.revision },
       })
+    } else if (notesChanged || newReason) {
+      // Staff-only words: saved without a new price, while the quote is still at the revision it
+      // was read at. Not updated_at, so a checkout opening this moment isn't upset by it.
+      const patch: Record<string, unknown> = {}
+      if (notesChanged) patch.notes = notes || null
+      if (newReason) patch.price_override = { ...current.price_override, reason: newReason }
+      const { data, error } = await createAdminClient().from('quotes').update(patch).eq('id', current.id).eq('revision', current.revision).in('status', ['open', 'checkout']).select('*').maybeSingle()
+      if (error) throw new QuoteError(error.message)
+      if (!data) throw new QuoteError('This quote changed while you were working. Reload and try again.')
+      current = toQuote(data as Record<string, unknown>)
+      await addQuoteEvent(current.id, 'note', [notesChanged ? 'Staff notes changed' : null, newReason ? `Staff price reason changed: ${newReason}` : null].filter(Boolean).join('. '), { actor })
     }
   } catch (err) {
-    revalidatePath(`/portal/admin/quotes/${id}`)
+    revalidate(id)
     if (err instanceof QuoteError || err instanceof CheckoutNotClosed) return { ok: false, error: err.message }
     console.error('[admin quotes] edit failed', err)
     return { ok: false, error: 'The changes couldn’t be saved. Try again.' }
   }
 
-  const changed = detailsChanged || priceChanged
+  const changed = detailsChanged || priceChanged || notesChanged || Boolean(newReason)
   let sent: boolean | null = null
   let message = changed ? `Saved${priceChanged ? ` as revision ${current.revision}` : ''}.` : 'Nothing changed.'
   if (input?.send) {
+    try {
+      current = await priceAgainIfEnded(current, actor)
+    } catch (err) {
+      revalidate(id)
+      if (err instanceof QuoteError || err instanceof CheckoutNotClosed) return { ok: false, error: `${changed ? 'Saved, but it' : 'It'} couldn’t be sent: ${err.message}` }
+      throw err
+    }
     const out = await sendQuoteToBuyer(current, { actor })
     sent = out.emailed
     message = `${changed ? message : ''} ${out.message}`.trim()
   }
-  revalidatePath(`/portal/admin/quotes/${id}`)
-  revalidatePath('/portal/admin/quotes')
+  revalidate(id)
   return { ok: true, message, changed, sent }
+}
+
+export type StaffSendResult =
+  | { ok: true; message: string; emailed: true; at: string; payUrl: string | null; noPayLink: string | null; expiresAt: string; total: number }
+  | { ok: false; error: string; payUrl?: string | null; noPayLink?: string | null }
+
+/**
+ * Send, Resend, and (with `reprice`) Reprice and send. An ended lock isn't
+ * sent as it is: without `reprice` the rep is told to reprice it first.
+ */
+export async function sendStaffQuote(id: string, opts: { reprice?: boolean } = {}): Promise<StaffSendResult> {
+  const f = await staffQuote(id)
+  if (!f.ok) return f
+  const actor = actorOf(f.admin)
+  let quote = f.quote
+  if (!isActive(quote)) return { ok: false, error: `This quote is ${quote.status}, so there’s nothing to send.` }
+  if (isExpired(quote)) {
+    if (!opts.reprice) return { ok: false, error: 'Its price lock has ended. Use Reprice and send, so the email doesn’t promise a price that has run out.' }
+    try {
+      quote = await priceAgainIfEnded(quote, actor)
+    } catch (err) {
+      revalidate(id)
+      if (err instanceof QuoteError || err instanceof CheckoutNotClosed) return { ok: false, error: err.message }
+      throw err
+    }
+  }
+  const out = await sendQuoteToBuyer(quote, { actor })
+  revalidate(id)
+  if (!out.emailed) return { ok: false, error: out.message, payUrl: out.payUrl, noPayLink: out.noPayLink }
+  return {
+    ok: true,
+    emailed: true,
+    at: new Date().toISOString(),
+    message: out.noPayLink ? `${out.message} ${out.noPayLink}` : out.message,
+    payUrl: out.payUrl,
+    noPayLink: out.noPayLink,
+    expiresAt: out.quote.expires_at,
+    total: out.quote.total,
+  }
 }
