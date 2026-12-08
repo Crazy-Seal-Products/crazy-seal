@@ -65,7 +65,7 @@ export const WIDE_BODY_SEAM_FT = 8.5
 export const NARROW_SEAM_FT = 7.5
 /** A plywood or OSB sheet's width: RV deck seams repeat every this many feet. */
 export const DECK_SHEET_FT = 4
-/** Joint per square foot of a deck of 4 x 8 ft sheets: (4 + 8) / 2 per 32 sq ft. */
+/** Joint per square foot of a deck of 4 x 8 ft sheets: each 32 sq ft sheet shares half its 24 ft outline, 12 ft. */
 export const WOOD_DECK_FT_PER_SQFT = 0.375
 /** The engine's RV lengths (parseRoofInputs takes 5 to 60 ft). */
 const RV_MIN_FT = 5
