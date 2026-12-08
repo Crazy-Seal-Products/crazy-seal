@@ -1,0 +1,207 @@
+'use client'
+
+import React, { useState, useTransition } from 'react'
+import Link from 'next/link'
+import { Bug, CircleCheck, Lightbulb, LifeBuoy, Loader2, MapPin } from 'lucide-react'
+import { twMerge } from 'tailwind-merge'
+import { fileStaffTicket } from '@/lib/support/staff-actions'
+import { STAFF_TICKET_TYPES, URGENCIES, type StaffTicketType, type Urgency } from '@/lib/support/staff-types'
+import { InfoTip } from '@/components/portal/admin/InfoTip'
+import { BUTTON, textareaCls } from '@/components/portal/admin/styles'
+import { AttachmentTray } from './AttachmentTray'
+import type { Attachments } from './useAttachments'
+
+/**
+ * "Just file a ticket": the plain form. It needs nothing from the AI, so it
+ * is what everyone gets when Crazy Curtis is switched off, down or over a
+ * limit, and it's always one tap away when he isn't. The page, time and
+ * browser are attached for the person.
+ */
+
+const ICONS: Record<StaffTicketType, React.ComponentType<{ className?: string }>> = { bug: Bug, staff_support: LifeBuoy, feature_request: Lightbulb }
+const MAX = 6000
+
+export function filedFrom(pageLabel: string) {
+  return {
+    path: window.location.pathname + window.location.search,
+    label: pageLabel,
+    userAgent: navigator.userAgent,
+    viewport: `${window.innerWidth}×${window.innerHeight}`,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  }
+}
+
+export function TicketForm({
+  attachments,
+  pageLabel,
+  notice,
+  onFiled,
+  className,
+}: {
+  attachments: Attachments
+  pageLabel: string
+  /** Why the form is showing instead of Curtis (off, over a limit…). */
+  notice?: string | null
+  onFiled?: (ticket: { id: string; number: number }) => void
+  className?: string
+}) {
+  const [type, setType] = useState<StaffTicketType | null>(null)
+  const [urgency, setUrgency] = useState<Urgency | null>(null)
+  const [details, setDetails] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [filed, setFiled] = useState<{ id: string; number: number } | null>(null)
+  const [pending, start] = useTransition()
+
+  const submit = () => {
+    if (pending) return
+    if (!type) return setError('Pick what kind of ticket this is.')
+    if (!urgency) return setError('Pick Urgent or Wishlist.')
+    if (!details.trim()) return setError('Say what happened or what you need first.')
+    if (attachments.uploading) return setError('Wait for the pictures and videos to finish uploading.')
+    setError(null)
+    start(async () => {
+      const result = await fileStaffTicket({ type, urgency, details, from: filedFrom(pageLabel), attachments: attachments.handles }).catch(() => ({
+        ok: false as const,
+        error: 'The ticket didn’t send. Check your connection and try again.',
+      }))
+      if (!result.ok) return setError(result.error)
+      setFiled({ id: result.id, number: result.number })
+      setDetails('')
+      setType(null)
+      setUrgency(null)
+      attachments.clear()
+      onFiled?.({ id: result.id, number: result.number })
+    })
+  }
+
+  if (filed) {
+    return (
+      <div className={twMerge('grid place-items-center gap-2 px-4 py-8 text-center', className)} role="status">
+        <span className="grid h-12 w-12 place-items-center rounded-full bg-adm-green/15 text-adm-green">
+          <CircleCheck className="h-6 w-6" />
+        </span>
+        <p className="text-[15px] font-semibold text-adm-ink">Ticket #{filed.number} is in</p>
+        <p className="max-w-xs text-[12.5px] leading-relaxed text-adm-muted">You can follow it under My tickets. When a developer replies or it moves along, you’ll see a dot on Support.</p>
+        <div className="mt-1 flex flex-wrap justify-center gap-2">
+          <Link href={`/portal/admin/help/${filed.id}/`} className={BUTTON.default}>
+            Open ticket #{filed.number}
+          </Link>
+          <button type="button" onClick={() => setFiled(null)} className={BUTTON.default}>
+            File another
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <form
+      className={twMerge('grid gap-3', className)}
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      {notice && <p className="rounded-md bg-adm-gold/10 px-3 py-2 text-[12.5px] leading-relaxed text-adm-gold-text">{notice}</p>}
+
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1 flex items-center gap-1 text-[12px] font-semibold text-adm-ink">
+          What kind of ticket?
+          <InfoTip
+            label="Ticket type"
+            size="xs"
+            help={{
+              what: 'This helps the developers sort tickets.',
+              points: STAFF_TICKET_TYPES.map((t) => `${t.label}: ${t.hint}`),
+            }}
+          />
+        </legend>
+        <div className="grid gap-1.5 sm:grid-cols-3">
+          {STAFF_TICKET_TYPES.map((t) => {
+            const Icon = ICONS[t.key]
+            const on = type === t.key
+            return (
+              <label
+                key={t.key}
+                className={twMerge(
+                  'flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition',
+                  on ? 'border-adm-blue-bright bg-adm-blue-bright/10 ring-1 ring-adm-blue-bright/40' : 'border-adm-line bg-adm-input hover:border-adm-blue-bright/50',
+                )}
+              >
+                <input type="radio" name="ticket-type" value={t.key} checked={on} onChange={() => setType(t.key)} className="sr-only" />
+                <Icon className={twMerge('mt-0.5 h-4 w-4 shrink-0', on ? 'text-adm-blue-bright' : 'text-adm-muted')} />
+                <span className="min-w-0">
+                  <span className="block text-[12.5px] font-semibold leading-snug text-adm-ink">{t.label}</span>
+                  <span className="block text-[11.5px] leading-snug text-adm-muted">{t.hint}</span>
+                </span>
+              </label>
+            )
+          })}
+        </div>
+      </fieldset>
+
+      <fieldset className="grid gap-1.5">
+        <legend className="mb-1 flex items-center gap-1 text-[12px] font-semibold text-adm-ink">
+          How soon?
+          <InfoTip label="Urgency" size="xs" help={{ what: 'How soon this needs a fix.', points: URGENCIES.map((u) => `${u.label}: ${u.hint}`) }} />
+        </legend>
+        <div className="grid grid-cols-2 gap-1.5">
+          {URGENCIES.map((u) => {
+            const on = urgency === u.key
+            return (
+              <label
+                key={u.key}
+                className={twMerge(
+                  'flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition',
+                  on
+                    ? u.key === 'urgent'
+                      ? 'border-red-400/70 bg-red-500/10 text-adm-red'
+                      : 'border-adm-blue-bright bg-adm-blue-bright/10 text-adm-ink'
+                    : 'border-adm-line bg-adm-input text-adm-text hover:border-adm-blue-bright/50',
+                )}
+              >
+                <input type="radio" name="ticket-urgency" value={u.key} checked={on} onChange={() => setUrgency(u.key)} className="sr-only" />
+                {u.label}
+              </label>
+            )
+          })}
+        </div>
+      </fieldset>
+
+      <label className="grid gap-1">
+        <span className="text-[12px] font-semibold text-adm-ink">What happened, or what do you need?</span>
+        <textarea
+          value={details}
+          onChange={(e) => setDetails(e.target.value.slice(0, MAX))}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault()
+              submit()
+            }
+          }}
+          rows={5}
+          maxLength={MAX}
+          placeholder="e.g. I clicked Send on a quote and nothing happened. I expected the customer to get an email."
+          className={twMerge(textareaCls, 'min-h-[7rem] resize-y rounded-lg px-3 py-2.5 text-base leading-relaxed sm:text-[13.5px]')}
+        />
+      </label>
+
+      <AttachmentTray attachments={attachments} pageLabel={pageLabel} />
+
+      <p className="flex min-w-0 items-center gap-1 text-[11.5px] text-adm-faint">
+        <MapPin className="h-3.5 w-3.5 shrink-0" />
+        <span className="truncate">Attached for you: {pageLabel}, the time, and your browser.</span>
+      </p>
+
+      {error && <p className="rounded-md bg-red-500/10 px-3 py-2 text-[12px] text-adm-red">{error}</p>}
+
+      <div className="flex items-center justify-end gap-2 border-t border-adm-line pt-3">
+        {attachments.uploading && <span className="mr-auto text-[11.5px] text-adm-muted">Uploading…</span>}
+        <button type="submit" disabled={pending || attachments.uploading} className={BUTTON.gold}>
+          {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          File ticket
+        </button>
+      </div>
+    </form>
+  )
+}

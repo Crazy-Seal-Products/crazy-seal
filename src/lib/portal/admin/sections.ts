@@ -94,6 +94,8 @@ export const ADMIN_SECTIONS = [
   { key: 'assistant', label: 'Assistant', group: 'Support', href: '/portal/admin/assistant/' },
   { key: 'jobs', label: 'Scheduled jobs', group: 'Support', href: '/portal/admin/jobs/' },
   { key: 'users', label: 'Users & roles', group: 'Access', href: '/portal/admin/users/' },
+  // Last, so it is never where someone lands by default (homeFor picks the first section they have).
+  { key: 'help', label: 'Support', group: 'Help', href: '/portal/admin/help/' },
 ] as const
 
 export type AdminSection = (typeof ADMIN_SECTIONS)[number]['key']
@@ -130,18 +132,30 @@ export function isDeveloperOnly(section: AdminSection): boolean {
   return DEVELOPER_ONLY.includes(section)
 }
 
+/**
+ * Sections every signed-in staff member has, whatever their role: Support
+ * (Crazy Curtis, filing a ticket and their own tickets). Like the
+ * developer-only sections they aren't on the matrix, so no saved permission
+ * can take them away.
+ */
+export const ALWAYS_ON: readonly AdminSection[] = ['help']
+
+export function isAlwaysOn(section: AdminSection): boolean {
+  return ALWAYS_ON.includes(section)
+}
+
 /** Sections the Users & roles matrix can turn on or off for a role. */
-export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) => !isDeveloperOnly(s))
+export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) => !isDeveloperOnly(s) && !isAlwaysOn(s))
 
 /**
  * Out of the box: Developers get every section, always. Admins get every
  * section but the Site and Support areas, Staff everything but Users & roles,
  * Pricing and the Site and Support areas, and Sales reps the Sales group
- * without Pricing.
+ * without Pricing. Everyone has Support (ALWAYS_ON).
  */
 export const DEFAULT_PERMISSIONS: Record<AdminRole, readonly AdminSection[]> = {
   developer: SECTION_KEYS,
-  admin: MATRIX_SECTIONS,
-  staff: MATRIX_SECTIONS.filter((s) => s !== 'users' && s !== 'pricing'),
-  sales_rep: SALES_SECTIONS,
+  admin: [...MATRIX_SECTIONS, ...ALWAYS_ON],
+  staff: [...MATRIX_SECTIONS.filter((s) => s !== 'users' && s !== 'pricing'), ...ALWAYS_ON],
+  sales_rep: [...SALES_SECTIONS, ...ALWAYS_ON],
 }

@@ -1,0 +1,224 @@
+import { createAdminClient } from '@/lib/supabase/admin'
+import { memo, forget } from '@/lib/portal/admin/cache'
+import { isMissingTable } from '@/lib/portal/admin/permissions'
+import { hit, peek } from '@/lib/security/rate-limit'
+import { assistantSettings, isConfigured } from '@/lib/ai/config'
+
+/**
+ * Every cut-off for the agents, in one place (docs/agents/architecture.md, section 4).
+ *
+ * Counted with the shared rate limiter (038_rate_limits.sql), so the counts
+ * hold across Vercel instances. Daily windows are UTC days. Cost is counted
+ * in millionths of a dollar so it fits the limiter's whole-number counts.
+ *
+ * Each default can be changed without a code change:
+ *   - an environment variable, CURTIS_<NAME> (e.g. CURTIS_USER_COST_PER_DAY_USD=3), then redeploy;
+ *   - or from the usage page (agent_settings.limits, migration 059), at once.
+ * The page's value wins over the variable.
+ *
+ * The kill switch: CURTIS=off in the environment, or the switch on the usage
+ * page. Either sends everyone to the plain ticket form.
+ */
+
+export interface AgentLimits {
+  userMessagesPer5Min: number
+  userMessagesPerDay: number
+  globalMessagesPerHour: number
+  turnsPerChat: number
+  userTokensPerDay: number
+  userCostPerDayUsd: number
+  globalTokensPerDay: number
+  globalCostPerDayUsd: number
+  toolCallsPerTurn: number
+  turnTimeoutMs: number
+  toolTimeoutMs: number
+  decisionTimeoutMs: number
+  proposalMinutes: number
+}
+
+export const DEFAULT_LIMITS: AgentLimits = {
+  userMessagesPer5Min: 20,
+  userMessagesPerDay: 200,
+  globalMessagesPerHour: 600,
+  turnsPerChat: 40,
+  userTokensPerDay: 400_000,
+  userCostPerDayUsd: 2,
+  globalTokensPerDay: 5_000_000,
+  globalCostPerDayUsd: 25,
+  toolCallsPerTurn: 6,
+  turnTimeoutMs: 60_000,
+  toolTimeoutMs: 15_000,
+  decisionTimeoutMs: 5_000,
+  proposalMinutes: 30,
+}
+
+/** What each limit means, for the usage page. */
+export const LIMIT_LABELS: Record<keyof AgentLimits, string> = {
+  userMessagesPer5Min: 'Messages per person, 5 minutes',
+  userMessagesPerDay: 'Messages per person, per day',
+  globalMessagesPerHour: 'Messages from everyone, per hour',
+  turnsPerChat: 'Messages in one chat',
+  userTokensPerDay: 'Tokens per person, per day',
+  userCostPerDayUsd: 'Cost per person, per day (USD)',
+  globalTokensPerDay: 'Tokens for everyone, per day',
+  globalCostPerDayUsd: 'Cost for everyone, per day (USD)',
+  toolCallsPerTurn: 'Lookups and actions per message',
+  turnTimeoutMs: 'Time per message (ms)',
+  toolTimeoutMs: 'Time per lookup (ms)',
+  decisionTimeoutMs: 'Time per decision (ms)',
+  proposalMinutes: 'Minutes to confirm an action',
+}
+
+const envName = (key: string) => `CURTIS_${key.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`
+
+/** The limits, with environment overrides and then the usage page's overrides applied. Bad values are ignored. */
+export function resolveLimits(stored: Partial<Record<string, unknown>> = {}): AgentLimits {
+  const out = { ...DEFAULT_LIMITS }
+  for (const key of Object.keys(DEFAULT_LIMITS) as (keyof AgentLimits)[]) {
+    for (const raw of [process.env[envName(key)], stored[key]]) {
+      const n = Number(raw)
+      if (raw != null && raw !== '' && Number.isFinite(n) && n > 0) out[key] = n
+    }
+  }
+  return out
+}
+
+export interface AgentSettings {
+  /** The switch on the usage page (true when it has never been set, or 059 isn't applied). */
+  switchOn: boolean
+  limits: AgentLimits
+  stored: Partial<AgentLimits>
+  updatedBy: string | null
+  updatedAt: string | null
+  /** False before migration 059: the page can't change anything yet. */
+  saved: boolean
+}
+
+const SETTINGS_KEY = 'agent:settings'
+
+export function agentSettings(): Promise<AgentSettings> {
+  return memo(SETTINGS_KEY, 15_000, async () => {
+    const { data, error } = await createAdminClient().from('agent_settings').select('curtis_on, limits, updated_by, updated_at').eq('id', true).maybeSingle()
+    if (error && !isMissingTable(error)) console.error('[agent] settings not read', error.message)
+    const stored = (data?.limits && typeof data.limits === 'object' ? data.limits : {}) as Partial<AgentLimits>
+    return {
+      switchOn: data ? data.curtis_on !== false : true,
+      limits: resolveLimits(stored),
+      stored,
+      updatedBy: (data?.updated_by as string | null) ?? null,
+      updatedAt: (data?.updated_at as string | null) ?? null,
+      saved: !error,
+    }
+  })
+}
+
+export function forgetAgentSettings() {
+  forget(SETTINGS_KEY)
+}
+
+export type Unavailable = 'env_off' | 'off' | 'not_configured'
+
+export const UNAVAILABLE_MESSAGE: Record<Unavailable, string> = {
+  env_off: 'Crazy Curtis is switched off for now. File a ticket below and it goes straight to the developers.',
+  off: 'Crazy Curtis is switched off for now. File a ticket below and it goes straight to the developers.',
+  not_configured: 'Crazy Curtis can’t reach his AI right now. File a ticket below and it goes straight to the developers.',
+}
+
+/** Whether staff get Curtis, or the plain form, and why not. */
+export async function curtisStatus(): Promise<{ available: true; reason: null; message: null } | { available: false; reason: Unavailable; message: string }> {
+  const reason: Unavailable | null =
+    (process.env.CURTIS ?? '').trim().toLowerCase() === 'off'
+      ? 'env_off'
+      : !(await agentSettings()).switchOn
+        ? 'off'
+        : !isConfigured(assistantSettings('staff').model)
+          ? 'not_configured'
+          : null
+  return reason ? { available: false, reason, message: UNAVAILABLE_MESSAGE[reason] } : { available: true, reason: null, message: null }
+}
+
+// ─── Counting ───
+
+const DAY = 86_400
+const toMicros = (usd: number) => Math.max(0, Math.round(usd * 1_000_000))
+
+export type LimitHit =
+  | { ok: true }
+  | {
+      ok: false
+      /** What ran out, for the audit log and the usage page. */
+      limit: 'off' | 'turns' | 'user_rate' | 'user_day' | 'global_rate' | 'user_tokens' | 'user_cost' | 'global_tokens' | 'global_cost'
+      message: string
+      /** The person should be shown the ticket form now. */
+      fallback: boolean
+      status: 429 | 503
+    }
+
+const FORM = 'You can still file a ticket: it goes straight to the developers.'
+
+/**
+ * Before a message goes to the model: the switch, the chat's length, the
+ * person's and everyone's message rates (this message counts), and what's
+ * left of today's tokens and cost.
+ */
+export async function checkBeforeTurn(input: { agent: string; who: string; turnsSoFar: number }): Promise<LimitHit> {
+  const status = await curtisStatus()
+  if (!status.available) return { ok: false, limit: 'off', message: status.message, fallback: true, status: 503 }
+  const { limits } = await agentSettings()
+  if (input.turnsSoFar >= limits.turnsPerChat) {
+    return { ok: false, limit: 'turns', message: 'This chat is getting long. Start a new chat so I can keep up.', fallback: false, status: 429 }
+  }
+  const who = input.who.toLowerCase()
+  const [burst, day, global] = await Promise.all([
+    hit(`${input.agent}-msg-5m`, who, 300),
+    hit(`${input.agent}-msg-day`, who, DAY),
+    hit(`${input.agent}-msg-hour`, 'all', 3600),
+  ])
+  if (burst > limits.userMessagesPer5Min) {
+    return { ok: false, limit: 'user_rate', message: `You’re sending messages quickly. Give me a minute. ${FORM}`, fallback: false, status: 429 }
+  }
+  if (day > limits.userMessagesPerDay) {
+    return { ok: false, limit: 'user_day', message: `That’s all the messages I can take from you today. ${FORM}`, fallback: true, status: 429 }
+  }
+  if (global > limits.globalMessagesPerHour) {
+    console.error(`[agent] ${input.agent}: everyone's hourly message limit reached`)
+    return { ok: false, limit: 'global_rate', message: `I’m very busy right now. ${FORM}`, fallback: true, status: 429 }
+  }
+  const [tokens, cost, allTokens, allCost] = await Promise.all([
+    peek(`${input.agent}-tokens-day`, who, DAY),
+    peek(`${input.agent}-cost-day`, who, DAY),
+    peek(`${input.agent}-tokens-day`, 'all', DAY),
+    peek(`${input.agent}-cost-day`, 'all', DAY),
+  ])
+  if (tokens >= limits.userTokensPerDay) return { ok: false, limit: 'user_tokens', message: `You’ve used today’s share of my time. ${FORM}`, fallback: true, status: 429 }
+  if (cost >= toMicros(limits.userCostPerDayUsd)) return { ok: false, limit: 'user_cost', message: `You’ve used today’s share of my time. ${FORM}`, fallback: true, status: 429 }
+  if (allTokens >= limits.globalTokensPerDay || allCost >= toMicros(limits.globalCostPerDayUsd)) {
+    console.error(`[agent] ${input.agent}: today's overall limit reached`)
+    return { ok: false, limit: allTokens >= limits.globalTokensPerDay ? 'global_tokens' : 'global_cost', message: `I’ve reached today’s limit for everyone. ${FORM}`, fallback: true, status: 429 }
+  }
+  return { ok: true }
+}
+
+/** After a turn (or a decision): adds its tokens and cost to today's counts. */
+export async function chargeUsage(input: { agent: string; who: string; tokens: number; costUsd: number | null }): Promise<void> {
+  const who = input.who.toLowerCase()
+  const tokens = Math.max(0, Math.round(input.tokens))
+  const micros = toMicros(input.costUsd ?? 0)
+  await Promise.all([
+    tokens ? hit(`${input.agent}-tokens-day`, who, DAY, tokens) : null,
+    tokens ? hit(`${input.agent}-tokens-day`, 'all', DAY, tokens) : null,
+    micros ? hit(`${input.agent}-cost-day`, who, DAY, micros) : null,
+    micros ? hit(`${input.agent}-cost-day`, 'all', DAY, micros) : null,
+  ])
+}
+
+/** Today's counts for one person (or everyone, with who = 'all'), for the usage page. */
+export async function usageToday(agent: string, who: string): Promise<{ messages: number; tokens: number; costUsd: number }> {
+  const key = who === 'all' ? 'all' : who.toLowerCase()
+  const [messages, tokens, micros] = await Promise.all([
+    who === 'all' ? Promise.resolve(0) : peek(`${agent}-msg-day`, key, DAY),
+    peek(`${agent}-tokens-day`, key, DAY),
+    peek(`${agent}-cost-day`, key, DAY),
+  ])
+  return { messages, tokens, costUsd: micros / 1_000_000 }
+}

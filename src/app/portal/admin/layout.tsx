@@ -7,6 +7,7 @@ import { deliverDue } from '@/lib/outbox'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import type { AdminSection } from '@/lib/portal/admin/sections'
 import { countNewTickets } from '@/lib/support/admin'
+import { countMyUnread } from '@/lib/support/staff'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE } from '@/components/portal/admin/prefs'
 
@@ -30,7 +31,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const admin = await requirePortalAdmin()
   const [sections, activity, jar] = await Promise.all([getAdminSections(), getActivity(), cookies()])
   const shown = visibleActivity(activity, sections)
-  const newTickets = sections.includes('support') ? await countNewTickets() : 0
+  const [newTickets, myTickets] = await Promise.all([sections.includes('support') ? countNewTickets() : 0, countMyUnread(admin.email)])
 
   // Top up the Shopify copy after the response is sent (skips if fresh).
   after(() => refreshIfStale().catch((err) => console.error('[portal/admin] refresh', err)))
@@ -42,7 +43,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <AdminShell
       admin={admin}
       sections={sections}
-      badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets }}
+      badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets, myTickets }}
       sync={{ lastSyncedAt: shown.sync.lastSyncedAt, error: shown.sync.error }}
       activity={shown}
       railOpen={jar.get(RAIL_COOKIE)?.value !== '0'}

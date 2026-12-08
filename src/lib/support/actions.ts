@@ -13,11 +13,13 @@ import {
   createTicket,
   FIX_TYPES,
   getTicket,
+  isMissingColumn,
   notifyResolved,
   PRIORITIES,
   statusPatch,
   TICKET_CAUSES,
   TICKET_STATUSES,
+  without059,
   type TicketStatus,
 } from './tickets'
 
@@ -44,9 +46,14 @@ export async function setTicketStatus(id: string, shown: { status: string; lastR
   if (ticket.status !== shown?.status || !sameReply(ticket.last_reply_at, shown?.lastReplyAt ?? null)) return { ok: false, error: stale }
   if (ticket.status === status) return done()
   // Only from the status read here, in case a reply or a change lands between this read and the write.
-  let update = createAdminClient().from('support_tickets').update(statusPatch(status as TicketStatus, ticket)).eq('id', id).eq('status', ticket.status)
-  update = ticket.last_reply_at ? update.eq('last_reply_at', ticket.last_reply_at) : update.is('last_reply_at', null)
-  const { data, error } = await update.select('id')
+  const write = (patch: Record<string, unknown>) => {
+    const update = createAdminClient().from('support_tickets').update(patch).eq('id', id).eq('status', ticket.status)
+    return (ticket.last_reply_at ? update.eq('last_reply_at', ticket.last_reply_at) : update.is('last_reply_at', null)).select('id')
+  }
+  const patch = statusPatch(status as TicketStatus, ticket)
+  let { data, error } = await write(patch)
+  // Before migration 059 there's no staff_unread column: save the status without it.
+  if (error && isMissingColumn(error)) ({ data, error } = await write(without059(patch)))
   if (error) return { ok: false, error: 'Could not save' }
   if (!data?.length) return { ok: false, error: stale }
   if (status === 'resolved') await notifyResolved(ticket, ticket.resolution)

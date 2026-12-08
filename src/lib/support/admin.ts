@@ -10,7 +10,7 @@ export const QUEUES = [
   { key: 'customers', label: 'Customers' },
   { key: 'dealers', label: 'Dealers' },
   { key: 'ai', label: 'AI review' },
-  { key: 'feedback', label: 'Feedback & requests' },
+  { key: 'feedback', label: 'Staff & feedback' },
 ] as const
 export type Queue = (typeof QUEUES)[number]['key']
 
@@ -172,7 +172,7 @@ export async function aiMetrics(span: Span) {
     autoFlags: t.filter((r) => r.kind === 'auto_flag').length,
     samples: t.filter((r) => r.kind === 'review_sample').length,
     dealerRequests: t.filter((r) => r.kind === 'dealer_support').length,
-    feedback: t.filter((r) => r.kind === 'general_feedback' || r.kind === 'feature_request').length,
+    feedback: t.filter((r) => ['general_feedback', 'feature_request', 'bug', 'staff_support'].includes(r.kind as string)).length,
     flagRate: customerConversations ? t.filter((r) => r.kind === 'auto_flag').length / customerConversations : null,
     handoffRate: customerConversations ? t.filter((r) => r.kind === 'customer_handoff').length / customerConversations : null,
     resolvedCount: hours.length,

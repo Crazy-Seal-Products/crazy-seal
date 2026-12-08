@@ -15,7 +15,9 @@ import {
   setTicketField,
   setTicketStatus,
 } from '@/lib/support/actions'
-import { FIX_TYPES, getTicket, getTicketMessages, kindLabel, PRIORITIES, TICKET_CAUSES, TICKET_STATUSES } from '@/lib/support/tickets'
+import { FIX_TYPES, getTicket, getTicketMessages, isStaffTicket, kindLabel, PRIORITIES, staffEmailsOn, TICKET_CAUSES, TICKET_STATUSES } from '@/lib/support/tickets'
+import { ticketAttachments } from '@/lib/support/attachments'
+import { AttachmentGallery } from '@/components/curtis/AttachmentGallery'
 import { BackLink, Badge, CellLink, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { StatusSelect } from '@/components/portal/admin/controls'
 import { EvalCaseForm, KnowledgeNoteForm, ReplyBox, ResolutionBox } from '@/components/portal/admin/support/forms'
@@ -36,7 +38,7 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
   const ticket = await getTicket((await params).id)
   if (!ticket) notFound()
 
-  const [thread, conversation, transcript, reviewers, pro] = await Promise.all([
+  const [thread, conversation, transcript, reviewers, pro, attachments] = await Promise.all([
     getTicketMessages(ticket.id, true),
     ticket.conversation_id ? getConversation(ticket.conversation_id) : null,
     ticket.conversation_id ? getMessages(ticket.conversation_id) : [],
@@ -44,7 +46,10 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
     ticket.pro_user_id
       ? createAdminClient().from('pro_users').select('id, email, display_name, business_name').eq('id', ticket.pro_user_id).maybeSingle().then((r) => r.data)
       : null,
+    ticketAttachments(ticket.id),
   ])
+  // A staff member's own ticket: they follow it under Support › My tickets.
+  const staffTicket = isStaffTicket(ticket)
 
   // Customer chats that weren't handed off are reviewed with emails and phone numbers hidden.
   const hidePii = ticket.kind === 'auto_flag' || ticket.kind === 'review_sample'
@@ -89,7 +94,9 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
               points: [
                 ticket.pro_user_id
                   ? 'Reply: the dealer sees it in the Pro Hub and gets it by email.'
-                  : canReply
+                  : staffTicket
+                    ? 'Reply: the staff member sees it under Support › My tickets, with a dot until they open it. A status change shows there too.'
+                    : canReply
                     ? 'Reply: we email it to them. If they answer that email, it goes to info@crazyseal.com, not to this ticket.'
                     : 'There is no email for this person, so you can only add internal notes.',
                 'Internal note: only staff see it. Notes have a gold background.',
@@ -114,10 +121,24 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
               <ReplyBox
                 action={replyToTicket.bind(null, ticket.id)}
                 canReply={canReply}
-                replyHint={ticket.pro_user_id ? 'Goes to their Pro Hub Support tab and by email.' : `Emailed to ${ticket.contact_email}.`}
+                replyHint={
+                  ticket.pro_user_id
+                    ? 'Goes to their Pro Hub Support tab and by email.'
+                    : staffTicket
+                      ? staffEmailsOn()
+                        ? `Shows under their Support › My tickets, and is emailed to ${ticket.contact_email}.`
+                        : 'Shows under their Support › My tickets (staff emails are off).'
+                      : `Emailed to ${ticket.contact_email}.`
+                }
               />
             </div>
           </Panel>
+
+          {attachments.length > 0 && (
+            <Panel title="Pictures and videos" meta={`${attachments.length}`} help="Screenshots and videos the staff member attached. Click a picture for full size. If a video won’t play, use Download.">
+              <AttachmentGallery attachments={attachments} />
+            </Panel>
+          )}
 
           {conversation && (
             <Panel

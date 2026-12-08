@@ -29,6 +29,7 @@ import {
   LayoutDashboard,
   LogOut,
   Map as MapIcon,
+  MessageCircleQuestion,
   MapPinned,
   Megaphone,
   Menu,
@@ -75,7 +76,7 @@ interface Item {
   label: string
   icon: LucideIcon
   section: AdminSection
-  badge?: 'openOrders' | 'newApplications' | 'newTickets'
+  badge?: 'openOrders' | 'newApplications' | 'newTickets' | 'myTickets'
   /** One plain line on what the page is for, listed under its category's "?". */
   help: string
 }
@@ -100,6 +101,7 @@ const BADGE_WORDS: Record<NonNullable<Item['badge']>, string> = {
   openOrders: 'open orders',
   newApplications: 'new applications',
   newTickets: 'new tickets',
+  myTickets: 'tickets with news',
 }
 
 const OVERVIEW: Item = {
@@ -108,6 +110,16 @@ const OVERVIEW: Item = {
   icon: LayoutDashboard,
   section: 'overview',
   help: 'How sales are doing, and the orders that still need shipping.',
+}
+
+/** Support, for every role: Crazy Curtis, filing a ticket, and the tickets you filed. Below the categories, always in view. */
+const HELP: Item = {
+  href: '/portal/admin/help/',
+  label: 'Support',
+  icon: MessageCircleQuestion,
+  section: 'help',
+  badge: 'myTickets',
+  help: 'Ask Crazy Curtis for help, report a problem or an idea, and see the tickets you filed. The number counts tickets with news.',
 }
 
 const GROUPS: Group[] = [
@@ -209,7 +221,7 @@ function norm(path: string | null) {
 function activeHref(pathname: string): string | null {
   // Longest matching nav href wins (so /dealers/portal beats /dealers).
   let best: string | null = null
-  for (const g of GROUPS) {
+  for (const g of [...GROUPS, { items: [HELP] }]) {
     for (const item of g.items) {
       const h = norm(item.href)
       if ((pathname === h || pathname.startsWith(h + '/')) && (!best || h.length > best.length)) best = h
@@ -225,6 +237,7 @@ function crumbs(pathname: string): [string, string] {
     if (item) return [g.label, item.label]
   }
   if (pathname.startsWith('/portal/admin/search')) return ['Admin', 'Search']
+  if (pathname.startsWith('/portal/admin/help')) return ['Admin', 'Support']
   if (pathname.startsWith('/portal/admin/no-access')) return ['Admin', 'No access']
   return ['Admin', 'Overview']
 }
@@ -233,7 +246,7 @@ export interface AdminShellProps {
   admin: { name: string; email: string; role: string }
   /** Sections the admin's role can open; the sidebar only lists these. */
   sections: AdminSection[]
-  badges: { openOrders: number; newApplications: number; newTickets: number }
+  badges: { openOrders: number; newApplications: number; newTickets: number; myTickets: number }
   sync: { lastSyncedAt: string | null; error: string | null }
   activity: Activity
   /** Activity rail shown on wide screens (remembered in a cookie). Its own button hides it; the top bar's shows it again. */
@@ -572,6 +585,15 @@ function Sidebar({
             </FoldingGroup>
           )
         })}
+
+        {can('help') && (
+          <>
+            {collapsed ? <GroupDivider label="Help" /> : <div aria-hidden="true" className={twMerge('mx-1 my-1.5 border-t', SIDE_LINE)} />}
+            <div data-tour="admin-support" className="contents">
+              <NavLink item={HELP} on={norm(HELP.href) === active} collapsed={collapsed} count={badges.myTickets} />
+            </div>
+          </>
+        )}
 
         {collapsed && links.length > 0 && <GroupDivider label="Links" />}
         {collapsed && links.map((l) => <QuickLink key={l.href} link={l} collapsed />)}

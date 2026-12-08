@@ -36,6 +36,8 @@ const KIND_TONE = {
   dealer_support: 'good',
   general_feedback: 'info',
   feature_request: 'info',
+  bug: 'bad',
+  staff_support: 'warn',
 } as const
 
 const STATUS_TONE = { new: 'gold', triaged: 'info', in_progress: 'good', waiting: 'neutral', resolved: 'neutral', wont_fix: 'neutral' } as const
@@ -55,11 +57,11 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
     <>
       <PageHeader
         title="Support inbox"
-        description={`Customer hand-offs from the site chat, flagged and sampled AI chats, dealer requests from the Pro Hub, and feedback. Owners: ${reviewers.map((r) => r.name).join(', ') || 'none set'}.`}
+        description={`Customer hand-offs from the site chat, flagged and sampled AI chats, dealer requests from the Pro Hub, and staff bugs, support issues, feedback and requests. Owners: ${reviewers.map((r) => r.name).join(', ') || 'none set'}.`}
         help={{
           what: 'Everything that needs a person to look at it. Each request is called a ticket.',
           points: [
-            'Tickets come from customers who asked the website chat for a person, AI chats to check, dealers, and staff feedback.',
+            'Tickets come from customers who asked the website chat for a person, AI chats to check, dealers, and staff (bugs, support issues and ideas).',
             'Click a subject to open the ticket, read it and reply.',
             '“Open” means not finished yet. Finished tickets are Resolved or Won’t fix.',
             'The owners named above get an email when a customer, dealer or staff member sends a new one.',
@@ -81,7 +83,7 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
             tone="info"
             help="Open tickets for customer chats with the AI helper. Some were flagged because something looked wrong. Others were picked at random to check."
           />
-          <Stat label="Feedback & requests" value={num(counts.feedback)} tone="info" help="Open feedback and ideas for new features, from staff and dealers." />
+          <Stat label="Staff & feedback" value={num(counts.feedback)} tone="info" help="Open bugs, support issues, feedback and feature ideas from staff (through Crazy Curtis or the ticket form) and from dealers." />
           <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many tickets match the tabs and search you picked below." />
         </StatGrid>
         <Toolbar>
@@ -123,6 +125,7 @@ export default async function SupportInboxPage({ searchParams }: { searchParams:
                       'Hand-off: a customer asked the website chat for a person.',
                       'Auto-flag: our AI checker thinks a customer chat shows a problem. Sample: a chat picked at random to check.',
                       'Dealer: a dealer asked for help. Feedback and Feature: comments and ideas.',
+                      'Bug and Support: a staff member reported something broken, or needs help (from Crazy Curtis or the ticket form). High is Urgent, Low is Wishlist.',
                     ],
                   }}
                 >

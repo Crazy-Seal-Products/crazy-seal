@@ -16,6 +16,8 @@ export const TICKET_KINDS = [
   { key: 'dealer_support', label: 'Dealer support request', short: 'Dealer', group: 'dealers' },
   { key: 'general_feedback', label: 'Feedback', short: 'Feedback', group: 'feedback' },
   { key: 'feature_request', label: 'Feature request', short: 'Feature', group: 'feedback' },
+  { key: 'bug', label: 'Bug', short: 'Bug', group: 'feedback' },
+  { key: 'staff_support', label: 'Support issue', short: 'Support', group: 'feedback' },
 ] as const
 export type TicketKind = (typeof TICKET_KINDS)[number]['key']
 
@@ -77,6 +79,10 @@ export interface Ticket {
   assignee_email: string | null
   screen_reasons: string[] | null
   pro_unread: boolean
+  /** Migration 059: the staff member who filed it hasn't opened a reply or status change yet. */
+  staff_unread?: boolean
+  /** Migration 059: what a staff ticket was filed from (page, browser, role, urgency, classifier). */
+  meta?: Record<string, unknown> | null
   created_at: string
   updated_at: string
   resolved_at: string | null
@@ -120,7 +126,15 @@ export async function reviewerEmails(): Promise<string[]> {
 }
 
 /** Kinds that email the queue owners as soon as they arrive. Auto-flags and samples just wait in the queue. */
-const ALERT_KINDS: TicketKind[] = ['customer_handoff', 'dealer_support', 'general_feedback', 'feature_request']
+const ALERT_KINDS: TicketKind[] = ['customer_handoff', 'dealer_support', 'general_feedback', 'feature_request', 'bug', 'staff_support']
+
+/** Kinds added by migration 059, and what they're filed as until it is applied. */
+const KIND_BEFORE_059: Partial<Record<TicketKind, TicketKind>> = { bug: 'general_feedback', staff_support: 'general_feedback' }
+
+/** A column (or table) a migration adds isn't there yet: PostgREST's and Postgres's codes. */
+export function isMissingColumn(error: { code?: string; message?: string } | null | undefined): boolean {
+  return ['PGRST204', '42703'].includes(error?.code ?? '') || /could not find the .* column|column .* does not exist/i.test(error?.message ?? '')
+}
 
 export async function createTicket(input: {
   kind: TicketKind
@@ -133,24 +147,39 @@ export async function createTicket(input: {
   contact?: { name?: string | null; email?: string | null; phone?: string | null }
   priority?: Ticket['priority']
   screenReasons?: string[]
+  /** Staff tickets: where it was filed from (saved once migration 059 adds the column). */
+  meta?: Record<string, unknown> | null
 }): Promise<Ticket | null> {
   const supabase = createAdminClient()
-  const { data, error } = await supabase
-    .from('support_tickets')
-    .insert({
-      kind: input.kind,
-      subject: input.subject.slice(0, 200),
-      conversation_id: input.conversationId ?? null,
-      pro_user_id: input.proUserId ?? null,
-      staff_email: input.staffEmail ?? null,
-      contact_name: input.contact?.name ?? null,
-      contact_email: input.contact?.email?.toLowerCase() ?? null,
-      contact_phone: input.contact?.phone ?? null,
-      priority: input.priority ?? 'normal',
-      screen_reasons: input.screenReasons ?? null,
-    })
-    .select()
-    .single()
+  const row: Record<string, unknown> = {
+    kind: input.kind,
+    subject: input.subject.slice(0, 200),
+    conversation_id: input.conversationId ?? null,
+    pro_user_id: input.proUserId ?? null,
+    staff_email: input.staffEmail ?? null,
+    contact_name: input.contact?.name ?? null,
+    contact_email: input.contact?.email?.toLowerCase() ?? null,
+    contact_phone: input.contact?.phone ?? null,
+    priority: input.priority ?? 'normal',
+    screen_reasons: input.screenReasons ?? null,
+    ...(input.meta ? { meta: input.meta } : {}),
+  }
+  const insert = () => supabase.from('support_tickets').insert(row).select().single()
+  let { data, error } = await insert()
+  // Before migration 059: no meta column, and no bug / staff_support kinds (the check refuses them).
+  // The ticket is still filed, as Feedback, with its real type kept in the subject.
+  if (error && isMissingColumn(error) && 'meta' in row) {
+    console.error('[support] support_tickets.meta missing (apply 059_agent_support.sql); filing without it')
+    delete row.meta
+    ;({ data, error } = await insert())
+  }
+  const before059 = KIND_BEFORE_059[input.kind]
+  if (error?.code === '23514' && before059) {
+    console.error(`[support] ticket kind ${input.kind} not allowed yet (apply 059_agent_support.sql); filing as ${before059}`)
+    row.kind = before059
+    row.subject = `[${kindLabel(input.kind)}] ${input.subject}`.slice(0, 200)
+    ;({ data, error } = await insert())
+  }
   if (error) {
     // 23505: this chat already has an automatic ticket of this kind.
     if (error.code !== '23505') console.error('[support] ticket not created', error.message)
@@ -233,10 +262,15 @@ export async function addTicketReply(
 
   if (reply.authorType === 'staff' && !internal) {
     if (ticket.pro_user_id) patch.pro_unread = true
-    await supabase.from('support_tickets').update(patch).eq('id', ticket.id)
+    // A staff member's own ticket: the dot on their Support link, and an email only when switched on.
+    const staffTicket = isStaffTicket(ticket)
+    if (staffTicket) patch.staff_unread = true
+    await updateTicketRow(ticket.id, patch)
     // Waiting on them, only while it's still open as it is now: a resolve that landed meanwhile stays.
     await supabase.from('support_tickets').update({ status: 'waiting' }).eq('id', ticket.id).in('status', OPEN_STATUSES)
-    await emailRequester(ticket, reply.body, reply.name ?? 'Crazy Seal Support').catch((err) => console.error('[support] reply email failed', err))
+    if (!staffTicket || staffEmailsOn()) {
+      await emailRequester(ticket, reply.body, reply.name ?? 'Crazy Seal Support').catch((err) => console.error('[support] reply email failed', err))
+    }
     return
   }
 
@@ -288,15 +322,50 @@ async function emailRequester(ticket: Ticket, body: string, fromName: string) {
   }
 }
 
-/** Sets status, and the resolved time when it closes or reopens. A dealer's ticket that closes shows as unread in their portal. */
-export function statusPatch(status: TicketStatus, ticket?: Pick<Ticket, 'pro_user_id'>): Record<string, unknown> {
+/**
+ * Sets status, and the resolved time when it closes or reopens. A dealer's ticket that closes shows
+ * as unread in their portal; a staff member's ticket shows every status change as unread (the dot on
+ * their Support link), since that is how they follow it.
+ */
+export function statusPatch(status: TicketStatus, ticket?: Pick<Ticket, 'pro_user_id' | 'staff_email'>): Record<string, unknown> {
   const closed = status === 'resolved' || status === 'wont_fix'
   return {
     status,
     updated_at: new Date().toISOString(),
     resolved_at: closed ? new Date().toISOString() : null,
     ...(closed && ticket?.pro_user_id ? { pro_unread: true } : {}),
+    ...(ticket && isStaffTicket(ticket) ? { staff_unread: true } : {}),
   }
+}
+
+/** A ticket a staff member filed from the admin (it shows under their My tickets). */
+export function isStaffTicket(t: Pick<Ticket, 'staff_email' | 'pro_user_id'>): boolean {
+  return Boolean(t.staff_email) && !t.pro_user_id
+}
+
+/** Emails to staff about their own tickets (replies and status changes). Off unless SUPPORT_STAFF_EMAILS=on. */
+export function staffEmailsOn(): boolean {
+  return (process.env.SUPPORT_STAFF_EMAILS ?? '').trim().toLowerCase() === 'on'
+}
+
+/** Columns migration 059 adds to support_tickets; a write leaves them out until it is applied. */
+const COLUMNS_059 = ['staff_unread', 'meta'] as const
+
+/** The patch without 059's columns. */
+export function without059(patch: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...patch }
+  for (const c of COLUMNS_059) delete copy[c]
+  return copy
+}
+
+/** Updates one ticket. Before migration 059, a patch naming its columns is saved without them. */
+export async function updateTicketRow(id: string, patch: Record<string, unknown>) {
+  const supabase = createAdminClient()
+  let result = await supabase.from('support_tickets').update(patch).eq('id', id)
+  if (result.error && isMissingColumn(result.error) && COLUMNS_059.some((c) => c in patch)) {
+    result = await supabase.from('support_tickets').update(without059(patch)).eq('id', id)
+  }
+  return result
 }
 
 /** Emails the dealer that their request was resolved (they see it in the Support tab too). */

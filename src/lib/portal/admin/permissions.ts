@@ -7,6 +7,7 @@ import {
   EDITABLE_ROLES,
   SECTION_KEYS,
   TOP_ROLE,
+  isAlwaysOn,
   isDeveloperOnly,
   isSection,
   type AdminRole,
@@ -41,8 +42,8 @@ export const getPermissionMatrix = cache(async (): Promise<PermissionMatrix> => 
     // Any other error fails closed (the page errors) rather than falling back to the defaults.
     if (error && !isMissingTable(error)) throw new Error(`admin_role_permissions: ${error.message}`)
     for (const row of (data ?? []) as PermissionRow[]) {
-      // The Site and Support areas stay with Developers whatever a saved row says.
-      if (!(EDITABLE_ROLES as string[]).includes(row.role) || !isSection(row.section) || isDeveloperOnly(row.section)) continue
+      // The Site and Support areas stay with Developers, and Support (help) with everyone, whatever a saved row says.
+      if (!(EDITABLE_ROLES as string[]).includes(row.role) || !isSection(row.section) || isDeveloperOnly(row.section) || isAlwaysOn(row.section)) continue
       const set = sets.get(row.role as AdminRole)!
       if (row.allowed) set.add(row.section)
       else set.delete(row.section)
