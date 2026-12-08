@@ -137,7 +137,7 @@ test('routes: OpenAI is the alternative; nothing configured is an error the call
 
 test('a decision that takes too long is cut off', async () => {
   env({ GEMINI_API_KEY: 'g-key' })
-  world((url, body) => new Promise(() => {}))
+  world(() => new Promise(() => {}))
   // The fake fetch never answers; the abort signal has to end it.
   globalThis.fetch = (url, init) =>
     new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason ?? new Error('aborted'))))
