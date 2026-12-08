@@ -693,6 +693,7 @@ export function PortalQuoteBuilder({
                 onSave={save}
                 onDiscard={discard}
                 onLeave={confirmLeave}
+                practice={Boolean(practice)}
               />
             }
           />

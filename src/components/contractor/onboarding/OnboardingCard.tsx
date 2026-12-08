@@ -33,11 +33,15 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
 
   if (view.qualifiedAt) {
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-[var(--p-line)] bg-white/[0.03] px-4 py-3">
-        <QualifiedBadge at={view.qualifiedAt} />
-        <span className="flex min-w-0 flex-1 items-center gap-1 text-sm text-[var(--p-muted)]">
-          <span className="min-w-0">Qualified Crazy Seal contractor: your contractor discounts apply to every quote.</span>
-          <InfoTip label="Qualified" help={QUALIFIED_HELP} size="xs" className="-my-1.5" />
+      // Stacked on a phone, side by side from sm.
+      <div className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--p-line)] bg-white/[0.03] px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
+        <QualifiedBadge at={view.qualifiedAt} className="shrink-0" />
+        <span className="min-w-0 text-sm text-[var(--p-muted)]">
+          Qualified Crazy Seal contractor: your contractor discounts apply to every quote.
+          <span className="whitespace-nowrap">
+            {'\u2060'}
+            <InfoTip label="Qualified" help={QUALIFIED_HELP} size="xs" className="-my-1.5 ml-0.5 align-middle" />
+          </span>
         </span>
       </div>
     )
@@ -52,9 +56,13 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
       <div className="relative grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:items-center">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.25em] text-[var(--p-kicker,#F9EA1C)]">Get started</p>
-          <h2 className="mt-1.5 flex flex-wrap items-center gap-x-1 text-xl font-bold text-[var(--p-ink)] md:text-2xl">
-            Become a Qualified Crazy Seal contractor
-            <InfoTip label="Get started" help={HELP} className="-my-1" />
+          <h2 className="mt-1.5 text-xl font-bold text-[var(--p-ink)] md:text-2xl">
+            Become a Qualified Crazy Seal{' '}
+            {/* The "?" stays with the last word when the title wraps. */}
+            <span className="whitespace-nowrap">
+              contractor
+              <InfoTip label="Get started" help={HELP} className="-my-1 ml-1 align-middle" />
+            </span>
           </h2>
           <p className="mt-2 text-sm text-[var(--p-muted)]">
             {view.progress.done} of {view.progress.total} steps done

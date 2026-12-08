@@ -66,7 +66,7 @@ export default async function PracticeKitPage() {
     <>
       {/* The builder has its own way back (All steps). */}
       {banner(true)}
-      <LockedDiscountNote locked={own.locked} />
+      <LockedDiscountNote locked={own.locked} practice />
       <PracticeKitBuilder
         pricing={clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })}
         tierLabel={contractorPriceLabel({ pricing_tier_id: own.contractorTierId }, ctx.tiers, ctx.settings, own.orderCount, portalDiscountName)}

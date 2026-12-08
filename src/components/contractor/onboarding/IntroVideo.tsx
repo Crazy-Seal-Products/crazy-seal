@@ -103,10 +103,13 @@ function Player({ video, source, step, className }: { video: Video; source: NonN
   return (
     <Panel className={className}>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="flex min-w-0 items-center gap-1 text-base font-bold text-[var(--p-ink)] md:text-lg">
-          <span className="min-w-0">{video.title || INTRO_VIDEO_TITLE}</span>
-          <InfoTip label="Welcome video" help={HELP} className="-my-1.5" />
-        </h2>
+        <div className="min-w-0">
+          {step && <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">Step 1 · Watch the welcome video</p>}
+          <h2 className="flex min-w-0 items-center gap-1 text-base font-bold text-[var(--p-ink)] md:text-lg">
+            <span className="min-w-0">{video.title || INTRO_VIDEO_TITLE}</span>
+            <InfoTip label="Welcome video" help={HELP} className="-my-1.5" />
+          </h2>
+        </div>
         {done && (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-300/25">
             <Check className="h-3.5 w-3.5" /> Watched

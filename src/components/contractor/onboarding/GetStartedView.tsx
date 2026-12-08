@@ -66,9 +66,9 @@ export function GetStartedView({ view, contractorName }: { view: OnboardingView;
 
         {view.qualifiedAt ? (
           <Panel>
-            <div className="flex flex-wrap items-center gap-3">
-              <QualifiedBadge at={view.qualifiedAt} />
-              <p className="min-w-0 flex-1 text-sm text-[var(--p-muted)]">
+            <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:gap-3">
+              <QualifiedBadge at={view.qualifiedAt} className="shrink-0" />
+              <p className="min-w-0 text-sm text-[var(--p-muted)]">
                 {view.qualifiedByStaff ? 'Crazy Seal marked your company Qualified' : 'Your company finished getting started'} on {qualifiedDate(view.qualifiedAt)}. Your contractor discounts apply to every quote. Practice any step again whenever you like.
               </p>
             </div>

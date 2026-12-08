@@ -147,7 +147,8 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
   const title = typeof input?.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : INTRO_VIDEO_TITLE
   await getAcceleratorAdmin()
   const value = url ? { url, title, poster: posterRaw || null, updated_at: at, updated_by: by } : null
-  const { error } = await createAdminClient().from('accelerator_program').update({ intro_video: value, updated_at: at, updated_by: by }).eq('id', 1)
+  // The video keeps its own saved-by line, so Program details' "Saved" stays about the program's text.
+  const { error } = await createAdminClient().from('accelerator_program').update({ intro_video: value }).eq('id', 1)
   if (error) {
     console.error('[onboarding] intro video', error.message)
     return { ok: false, error: ['42703', 'PGRST204'].includes(error.code ?? '') ? NEEDS_065 : 'Could not save. Try again.' }

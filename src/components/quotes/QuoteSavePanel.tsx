@@ -45,6 +45,7 @@ export function QuoteSavePanel({
   onSave,
   onDiscard,
   onLeave,
+  practice = false,
 }: {
   state: SaveState
   saved: SavedQuote | null
@@ -61,12 +62,16 @@ export function QuoteSavePanel({
   onDiscard: () => void
   /** Asks before leaving with unsaved work (prevents the click when they stay). */
   onLeave: (e: React.MouseEvent) => void
+  /** Getting started's practice kit: saving keeps it as practice, not in All quotes. */
+  practice?: boolean
 }) {
   const s = STATE[state]
   const Icon = s.icon
   const title = state === 'new' ? 'Not saved yet' : state === 'changed' ? 'Unsaved changes' : `Saved · ${saved?.number}`
   const sub =
-    state === 'new' ? (
+    state === 'new' && practice ? (
+      'Practice: Save quote keeps this kit for your practice order. It doesn’t go into All quotes.'
+    ) : state === 'new' ? (
       'Save it to keep your work. Saved quotes stay in All quotes, where you can come back to change, order or delete them.'
     ) : state === 'changed' ? (
       <>
@@ -78,7 +83,12 @@ export function QuoteSavePanel({
       </>
     )
   const help: Help =
-    state === 'new'
+    state === 'new' && practice
+      ? {
+          what: 'Practice: Save quote keeps this kit as your practice and takes you to the practice order.',
+          points: ['It isn’t a real quote: it doesn’t go into All quotes, and nothing is ordered or sent.', 'On a real quote, Save quote keeps it in All quotes and holds the price.'],
+        }
+      : state === 'new'
       ? {
           what: `Save quote keeps this quote in All quotes and holds this price for ${offerHours} hours.`,
           points: ['Saving doesn’t order anything or contact your customer.', 'Then open the quote to order the materials or make your customer’s proposal.'],

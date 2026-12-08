@@ -16,7 +16,7 @@ import { onboardingQuiz, readOnboardingContent, type OnboardingContent } from '.
 import { contractorQualified, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts } from './gate'
 import { PRACTICE_ORDER_NUMBER, readPracticeKit, readPracticeOrder, type PracticeKit, type PracticeOrder, type PracticeWarranty } from './practice'
-import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, stepPhrase, type OnboardingStep } from './steps'
+import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type OnboardingStep } from './steps'
 
 /**
  * The contractor's onboarding steps (/portal/get-started/). Each one checks
@@ -94,7 +94,7 @@ async function finish(b: Extract<Begun, { ok: true }>, step: OnboardingStep, dat
     return { ok: false, error: 'That didn’t save. Try again.' }
   }
   if (first) {
-    await logActivity(viewer, { entity: 'onboarding', entityId: step, action: 'update', summary: `${viewer.name} finished ${stepPhrase(step)} (getting started)` })
+    await logActivity(viewer, { entity: 'onboarding', entityId: step, action: 'update', summary: `${viewer.name} finished the getting-started step “${STEP_INFO[step].short}”` })
   }
   const qualified = await qualifyIfDone(viewer, b.hasVideo)
   revalidate()

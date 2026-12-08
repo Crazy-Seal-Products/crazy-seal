@@ -141,9 +141,3 @@ export function onboardingProgress(done: StepsDone, hasVideo: boolean): { done: 
 export function allStepsDone(done: StepsDone, hasVideo: boolean): boolean {
   return nextStep(done, hasVideo) === null
 }
-
-/** "the practice kit": a step's name inside a sentence. */
-export function stepPhrase(step: OnboardingStep): string {
-  const s = STEP_INFO[step].short
-  return s.startsWith('Your ') ? `${s.charAt(0).toLowerCase()}${s.slice(1)}` : `the ${s.charAt(0).toLowerCase()}${s.slice(1)}`
-}
