@@ -339,7 +339,10 @@ export async function getLeads(opts: LeadQuery) {
 
   const q = opts.q?.toLowerCase()
   const searched = q
-    ? rows.filter((r) => [r.name, r.email, r.phone, r.location, r.business_name, r.message, r.rv_make, r.project_type].some((v) => v?.toLowerCase().includes(q)))
+    ? rows.filter((r) =>
+        // The company and number of its quote too: the staff builder saves the company there.
+        [r.name, r.email, r.phone, r.location, r.business_name, r.message, r.rv_make, r.project_type, quotes.get(r.id)?.company, quotes.get(r.id)?.number].some((v) => v?.toLowerCase().includes(q)),
+      )
     : rows
 
   const byType = (t: LeadTypeFilter) => (r: LeadRow) => t === 'all' || leadType(r) === t

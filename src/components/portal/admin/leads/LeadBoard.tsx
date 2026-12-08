@@ -132,8 +132,16 @@ export function LeadBoard({
     setBusy(id)
     start(async () => {
       addMove({ id, to })
-      const r = await go()
-      setBusy(null)
+      let r: ActionResult
+      try {
+        r = await go()
+      } catch {
+        // The connection dropped or the session ended: the card goes back where it was.
+        showLeadToast({ tone: 'error', text: `${item.name} wasn’t moved: the admin couldn’t be reached. Check your connection and try again.` })
+        return
+      } finally {
+        setBusy(null)
+      }
       // A refusal comes with the board as it is now (the action re-renders it).
       if (!r.ok) {
         showLeadToast({ tone: 'error', text: r.error })
@@ -155,7 +163,9 @@ export function LeadBoard({
     return all.filter((t) => allowed(item, from, t.key))
   }
 
-  if (!shown.length) return null
+  if (!shown.length) {
+    return <p className="adm-glass rounded-[10px] px-3 py-6 text-center text-[12.5px] text-adm-muted">No columns for this choice. Pick Everyone above to see every rep’s leads.</p>
+  }
 
   return (
     <div>
@@ -319,6 +329,8 @@ function Card({
   const t = TYPE_BADGE[item.type]
   const hot = item.hot.length > 0
   const mine = Boolean(item.owner && item.owner.id === perms.myStaffId)
+  // A lost or cancelled quote: shown struck through, as it isn't in the column's total.
+  const deadQuote = Boolean(item.quote && quoteValue(item.quote) === 0 && item.quote.total > 0)
   // A dealer lead's interest already starts with the business name.
   const interest = item.interest !== '—' ? item.interest : null
   const sub = [item.company && !interest?.includes(item.company) ? item.company : null, interest].filter(Boolean).join(' · ')
@@ -384,11 +396,19 @@ function Card({
       <div className="mt-1.5 flex items-center gap-1.5">
         {item.quote ? (
           canOpenQuotes ? (
-            <Link href={`/portal/admin/quotes/${item.quote.id}/`} draggable={false} className="text-[12.5px] font-semibold tabular-nums text-adm-ink hover:text-adm-blue-bright hover:underline" title={`Quote ${item.quote.number}`}>
+            <Link
+              href={`/portal/admin/quotes/${item.quote.id}/`}
+              draggable={false}
+              className={twMerge('text-[12.5px] font-semibold tabular-nums text-adm-ink hover:text-adm-blue-bright hover:underline', deadQuote && 'font-normal text-adm-faint line-through')}
+              title={deadQuote ? `Quote ${item.quote.number} was ${item.quote.status}: it doesn’t count in the column’s total` : `Quote ${item.quote.number}`}
+            >
               {money0(item.quote.total)}
             </Link>
           ) : (
-            <span className="text-[12.5px] font-semibold tabular-nums text-adm-ink" title={`Quote ${item.quote.number}`}>
+            <span
+              className={twMerge('text-[12.5px] font-semibold tabular-nums text-adm-ink', deadQuote && 'font-normal text-adm-faint line-through')}
+              title={deadQuote ? `Quote ${item.quote.number} was ${item.quote.status}: it doesn’t count in the column’s total` : `Quote ${item.quote.number}`}
+            >
               {money0(item.quote.total)}
             </span>
           )

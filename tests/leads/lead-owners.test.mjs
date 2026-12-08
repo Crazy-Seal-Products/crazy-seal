@@ -481,6 +481,11 @@ test('hot flags, sources, ages, initials and history lines', () => {
     [],
     'moving the lead on after the request answers it',
   )
+  assert.deepEqual(
+    hotFlags({ status: 'contacted', message: null, created_at: '2026-12-01T09:00:00Z', status_changed_at: null }, q({ handoff: 'specialist', asked_at: '2026-12-01T09:00:01Z' }), settings, now),
+    [],
+    'a lead moved on before stage times were kept (058) counts as answered',
+  )
   assert.deepEqual(hotFlags({ ...quoted, called_at: '2026-12-08T11:20:00Z' }, q({ handoff: 'specialist', asked_at: '2026-12-08T11:00:00Z' }), settings, now), [], '“Called them” answers it without a new stage')
   assert.deepEqual(hotFlags({ ...quoted, called_at: '2026-12-08T10:00:00Z' }, q({ handoff: 'specialist', asked_at: '2026-12-08T11:00:00Z' }), settings, now), ['call'], 'a new request after the last call is hot again')
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-09T06:00:00Z' }), settings, now), ['expiring'])
@@ -538,4 +543,11 @@ test('“Called them”: the owner (or anyone, while it’s unclaimed) marks the
   clearAdminCache()
   const after = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'all', hot: false, page: 1, board: null, me: MIKE })
   assert.deepEqual(after.rows[0].hot, [])
+})
+
+test('search finds a lead by the company or number on its quote (the staff builder saves the company there)', async () => {
+  world({ quotes: [{ id: 'q1', lead_id: LEAD, number: 'Q-1042', total: 900, status: 'open', handoff: null, expires_at: new Date(Date.now() + 86_400_000).toISOString(), created_at: new Date().toISOString(), company: 'Acme Roofing' }] })
+  const base = { type: 'all', status: 'all', source: 'all', owner: 'all', hot: false, page: 1, board: null, me: null }
+  assert.deepEqual((await getLeads({ ...base, q: 'acme' })).rows.map((r) => [r.name, r.company]), [['Dana Lopez', 'Acme Roofing']])
+  assert.equal((await getLeads({ ...base, q: 'q-1042' })).total, 1)
 })

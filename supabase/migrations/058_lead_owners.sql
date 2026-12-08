@@ -65,6 +65,11 @@ ALTER TABLE public.leads ADD COLUMN IF NOT EXISTS called_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_leads_owner ON public.leads (owner_staff_id, created_at DESC) WHERE owner_staff_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_leads_referred_contractor ON public.leads (referred_contractor_id) WHERE referred_contractor_id IS NOT NULL;
+-- Open Leads pages ask every half minute whether anything changed (leadsMark in
+-- src/lib/portal/admin/leads.ts): the newest change to a lead's quote and the newest request for
+-- a call each read one row from these.
+CREATE INDEX IF NOT EXISTS idx_quotes_lead_updated ON public.quotes (updated_at DESC) WHERE lead_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_quote_events_handoff ON public.quote_events (id DESC) WHERE kind = 'handoff';
 
 -- The statuses as pipeline stages: the five from 009 plus quoted, won and lost. Every existing
 -- value is still allowed, so no row is touched (the table is locked only while this file runs).

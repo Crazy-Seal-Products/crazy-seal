@@ -79,7 +79,7 @@ export function LeadSettingsForm({ settings, repCount }: { settings: LeadSetting
             <legend className="mb-1 text-[11px] font-medium text-adm-muted">Which new leads</legend>
             <label className="flex items-center gap-2 text-[12.5px] text-adm-text">
               <input type="radio" name="alert_leads" value="quote" defaultChecked={picked('alert_leads', 'quote', settings.alertLeads)} className={check} />
-              Quote leads only (the quote builder and quote requests)
+              Quote leads only (the website’s quote builder and its quote forms)
             </label>
             <label className="flex items-center gap-2 text-[12.5px] text-adm-text">
               <input type="radio" name="alert_leads" value="all" defaultChecked={picked('alert_leads', 'all', settings.alertLeads)} className={check} />

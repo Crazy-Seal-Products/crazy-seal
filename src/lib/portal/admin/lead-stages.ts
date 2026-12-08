@@ -208,8 +208,10 @@ function callRequested(
     WANTS_CALL.test(lead.message ?? '') ? came : -1,
   )
   if (asked < 0) return false
-  // Moving a lead back to New means nobody has reached them: only another stage answers.
-  const stage = (lead.status ?? 'new') === 'new' ? -1 : time(lead.status_changed_at) || came
+  // Moving a lead back to New means nobody has reached them: only another stage answers. A lead
+  // moved on before stage times were kept (migration 058) counts as answered.
+  const isNew = (lead.status ?? 'new') === 'new'
+  const stage = isNew ? -1 : lead.status_changed_at ? time(lead.status_changed_at) : Number.POSITIVE_INFINITY
   return asked > Math.max(time(lead.called_at) || -1, stage)
 }
 
