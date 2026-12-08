@@ -13,10 +13,9 @@ import { overLimit, secondsLeftInWindow } from '@/lib/security/rate-limit'
  *
  *   GET /api/portal/brand/assets/<id>/              PNG (the design at its size)
  *   GET /api/portal/brand/assets/<id>/?format=pdf   a flyer as a letter PDF; a brochure is always a PDF
- *   …&download=0                                    shown in the browser instead of saved (sharing fetches it this way)
  *
  * It reads and draws; it writes nothing but the rate-limit count. Drawing
- * takes a second or two (a few for a PDF), so each company gets 120 files
+ * takes a second or two (several for a PDF), so each company gets 120 files
  * every ten minutes.
  */
 
@@ -60,11 +59,10 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ id: str
   }
 
   const name = downloadName(brand, asset.id, pdf ? 'pdf' : 'png')
-  const disposition = request.nextUrl.searchParams.get('download') === '0' ? 'inline' : 'attachment'
   return new Response(Buffer.from(body), {
     headers: {
       'Content-Type': pdf ? 'application/pdf' : 'image/png',
-      'Content-Disposition': `${disposition}; filename="${name}"`,
+      'Content-Disposition': `attachment; filename="${name}"`,
       'Content-Length': String(body.byteLength),
       'Cache-Control': 'private, no-store',
     },

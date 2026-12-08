@@ -125,15 +125,14 @@ function DialogBody({
       tab.opener = null
       tab.document.title = 'Making your PDF…'
       tab.document.body.style.cssText = 'font: 16px system-ui, sans-serif; padding: 24px; color: #333'
-      tab.document.body.textContent = 'Making your brochure with your details on it. This takes a few seconds…'
+      tab.document.body.textContent = 'Making your brochure with your details on it. This can take up to 20 seconds…'
     }
     void run('print', async () => {
       try {
         const file = await fetchAssetFile(asset.id, true)
         if (!tab || tab.closed) return saveFile(file) // pop-ups blocked: save it instead
-        const url = URL.createObjectURL(file)
-        tab.location.href = url
-        setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000)
+        // Kept while the studio is open, so reloading the print tab still shows it.
+        tab.location.href = URL.createObjectURL(file)
       } catch (err) {
         tab?.close()
         throw err
@@ -276,7 +275,7 @@ function DialogBody({
           </>
         )}
       </div>
-      {(busy === 'pdf' || busy === 'print') && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This takes a few seconds.</p>}
+      {(busy === 'pdf' || busy === 'print') && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This can take up to 20 seconds.</p>}
       {!error && !locked && current?.error && (
         <p role="alert" className="-mt-2 flex items-start gap-2 text-sm text-[#FF9C8F]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {current.error}

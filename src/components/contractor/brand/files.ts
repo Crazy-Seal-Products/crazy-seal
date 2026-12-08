@@ -6,12 +6,8 @@
  * menu. Plain browser helpers.
  */
 
-export function assetUrl(id: string, opts: { pdf?: boolean; inline?: boolean } = {}): string {
-  const q = new URLSearchParams()
-  if (opts.pdf) q.set('format', 'pdf')
-  if (opts.inline) q.set('download', '0')
-  const s = q.toString()
-  return `/api/portal/brand/assets/${encodeURIComponent(id)}/${s ? `?${s}` : ''}`
+function assetUrl(id: string, opts: { pdf?: boolean } = {}): string {
+  return `/api/portal/brand/assets/${encodeURIComponent(id)}/${opts.pdf ? '?format=pdf' : ''}`
 }
 
 function nameFrom(res: Response, fallback: string): string {

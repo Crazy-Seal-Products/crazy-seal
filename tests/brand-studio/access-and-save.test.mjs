@@ -79,9 +79,6 @@ test('anyone on the team with Resources downloads the kit with the company’s b
     assert.equal(res.headers.get('content-disposition'), 'attachment; filename="roadside-rv-repair-rv-before-after.png"')
     assert.equal(res.headers.get('cache-control'), 'private, no-store')
   }
-  // Sharing from a phone fetches it to show, not to save.
-  await world()
-  assert.equal((await get('rv-before-after', '?download=0')).headers.get('content-disposition'), 'inline; filename="roadside-rv-repair-rv-before-after.png"')
 })
 
 test('the kit is for signed-in team members, and only for pieces it has, in the forms it has', async () => {

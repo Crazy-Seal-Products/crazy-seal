@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { setup } from '../helpers.mjs'
+import { fontWidths } from './font-widths.mjs'
 
 const root = path.resolve(import.meta.dirname, '../..')
 // The designs' font files are read from the project root, as on the server.
@@ -321,6 +322,37 @@ test('text is sized to the room it has: full size when it fits, smaller when not
   assert.equal(fitWidth(long, 22, 10), 22 * 0.45)
   assert.ok(fitWidth(long, 22, 400, 2) > fitWidth(long, 22, 400), 'two lines give more room')
   assert.equal(fitWidth(null, 22, 400), 22)
+})
+
+test('the width of text is never under what the font really draws, so sized text isn’t cut off', () => {
+  const fonts = ['Medium', 'Bold', 'ExtraBold'].map((w) => fontWidths(path.join(root, `src/lib/brand-studio/fonts/PlusJakartaSans-${w}.ttf`)))
+  const real = (text) => Math.max(...fonts.map((width) => width(text)))
+  // Every character a name, phone or address is typed with, and the others the table lists.
+  for (let c = 0x20; c <= 0x7e; c++) {
+    const ch = String.fromCharCode(c)
+    assert.ok(textUnits(ch) >= real(ch), `${JSON.stringify(ch)}: ${textUnits(ch)} < ${real(ch)}`)
+    assert.ok(textUnits(ch) <= real(ch) * 1.03 + 0.002, `${JSON.stringify(ch)} counted far too wide`)
+  }
+  for (const ch of '’‘“”–—·•…®©™°') assert.ok(textUnits(ch) >= real(ch), ch)
+  assert.ok(textUnits('é') >= real('é') && textUnits('Ñ') >= real('Ñ'), 'accented letters count as their plain letter')
+  // The names, phones and addresses that were cut off when letters were counted by kind.
+  for (const text of [
+    'crazyseal.com/contractor/top-notch-roofing-coatings-of-ohio',
+    'crazyseal.com/contractor/southwest-commercial-roofing-coatings-group',
+    'Ask Good Wood Roofing & Waterproofing Co for a quote',
+    'GOOD WOOD ROOFING & WATERPROOFING CO',
+    'TOP NOTCH ROOFING & COATINGS OF OHIO',
+    'Ask WOW! ROOF COATINGS for a quote',
+    '1-800-GOT-ROOF (468-7663)',
+    '(800) 600-0000',
+    'Call (205) 555-0101 #22',
+    'www.moog-quogue-hvac-roofing-number-one.com',
+    'O’Brien & Sons Roofing · Denver, CO',
+  ]) {
+    assert.ok(textUnits(text) >= real(text), `${text}: counted ${textUnits(text).toFixed(2)}, draws ${real(text).toFixed(2)}`)
+    // Each letter counts at its widest weight (Medium's 0 is wider than ExtraBold's), so a few percent over.
+    assert.ok(textUnits(text) <= real(text) * 1.07, `${text}: counted far too wide`)
+  }
 })
 
 test('every piece draws for a company with no website of its own and a long name (the page address stands in)', async () => {

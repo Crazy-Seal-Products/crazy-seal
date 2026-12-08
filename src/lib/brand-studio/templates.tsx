@@ -51,25 +51,35 @@ export function rgba(hex: string, alpha: number): string {
 }
 
 /**
- * How wide `text` runs in Plus Jakarta Sans bold, in multiples of its font size: capitals and the
- * wide letters (m, w, M, W) run wider than lowercase, narrow ones (i, l, t, f, r, j) narrower. A
- * little generous on purpose: text drawn a touch small beats text cut off.
+ * Each character's width in Plus Jakarta Sans, the kit's font, in thousandths of the font size, for
+ * ' ' (0x20) to '~' (0x7E): the widest of the three weights drawn (500, 700, 800), read from the font
+ * files in ./fonts. The kit test checks them against those files.
+ */
+const ASCII_WIDTHS = [
+  180, 400, 532, 956, 647, 1070, 813, 333, 407, 407, 560, 678, 386, 634, 408, 532, 724, 413, 599, 612, 662, 616, 604, 564, 633, 604, 408, 428,
+  678, 678, 678, 611, 928, 732, 692, 779, 741, 606, 587, 817, 735, 287, 396, 687, 547, 912, 742, 878, 649, 878, 667, 647, 552, 724, 712, 1032,
+  682, 672, 580, 449, 532, 449, 678, 684, 391, 583, 673, 611, 673, 614, 410, 659, 599, 260, 260, 586, 260, 929, 599, 654, 673, 673, 386, 515,
+  421, 599, 582, 912, 582, 602, 492, 425, 426, 425, 678,
+]
+/** The other characters a company name or tagline is likely to have, the same way. */
+const OTHER_WIDTHS: Record<string, number> = { '’': 386, '‘': 386, '“': 606, '”': 606, '–': 684, '—': 1014, '·': 408, '•': 698, '…': 808, '®': 694, '©': 952, '™': 1092, '°': 552 }
+
+/**
+ * How wide `text` draws in the kit's font, in multiples of its font size: the font's own widths, plus
+ * 3% for letter pairs and rounding. Accented letters count as their plain letter (é as e); anything
+ * else (other scripts, emoji) counts as a full font size, so it errs on drawing small, not cut off.
  */
 export function textUnits(text: string): number {
   let units = 0
   for (const ch of text) {
-    if (ch === ' ') units += 0.3
-    else if ('MW@'.includes(ch)) units += 0.95
-    else if ('mw'.includes(ch)) units += 0.85
-    else if (/[A-Z]/.test(ch)) units += 0.72
-    else if ('iljtfr'.includes(ch)) units += 0.38
-    else if (/[a-z]/.test(ch)) units += 0.6
-    else if (/[0-9]/.test(ch)) units += 0.62
-    else if ('.,:;!|\'’·'.includes(ch)) units += 0.32
-    else if (/[\x00-\x7f]/.test(ch)) units += 0.5
-    else units += 1 // accents' cousins, other scripts, emoji: count them wide
+    const code = ch.codePointAt(0) ?? 0
+    const plain = ch.normalize('NFD').codePointAt(0) ?? 0
+    if (code >= 0x20 && code <= 0x7e) units += ASCII_WIDTHS[code - 0x20]
+    else if (OTHER_WIDTHS[ch]) units += OTHER_WIDTHS[ch]
+    else if (plain !== code && plain >= 0x20 && plain <= 0x7e) units += ASCII_WIDTHS[plain - 0x20]
+    else units += 1000
   }
-  return units
+  return (units / 1000) * 1.03
 }
 
 /**
@@ -445,9 +455,9 @@ function Traits({ asset, brand, ren, k }: Props) {
         ))}
       </div>
       <div style={flex({ flexGrow: 1, padding: `${32 * k}px ${40 * k}px 0` })}>
-        <PhotoBox photo={asset.photos[0]} w={1000 * k} h={352 * k} r={24 * k} ren={ren} />
+        <PhotoBox photo={asset.photos[0]} w={1000 * k} h={336 * k} r={24 * k} ren={ren} />
       </div>
-      <ContactBand brand={brand} ren={ren} k={k} height={240} padX={46} logo={112} name={40} sub={20} pill={30} web={21} />
+      <ContactBand brand={brand} ren={ren} k={k} height={256} padX={46} logo={112} name={40} sub={20} pill={30} web={21} />
     </Root>
   )
 }
@@ -528,7 +538,7 @@ function Story({ asset, brand, ren, k }: Props) {
           </div>
         ) : null}
         {webLine(brand) ? (
-          <div style={flex({ ...oneLine, justifyContent: 'center', marginTop: (brand.phone ? 20 : 34) * k, fontSize: fitWidth(webLine(brand), (brand.phone ? 28 : 34) * k, 936 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : accentText(brand) })}>
+          <div style={flex({ ...oneLine, alignSelf: 'center', marginTop: (brand.phone ? 20 : 34) * k, fontSize: fitWidth(webLine(brand), (brand.phone ? 28 : 34) * k, 936 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : accentText(brand) })}>
             {webLine(brand) ?? ''}
           </div>
         ) : null}
@@ -550,13 +560,18 @@ function Flyer({ asset, brand, ren, k }: Props) {
   const footerPill = brand.phone ? fitWidth(brand.phone, 38 * k, 1147 * k * 0.42 - 60 * k) : 0
   const footerText = 1147 * k - (brand.phone ? pillWidth(brand.phone, footerPill, 30 * k) + 24 * k : 0)
   const ask = `Ask ${brand.name} for a quote`
+  // The tagline: one line when it reads at that size, otherwise two (a tagline is at most 90 letters).
+  const tag = brand.tagline ?? brand.badge
+  const tagOneLine = fitWidth(tag, 25 * k, headerText)
+  const tagTwoLines = tagOneLine < 20 * k
+  const tagSize = tagTwoLines ? Math.min(22 * k, fitWidth(tag, 22 * k, headerText, 2)) : tagOneLine
   return (
     <Root w={1275 * k} h={1650 * k} ren={ren} bg="#ffffff">
       <div style={flex({ alignItems: 'center', height: 214 * k, padding: `0 ${64 * k}px`, gap: 30 * k, backgroundColor: brand.primary })}>
         <LogoChip brand={brand} h={136 * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
         <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
           <div style={flex({ fontSize: fitWidth(brand.name, 52 * k, headerText, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.08 })}>{brand.name}</div>
-          <div style={flex({ ...oneLine, fontSize: fitWidth(brand.tagline ?? brand.badge, 25 * k, headerText), fontWeight: 600, color: onP, marginTop: 8 * k })}>{brand.tagline ?? brand.badge}</div>
+          <div style={flex({ ...(tagTwoLines ? { lineHeight: 1.2, maxHeight: tagSize * 2.4 + 1, overflow: 'hidden' } : oneLine), fontSize: tagSize, fontWeight: 600, color: onP, marginTop: 8 * k })}>{tag}</div>
         </div>
         {brand.phone ? <div style={flex({ flexShrink: 0, whiteSpace: 'nowrap', fontSize: phoneFont, fontWeight: 800, color: accentText(brand) })}>{brand.phone}</div> : null}
       </div>
