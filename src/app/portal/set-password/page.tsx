@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { appMetadata } from '@/lib/home-screen/apps'
 import { findPasswordSetup } from '@/lib/portal/admin/password-setup'
 import { SetPasswordForm } from './SetPasswordForm'
 
@@ -9,6 +10,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
   // The link's token is in this page's address; don't pass it on to anything the page loads.
   referrer: 'no-referrer',
+  // A staff page: its home screen app is the admin's, not the contractor portal's.
+  ...appMetadata('admin'),
 }
 
 /** Where a new staff member lands from their emailed link to choose their own password. */

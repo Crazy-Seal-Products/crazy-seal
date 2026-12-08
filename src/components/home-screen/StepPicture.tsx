@@ -7,7 +7,7 @@ import type { PictureIcon, StepPicture as Picture } from '@/lib/home-screen/step
  * A small drawing of one step (src/lib/home-screen/steps.ts): the browser's bar with the button to
  * tap lit up, the list with the row to tap, the last box with its Add button, and the finished home
  * screen. Drawn, not screenshots, so they suit light and dark screens and every phone. Colours come
- * from the --hs-* variables the dialog sets (src/components/home-screen/skins.tsx).
+ * from the --hs-* variables the dialog sets (sheetVars in portal.tsx, ADMIN_VARS in admin.tsx).
  */
 
 const ICONS: Record<Exclude<PictureIcon, 'file'>, LucideIcon> = {

@@ -5,7 +5,7 @@ import { Check, Smartphone } from 'lucide-react'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { Modal } from '@/components/portal/admin/modal'
 import { BUTTON } from '@/components/portal/admin/styles'
-import { addLabel, homeScreenHelp, HomeScreenPopupView, StepsView, useHomeScreenPopup, type HomeScreenSkin } from './core'
+import { addLabel, homeScreenHelp, HomeScreenPopupView, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
 import { canOffer } from '@/lib/home-screen/platform'
 import { installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
 
@@ -26,7 +26,7 @@ const ADMIN_VARS = {
 } as React.CSSProperties
 
 const ADMIN_SKIN: HomeScreenSkin = {
-  Frame: function AdminFrame({ title, help, onClose, children }) {
+  Frame: function AdminFrame({ title, help, onClose, children }: FrameProps) {
     return (
       <Modal title={title} icon={<InfoTip label={title} help={help} size="xs" className="-my-1 -ml-1" />} onClose={onClose}>
         <div className="p-4" style={ADMIN_VARS}>
@@ -52,12 +52,19 @@ export function useAdminHomeScreenOffer(): { info: HomeScreenInfo; label: string
   return info && canOffer(info.way) ? { info, label: addLabel(info) } : null
 }
 
-/** What goes inside the Your account pop-up's "Add to home screen" part. */
+/**
+ * What goes inside the Your account pop-up's "Add to home screen" part: the browser's one-tap install
+ * where it offers one, otherwise the steps. `info` is live, so a prompt that was cancelled or used up
+ * turns into the steps straight away.
+ */
 export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
   const oneTap = info.way.kind === 'one-tap'
-  const [showSteps, setShowSteps] = useState(!oneTap)
   const [done, setDone] = useState(false)
   const label = addLabel(info)
+  const finish = () => {
+    rememberAdded('admin')
+    setDone(true)
+  }
 
   if (done) {
     return (
@@ -73,38 +80,26 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
         <InfoTip label={label} help={homeScreenHelp('admin')} size="xs" className="-my-1 ml-0.5 align-middle" />
       </p>
       {wasAdded('admin') && <p className="text-[12px] leading-relaxed text-adm-muted">Already added it? Open CS Admin from your home screen instead.</p>}
-      {oneTap && !showSteps && (
+      {oneTap ? (
         <div>
           <button
             type="button"
             className={BUTTON.gold}
             onClick={async () => {
-              const r = await installNow()
-              if (r === 'accepted') {
-                rememberAdded('admin')
-                setDone(true)
-              } else if (r === 'unavailable') setShowSteps(true)
+              if ((await installNow()) === 'accepted') finish()
             }}
           >
             <Smartphone className="h-3.5 w-3.5" />
             {label}
           </button>
         </div>
-      )}
-      {showSteps && (
+      ) : (
         <>
           <div className="text-adm-ink [&_li_p]:text-[13px] [&>div>p:first-child]:text-[13px]">
             <StepsView app="admin" way={info.way} />
           </div>
           <div>
-            <button
-              type="button"
-              className={BUTTON.default}
-              onClick={() => {
-                rememberAdded('admin')
-                setDone(true)
-              }}
-            >
+            <button type="button" className={BUTTON.default} onClick={finish}>
               <Check className="h-3.5 w-3.5" />
               Done, I added it
             </button>

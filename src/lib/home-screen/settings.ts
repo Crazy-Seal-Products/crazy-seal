@@ -38,8 +38,9 @@ export const HOME_SCREEN_POPUP: HomeScreenPopupSettings = {
 }
 
 /**
- * Pages where it never appears, whatever the timing: onboarding and training, where someone is
- * working through steps or watching a video. A page can also hold it off by putting
- * `data-hold-popups` on any element (an intro video, an onboarding step).
+ * Pages where it never appears, whatever the timing: getting started (onboarding's practice steps,
+ * the welcome video and quiz) and training, where someone is working through steps or watching a
+ * video. Any page can also hold it off by putting `data-hold-popups` on an element while it needs
+ * the screen; an open pop-up (`aria-modal="true"`) or menu (`role="menu"`) holds it off too.
  */
-export const QUIET_PATHS: readonly string[] = ['/portal/onboarding/', '/portal/training/', '/portal/modules/', '/portal/welcome/']
+export const QUIET_PATHS: readonly string[] = ['/portal/get-started/', '/portal/training/', '/portal/modules/']

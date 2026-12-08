@@ -7,14 +7,15 @@
  *   own one-tap install (the `beforeinstallprompt` event): `one-tap`.
  * - iPhone and iPad never do: Share, then Add to Home Screen. Safari always can; since iOS 16.4
  *   Chrome, Edge and Firefox can too, from their own Share button. Browsers inside other apps
- *   (Facebook, Instagram, the Google app, Gmail's) can't: `needsSafari`.
+ *   (Facebook, Instagram, the Google app, Gmail's) can't: `needsSafari` (Android: browser `in-app`).
  * - Android browsers that didn't offer the one tap, and Chrome, Edge or Safari on a computer: steps
  *   through the browser's menu.
  * - Anything else (Firefox on a computer, say) can't install a web app: `none`, and the menu item hides.
  */
 
 export type IosBrowser = 'safari' | 'chrome' | 'edge' | 'firefox' | 'other'
-export type AndroidBrowser = 'chrome' | 'samsung' | 'edge' | 'firefox' | 'other'
+/** 'in-app': a link opened inside another app (Facebook, Gmail…), whose browser can't install; open it in Chrome. */
+export type AndroidBrowser = 'chrome' | 'samsung' | 'edge' | 'firefox' | 'other' | 'in-app'
 export type DesktopBrowser = 'chrome' | 'edge' | 'safari'
 
 export type HomeScreenWay =
@@ -34,6 +35,8 @@ export interface DeviceFacts {
   platform?: string
   /** navigator.maxTouchPoints: how that iPad gives itself away (a Mac has none). */
   maxTouchPoints?: number
+  /** The main pointer is a finger ((pointer: coarse)): an Android tablet asking for desktop sites says Linux. */
+  coarse?: boolean
 }
 
 export interface BrowserFacts extends DeviceFacts {
@@ -61,7 +64,11 @@ function detectOs({ userAgent: ua, platform = '', maxTouchPoints = 0 }: DeviceFa
 /** A phone or tablet (where the pop-up appears), not a computer. */
 export function isPhoneOrTablet(d: DeviceFacts): boolean {
   const { os } = detectOs(d)
-  return os === 'ios' || os === 'android' || (os === 'other' && /\b(Mobi|Tablet)\b/i.test(d.userAgent))
+  if (os === 'ios' || os === 'android') return true
+  // Chrome on a big Android tablet (or a Chromebook used as one) asks for desktop sites and says
+  // Linux or CrOS; its finger-first screen gives it away. Windows touch laptops stay computers.
+  if (os === 'desktop') return Boolean(d.coarse) && /\b(X11; Linux|CrOS)\b/.test(d.userAgent)
+  return os === 'other' && /\b(Mobi|Tablet)\b/i.test(d.userAgent)
 }
 
 /** An iPhone or iPad, whose home screen apps keep their own sign-in, apart from Safari's. */
@@ -83,7 +90,7 @@ function iosBrowser(ua: string): { browser: IosBrowser; inApp: boolean } {
   return { browser: 'other', inApp: false }
 }
 
-function androidBrowser(ua: string): AndroidBrowser | 'in-app' {
+function androidBrowser(ua: string): AndroidBrowser {
   if (IN_APP.test(ua) || /; wv\)/.test(ua)) return 'in-app'
   if (/\bSamsungBrowser\//.test(ua)) return 'samsung'
   if (/\bEdgA\//.test(ua)) return 'edge'
@@ -106,7 +113,7 @@ function desktopBrowser(ua: string): DesktopBrowser | null {
 export function homeScreenWay(f: BrowserFacts): HomeScreenWay {
   if (f.standalone) return { kind: 'installed' }
   const os = detectOs(f)
-  if (f.canPrompt) return { kind: 'one-tap', touch: os.os === 'android' || os.os === 'ios' }
+  if (f.canPrompt) return { kind: 'one-tap', touch: isPhoneOrTablet(f) }
   if (os.os === 'ios') {
     const { browser, inApp } = iosBrowser(f.userAgent)
     // Before iOS 16.4 only Safari could add to the home screen. An iPad asking for desktop sites
@@ -115,11 +122,7 @@ export function homeScreenWay(f: BrowserFacts): HomeScreenWay {
     const needsSafari = browser !== 'safari' && (inApp || oldIos)
     return { kind: 'ios', device: os.device, browser, needsSafari }
   }
-  if (os.os === 'android') {
-    const browser = androidBrowser(f.userAgent)
-    // An app's built-in browser can't install; the steps say to open the page in Chrome.
-    return { kind: 'android', browser: browser === 'in-app' ? 'other' : browser }
-  }
+  if (os.os === 'android') return { kind: 'android', browser: androidBrowser(f.userAgent) }
   if (os.os === 'desktop') {
     const browser = desktopBrowser(f.userAgent)
     return browser ? { kind: 'desktop', browser } : { kind: 'none' }
@@ -130,4 +133,9 @@ export function homeScreenWay(f: BrowserFacts): HomeScreenWay {
 /** Whether there's anything to offer: a way to add it, or steps to get to one. */
 export function canOffer(way: HomeScreenWay): boolean {
   return way.kind !== 'installed' && way.kind !== 'none'
+}
+
+/** A browser inside another app, which can't add to the home screen itself: the menu explains, the pop-up stays away. */
+export function needsOtherBrowser(way: HomeScreenWay): boolean {
+  return (way.kind === 'ios' && way.needsSafari) || (way.kind === 'android' && way.browser === 'in-app')
 }

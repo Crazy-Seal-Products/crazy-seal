@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { HomeScreenApp } from '@/lib/home-screen/apps'
+import { finishedFromCookies, type FinishedAs } from '@/lib/home-screen/finished'
 import { homeScreenWay, isAppleMobile, isPhoneOrTablet, type HomeScreenWay } from '@/lib/home-screen/platform'
 
 /**
@@ -37,6 +38,14 @@ function emit() {
   listeners.forEach((l) => l())
 }
 
+function matches(query: string): boolean {
+  try {
+    return window.matchMedia(query).matches
+  } catch {
+    return false
+  }
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault()
@@ -60,11 +69,7 @@ if (typeof window !== 'undefined') {
 }
 
 function standalone(): boolean {
-  try {
-    if (DISPLAY_MODES.some((q) => window.matchMedia(q).matches)) return true
-  } catch {
-    // No matchMedia: fall through to Safari's own flag.
-  }
+  if (DISPLAY_MODES.some(matches)) return true
   return (navigator as Navigator & { standalone?: boolean }).standalone === true
 }
 
@@ -73,6 +78,7 @@ function snapshot(): HomeScreenInfo {
     userAgent: navigator.userAgent,
     platform: navigator.platform,
     maxTouchPoints: navigator.maxTouchPoints,
+    coarse: matches('(pointer: coarse)'),
     standalone: standalone(),
     canPrompt: held !== null,
   }
@@ -114,19 +120,38 @@ export async function installNow(): Promise<'accepted' | 'dismissed' | 'unavaila
   }
 }
 
-/* ───────── remembering, on this device, that it was added (installing is per device, not per person) ───────── */
+/* ───────── remembering, on this device, that it's finished (installing is per device, not per person) ───────── */
 
 const addedKey = (app: HomeScreenApp) => `cs_home_screen_v1:${app}:added`
 
-export function rememberAdded(app: HomeScreenApp) {
-  try {
-    window.localStorage.setItem(addedKey(app), new Date().toISOString())
-  } catch {
-    // Blocked storage: the pop-up can't count visits there either, so it never appears.
+/**
+ * The final answer, kept two ways: in this browser's storage (at once), and in a cookie the server
+ * sets (src/lib/home-screen/finished.ts), which outlasts Safari's seven-day wipe of a site's storage.
+ */
+export function rememberFinished(app: HomeScreenApp, done: FinishedAs) {
+  if (done === 'added') {
+    try {
+      window.localStorage.setItem(addedKey(app), new Date().toISOString())
+    } catch {
+      // Blocked storage: the cookie below still holds it.
+    }
   }
+  if (finishedFromCookies(document.cookie, app) === 'added' || finishedFromCookies(document.cookie, app) === done) return
+  void fetch('/api/home-screen/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ app, done }),
+    keepalive: true,
+  }).catch(() => undefined)
 }
 
+export function rememberAdded(app: HomeScreenApp) {
+  rememberFinished(app, 'added')
+}
+
+/** Added to the home screen from this device (or the app was opened from it). */
 export function wasAdded(app: HomeScreenApp): boolean {
+  if (finishedFromCookies(document.cookie, app) === 'added') return true
   try {
     return window.localStorage.getItem(addedKey(app)) !== null
   } catch {
@@ -134,16 +159,58 @@ export function wasAdded(app: HomeScreenApp): boolean {
   }
 }
 
+/** The pop-up is finished on this device for good: added, or No thanks. */
+export function finishedHere(app: HomeScreenApp): boolean {
+  return wasAdded(app) || finishedFromCookies(document.cookie, app) === 'declined'
+}
+
 /**
  * This browser's way to add `app` to the home screen; null on the server and in the first render
  * (the server can't know the device), so both render the same. Opening the app from the home screen,
- * or the browser saying it was just installed, is remembered on this device.
+ * or the browser saying it was just installed, is remembered on this device, unless `remember` is
+ * false (View as: staff looking at someone else's portal, maybe inside their own installed admin).
  */
-export function useHomeScreen(app: HomeScreenApp): HomeScreenInfo | null {
+export function useHomeScreen(app: HomeScreenApp, { remember = true }: { remember?: boolean } = {}): HomeScreenInfo | null {
   const info = useSyncExternalStore(subscribe, snapshot, () => null)
-  const added = info !== null && (info.way.kind === 'installed' || info.justAdded)
+  const added = remember && info !== null && (info.way.kind === 'installed' || info.justAdded)
   useEffect(() => {
-    if (added) rememberAdded(app)
+    if (added && !wasAdded(app)) rememberAdded(app)
   }, [added, app])
   return info
+}
+
+/* ───────── "show me the steps", from a menu item to the one place that shows them ───────── */
+
+/*
+ * A menu shows its items only while it is open, so the steps can't live in the item: it would close
+ * with the menu. The item asks; the host mounted once in the portal frame (portal.tsx) shows them.
+ */
+let stepsFor: { app: HomeScreenApp; returnTo: HTMLElement | null } | null = null
+const stepsListeners = new Set<() => void>()
+
+export function requestSteps(app: HomeScreenApp, returnTo: HTMLElement | null) {
+  stepsFor = { app, returnTo }
+  stepsListeners.forEach((l) => l())
+}
+
+export function closeSteps() {
+  stepsFor = null
+  stepsListeners.forEach((l) => l())
+}
+
+function subscribeSteps(onChange: () => void) {
+  stepsListeners.add(onChange)
+  return () => {
+    stepsListeners.delete(onChange)
+  }
+}
+
+/** Whether the steps for `app` were asked for, and where focus goes back to when they close. */
+export function useStepsRequest(app: HomeScreenApp): { open: boolean; returnTo: HTMLElement | null } {
+  const req = useSyncExternalStore(
+    subscribeSteps,
+    () => stepsFor,
+    () => null,
+  )
+  return req?.app === app ? { open: true, returnTo: req.returnTo } : { open: false, returnTo: null }
 }

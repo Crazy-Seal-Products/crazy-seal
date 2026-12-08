@@ -45,7 +45,7 @@ import { PortalFeedbackButton } from './PortalFeedbackButton'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
-import { PortalAccountMenu, PortalHomeScreenPopup } from '@/components/home-screen/portal'
+import { PortalAccountMenu, PortalHomeScreen } from '@/components/home-screen/portal'
 
 const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-1000x800-400x320.png'
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -516,8 +516,8 @@ export function PortalFrame({
       <div data-tour="portal-feedback" className="contents">
         <PortalFeedbackButton firstName={viewer.firstName} />
       </div>
-      {/* "Add Crazy Seal to your home screen", once in a while on a phone or tablet (src/lib/home-screen/settings.ts). */}
-      <PortalHomeScreenPopup userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
+      {/* Add to home screen: the steps the account menu asks for, and the pop-up on a phone or tablet now and then (src/lib/home-screen/settings.ts). */}
+      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
     </div>
     </TourProvider>
   )
@@ -688,7 +688,9 @@ function portalHelp(viewer: FrameViewer): Help {
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
       'The Tour button, with the seal, walks you through the portal again.',
-      'The round button with your initials opens your account. On a phone it also puts the portal on your home screen, like an app.',
+      viewer.viewAs
+        ? 'The round button with the initials opens the account.'
+        : 'The round button with your initials opens your account. On a phone it can also put the portal on your home screen, like an app.',
       viewer.viewAs
         ? 'To leave, click Back to admin in the yellow bar at the top.'
         : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',

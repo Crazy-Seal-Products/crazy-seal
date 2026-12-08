@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { homeScreenWay, isPhoneOrTablet, isAppleMobile, canOffer } = await import('@/lib/home-screen/platform')
+const { homeScreenWay, isPhoneOrTablet, isAppleMobile, canOffer, needsOtherBrowser } = await import('@/lib/home-screen/platform')
 
 const UA = {
   iphoneSafari: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
@@ -30,13 +30,16 @@ const UA = {
   androidEdge: 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36 EdgA/126.0.2592.80',
   androidWebView: 'Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A.240605.024; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36',
   androidTabletChrome: 'Mozilla/5.0 (Linux; Android 13; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+  androidFacebook: 'Mozilla/5.0 (Linux; Android 14; SM-S911B Build/UP1A.231005.007; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/470.0.0.43.109;]',
+  // A big Android tablet's Chrome asks for desktop sites and says Linux.
+  androidTabletDesktopMode: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   winChrome: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
   winEdge: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 Edg/126.0.2592.68',
   winFirefox: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:127.0) Gecko/20100101 Firefox/127.0',
 }
 
 const way = (userAgent, extra = {}) =>
-  homeScreenWay({ userAgent, platform: extra.platform ?? '', maxTouchPoints: extra.maxTouchPoints ?? 0, standalone: extra.standalone ?? false, canPrompt: extra.canPrompt ?? false })
+  homeScreenWay({ userAgent, platform: extra.platform ?? '', maxTouchPoints: extra.maxTouchPoints ?? 0, coarse: extra.coarse ?? false, standalone: extra.standalone ?? false, canPrompt: extra.canPrompt ?? false })
 
 test('opened from the home screen: installed, whatever the device (the menu item hides)', () => {
   for (const ua of Object.values(UA)) {
@@ -76,12 +79,18 @@ test('iPad: found by its touch screen even when it calls itself a Mac', () => {
   assert.equal(isPhoneOrTablet({ userAgent: UA.macSafari17, platform: 'MacIntel', maxTouchPoints: 0 }), false)
 })
 
-test('Android without the prompt: steps through each browser’s menu; an app’s own browser gets the general steps', () => {
+test('Android without the prompt: steps through each browser’s menu; an app’s own browser is sent to Chrome', () => {
   assert.deepEqual(way(UA.androidChrome), { kind: 'android', browser: 'chrome' })
   assert.deepEqual(way(UA.androidSamsung), { kind: 'android', browser: 'samsung' })
   assert.deepEqual(way(UA.androidFirefox), { kind: 'android', browser: 'firefox' })
   assert.deepEqual(way(UA.androidEdge), { kind: 'android', browser: 'edge' })
-  assert.deepEqual(way(UA.androidWebView), { kind: 'android', browser: 'other' })
+  assert.deepEqual(way(UA.androidWebView), { kind: 'android', browser: 'in-app' })
+  assert.deepEqual(way(UA.androidFacebook), { kind: 'android', browser: 'in-app' })
+  // Neither in-app browser gets the pop-up; the menu sends them to another browser.
+  assert.equal(needsOtherBrowser(way(UA.androidFacebook)), true)
+  assert.equal(needsOtherBrowser(way(UA.iphoneFacebook)), true)
+  assert.equal(needsOtherBrowser(way(UA.androidChrome)), false)
+  assert.equal(needsOtherBrowser(way(UA.iphoneSafari)), false)
   assert.deepEqual(way(UA.androidTabletChrome), { kind: 'android', browser: 'chrome' })
   assert.equal(isPhoneOrTablet({ userAgent: UA.androidTabletChrome }), true)
 })
@@ -102,4 +111,12 @@ test('phones and tablets, for the pop-up', () => {
   }
   assert.equal(isAppleMobile({ userAgent: UA.androidChrome }), false)
   assert.equal(isAppleMobile({ userAgent: UA.iphoneChrome }), true)
+})
+
+test('an Android tablet asking for desktop sites: a tablet (finger-first screen), not a computer', () => {
+  assert.equal(isPhoneOrTablet({ userAgent: UA.androidTabletDesktopMode, coarse: true }), true)
+  assert.deepEqual(way(UA.androidTabletDesktopMode, { coarse: true, canPrompt: true }), { kind: 'one-tap', touch: true })
+  // The same words with a mouse are a Linux computer; a Windows touch laptop stays a computer.
+  assert.equal(isPhoneOrTablet({ userAgent: UA.androidTabletDesktopMode, coarse: false }), false)
+  assert.equal(isPhoneOrTablet({ userAgent: UA.winChrome, coarse: true }), false)
 })

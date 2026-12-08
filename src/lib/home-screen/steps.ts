@@ -40,6 +40,8 @@ export interface AppLabels {
   opens: string
   /** Signed-in note for iPhones and iPads, where the app may ask once. */
   signInOnce: string
+  /** Where "Add to home screen" is, as the end of a sentence: "tap the round button … then Add to home screen". */
+  findIt: string
 }
 
 const iosShare = (device: 'iphone' | 'ipad', browser: string): HomeScreenStep => {
@@ -79,7 +81,7 @@ export function homeScreenSteps(way: HomeScreenWay, app: AppLabels): HomeScreenS
           steps: [
             { text: 'This browser can’t add to the home screen. Tap Copy link below.', picture: null },
             { text: 'Open Safari, tap the address bar, and paste the link.', picture: null },
-            { text: 'Then tap the round button with your initials at the top right, and Add to home screen.', picture: null },
+            { text: `Then ${app.findIt}.`, picture: null },
           ],
           note: null,
           openIn: 'Safari',
@@ -102,6 +104,18 @@ export function homeScreenSteps(way: HomeScreenWay, app: AppLabels): HomeScreenS
     }
 
     case 'android': {
+      if (way.browser === 'in-app') {
+        return {
+          title: 'Open this page in Chrome first',
+          steps: [
+            { text: 'This app’s browser can’t add to the home screen. Tap Copy link below.', picture: null },
+            { text: 'Open Chrome, tap the address bar, and paste the link.', picture: null },
+            { text: `Then ${app.findIt}.`, picture: null },
+          ],
+          note: null,
+          openIn: 'Chrome',
+        }
+      }
       const menu: Record<string, { first: HomeScreenStep; item: string; icon: 'install' | 'add-square' | 'phone'; confirm: string }> = {
         chrome: {
           first: { text: 'Tap the menu button (three dots) at the top right of Chrome.', picture: { kind: 'bar', at: 'top', icon: 'dots-vertical' } },

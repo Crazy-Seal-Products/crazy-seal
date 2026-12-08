@@ -118,10 +118,13 @@ test('a showing nobody answered (tab closed, phone locked) counts as Later', () 
   assert.equal(popupDueAt(noteVisit(rec, back + 30 * DAY)), null)
 })
 
-test('quiet pages: onboarding and training never get it', () => {
+test('quiet pages: getting started (onboarding) and training never get it', () => {
   assert.equal(isQuietPath('/portal/training/'), true)
   assert.equal(isQuietPath('/portal/training/estimating-101'), true)
-  assert.equal(isQuietPath('/portal/onboarding/step-2/'), true)
+  // Thread 10's onboarding: the steps, the practice quote, order and warranty, and the quiz.
+  for (const p of ['/portal/get-started/', '/portal/get-started/quote/', '/portal/get-started/order', '/portal/get-started/warranty/', '/portal/get-started/quiz/']) {
+    assert.equal(isQuietPath(p), true, p)
+  }
   assert.equal(isQuietPath('/portal/modules/sales/'), true)
   assert.equal(isQuietPath('/portal/'), false)
   assert.equal(isQuietPath('/portal/quotes/'), false)

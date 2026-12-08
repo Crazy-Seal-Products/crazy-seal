@@ -147,6 +147,10 @@ test('Android browsers: each one’s menu, item and button', () => {
   }
   const other = homeScreenSteps({ kind: 'android', browser: 'other' }, labels)
   assert.equal(other.openIn, 'Chrome')
+  const inApp = homeScreenSteps({ kind: 'android', browser: 'in-app' }, labels)
+  assert.equal(inApp.openIn, 'Chrome')
+  assert.match(inApp.title, /Chrome/)
+  assert.match(inApp.steps[2].text, /initials at the top right/)
 })
 
 test('computers: Chrome and Edge install it, Safari adds it to the Dock', () => {
@@ -163,8 +167,12 @@ test('nothing to explain: installed, not possible, or the browser’s own one ta
   assert.equal(homeScreenSteps({ kind: 'one-tap', touch: true }, labels), null)
 })
 
-test('the admin’s steps name its own icon', () => {
+test('the admin’s steps name its own icon, and say where its own item is', () => {
   const s = homeScreenSteps({ kind: 'ios', device: 'iphone', browser: 'safari', needsSafari: false }, HOME_SCREEN_APPS.admin.labels)
   assert.match(s.steps[3].text, /CS Admin is now on your home screen/)
   assert.match(s.note, /staff email and password/)
+  // The admin has no initials button at the top right: it points at Your account.
+  const inApp = homeScreenSteps({ kind: 'ios', device: 'iphone', browser: 'other', needsSafari: true }, HOME_SCREEN_APPS.admin.labels)
+  assert.match(inApp.steps[2].text, /Your account/)
+  assert.doesNotMatch(inApp.steps[2].text, /initials/)
 })

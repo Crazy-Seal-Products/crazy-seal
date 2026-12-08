@@ -57,6 +57,7 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
       opens: 'your portal',
       signInOnce:
         'The first time you open it, it may ask you to sign in once. Use your email and password there: a sign-in link from your email opens in your browser, not in the app. After that you stay signed in for 30 days at a time.',
+      findIt: 'tap the round button with your initials at the top right, and Add to home screen',
     },
   },
   admin: {
@@ -79,7 +80,8 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
     labels: {
       iconName: 'CS Admin',
       opens: 'the admin',
-      signInOnce: 'The first time you open it, it may ask you to sign in once with your staff email and password. After that it stays signed in.',
+      signInOnce: 'The first time you open it, it may ask you to sign in once with your staff email and password. After that it stays signed in the same as this browser.',
+      findIt: 'open Your account (your name at the bottom of the menu) and choose Add to home screen',
     },
   },
 }

@@ -2,16 +2,25 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy, MonitorDown, Smartphone, type LucideIcon } from 'lucide-react'
 import type { Help } from '@/components/help/HelpTip'
 import { tourSeen, useTour } from '@/components/onboarding/tour'
 import { HOME_SCREEN_APPS, type HomeScreenApp } from '@/lib/home-screen/apps'
-import { canOffer, type HomeScreenWay } from '@/lib/home-screen/platform'
+import { canOffer, needsOtherBrowser, type HomeScreenWay } from '@/lib/home-screen/platform'
 import { isLastChance, isQuietPath, noteAnswer, noteShown, noteVisit, popupDueAt, readRecord, type PopupAnswer, type PopupRecord } from '@/lib/home-screen/rules'
 import { HOME_SCREEN_POPUP } from '@/lib/home-screen/settings'
 import { homeScreenSteps } from '@/lib/home-screen/steps'
 import { StepPicture } from './StepPicture'
-import { currentHomeScreenInfo, installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
+import {
+  currentHomeScreenInfo,
+  finishedHere,
+  installNow,
+  rememberAdded,
+  rememberFinished,
+  requestSteps,
+  useHomeScreen,
+  type HomeScreenInfo,
+} from './useHomeScreen'
 
 /**
  * The pieces the contractor portal (portal.tsx) and the admin (admin.tsx) share: the steps with
@@ -19,9 +28,20 @@ import { currentHomeScreenInfo, installNow, rememberAdded, useHomeScreen, wasAdd
  * its dialog, its buttons and its "?".
  */
 
+export interface FrameProps {
+  title: string
+  help: Help
+  /** The X, Escape, or a tap outside. */
+  onClose: () => void
+  children: React.ReactNode
+}
+
 export interface HomeScreenSkin {
-  /** A dialog in this place's look. `onClose`: the X, Escape, or a tap outside. */
-  Frame: (props: { title: string; help: Help; onClose: () => void; children: React.ReactNode }) => React.ReactNode
+  /**
+   * A dialog in this place's look. A component defined once (not made per render), so a page
+   * refresh while it is open doesn't rebuild it and lose the person's place.
+   */
+  Frame: React.ComponentType<FrameProps>
   primary: string
   secondary: string
   /** A plain text button (No thanks). */
@@ -113,6 +133,42 @@ function CopyStartLink({ app, browser }: { app: HomeScreenApp; browser: string }
   )
 }
 
+/* ───────────────────────── the menu item ───────────────────────── */
+
+export interface HomeScreenItem {
+  label: string
+  icon: LucideIcon
+  help: { what: string; points: string[] }
+  /**
+   * What the item does: the browser's own one tap where it offers one, otherwise the steps, shown by
+   * the host mounted once in the frame (a menu's items go when it closes). `returnTo`: where focus
+   * goes when the steps close, usually the menu's button.
+   */
+  select: (returnTo: HTMLElement | null) => Promise<void>
+}
+
+/**
+ * "Add to home screen" for an account menu, or null where it isn't offered: inside the home screen
+ * app, where this browser can't install anything, or in View as (`off`).
+ */
+export function useHomeScreenItem(app: HomeScreenApp, { off = false }: { off?: boolean } = {}): HomeScreenItem | null {
+  const info = useHomeScreen(app, { remember: !off })
+  if (off || !info || !canOffer(info.way)) return null
+  return {
+    label: addLabel(info),
+    icon: info.touch ? Smartphone : MonitorDown,
+    help: homeScreenHelp(app),
+    select: async (returnTo) => {
+      if (info.way.kind === 'one-tap') {
+        const r = await installNow()
+        if (r === 'accepted') return rememberAdded(app)
+        if (r === 'dismissed') return
+      }
+      requestSteps(app, returnTo)
+    },
+  }
+}
+
 /* ───────────────────────── the pop-up ───────────────────────── */
 
 /** The pop-up's buttons: stacked full width on a phone with the main one on top, in a row on bigger screens. */
@@ -128,17 +184,21 @@ function readStored(key: string): PopupRecord | null {
   }
 }
 
-function store(key: string, rec: PopupRecord) {
+/** Saves the record; false when the browser didn't keep it (blocked or full storage). */
+function store(key: string, rec: PopupRecord): boolean {
   try {
-    window.localStorage.setItem(key, JSON.stringify(rec))
+    const raw = JSON.stringify(rec)
+    window.localStorage.setItem(key, raw)
+    return window.localStorage.getItem(key) === raw
   } catch {
     // Blocked storage: nothing is counted, so the pop-up never appears (rather than every visit).
+    return false
   }
 }
 
-/** Something else has the screen: another pop-up, a menu, or a page that asks for quiet (data-hold-popups). */
+/** Something else has the screen: another pop-up, an open menu, or a part of the page that asks for quiet. */
 function screenBusy(): boolean {
-  if (document.querySelector('[aria-modal="true"], [data-hold-popups]')) return true
+  if (document.querySelector('[aria-modal="true"], [role="menu"], [data-hold-popups]')) return true
   const el = document.activeElement as HTMLElement | null
   // Typing into a form: don't take the keyboard away.
   if (el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|submit|reset|range|color|file)$/i.test((el as HTMLInputElement).type)))) {
@@ -157,11 +217,12 @@ export interface PopupState {
 /**
  * The pop-up's timing for one person (settings.ts has the rule). Counts their visits on this device,
  * and opens the pop-up when it is due and the screen is clear: never during the branded intro
- * (`paused`), before they have closed the welcome tour or while it is open, during another pop-up,
- * on onboarding and training pages, while they type, or in View as (`off`).
+ * (`paused`), before they have closed the welcome tour or while it is open, during another pop-up or
+ * an open menu, on getting-started and training pages, while they type, in a browser inside another
+ * app, or in View as (`off`).
  */
 export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused = false, off = false }: { paused?: boolean; off?: boolean } = {}) {
-  const info = useHomeScreen(app)
+  const info = useHomeScreen(app, { remember: !off })
   const tour = useTour()
   const tourOpen = Boolean(tour?.open)
   const pathname = usePathname()
@@ -185,26 +246,27 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   }, [key, off, pathname])
 
   const s = HOME_SCREEN_POPUP
-  const eligible =
-    !off &&
-    info !== null &&
-    canOffer(info.way) &&
-    !(info.way.kind === 'ios' && info.way.needsSafari) &&
-    (!s.phonesAndTabletsOnly || info.touch)
+  const eligible = !off && info !== null && canOffer(info.way) && !needsOtherBrowser(info.way) && (!s.phonesAndTabletsOnly || info.touch)
 
   useEffect(() => {
     if (!eligible || open || paused || tourOpen) return
     // Finished for good (added, declined, or shown the most times): nothing to check.
     const stored = readStored(key)
-    if (wasAdded(app) || (stored && (stored.done || stored.times >= s.maxTimes))) return
+    if (finishedHere(app) || (stored && (stored.done || stored.times >= s.maxTimes))) return
     const check = () => {
-      if (!tourSeen(app, userKey) || wasAdded(app)) return
+      if (!tourSeen(app, userKey) || finishedHere(app)) return
       if (document.visibilityState !== 'visible' || isQuietPath(window.location.pathname) || screenBusy()) return
       const rec = readStored(key)
       const due = rec ? popupDueAt(rec) : null
       if (!rec || due === null || Date.now() < due) return
-      store(key, noteShown(rec, Date.now()))
-      setState({ info: info!, lastChance: isLastChance(rec), view: 'ask' })
+      // Count it first, and only show it if that was saved: a browser that won't keep the count
+      // would otherwise bring it back after every answer.
+      if (!store(key, noteShown(rec, Date.now()))) return
+      const lastChance = isLastChance(rec)
+      // The last chance ends it whatever happens next (even a closed tab), so say so where Safari
+      // won't wipe it; adding it afterwards still counts.
+      if (lastChance) rememberFinished(app, 'declined')
+      setState({ info: info!, lastChance, view: 'ask' })
     }
     // A moment after each page settles, then every 15 seconds.
     const first = window.setTimeout(check, 1500)
@@ -218,8 +280,10 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   const answer = useCallback(
     (a: PopupAnswer) => {
       const rec = readStored(key)
-      if (rec) store(key, noteAnswer(rec, a, Date.now()))
+      const next = rec ? noteAnswer(rec, a, Date.now()) : null
+      if (next) store(key, next)
       if (a === 'added') rememberAdded(app)
+      else if (a === 'no' || next?.done === 'declined') rememberFinished(app, 'declined')
       setState(null)
     },
     [key, app],
@@ -251,21 +315,12 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
 }
 
 /** The pop-up itself, in a place's skin. */
-export function HomeScreenPopupView({
-  app,
-  skin,
-  popup,
-}: {
-  app: HomeScreenApp
-  skin: HomeScreenSkin
-  popup: ReturnType<typeof useHomeScreenPopup>
-}) {
+export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; skin: HomeScreenSkin; popup: ReturnType<typeof useHomeScreenPopup> }) {
   const { state, add, answer } = popup
   if (!state) return null
   const a = HOME_SCREEN_APPS[app]
   const portal = app === 'portal'
   const { Frame } = skin
-  const where = portal ? 'the round button with your initials at the top right' : 'Your account (your name at the bottom of the menu)'
   return (
     <Frame
       title={portal ? 'Add Crazy Seal to your home screen' : 'Add the admin to your home screen'}
@@ -273,7 +328,7 @@ export function HomeScreenPopupView({
         what: homeScreenHelp(app).what,
         points: [
           state.lastChance ? 'This is the last time we’ll ask.' : 'Later asks you once more, in a week or so. No thanks means we won’t ask again.',
-          `You can always do it yourself from ${where}.`,
+          `You can always do it yourself: ${a.labels.findIt}.`,
         ],
       }}
       onClose={() => answer('later')}
