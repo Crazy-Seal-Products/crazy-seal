@@ -32,7 +32,7 @@ export default async function OrderStatusPage({ params, searchParams }: { params
   const order = verifyOrderPageToken(id, token) ? await loadCustomerOrder(id, { live: true }) : null
   if (!order) return <LinkNotValid />
 
-  return <OrderStatusView order={order} now={Date.now()} warrantyUrl="/warranty/#warranty-form" trackUrl="/track-order/" />
+  return <OrderStatusView order={order} now={new Date().getTime()} warrantyUrl="/warranty/#warranty-form" trackUrl="/track-order/" />
 }
 
 function LinkNotValid() {

@@ -1,10 +1,40 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
+import { deliverDue } from '@/lib/outbox'
+import { queueShipmentEmailsQuietly, shipmentEmailPlan } from '@/lib/orders/shipment-email'
 import { fetchAndUpsertCustomer, fetchAndUpsertOrder, markShopifyDeleted } from '@/lib/shopify/sync'
-import { gidFromRest } from '@/lib/shopify/commerce-map'
+import { gidFromRest, type ShopifyOrderNode } from '@/lib/shopify/commerce-map'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
+/** Room for the shipment email's short wait after the answer (emailAboutShipments). */
+export const maxDuration = 120
+
+/** The longest the shipment email waits for more boxes of the same burst. */
+const MAX_SETTLE_WAIT_MS = 75_000
+
+/**
+ * After the answer: the "on its way" email for boxes that just shipped
+ * (src/lib/orders/shipment-email.ts). Thermo ships each box as its own
+ * fulfillment a few seconds apart, and each one sends a webhook, so this
+ * waits until the newest box is a minute old, reads the order again, and
+ * emails about every box not emailed about yet: the boxes of one burst go in
+ * one email, and the webhooks that come after find them already claimed.
+ */
+function emailAboutShipments(orderId: string, node: ShopifyOrderNode | null) {
+  if (!node) return
+  const plan = shipmentEmailPlan(node)
+  if (!plan) return
+  after(async () => {
+    let current: ShopifyOrderNode = node
+    if (plan.waitMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, Math.min(plan.waitMs, MAX_SETTLE_WAIT_MS)))
+      current = (await fetchAndUpsertOrder(orderId).catch(() => null)) ?? node
+    }
+    const ids = await queueShipmentEmailsQuietly(current)
+    if (ids.length) await deliverDue({ ids })
+  })
+}
 
 function webhookSecret() {
   return process.env.SHOPIFY_WEBHOOK_SECRET || process.env.SHOPIFY_CLIENT_SECRET || ''
@@ -78,8 +108,18 @@ export async function POST(request: NextRequest) {
       if (topic === 'orders/delete') {
         await markShopifyDeleted('shopify_orders', id)
       } else {
-        await fetchAndUpsertOrder(id)
+        emailAboutShipments(id, await fetchAndUpsertOrder(id))
       }
+      return handled({ ok: true })
+    }
+
+    // A box shipped or moved (fulfillments/create, fulfillments/update, fulfillment_events/create):
+    // the whole order again, which carries every box.
+    if (topic.startsWith('fulfillments/') || topic.startsWith('fulfillment_events/')) {
+      const orderId = (payload as { order_id?: number | string }).order_id
+      const id = orderId != null && /^\d+$/.test(String(orderId)) ? `gid://shopify/Order/${orderId}` : null
+      if (!id) return handled({ ok: true, skipped: true })
+      emailAboutShipments(id, await fetchAndUpsertOrder(id))
       return handled({ ok: true })
     }
 

@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   if (!orderNumber) return NextResponse.json({ error: 'Enter your order number, like 7173 or #7173. It’s in your order confirmation email.' }, { status: 400 })
   if (!email) return NextResponse.json({ error: 'Enter the email address you used when you ordered.' }, { status: 400 })
 
-  if (await lookupOverLimit(`ip:${clientIp(request) ?? 'unknown'}`, orderNumber, { email })) {
+  if (await lookupOverLimit([`ip:${clientIp(request) ?? 'unknown'}`], orderNumber, { email })) {
     return NextResponse.json({ error: TOO_MANY }, { status: 429 })
   }
   if (!(await verifyTurnstile(typeof body.turnstile_token === 'string' ? body.turnstile_token : undefined, request))) {

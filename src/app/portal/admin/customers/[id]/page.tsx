@@ -29,6 +29,7 @@ import {
   Tr,
 } from '@/components/portal/admin/ui'
 import { BarList } from '@/components/portal/admin/BarList'
+import { TrackingLinks } from '@/components/portal/admin/OrderShipments'
 import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
 import { SERIES } from '@/components/portal/admin/series'
 
@@ -115,6 +116,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
               points: [
                 'This also finds orders placed with the same email address.',
                 'Totals are after refunds, with tax and shipping. A cancelled order shows $0 and “Cancelled”.',
+                'Tracking lists each box’s tracking number. Click one to open FedEx (or the carrier). A blue dot means delivered, yellow a delivery problem. Open the order to see every box.',
               ],
             }}
           >
@@ -127,6 +129,9 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                   <Th className="hidden @3xl:table-cell">Channel</Th>
                   <Th>Payment</Th>
                   <Th>Fulfillment</Th>
+                  <Th className="hidden @lg:table-cell" help="Each box’s tracking number. Click one to follow it on the carrier’s site.">
+                    Tracking
+                  </Th>
                   <Th align="right">Total</Th>
                 </THead>
                 <TBody>
@@ -147,6 +152,9 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                       </Td>
                       <Td>
                         <FulfillmentBadge status={o.fulfillment_status} cancelled={o.cancelled} />
+                      </Td>
+                      <Td className="hidden @lg:table-cell">
+                        <TrackingLinks shipments={o.shipments} />
                       </Td>
                       <Td align="right" className="font-semibold text-adm-ink">
                         {money(o.sales)}

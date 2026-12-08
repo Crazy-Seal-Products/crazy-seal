@@ -4,10 +4,10 @@ import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, Calculator, ChevronDown, FolderKanban, Loader2, Package, PackageCheck, Receipt, RotateCcw, ShieldCheck, ShoppingBag, Truck } from 'lucide-react'
+import { ArrowUpRight, Boxes, Calculator, ChevronDown, FolderKanban, Loader2, MapPin, Package, PackageCheck, Receipt, RotateCcw, ShieldCheck, ShoppingBag, Truck } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { linkOrderToProject } from '@/lib/contractor/order-actions'
-import type { CheckoutQuote, PortalOrder, ProjectOption } from '@/lib/contractor/orders'
+import type { CheckoutQuote, OrderTracking, PortalOrder, ProjectOption } from '@/lib/contractor/orders'
 import { PROJECT_STAGE_LABEL, type ProjectStage } from '@/lib/contractor/types'
 import { dollars, shortDate } from '@/lib/contractor/dates'
 import { EASE_OUT_EXPO } from '@/components/motion'
@@ -74,6 +74,45 @@ const CARD_LABEL = 'mb-1 block text-[10px] font-semibold uppercase tracking-[0.1
 export interface OrderWithWarranty extends PortalOrder {
   /** The order's warranty certificate, when it has a registration. */
   certificateUrl: string | null
+  /** Its boxes and their tracking (null when the store's copy doesn't have the order yet). */
+  tracking: OrderTracking | null
+}
+
+/** Each box's tracking number (a link to the carrier) and where it is, under the order's status. */
+function Tracking({ tracking, cancelled }: { tracking: OrderTracking | null; cancelled: boolean }) {
+  if (!tracking || cancelled || !tracking.shipments.length) return null
+  const rows = tracking.shipments.flatMap((s) => s.packages.map((p) => ({ ...p, s }))).filter((p, i, all) => all.findIndex((q) => q.number === p.number) === i)
+  const shown = rows.slice(0, 3)
+  return (
+    <div className="mt-2 space-y-1">
+      {shown.map(({ number, url, s }) => {
+        const when = s.done ? (s.deliveredAt ? `Delivered ${shortDate(s.deliveredAt)}` : 'Delivered') : s.estimatedDeliveryAt ? `${s.label} · due ${shortDate(s.estimatedDeliveryAt)}` : s.label
+        const dot = s.done ? 'bg-[var(--p-primary)]' : s.attention ? 'bg-amber-400' : 'bg-[var(--p-accent)]'
+        const body = (
+          <>
+            <span aria-hidden="true" className={twMerge('h-1.5 w-1.5 shrink-0 rounded-full', dot)} />
+            <span className="font-mono">{number}</span>
+            <span className="text-[var(--p-muted)]">· {when}</span>
+          </>
+        )
+        return url ? (
+          <a key={number} href={url} target="_blank" rel="noopener noreferrer" title={`Track on ${s.carrier ?? 'the carrier’s site'}`} className="flex max-w-[17rem] items-center gap-1.5 truncate text-[11px] text-[var(--p-ink)] underline decoration-[var(--p-line)] underline-offset-4 hover:text-[var(--p-primary)]">
+            {body}
+          </a>
+        ) : (
+          <p key={number} className="flex max-w-[17rem] items-center gap-1.5 truncate text-[11px] text-[var(--p-ink)]">
+            {body}
+          </p>
+        )
+      })}
+      {rows.length > shown.length && <p className="text-[11px] text-[var(--p-muted)]">+{rows.length - shown.length} more boxes</p>}
+      {tracking.boxes > 1 && (
+        <p className="flex items-center gap-1 text-[11px] font-semibold text-[var(--p-accent)]">
+          <Boxes className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tracking.boxes} boxes · may arrive on different days
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** The company's and the signed-in account's Shopify orders, and the quotes waiting at checkout (Thermo's orders table). */
@@ -260,6 +299,8 @@ export function OrdersView({
                           'The bar has four steps: placed, paid, packing and shipped.',
                           'The pill says if it has shipped: Not shipped yet, Partly shipped or Shipped. Cancelled orders are faded.',
                           'The line under it is the payment. A green dot is paid, yellow is not finished, and grey is refunded or dropped.',
+                          'Under that, each box’s tracking number and where it is. Tap a number to follow it on FedEx (or the carrier shown).',
+                          'Big orders often ship as several boxes, and they can arrive on different days.',
                         ],
                       }}
                     >
@@ -277,6 +318,7 @@ export function OrdersView({
                         points: [
                           ...(canRegister ? ['Register warranty opens the warranty form with this order filled in.'] : []),
                           'Certificate opens the order’s warranty certificate, once it’s registered.',
+                          'Track opens the order’s own page: every box, where it is, and when it should arrive. You can share that page with your customer.',
                           'Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay.',
                         ],
                       }}
@@ -465,9 +507,15 @@ function OrderRow({
             {humanize(o.financialStatus)}
           </p>
         )}
+        <Tracking tracking={o.tracking} cancelled={o.cancelled} />
       </td>
       <td className="col-[1/-1] row-start-5 block sm:col-[3/4] sm:row-start-2 xl:table-cell xl:py-4 xl:pl-3 xl:pr-5">
         <div className="flex flex-wrap items-center gap-1.5 sm:flex-col sm:items-end">
+          {o.tracking?.pageUrl && !o.cancelled && (
+            <a href={o.tracking.pageUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_GLASS)}>
+              <MapPin className="h-3.5 w-3.5" /> Track
+            </a>
+          )}
           {o.certificateUrl ? (
             <a href={o.certificateUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_GOOD)}>
               <ShieldCheck className="h-3.5 w-3.5" /> Certificate

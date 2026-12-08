@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { Truck } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import {
   getOrderDetail,
   type OrderDiscountApplication,
-  type OrderFulfillment,
   type OrderRefund,
   type OrderShippingLine,
   type OrderTransaction,
@@ -14,6 +12,11 @@ import {
 import { channelLabel } from '@/lib/portal/admin/sales'
 import { ago, dateTime, humanize, legacyId, money, num, shopifyAdminUrl } from '@/lib/portal/admin/format'
 import type { MailingAddress } from '@/lib/shopify/commerce-map'
+import { orderPageUrl } from '@/lib/orders/links'
+import { shipmentsFromFulfillments } from '@/lib/orders/shipments'
+import { shipmentEmailNotes } from '@/lib/orders/shipment-email'
+import { CopyLinkButton } from '@/components/portal/admin/CopyLinkButton'
+import { OrderShipments } from '@/components/portal/admin/OrderShipments'
 import {
   BackLink,
   Badge,
@@ -70,7 +73,9 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
   const { row: o, items, customer } = detail
   const p = o.payload
 
-  const fulfillments = (p.fulfillments ?? []) as OrderFulfillment[]
+  const shipments = shipmentsFromFulfillments(p.fulfillments)
+  const pageUrl = orderPageUrl(o.shopify_id)
+  const shipmentEmails = await shipmentEmailNotes(o.shopify_id, shipments.map((sh) => sh.id))
   const transactions = (p.transactions ?? []) as OrderTransaction[]
   const refunds = (p.refunds ?? []) as OrderRefund[]
   const shippingLines = (p.shippingLines?.nodes ?? []) as OrderShippingLine[]
@@ -196,35 +201,34 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
           </Panel>
 
           <Panel
-            title="Fulfillment"
-            meta={`${fulfillments.length} shipment${fulfillments.length === 1 ? '' : 's'}`}
-            help="Each shipment sent for this order (“fulfillment” means shipping). Click a tracking number to follow the package."
+            title="Shipments"
+            meta={shipments.length ? `${shipments.filter((sh) => !sh.cancelled).length} shipment${shipments.filter((sh) => !sh.cancelled).length === 1 ? '' : 's'}` : undefined}
+            actions={
+              pageUrl ? (
+                <>
+                  <CopyLinkButton url={pageUrl}>Copy customer link</CopyLinkButton>
+                  <ExternalButton href={pageUrl}>Customer’s page</ExternalButton>
+                </>
+              ) : undefined
+            }
+            help={{
+              what: 'Every box sent for this order. Thermo ships big orders as several boxes, and FedEx often delivers them on different days.',
+              points: [
+                'Click a tracking number to open the carrier’s tracking page (FedEx for almost every order).',
+                'The coloured label is where the box is now: Shipped, In transit, Out for delivery or Delivered. Yellow means a delivery problem.',
+                'Expected is the carrier’s guess. It can change.',
+                'Latest scan is the last thing the carrier reported. Click it to see every scan.',
+                'Copy customer link copies the customer’s own order page. Text or email it to them. It needs no login, so only send it to this order’s customer.',
+              ],
+            }}
           >
-            {fulfillments.length ? (
-              <ul className="divide-y divide-adm-line-soft">
-                {fulfillments.map((f) => (
-                  <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[12.5px]">
-                    <Truck className="h-4 w-4 text-adm-blue-bright" />
-                    <Badge tone={f.status === 'SUCCESS' ? 'info' : 'neutral'}>{humanize(f.displayStatus ?? f.status)}</Badge>
-                    <span className="text-adm-muted">{dateTime(f.createdAt)}</span>
-                    {f.deliveredAt && <span className="text-adm-muted">Delivered {dateTime(f.deliveredAt)}</span>}
-                    {(f.trackingInfo ?? []).map((t, i) =>
-                      t.url ? (
-                        <a key={i} href={t.url} target="_blank" rel="noopener noreferrer" className="font-medium text-adm-blue-bright hover:underline">
-                          {t.company ?? 'Tracking'} {t.number}
-                        </a>
-                      ) : (
-                        <span key={i} className="text-adm-text">
-                          {t.company} {t.number}
-                        </span>
-                      ),
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <Empty>Not shipped yet.</Empty>
-            )}
+            <OrderShipments
+              shipments={shipments}
+              fulfillmentStatus={o.fulfillment_status}
+              cancelled={Boolean(o.cancelled_at)}
+              unshipped={items.reduce((n, i) => n + Math.max(0, Number(i.unfulfilled_quantity ?? 0)), 0)}
+              emails={shipmentEmails}
+            />
           </Panel>
 
           <Panel

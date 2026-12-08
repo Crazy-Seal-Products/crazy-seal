@@ -2,6 +2,7 @@ import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAndUpsertOrder } from '@/lib/shopify/sync'
 import type { MailingAddress, ShopifyCustomerNode, ShopifyOrderNode } from '@/lib/shopify/commerce-map'
+import { shipmentsFromFulfillments, type Shipment } from '@/lib/orders/shipments'
 import { allLineItems, allOrders, itemSummary, lineUnits, orderSales, type LineItemLite } from './sales'
 
 /**
@@ -12,16 +13,6 @@ import { allLineItems, allOrders, itemSummary, lineUnits, orderSales, type LineI
 
 export interface MoneyBagLite {
   shopMoney?: { amount?: string | null } | null
-}
-
-export interface OrderFulfillment {
-  id: string
-  status?: string | null
-  displayStatus?: string | null
-  createdAt?: string | null
-  deliveredAt?: string | null
-  estimatedDeliveryAt?: string | null
-  trackingInfo?: { company?: string | null; number?: string | null; url?: string | null }[] | null
 }
 
 export interface OrderTransaction {
@@ -152,6 +143,21 @@ export const getOrderDetail = cache(async (legacyId: string): Promise<OrderDetai
 
 // ─── Customer ─────────────────────────────────────────────────────────────
 
+/** Each order's boxes and tracking, by order id (the order lists don't carry the fulfillments). */
+async function orderShipments(ids: string[]): Promise<Map<string, Shipment[]>> {
+  const out = new Map<string, Shipment[]>()
+  const supabase = createAdminClient()
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabase.from('shopify_orders').select('shopify_id, fulfillments').in('shopify_id', ids.slice(i, i + 100))
+    if (error) {
+      console.error('[admin/customer] shipments', error.message)
+      break
+    }
+    for (const r of (data ?? []) as { shopify_id: string; fulfillments: unknown }[]) out.set(r.shopify_id, shipmentsFromFulfillments(r.fulfillments))
+  }
+  return out
+}
+
 export interface CustomerDetail {
   row: {
     shopify_id: string
@@ -179,7 +185,7 @@ export interface CustomerDetail {
     synced_at: string | null
     payload: ShopifyCustomerNode
   }
-  orders: { shopify_id: string; legacy_resource_id: string | null; name: string; created: string; sales: number; cancelled: boolean; financial_status: string | null; fulfillment_status: string | null; items: string; units: number; source_name: string | null }[]
+  orders: { shopify_id: string; legacy_resource_id: string | null; name: string; created: string; sales: number; cancelled: boolean; financial_status: string | null; fulfillment_status: string | null; items: string; units: number; source_name: string | null; shipments: Shipment[] }[]
   /** From the orders that weren't cancelled. */
   products: { title: string; units: number; sales: number }[]
   proUser: { id: string; email: string; last_login_at: string | null; created_at: string; password_hash: string | null; status_override: string | null } | null
@@ -220,6 +226,7 @@ export const getCustomerDetail = cache(async (legacyId: string): Promise<Custome
 
   const mine = orders.filter((o) => o.customer_shopify_id === row.shopify_id || (email && o.email?.toLowerCase() === email))
   const ids = new Set(mine.map((o) => o.shopify_id))
+  const shipments = await orderShipments([...ids])
   const lis = items.filter((li) => ids.has(li.order_shopify_id))
   const byOrder = new Map<string, LineItemLite[]>()
   for (const li of lis) byOrder.set(li.order_shopify_id, [...(byOrder.get(li.order_shopify_id) ?? []), li])
@@ -250,6 +257,7 @@ export const getCustomerDetail = cache(async (legacyId: string): Promise<Custome
       items: itemSummary(byOrder.get(o.shopify_id) ?? []),
       units: (byOrder.get(o.shopify_id) ?? []).reduce((n, li) => n + lineUnits(li), 0),
       source_name: o.source_name,
+      shipments: shipments.get(o.shopify_id) ?? [],
     })),
     products: [...products.values()].sort((a, b) => b.sales - a.sales),
     proUser: (proUser.data as CustomerDetail['proUser']) ?? null,

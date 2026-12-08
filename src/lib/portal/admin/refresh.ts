@@ -3,6 +3,8 @@ import { shopifyAdminGraphql } from '@/lib/shopify/admin'
 import { CUSTOMER_NODE_FIELDS, ORDER_NODE_FIELDS } from '@/lib/shopify/commerce-queries'
 import type { ConnectionPage, ShopifyCustomerNode, ShopifyOrderNode } from '@/lib/shopify/commerce-map'
 import { upsertShopifyCustomer, upsertShopifyOrder } from '@/lib/shopify/sync'
+import { deliverDue } from '@/lib/outbox'
+import { queueShipmentEmailsQuietly } from '@/lib/orders/shipment-email'
 import { clearAdminCache } from './cache'
 
 /**
@@ -109,7 +111,14 @@ async function pull<T extends { updatedAt?: string | null }>(
 
 async function run(): Promise<RefreshResult> {
   try {
-    const orders = await pull<ShopifyOrderNode>('orders', ORDERS_SINCE_QUERY, 12, upsertShopifyOrder)
+    // Boxes that shipped since the last look get their "on its way" email here too, for when
+    // Shopify's webhooks don't arrive (src/lib/orders/shipment-email.ts: once per box, whoever sees it first).
+    const emails: string[] = []
+    const orders = await pull<ShopifyOrderNode>('orders', ORDERS_SINCE_QUERY, 12, async (node) => {
+      await upsertShopifyOrder(node)
+      emails.push(...(await queueShipmentEmailsQuietly(node)))
+    })
+    if (emails.length) await deliverDue({ ids: emails })
     const customers = await pull<ShopifyCustomerNode>('customers', CUSTOMERS_SINCE_QUERY, 10, upsertShopifyCustomer)
     return {
       orders: orders.count,

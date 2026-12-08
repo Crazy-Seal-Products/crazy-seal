@@ -3,7 +3,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
 import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
-import { ipOverLimit } from '@/lib/security/rate-limit'
+import { clientIp, ipOverLimit } from '@/lib/security/rate-limit'
+import { customerTools } from '@/lib/ai/tools'
 import { screenCustomerConversation } from '@/lib/ai/screen'
 import { createConversation, getConversation, getMessages, pruneCustomerChats } from '@/lib/ai/store'
 
@@ -54,7 +55,9 @@ export async function POST(request: NextRequest) {
     await pruneCustomerChats().catch((err) => console.error('[site-chat] prune failed', err))
   })
 
-  return chatResponse('customer', conversation, message, { token })
+  // The order lookup's tries count against this chat and this visitor's IP (src/lib/orders/lookup.ts).
+  const tools = customerTools([`chat:${id}`, `ip:${clientIp(request) ?? 'unknown'}`])
+  return chatResponse('customer', conversation, message, { token, tools })
 }
 
 /** Reopening the widget: the chat so far, plus any replies from the support team. */

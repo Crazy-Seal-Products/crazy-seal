@@ -100,12 +100,12 @@ export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact', RateRule> = {
 }
 
 /**
- * Counts one lookup against the caller, the order number and the contact
- * detail, and says whether any of them is over its limit. Every try counts,
- * found or not, so the limit itself says nothing about what exists.
+ * Counts one lookup against each caller (an IP, a chat), the order number and
+ * the contact detail, and says whether any of them is over its limit. Every
+ * try counts, found or not, so the limit itself says nothing about what exists.
  */
-export async function lookupOverLimit(caller: string, orderNumber: number | null, contact: OrderContact): Promise<boolean> {
-  const checks = [overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller)]
+export async function lookupOverLimit(callers: string[], orderNumber: number | null, contact: OrderContact): Promise<boolean> {
+  const checks = callers.map((caller) => overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller))
   if (orderNumber) checks.push(overLimit('order-lookup', `order:${orderNumber}`, LOOKUP_LIMITS.order))
   const email = lower(contact.email)
   const phone = phoneKey(contact.phone)
