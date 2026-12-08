@@ -100,7 +100,7 @@ test('the range brackets the estimate: down to 8 ft panels or 2 fewer seams, up 
   const p = rv(40)
   // 8 ft wide panels: floor(40 / 8) = 5 seams at 7.5 ft.
   assert.equal(p.range.low, Math.floor(5 * 7.5))
-  assert.ok(p.assumptions.some((a) => /8 ft wide or one-piece panels/.test(a)))
+  assert.ok(p.assumptions.some((a) => /8 ft wide panels, or panels up to 24.5 ft long/.test(a)))
   // Short RVs: 2 fewer seams is already below the 8 ft panel count.
   assert.equal(rv(12).range.low, Math.floor(2 * 7.5))
   assert.equal(p.range.high, Math.ceil(11 * 8.5))
@@ -338,4 +338,40 @@ test('the explanations read right: a or an, fractions kept, no instructions to s
     assert.doesNotMatch(p.explanation, /deck deck|we coat/, p.explanation)
     assert.match(p.explanation, /[.]$/)
   }
+})
+
+test('hybrid ranges reach down to 8 ft panels too, meeting the full job’s range as the stripped part grows', () => {
+  const nearlyAll = rv(38, 'hybrid', { directToDeckFt: 37 })
+  const all = rv(38, 'hybrid', { directToDeckFt: 38 })
+  assert.equal(nearlyAll.range.low, all.range.low)
+  assert.equal(all.range.low, Math.floor(4 * 7.5), 'floor(38 / 8) = 4 seams at 7.5 ft')
+  for (let d = 1; d < 38; d++) {
+    const h = rv(38, 'hybrid', { directToDeckFt: d })
+    assert.ok(h.range.low <= h.linearFt && h.linearFt <= h.range.high, `${d} ft`)
+  }
+})
+
+test('only roof types without a plywood deck lower an RV’s confidence; one-piece membranes are normal', () => {
+  for (const roofType of ['One-piece TPO', 'one piece rubber', 'Molded EPDM']) assert.equal(rv(34, 'direct-to-deck', { roofType }).confidence, 'medium', roofType)
+  for (const roofType of ['One-piece composite', 'Molded fiberglass']) assert.equal(rv(34, 'direct-to-deck', { roofType }).confidence, 'low', roofType)
+})
+
+test('an application it doesn’t know is not treated as a flat roof', () => {
+  for (const application of ['transportation', 'Commercial', '', undefined]) {
+    const p = predictSeams({ application, installMethod: 'over-existing', sqft: 2_000, roofType: 'TPO' })
+    assert.equal(p.rule, 'unknown', String(application))
+    assert.equal(p.linearFt, null)
+    assert.equal(p.suggestion, 'ask')
+  }
+})
+
+test('the flat-roof wording: an unrecognised type, one colon for metal, and a bare wood roof as a deck', () => {
+  assert.match(flat(2_000, 'Shingle').explanation, /^We can’t estimate seams on this roof type\.$/)
+  assert.match(flat(2_000, 'Other').explanation, /this roof type/)
+  assert.match(flat(2_000, null).explanation, /without the roof type/)
+  const metal = flat(5_000, 'Metal').explanation
+  assert.equal(metal.split(':').length, 2, metal)
+  const hybridWood = flat(2_000, 'Plywood', 'hybrid', { directToDeckSqft: 400 })
+  assert.deepEqual(hybridWood, flat(2_000, 'Plywood', 'direct-to-deck'))
+  assert.doesNotMatch(hybridWood.explanation, /deck roof/)
 })

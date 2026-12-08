@@ -35,11 +35,12 @@
 //     sheets numbered front to back). Counting from the overall length absorbs
 //     the tongue, bumper and cap overhangs, and the count includes the joints
 //     at the caps. Seams plus the roof's outline (edgeFt) come within one
-//     25 ft roll of the Crazy Tape in all six Direct-to-Deck RV kits.
-//     Typical error on a deck of 4 ft sheets: about 2 seams under to 1 over.
-//     Some factories use 8 ft wide or one-piece panels (Tolko, West Fraser),
-//     which halve the seams or leave none; the range reaches down to the
-//     8 ft panel case.
+//     25 ft roll of the Crazy Tape in all six Direct-to-Deck RV kits. That
+//     fit is empirical: the cap lines are in both numbers (about 16 ft).
+//     On a deck of 4 ft sheets the real count is likely up to 2 fewer or
+//     1 more. Some factories use 8 ft wide panels, or panels up to 24.5 ft
+//     long (Tolko, West Fraser), which leave about half the seams or only
+//     one or two; the range reaches down to the 8 ft panel case.
 //
 //   RV, hybrid (part direct to deck): the joints in the stripped part, the
 //     line where it meets the old roof, and the far cap:
@@ -91,6 +92,7 @@ const RV_SHORT_FT = 10
 /** The engine's install methods, plus hybrid (part direct to deck, part over the existing roof). */
 export type SeamInstallMethod = InstallMethod | 'hybrid'
 const SEAM_INSTALL_METHODS: readonly string[] = ['over-existing', 'direct-to-deck', 'hybrid']
+const SEAM_APPLICATIONS: readonly string[] = ['rv', 'commercial', 'residential']
 
 /**
  * What the builders already know. The engine's RoofInputs fits as is
@@ -195,7 +197,7 @@ export const FLAT_ROOF_RULES: Record<FlatRoofKind, FlatRoofRule> = {
   'metal-r-panel': { label: 'R-panel metal', ftPerSqft: 0.35, low: 0.33, high: 0.4, confidence: 'low', basis: 'its panels cover 3 ft each, so there’s a side lap every 3 ft, plus end laps on long runs' },
   'metal-corrugated': { label: 'corrugated metal', ftPerSqft: 0.6, low: 0.5, high: 0.65, confidence: 'low', basis: 'its sheets cover about 2 ft each (21 to 24 in), so there’s a side lap about every 2 ft' },
   'metal-standing-seam': { label: 'standing seam metal', ftPerSqft: 0, low: 0, high: 1, confidence: 'low', basis: 'its raised seams usually need no treatment (if every seam is treated, they’re 12 to 24 in apart)' },
-  metal: { label: 'metal', ftPerSqft: 0.35, low: 0, high: 0.6, confidence: 'low', basis: 'the panel type isn’t known: R-panel (3 ft) is common, corrugated has more laps, and standing seam usually needs none' },
+  metal: { label: 'metal', ftPerSqft: 0.35, low: 0, high: 0.6, confidence: 'low', basis: 'the panel type isn’t known, so this assumes R-panel (3 ft); corrugated has more laps, and standing seam usually needs none' },
   'tpo-pvc': { label: 'TPO or PVC', ftPerSqft: 0.12, low: 0.09, high: 0.23, confidence: 'low', basis: 'its rolls are 5 to 12 ft wide (10 ft is common), lapped about 6 in' },
   epdm: { label: 'EPDM', ftPerSqft: 0.07, low: 0.03, high: 0.12, confidence: 'low', basis: 'its sheets are 10 to 50 ft wide, so seams are far apart and vary a lot' },
   'built-up': { label: 'built-up', ftPerSqft: 0, low: 0, high: 0.05, confidence: 'low', basis: 'its gravel or flood coat goes on in one piece' },
@@ -232,7 +234,7 @@ export function classifyRoofType(roofType: string | null | undefined): FlatRoofK
 }
 
 /** RV roofs with no wood deck to strip to: aluminum or fiberglass skins, one-piece composite roofs. */
-const NO_WOOD_DECK = /alumin|fiberglass|fibreglass|composite|azdel|one[\s-]*piece|molded|moulded|metal/
+const NO_WOOD_DECK = /alumin|fiberglass|fibreglass|composite|azdel|metal/
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -350,6 +352,8 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
     if (stripped >= length) return predictRv({ ...inputs, installMethod: 'direct-to-deck' })
     const uncapped = up(stripped / DECK_SHEET_FT) + 2
     const count = Math.min(fullCount, uncapped)
+    // The same part laid in 8 ft panels, for the range.
+    const wideCount = Math.min(Math.max(2, down(length / WIDE_PANEL_FT)), up(stripped / WIDE_PANEL_FT) + 2)
     const assumptions = ['The stripped part runs from the front or the rear cap; a strip in the middle has one more seam.', widthNote]
     let confidence: SeamConfidence = 'medium'
     if (noWoodDeck) {
@@ -369,7 +373,7 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
       count,
       linearFt,
       seamLengthFt: seamFt,
-      range: { low: down(Math.max(2, count - 1) * lowSeamFt), high: up((count + 1) * highSeamFt) },
+      range: { low: down(Math.min(wideCount, Math.max(2, count - 1)) * lowSeamFt), high: up((count + 1) * highSeamFt) },
       edgeFt: up(2 * stripped + seamFt),
       confidence,
       suggestion: suggestionFor(confidence, 'rv-hybrid', linearFt),
@@ -383,7 +387,7 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
   let confidence: SeamConfidence = 'medium'
   const assumptions = [
     `Plywood and OSB decks are usually 4 ft sheets laid across the roof, so there’s a seam about every ${DECK_SHEET_FT} ft of length.`,
-    `Some factories use ${WIDE_PANEL_FT} ft wide or one-piece panels, which leave about half as many seams, or none; the range reaches down to ${WIDE_PANEL_FT} ft panels.`,
+    `Some factories use ${WIDE_PANEL_FT} ft wide panels, or panels up to 24.5 ft long, which leave about half as many seams, or only one or two; the range reaches down to ${WIDE_PANEL_FT} ft panels.`,
     'Counted from the overall length (bumper to bumper), which also covers the joints at the front and rear caps.',
     widthNote,
   ]
@@ -441,7 +445,9 @@ function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
   const wood = FLAT_ROOF_RULES['wood-deck']
   const roofTypeMissing = typeRule
     ? `We can’t estimate seams on a ${typeRule.label} roof.`
-    : 'We can’t estimate seams without the roof type.'
+    : (inputs.roofType ?? '').trim()
+      ? 'We can’t estimate seams on this roof type.'
+      : 'We can’t estimate seams without the roof type.'
 
   if (inputs.installMethod === 'direct-to-deck') {
     const deck = deckRule(inputs, kind)
@@ -468,7 +474,7 @@ function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
   if (inputs.installMethod === 'hybrid') {
     const stripped = positive(inputs.directToDeckSqft)
     if (stripped == null) return cannotPredict('flat-hybrid', 'How many square feet go direct to deck is needed to estimate the seams.')
-    if (stripped >= area) return predictFlat({ ...inputs, installMethod: 'direct-to-deck' })
+    if (stripped >= area || kind === 'wood-deck') return predictFlat({ ...inputs, installMethod: 'direct-to-deck' })
     if (!typeRule || typeRule.ftPerSqft == null) return cannotPredict('flat-hybrid', roofTypeMissing, typeRule ? [ruleNote(typeRule)] : [])
     const deck = deckRule(inputs, kind)
     if (!deck.wood) return cannotPredict('flat-hybrid', 'We can’t estimate seams on this deck.', [deck.note])
@@ -536,6 +542,8 @@ function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
 export function predictSeams(inputs: SeamPredictionInputs): SeamPrediction {
   // An install method this prototype doesn't know (a later rename, a typo) is never guessed at.
   if (!SEAM_INSTALL_METHODS.includes(inputs.installMethod)) return cannotPredict('unknown', 'We can’t estimate seams for this kind of install.')
+  // Likewise an application it doesn't know (Transportation, a typo) isn't treated as a flat roof.
+  if (!SEAM_APPLICATIONS.includes(inputs.application)) return cannotPredict('unknown', 'We can’t estimate seams for this kind of roof.')
   if (inputs.application === 'rv') return predictRv(inputs)
   return predictFlat(inputs)
 }
