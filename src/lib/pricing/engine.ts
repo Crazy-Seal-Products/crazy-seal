@@ -370,7 +370,7 @@ function pickMaterials(inputs: RoofInputs, coverage: Coverage, catalog: KitBuild
   const coats = Math.max(1, Math.round(coverage.coats || 2))
   const split = hybridSplit(inputs)
   const coatsText = split
-    ? `${plural(coats, 'coat')}, ${split.deckSqft.toLocaleString('en-US')} sq ft direct to deck at ${sealRate('direct-to-deck', coverage)} sq ft per gallon and ${split.overSqft.toLocaleString('en-US')} sq ft over the existing roof at ${sealRate('over-existing', coverage)} sq ft per gallon`
+    ? `${plural(coats, 'coat')}, ${split.deckSqft.toLocaleString('en-US')} sq ft of deck at ${sealRate('direct-to-deck', coverage)} sq ft per gallon and ${split.overSqft.toLocaleString('en-US')} sq ft of existing roof at ${sealRate('over-existing', coverage)}`
     : `${plural(coats, 'coat')} at ${sealRate(inputs.installMethod as BaseInstallMethod, coverage)} sq ft per gallon`
   const sealDetail = `${plural(m.sealGallons, 'gallon')}: ${coatsText}`
 

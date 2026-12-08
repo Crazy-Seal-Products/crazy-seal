@@ -137,7 +137,7 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
               >
                 From
               </Th>
-              <Th className="hidden @4xl:table-cell" help="The roof size, what the coating goes over (the old roof or the bare deck), the colour, and feet of seams to patch.">
+              <Th className="hidden @4xl:table-cell" help="The roof size, what the coating goes over (the old roof, the bare deck, or a hybrid: part of each, with how much is bare deck), the colour, and feet of seams to patch.">
                 Roof
               </Th>
               <Th align="right" help="The price of the materials after the discount, plus shipping when we know it. Tax is not included.">

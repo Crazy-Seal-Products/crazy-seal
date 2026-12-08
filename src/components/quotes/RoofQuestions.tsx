@@ -1,8 +1,8 @@
 'use client'
 
-import React, { useMemo } from 'react'
+import React, { useId, useMemo } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { HelpLabel } from '@/components/portal/admin/ui'
+import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { hybridText, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, HYBRID_EXPLAINER, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
@@ -34,8 +34,12 @@ export const METHOD_CHOICE: Record<InstallMethod, string> = {
   hybrid: 'Hybrid: part of each',
 }
 
-/** Picking another install method: a hybrid's direct-to-deck part goes with it, so it isn't kept by mistake. */
+/**
+ * Picking an install method: moving off a hybrid clears its direct-to-deck part, so it isn't kept by
+ * mistake. Picking the one already chosen changes nothing (so a builder doesn't think it changed).
+ */
 export function withMethod<T extends RoofDraft>(draft: T, installMethod: InstallMethod): T {
+  if (draft.installMethod === installMethod) return draft
   return installMethod === 'hybrid' ? { ...draft, installMethod } : { ...draft, installMethod, deckLengthFt: '', deckSqft: '' }
 }
 
@@ -52,7 +56,7 @@ export function deckHelp(rv: boolean): { what: string; points: string[] } {
   }
 }
 
-export const EMPTY_ROOF: RoofDraft = { application: '', installMethod: '', sqft: '', rvLengthFt: '', seamsFt: '', color: 'White' }
+export const EMPTY_ROOF: RoofDraft = { application: '', installMethod: '', sqft: '', rvLengthFt: '', deckLengthFt: '', deckSqft: '', seamsFt: '', color: 'White' }
 
 export function usePricePreview(pricing: ClientPricing, draft: RoofDraft, buyer: { phone?: string | null; shipTo?: ShipTo | null } = {}) {
   return useMemo((): { inputs: RoofInputs | null; error: string | null; result: PriceResult | null } => {
@@ -134,6 +138,7 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
   const parsed = hybrid && draft.application ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
   const split = parsed && !('error' in parsed) ? hybridText(parsed) : null
   const deckLabel = isRv ? 'Direct to deck (ft of length)' : 'Direct to deck (sq ft)'
+  const deckId = useId()
 
   return (
     <div className={twMerge('grid gap-5', className)}>
@@ -164,9 +169,14 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
             </label>
           )}
           {hybrid && (
-            <label className="block">
-              <span className={t.label}>{theme === 'admin' ? <HelpLabel help={deckHelp(isRv)}>{deckLabel}</HelpLabel> : deckLabel}</span>
+            <div>
+              {/* The "?" sits beside the label, not inside it, so the box's name stays just its label. */}
+              <span className={twMerge(t.label, 'flex items-center gap-0.5')}>
+                <label htmlFor={deckId}>{deckLabel}</label>
+                {theme === 'admin' && <InfoTip label={deckLabel} help={deckHelp(isRv)} size="xs" className="-my-1" />}
+              </span>
               <input
+                id={deckId}
                 className={t.input}
                 inputMode="numeric"
                 placeholder={isRv ? 'e.g. 8' : 'e.g. 400'}
@@ -174,7 +184,7 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
                 onChange={(e) => set(isRv ? { deckLengthFt: e.target.value.replace(/[^\d.]/g, '') } : { deckSqft: e.target.value.replace(/[^\d,]/g, '') })}
               />
               <span className={t.hint}>{split ? `${split[0].toUpperCase()}${split.slice(1)}.` : isRv ? 'Where the roof comes off down to the wood. The rest goes over the existing roof.' : 'The area taken down to the wood. The rest goes over the existing roof.'}</span>
-            </label>
+            </div>
           )}
           <label className="block">
             <span className={t.label}>Seams (linear ft)</span>

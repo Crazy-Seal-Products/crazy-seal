@@ -387,7 +387,7 @@ test('hybrid: the summary and the sealant line say how it splits', () => {
   assert.equal(roofSummary(roof({ application: 'rv', sqft: null, rvLengthFt: 38, seamsFt: 40 })), '38 ft RV (304 sq ft), over existing roof, White, 40 ft of seams')
   assert.equal(roofSummary(roof({ installMethod: 'direct-to-deck' })), '1,000 sq ft, direct to deck, White')
   const r = quote(rvHybrid(38, 8))
-  assert.equal(line(r, 's5w').detail, '8 gallons: 2 coats, 64 sq ft direct to deck at 75 sq ft per gallon and 240 sq ft over the existing roof at 100 sq ft per gallon')
+  assert.equal(line(r, 's5w').detail, '8 gallons: 2 coats, 64 sq ft of deck at 75 sq ft per gallon and 240 sq ft of existing roof at 100')
   assert.equal(line(quote(roof({ sqft: 1000 })), 's5w').detail, '20 gallons: 2 coats at 100 sq ft per gallon', 'unchanged for the other methods')
 })
 

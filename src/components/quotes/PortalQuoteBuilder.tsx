@@ -69,6 +69,8 @@ export function draftFromProject(p: QuoteProjectOption | null): RoofDraft {
     // An RV project's size is its roof area; the builder asks for the length, so work it back.
     sqft: application !== 'rv' && p.sqft ? String(p.sqft) : '',
     rvLengthFt: application === 'rv' && p.sqft ? String(Math.round(p.sqft / RV_ROOF_WIDTH_FT)) : '',
+    deckLengthFt: '',
+    deckSqft: '',
     seamsFt: p.seams ? String(p.seams) : '',
     color,
     roofType: p.roof_type,
