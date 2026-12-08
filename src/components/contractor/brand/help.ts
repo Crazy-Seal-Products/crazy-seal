@@ -71,6 +71,6 @@ export const HELP = {
     what: 'Crazy Seal’s own brochure, with your company’s details printed in its “contact your dealer” box.',
     points: ['It’s two-sided: print both sides on one sheet of letter paper, turned the long way, and fold it in three.', 'Or email the PDF to a customer.'],
   },
-  connections: 'Where to go next: your page on the Crazy Seal website, your training on marketing, and Crazy Seal’s other papers and videos.',
+  connections: 'Where to go next: your page on the Crazy Seal website, your training on marketing, Crazy Seal’s other papers and videos, and ready-made emails and AI prompts for writing ads.',
   readOnly: 'Only your company’s owner or an admin can change your brand. You can still download and share everything in the marketing kit.',
 } satisfies Record<string, Help>

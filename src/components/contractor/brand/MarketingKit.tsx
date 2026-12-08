@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, ChevronDown, Clapperboard, GraduationCap, FolderOpen, Globe, Play, Printer, Sparkles, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, Clapperboard, GraduationCap, FolderOpen, Globe, Mail, Play, Printer, Sparkles, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { InfoTip, Panel, PanelTitle } from '@/components/portal/ui'
@@ -49,6 +49,15 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
   const mine = inFilter.filter((a) => a.segments.includes(segment))
   const others = inFilter.filter((a) => !a.segments.includes(segment))
   const otherSegment: Segment = segment === 'rv' ? 'commercial' : 'rv'
+  // What the kit is missing that customers would look for on it.
+  const missing =
+    !brand.logoUrl && !brand.phone
+      ? { text: 'Your kit shows your initials where your logo goes, and no phone number to call.', what: 'your logo and phone' }
+      : !brand.logoUrl
+        ? { text: 'Your kit shows your initials where your logo goes.', what: 'your logo' }
+        : !brand.phone
+          ? { text: 'Your kit has no phone number for customers to call.', what: 'your phone' }
+          : null
 
   // "All" keeps the videos to a taste; the Videos tab has every one.
   const trim = (list: StudioAsset[]) => {
@@ -62,16 +71,16 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
 
   return (
     <div className="space-y-6">
-      {!brand.logoUrl && (
+      {missing && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[color-mix(in_oklab,var(--p-primary,#6DC015)_35%,transparent)] bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_10%,transparent)]">
           <Sparkles className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
           <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
-            Your kit shows your initials where your logo goes.{' '}
-            {onEditBrand ? 'Add your logo in Your brand and it goes on everything.' : 'Ask your company’s owner or admin to add your logo in Your brand.'}
+            {missing.text}{' '}
+            {onEditBrand ? `Add ${missing.what} in Your brand and it goes on everything.` : `Ask your company’s owner or admin to add ${missing.what} in Your brand.`}
           </span>
           {onEditBrand && (
             <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
-              Add your logo
+              Add {missing.what}
             </button>
           )}
         </div>
@@ -234,11 +243,19 @@ function Connections({ links }: { links: KitLinks }) {
       title: 'More downloads',
       body: 'Brochures, guides, presentation pages and videos from your training.',
     })
+  // The library's other marketing: ready-made emails and AI prompts (public pages, so a new tab).
+  cards.push({
+    href: '/marketing/email-templates/',
+    external: true,
+    icon: Mail,
+    title: 'Emails and AI prompts',
+    body: 'Ready-made marketing emails, and prompts to write your own ads.',
+  })
   if (!cards.length) return null
   return (
     <Panel delay={0.08}>
       <PanelTitle help={HELP.connections}>Keep going</PanelTitle>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
         {cards.map((c) => {
           const inner = (
             <>

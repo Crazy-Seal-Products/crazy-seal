@@ -114,18 +114,28 @@ async function fetchBytes(raw: string, max: number, timeoutMs: number, types: Se
   }
 }
 
+/** The largest side a picture is drawn from (Crazy Seal's photos are at most 1920). */
+const MAX_SIDE = 2400
+
 /**
- * Satori draws PNG and JPEG; it takes WebP and GIF but leaves them blank, so those (a logo
- * uploaded as WebP, an old GIF) are turned into a PNG first. Null when they can't be.
+ * A picture next/og can draw. Satori draws PNG and JPEG; it takes WebP and GIF but leaves them
+ * blank, so those (a logo uploaded as WebP, an old GIF) become a PNG, and so does a picture
+ * larger than MAX_SIDE, scaled down (a huge logo would otherwise use up the server's memory on
+ * every download). Null when it can't be read.
  */
 export async function drawablePicture(bytes: Uint8Array, type: string): Promise<{ bytes: Uint8Array; type: string } | null> {
-  if (type === 'image/png' || type === 'image/jpeg') return { bytes, type }
+  const size = pictureSize(bytes)
+  const small = size !== null && size.width <= MAX_SIDE && size.height <= MAX_SIDE
+  if ((type === 'image/png' || type === 'image/jpeg') && small) return { bytes, type }
   try {
     const { default: sharp } = await import('sharp')
-    const png = await sharp(bytes, { animated: false, limitInputPixels: 40_000_000 }).png().toBuffer()
+    const png = await sharp(bytes, { animated: false, limitInputPixels: 40_000_000 })
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .png()
+      .toBuffer()
     return { bytes: new Uint8Array(png), type: 'image/png' }
   } catch (err) {
-    console.error(`[brand-studio] couldn't turn a ${type} picture into a PNG`, err)
+    console.error(`[brand-studio] couldn't make a ${type} picture drawable`, err)
     return null
   }
 }

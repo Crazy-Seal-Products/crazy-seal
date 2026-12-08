@@ -20,19 +20,19 @@ const ROLE_HELP: Record<ContractorRole, Help> = {
     points: [
       'Works on every job, customer, quote and roof in the company.',
       'Can look at Team and Activity, but can’t change the team.',
-      'Doesn’t see Orders, Warranties or Brand studio.',
+      'Doesn’t see Orders or Warranties. Can use the marketing kit in Brand studio, but can’t change the brand.',
     ],
   },
   sales_rep: {
     what: 'Sells, and sees only their own work.',
-    points: ['Works only on the jobs, customers, quotes and roofs given to them or made by them.', 'Doesn’t see Orders, Warranties, Team, Activity or Brand studio.'],
+    points: ['Works only on the jobs, customers, quotes and roofs given to them or made by them.', 'Doesn’t see Orders, Warranties, Team or Activity. Can use the marketing kit in Brand studio, but can’t change the brand.'],
   },
   operations: {
     what: 'Runs installs, orders and warranties for the whole company.',
     points: [
       'Works on every job and roof, places orders, and files warranties.',
       'Can look at customers, but can’t add or change them.',
-      'Doesn’t see quotes, Team, Activity or Brand studio.',
+      'Doesn’t see quotes, Team or Activity. Can use the marketing kit in Brand studio, but can’t change the brand.',
     ],
   },
 }

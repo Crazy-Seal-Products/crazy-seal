@@ -20,7 +20,7 @@ const ENTITIES: { key: string; label: string }[] = [
   { key: 'quotes', label: 'Quotes' },
   { key: 'warranties', label: 'Warranties' },
   { key: 'team', label: 'Team' },
-  { key: 'brand', label: 'Your page' },
+  { key: 'brand', label: 'Your brand' },
   { key: 'session', label: 'Crazy Seal visits' },
 ]
 
@@ -63,7 +63,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Sea
             basePath: '/portal/activity/',
             help: {
               what: 'Pick one kind of activity to see only those lines, like Quotes or Team. Pick All activity to see everything again.',
-              points: ['Your page: changes to your company’s page on the Crazy Seal website.', 'Crazy Seal visits: times someone from Crazy Seal opened your portal to help you. Your team’s own sign-ins aren’t listed here: the Team page shows when each person last signed in.'],
+              points: ['Your brand: changes to your logo, colors, tagline, phone and website, made in Brand studio (they show on your page on the Crazy Seal website and your marketing kit).', 'Crazy Seal visits: times someone from Crazy Seal opened your portal to help you. Your team’s own sign-ins aren’t listed here: the Team page shows when each person last signed in.'],
             },
           }}
           emptyText={entity ? 'Nothing of this kind yet.' : 'No activity yet.'}

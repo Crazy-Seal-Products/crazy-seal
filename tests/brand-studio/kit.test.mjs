@@ -305,3 +305,42 @@ test('a picture is read only up to its cap, and one that failed isn’t asked fo
   }
   assert.equal(calls, 2, 'the failed address was remembered, not fetched again')
 })
+
+const { fitWidth } = await import('@/lib/brand-studio/templates')
+const { drawablePicture, stampPng } = await import('@/lib/brand-studio/render')
+
+test('text is sized to the room it has: full size when it fits, smaller when not, never below 45%', () => {
+  assert.equal(fitWidth('Summit RV Roofing', 40, 2000), 40)
+  const long = 'crazyseal.com/contractor/southwest-commercial-roofing-coatings-group'
+  assert.ok(fitWidth(long, 22, 700) < 22)
+  assert.ok(Math.abs(fitWidth(long, 22, 700) * long.length * 0.6 - 700) < 1, 'it fills the width')
+  assert.equal(fitWidth(long, 22, 10), 22 * 0.45)
+  assert.ok(fitWidth(long, 22, 400, 2) > fitWidth(long, 22, 400), 'two lines give more room')
+  assert.equal(fitWidth(null, 22, 400), 22)
+})
+
+test('every piece draws for a company with no website of its own and a long name (the page address stands in)', async () => {
+  cdn()
+  for (const name of ['Summit RV Roofing', 'Blue Ridge RV Roofing & Repair', 'Southwest Commercial Roofing & Coatings Group']) {
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+    const brand = studioBrand(brandInput({ name, slug, website: null }))
+    assert.equal(webLine(brand), `crazyseal.com/contractor/${slug}`)
+    for (const d of [...DESIGNS, END_CARD]) assert.deepEqual(pngSize(await designPng(d, brand)), { width: FORMATS[d.format].width, height: FORMATS[d.format].height }, `${name}: ${d.id}`)
+    for (const b of BROCHURES) assert.deepEqual(pngSize(await stampPng(b, brand, 2)), { width: Math.round(b.stamp.w * 2), height: Math.round(b.stamp.h * 2) }, `${name}: ${b.id}`)
+  }
+})
+
+test('a huge logo is scaled down before it is drawn, and a small PNG is left as it is', async () => {
+  const huge = await sharp({ create: { width: 4000, height: 300, channels: 3, background: '#ff0000' } }).png().toBuffer()
+  const out = await drawablePicture(new Uint8Array(huge), 'image/png')
+  assert.deepEqual(pictureSize(out.bytes), { width: 1600, height: 120 })
+  const small = new Uint8Array(await sharp({ create: { width: 300, height: 100, channels: 3, background: '#ff0000' } }).png().toBuffer())
+  assert.equal((await drawablePicture(small, 'image/png')).bytes, small)
+  const errors = console.error
+  console.error = () => {}
+  try {
+    assert.equal(await drawablePicture(new Uint8Array([1, 2, 3]), 'image/webp'), null, 'not a picture')
+  } finally {
+    console.error = errors
+  }
+})
