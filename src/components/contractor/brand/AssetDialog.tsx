@@ -61,17 +61,21 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
   const shareType = asset.kind === 'brochure' ? 'application/pdf' : 'image/png'
   const isClient = useIsClient()
   const sharable = useMemo(() => isClient && asset.kind !== 'video' && canShareFiles(shareType), [isClient, asset.kind, shareType])
-  const [ready, setReady] = useState<File | null>(null)
+  // The file is kept with the brand it was made for: after Publish it's fetched again, and until
+  // then Share fetches the new one itself rather than hand over the old.
+  const brandKey = JSON.stringify(brand)
+  const [prepared, setPrepared] = useState<{ key: string; file: File } | null>(null)
+  const ready = prepared?.key === brandKey ? prepared.file : null
   useEffect(() => {
     if (!sharable || dirty || asset.kind === 'video') return
     let live = true
     fetchAssetFile(asset.id, asset.kind === 'brochure')
-      .then((file) => live && setReady(file))
+      .then((file) => live && setPrepared({ key: brandKey, file }))
       .catch(() => {})
     return () => {
       live = false
     }
-  }, [sharable, dirty, asset.id, asset.kind])
+  }, [sharable, dirty, asset.id, asset.kind, brandKey])
 
   const run = async (kind: Busy, work: () => Promise<void>) => {
     setBusy(kind)
