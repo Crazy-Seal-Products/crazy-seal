@@ -69,7 +69,7 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
   return (
     <div className="grid gap-3" style={ADMIN_VARS}>
       <p className="text-[12px] leading-relaxed text-adm-muted">
-        Put the admin on this {info.touch ? 'phone’s home screen' : 'computer'} as its own app, CS Admin, and open it with one tap.
+        Put the admin on this {info.touch ? 'phone’s home screen' : 'computer'} as its own app, CS Admin, and open it with one {info.touch ? 'tap' : 'click'}.
         <InfoTip label={label} help={homeScreenHelp('admin')} size="xs" className="-my-1 ml-0.5 align-middle" />
       </p>
       {wasAdded('admin') && <p className="text-[12px] leading-relaxed text-adm-muted">Already added it? Open CS Admin from your home screen instead.</p>}

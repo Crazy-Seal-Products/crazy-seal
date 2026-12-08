@@ -11,7 +11,7 @@ import { isLastChance, isQuietPath, noteAnswer, noteShown, noteVisit, popupDueAt
 import { HOME_SCREEN_POPUP } from '@/lib/home-screen/settings'
 import { homeScreenSteps } from '@/lib/home-screen/steps'
 import { StepPicture } from './StepPicture'
-import { installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
+import { currentHomeScreenInfo, installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
 
 /**
  * The pieces the contractor portal (portal.tsx) and the admin (admin.tsx) share: the steps with
@@ -57,7 +57,8 @@ export function homeScreenHelp(app: HomeScreenApp): { what: string; points: stri
 /** How to add it on this device, a picture for each step. Null when there are no steps to show. */
 export function StepsView({ app, way }: { app: HomeScreenApp; way: HomeScreenWay }) {
   const a = HOME_SCREEN_APPS[app]
-  const steps = homeScreenSteps(way.kind === 'one-tap' ? { kind: 'desktop', browser: 'chrome' } : way, a.labels)
+  // The one tap didn't happen after all (the browser's prompt was used up): its browser's menu steps.
+  const steps = homeScreenSteps(way.kind === 'one-tap' ? (way.touch ? { kind: 'android', browser: 'chrome' } : { kind: 'desktop', browser: 'chrome' }) : way, a.labels)
   if (!steps) return null
   return (
     <div className="grid gap-3 text-[var(--hs-ink)]">
@@ -113,6 +114,9 @@ function CopyStartLink({ app, browser }: { app: HomeScreenApp; browser: string }
 }
 
 /* ───────────────────────── the pop-up ───────────────────────── */
+
+/** The pop-up's buttons: stacked full width on a phone with the main one on top, in a row on bigger screens. */
+export const BUTTONS = 'flex flex-col-reverse gap-2 [&>button]:w-full [&>button]:justify-center sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:[&>button]:w-auto'
 
 const recordKey = (app: HomeScreenApp, userKey: string) => `cs_home_screen_v1:${app}:popup:${userKey}`
 
@@ -190,6 +194,9 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
 
   useEffect(() => {
     if (!eligible || open || paused || tourOpen) return
+    // Finished for good (added, declined, or shown the most times): nothing to check.
+    const stored = readStored(key)
+    if (wasAdded(app) || (stored && (stored.done || stored.times >= s.maxTimes))) return
     const check = () => {
       if (!tourSeen(app, userKey) || wasAdded(app)) return
       if (document.visibilityState !== 'visible' || isQuietPath(window.location.pathname) || screenBusy()) return
@@ -206,7 +213,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       window.clearTimeout(first)
       window.clearInterval(t)
     }
-  }, [eligible, open, paused, tourOpen, app, userKey, key, info, pathname])
+  }, [eligible, open, paused, tourOpen, app, userKey, key, info, pathname, s.maxTimes])
 
   const answer = useCallback(
     (a: PopupAnswer) => {
@@ -234,6 +241,8 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
     if (state.info.way.kind === 'one-tap') {
       const r = await installNow()
       if (r !== 'unavailable') return answer(r === 'accepted' ? 'added' : 'later')
+      // The prompt was used up: show this browser's steps instead.
+      return setState({ ...state, info: currentHomeScreenInfo(), view: 'steps' })
     }
     setState({ ...state, view: 'steps' })
   }, [state, answer])
@@ -283,7 +292,7 @@ export function HomeScreenPopupView({
           <p className="text-[13px] leading-snug text-[var(--hs-muted)]">
             {state.info.way.kind === 'one-tap' ? 'It takes one tap, and it’s free.' : 'It takes about 10 seconds, and it’s free. We’ll show you how.'}
           </p>
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className={BUTTONS}>
             <button type="button" onClick={() => answer('no')} className={skin.quiet}>
               No thanks
             </button>
@@ -292,7 +301,7 @@ export function HomeScreenPopupView({
                 Later
               </button>
             )}
-            <button type="button" onClick={() => void add()} className={skin.primary} data-autofocus>
+            <button type="button" onClick={() => void add()} className={skin.primary} autoFocus>
               {addLabel(state.info)}
             </button>
           </div>
@@ -300,11 +309,11 @@ export function HomeScreenPopupView({
       ) : (
         <div className="grid gap-4">
           <StepsView app={app} way={state.info.way} />
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <div className={BUTTONS}>
             <button type="button" onClick={() => answer('later')} className={skin.secondary}>
               Close
             </button>
-            <button type="button" onClick={() => answer('added')} className={skin.primary} data-autofocus>
+            <button type="button" onClick={() => answer('added')} className={skin.primary} autoFocus>
               Done, I added it
             </button>
           </div>

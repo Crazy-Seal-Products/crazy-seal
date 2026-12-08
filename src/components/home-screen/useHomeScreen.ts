@@ -55,6 +55,8 @@ if (typeof window !== 'undefined') {
       // Very old browsers: the snapshot still reads it on every render.
     }
   }
+  // Back from another app or tab (maybe after installing from the browser's own menu): look again.
+  document.addEventListener('visibilitychange', emit)
 }
 
 function standalone(): boolean {
@@ -77,6 +79,11 @@ function snapshot(): HomeScreenInfo {
   const key = JSON.stringify([facts, addedHere])
   if (memo?.key !== key) memo = { key, info: { way: homeScreenWay(facts), touch: isPhoneOrTablet(facts), apple: isAppleMobile(facts), justAdded: addedHere } }
   return memo.info
+}
+
+/** This browser's way right now, outside React (after the one-tap prompt turned out to be used up, say). */
+export function currentHomeScreenInfo(): HomeScreenInfo {
+  return snapshot()
 }
 
 function subscribe(onChange: () => void) {

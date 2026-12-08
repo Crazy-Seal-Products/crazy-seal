@@ -9,7 +9,7 @@ import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { themeStyle, type PortalTheme } from '@/lib/contractor/theme'
 import { canOffer } from '@/lib/home-screen/platform'
-import { addLabel, homeScreenHelp, HomeScreenPopupView, StepsView, useHomeScreenPopup, type HomeScreenSkin } from './core'
+import { addLabel, BUTTONS, homeScreenHelp, HomeScreenPopupView, StepsView, useHomeScreenPopup, type HomeScreenSkin } from './core'
 import { installNow, rememberAdded, useHomeScreen, wasAdded } from './useHomeScreen'
 
 /**
@@ -38,7 +38,7 @@ function sheetVars(theme: PortalTheme): React.CSSProperties {
  * Keeps the keyboard inside an open dialog, closes it on Escape, and hands focus back to whatever had
  * it when the dialog closes. The dialog's main button takes focus itself (autoFocus).
  */
-function useDialogKeys(panel: React.RefObject<HTMLElement | null>, onClose: () => void) {
+function useDialogKeys(panel: React.RefObject<HTMLElement | null>, onClose: () => void, returnTo?: React.RefObject<HTMLElement | null>) {
   const close = useRef(onClose)
   useEffect(() => {
     close.current = onClose
@@ -66,18 +66,36 @@ function useDialogKeys(panel: React.RefObject<HTMLElement | null>, onClose: () =
       }
     }
     window.addEventListener('keydown', onKey)
+    const back = returnTo?.current
     return () => {
       window.removeEventListener('keydown', onKey)
-      if (before?.isConnected) before.focus()
+      // Back to what opened it; a menu item that has since gone hands over to its menu's button.
+      const to = before && before !== document.body && before.isConnected ? before : back
+      if (to?.isConnected) to.focus()
     }
-  }, [panel])
+  }, [panel, returnTo])
 }
 
 /** The portal's dialog: a sheet up from the bottom on a phone, a card in the middle on bigger screens. */
-function PortalSheet({ theme, title, help, onClose, children }: { theme: PortalTheme; title: string; help: Help; onClose: () => void; children: React.ReactNode }) {
+function PortalSheet({
+  theme,
+  title,
+  help,
+  onClose,
+  returnTo,
+  children,
+}: {
+  theme: PortalTheme
+  title: string
+  help: Help
+  onClose: () => void
+  /** Where focus goes when it closes, if what opened it is gone. */
+  returnTo?: React.RefObject<HTMLElement | null>
+  children: React.ReactNode
+}) {
   const panel = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  useDialogKeys(panel, onClose)
+  useDialogKeys(panel, onClose, returnTo)
   return createPortal(
     <div className="fixed inset-0 z-[65] flex items-end justify-center font-sans antialiased sm:items-center sm:p-6" style={sheetVars(theme)}>
       <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
@@ -89,8 +107,8 @@ function PortalSheet({ theme, title, help, onClose, children }: { theme: PortalT
         className="relative max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-t-3xl border border-[var(--hs-line)] bg-[var(--hs-panel)] px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-5 text-[var(--hs-ink)] shadow-2xl sm:rounded-3xl sm:p-6"
       >
         <div className="mb-4 flex items-start gap-2">
-          <h2 id={titleId} className="min-w-0 flex-1 text-lg font-bold leading-tight">
-            {title}
+          <h2 className="min-w-0 flex-1 text-lg font-bold leading-tight">
+            <span id={titleId}>{title}</span>
             <InfoTip label={title} help={help} className="-my-1.5 ml-0.5 align-middle" />
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="-mr-1.5 -mt-1 shrink-0 rounded-full p-1.5 text-[var(--hs-muted)] transition hover:bg-[var(--hs-soft)]">
@@ -246,7 +264,7 @@ function MenuButton({
         </div>
       )}
       {steps && info && (
-        <PortalSheet theme={m} title={label} help={help} onClose={() => setSteps(false)}>
+        <PortalSheet theme={m} title={label} help={help} onClose={() => setSteps(false)} returnTo={button}>
           <div className="grid gap-4">
             {wasAdded('portal') && (
               <p className="rounded-xl bg-[var(--hs-soft)] px-3 py-2 text-[13px] leading-snug text-[var(--hs-muted)]">
@@ -254,7 +272,7 @@ function MenuButton({
               </p>
             )}
             <StepsView app="portal" way={info.way} />
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className={BUTTONS}>
               <button type="button" onClick={() => setSteps(false)} className={portalGhostButton}>
                 Close
               </button>
