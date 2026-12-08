@@ -27,7 +27,12 @@ export interface CustomerOrderView {
   cancelled: boolean
   payment: { status: string | null; label: string; balanceDue: number | null }
   currency: string
-  totals: { subtotal: number | null; discounts: number | null; shipping: number | null; tax: number | null; total: number | null; refunded: number | null }
+  /**
+   * subtotal is the items at their own prices and discounts what came off, so the lines add up;
+   * when they can't be made to (a discount split unusually), subtotal is Shopify's (after
+   * discounts) and discountsIncluded says how much came off inside it.
+   */
+  totals: { subtotal: number | null; discounts: number | null; discountsIncluded: number | null; shipping: number | null; tax: number | null; total: number | null; refunded: number | null }
   items: CustomerOrderItem[]
   /** Not cancelled ones, oldest first. */
   shipments: Shipment[]
@@ -156,6 +161,12 @@ export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean
     .filter((li) => li.quantity > 0)
 
   const cancelled = Boolean(row.cancelled_at)
+  // Shopify's subtotal is after discounts. Shown as the items at their prices, then the discounts.
+  const itemsSum = items.reduce((n, li) => n + (li.total ?? 0), 0)
+  const subtotal = num(row.subtotal_price)
+  const discounts = num(row.total_discounts)
+  const off = discounts != null && discounts > 0.004 ? discounts : null
+  const addsUp = off != null && subtotal != null && Math.abs(itemsSum - (subtotal + off)) < 0.02
   const shipments = liveShipments(shipmentsFromFulfillments(row.fulfillments))
   const unshipped = items.reduce((n, li) => n + li.unshipped, 0)
   const a = row.shipping_address
@@ -171,8 +182,9 @@ export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean
     payment: { status: row.financial_status, label: paymentLabel(row.financial_status), balanceDue: outstanding && outstanding > 0 ? outstanding : null },
     currency: row.currency ?? 'USD',
     totals: {
-      subtotal: num(row.subtotal_price),
-      discounts: num(row.total_discounts),
+      subtotal: addsUp ? itemsSum : subtotal,
+      discounts: addsUp ? off : null,
+      discountsIncluded: addsUp ? null : off,
       shipping: num(row.total_shipping),
       tax: num(row.total_tax),
       total: cancelled ? num(row.total_price) : (num(row.current_total_price) ?? num(row.total_price)),

@@ -116,7 +116,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
               points: [
                 'This also finds orders placed with the same email address.',
                 'Totals are after refunds, with tax and shipping. A cancelled order shows $0 and “Cancelled”.',
-                'Tracking lists each box’s tracking number. Click one to open FedEx (or the carrier). A blue dot means delivered, yellow a delivery problem. Open the order to see every box.',
+                'Under Fulfillment, each box’s tracking number (on a wider screen). Click one to open FedEx (or the carrier). A blue dot means delivered, yellow a delivery problem. Open the order to see every box.',
               ],
             }}
           >
@@ -129,9 +129,6 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                   <Th className="hidden @3xl:table-cell">Channel</Th>
                   <Th>Payment</Th>
                   <Th>Fulfillment</Th>
-                  <Th className="hidden @lg:table-cell" help="Each box’s tracking number. Click one to follow it on the carrier’s site.">
-                    Tracking
-                  </Th>
                   <Th align="right">Total</Th>
                 </THead>
                 <TBody>
@@ -152,9 +149,11 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                       </Td>
                       <Td>
                         <FulfillmentBadge status={o.fulfillment_status} cancelled={o.cancelled} />
-                      </Td>
-                      <Td className="hidden @lg:table-cell">
-                        <TrackingLinks shipments={o.shipments} />
+                        {!o.cancelled && o.shipments.length > 0 && (
+                          <span className="mt-1 hidden @md:block">
+                            <TrackingLinks shipments={o.shipments} />
+                          </span>
+                        )}
                       </Td>
                       <Td align="right" className="font-semibold text-adm-ink">
                         {money(o.sales)}

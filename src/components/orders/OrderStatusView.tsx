@@ -59,7 +59,7 @@ function Steps({ step, attention }: { step: number; attention: boolean }) {
       {SHIPMENT_STEPS.map((label, i) => (
         <li key={label} className="min-w-0">
           <span className={`block h-1.5 rounded-full ${i <= step ? (attention && i === step ? 'bg-amber-500' : 'bg-accent') : 'bg-gray-200'}`} />
-          <span className={`mt-1 block truncate text-[11px] leading-tight sm:text-xs ${i <= step ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>{label}</span>
+          <span className={`mt-1 block text-[11px] leading-tight [overflow-wrap:anywhere] sm:text-xs ${i <= step ? 'font-semibold text-gray-900' : 'text-gray-500'}`}>{label}</span>
         </li>
       ))}
     </ol>
@@ -272,7 +272,10 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
           </ul>
           <dl className="mt-2 space-y-1.5 border-t border-gray-100 pt-3 text-sm">
             <div className="flex justify-between gap-3">
-              <dt className="text-gray-600">Subtotal</dt>
+              <dt className="text-gray-600">
+                Subtotal
+                {order.totals.discountsIncluded != null && <span className="block text-xs text-accent-dark">after {money(order.totals.discountsIncluded, order.currency)} in discounts</span>}
+              </dt>
               <dd className="tabular-nums">{money(order.totals.subtotal, order.currency)}</dd>
             </div>
             {Number(order.totals.discounts ?? 0) > 0 && (
