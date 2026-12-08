@@ -374,3 +374,23 @@ test('a corrected order number sent from the add-photos page is looked up again'
   assert.equal(row.order_check, 'matched')
   assert.equal(row.order_shopify_id, 'gid://shopify/Order/77')
 })
+
+test('approve saves the Lucid link with the classification; undo is refused while a certificate-link email is still waiting to go', async () => {
+  const db = await world()
+  const row = await registered(db)
+  const bad = await actions.approveRegistration(row.id, { lucid_link: 'not a link' })
+  assert.deepEqual([bad.ok, bad.error], [false, 'Lucid link must start with http'])
+  assert.equal(row.status, 'submitted')
+  assert.equal((await actions.approveRegistration(row.id, { image_type: 'RV', reviews_for_marketing: 'Good Photos', lucid_link: 'https://lucid.app/folder/1' })).ok, true)
+  assert.equal(row.lucid_link, 'https://lucid.app/folder/1')
+  globalThis.__cs.after.length = 0
+  // Gmail is down: the approval email and the customer's own certificate request both wait.
+  globalThis.__cs.mailFails = 'ECONNRESET'
+  const { sendCertificateLinks } = await import('@/lib/warranty/certificate-request')
+  await sendCertificateLinks({ email: 'kelly@example.com' })
+  assert.ok(db.tables.outbox.some((o) => o.topic === 'warranty.certificate_link' && o.status === 'pending'))
+  const undo = await actions.undoApproval(row.id)
+  assert.equal(undo.ok, false)
+  assert.match(undo.error, /already gone out/)
+  globalThis.__cs.mailFails = false
+})

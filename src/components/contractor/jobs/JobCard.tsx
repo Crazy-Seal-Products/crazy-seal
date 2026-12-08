@@ -51,7 +51,7 @@ function moveHelp(move: NextMove): Help {
       what: 'Opens the warranty form for this job.',
       points: [
         'Your customer, roof, order and photos are filled in when the job has them. Check them before you save.',
-        'When you save, your customer gets an email with their 50 year warranty certificate.',
+        'When you save, your customer gets an email that we received it. Crazy Seal reviews it, then emails them their 50 year warranty certificate once it’s approved.',
       ],
     }
   }

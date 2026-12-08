@@ -183,7 +183,7 @@ export function fakeFunctions() {
     // are taken back only while none has gone; the patch (review columns only), the outbox jobs and
     // the timeline line together.
     warranty_review_step: ({ p_id, p_from, p_patch = {}, p_jobs = [], p_event = null, p_cancel = null }, db) => {
-      const allowed = ['status', 'reviewed_at', 'reviewed_by_email', 'reviewed_by_name', 'approved_at', 'info_requested_at', 'info_request', 'resubmitted_at', 'image_type', 'reviews_for_marketing', 'before_photo_urls', 'after_photo_urls', 'photo_urls', 'order_number', 'order_check', 'order_checked_at', 'order_shopify_id']
+      const allowed = ['status', 'reviewed_at', 'reviewed_by_email', 'reviewed_by_name', 'approved_at', 'info_requested_at', 'info_request', 'resubmitted_at', 'image_type', 'reviews_for_marketing', 'lucid_link', 'before_photo_urls', 'after_photo_urls', 'photo_urls', 'order_number', 'order_check', 'order_checked_at', 'order_shopify_id']
       for (const k of Object.keys(p_patch ?? {})) if (!allowed.includes(k)) throw Object.assign(new Error(`warranty_review_step: ${k} is not a review column`), { code: '22023' })
       const row = db.rows('warranty_registrations').find((r) => r.id === p_id)
       if (!row) return { ok: false, reason: 'not_found' }

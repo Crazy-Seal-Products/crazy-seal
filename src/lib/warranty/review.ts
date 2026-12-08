@@ -211,6 +211,7 @@ export const EMAIL_TOPIC_LABEL: Record<string, string> = {
   'warranty.installer_copy': 'Installer’s copy of the certificate',
   'warranty.auto_reply': 'Confirmation',
   'warranty.certificate_link': 'Certificate link the customer asked for',
+  'warranty.review_status': '“Being reviewed” reply to a certificate request',
 }
 
 /** The registration's latest approval, when nothing has happened to it since (an undo, a request, a resend). */
@@ -249,7 +250,9 @@ export async function undoBlocker(reg: { id: string; email: string; installer_em
   if (own.some((e) => !e || !['pending', 'dead', 'dismissed'].includes(e.status))) return GONE
   const approvedAt = Date.parse(approval.created_at)
   const since = (e: SentEmail) => Date.parse(e.at) >= approvedAt && !ids.includes(e.id)
-  if (emails.some((e) => since(e) && CERTIFICATE_TOPICS.has(e.topic) && (e.status === 'sent' || e.status === 'sending'))) return GONE
+  // Sent, being sent, or waiting to go: any of them puts the link in someone's inbox.
+  const live = (status: string) => status === 'sent' || status === 'sending' || status === 'pending'
+  if (emails.some((e) => since(e) && CERTIFICATE_TOPICS.has(e.topic) && live(e.status))) return GONE
   // A certificate request lists every approved certificate for the address, but is filed under one.
   const to = new Set([reg.email, reg.installer_email].filter((v): v is string => !!v).map((v) => v.trim().toLowerCase()))
   const { data } = await createAdminClient()
@@ -257,7 +260,7 @@ export async function undoBlocker(reg: { id: string; email: string; installer_em
     .select('payload, status, created_at')
     .eq('topic', 'warranty.certificate_link')
     .gte('created_at', approval.created_at)
-    .in('status', ['sent', 'sending'])
+    .in('status', ['sent', 'sending', 'pending'])
     .limit(50)
   const linked = ((data ?? []) as { payload: { to?: string | string[] } | null }[]).some((r) => [r.payload?.to ?? ''].flat().some((a) => to.has(String(a).trim().toLowerCase())))
   return linked ? GONE : null

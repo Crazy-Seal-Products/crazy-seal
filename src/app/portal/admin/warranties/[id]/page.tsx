@@ -50,8 +50,18 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   const [orderCheck, position, events, emails] = await Promise.all([recordedOrderCheck(r.id), queuePosition(r.id, queue, r), reviewEvents(r.id), registrationEmails(r.id)])
   const href = (target: string | null) => (target ? `/portal/admin/warranties/${target}/${queue === 'all' ? '' : `?queue=${queue}`}` : null)
   const listHref = `/portal/admin/warranties/${queue === 'review' || !reviewOn ? '' : `?queue=${queue}`}`
-  // When this one has just left the queue (approved, say), "next" is the queue's first.
-  const nextHref = href(position.nextId)
+  // When this one has just left the queue (approved, say), "next" is the queue's first. At the end of
+  // Needs review it carries on into Resubmitted (and the other way), the two that wait on a reviewer.
+  let nextHref = href(position.nextId)
+  let nextLabel: string | null = null
+  if (!nextHref && (queue === 'review' || queue === 'resubmitted')) {
+    const other = queue === 'review' ? 'resubmitted' : 'review'
+    const there = await queuePosition(r.id, other, r)
+    if (there.nextId) {
+      nextHref = `/portal/admin/warranties/${there.nextId}/?queue=${other}`
+      nextLabel = `Next: ${REVIEW_QUEUES.find((x) => x.key === other)?.label}`
+    }
+  }
   const prevHref = href(position.prevId)
 
   const status = shownStatus(r, reviewOn)
@@ -149,207 +159,215 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
         }
       />
 
-      <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
-        {/* The review first on a phone or tablet; beside the photos on a wide screen. */}
-        <div className="grid min-w-0 content-start gap-2 xl:col-start-2 xl:row-start-1">
-          <Panel
-            title="Review"
-            tone="dealers"
-            meta={reviewOn ? reviewStatusLabel(status) : undefined}
-            help={{
-              what: 'Your review of this warranty, in the order we do it.',
-              points: [
-                'Image type: the kind of job, like RV.',
-                'Review type: what we can use for marketing (good photos, good review, use for website…). Press 1 to 6 to pick one.',
-                'Approve: emails the customer their certificate (and the installer a copy when they registered on our website). Your choices above are saved with it.',
-                'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted.',
-                'Save review: saves the image type and review type only. It never approves or emails anyone.',
-              ],
-            }}
-          >
-            <ReviewDesk
-              id={r.id}
-              status={status}
-              reviewOn={reviewOn}
-              reviewRequired={!!r.review_required}
-              email={r.email}
-              installerCopyTo={installerCopyTo}
-              installerRequestTo={installerRequestTo}
-              classification={{ image_type: r.image_type, reviews_for_marketing: r.reviews_for_marketing, lucid_link: r.lucid_link }}
-              request={r.status === 'flagged' && request ? request : null}
-              approvedLine={approvedLine}
-              canUndo={canUndo}
-              nextHref={nextHref}
-              prevHref={prevHref}
-            />
-          </Panel>
-          {r.status === 'flagged' && request && (
-            <Panel title="What we asked for" tone="info" meta={r.info_requested_at ? dateTime(r.info_requested_at) : undefined} help="The request for more that’s out now. The customer and installer got it by email with a link to add it. It waits in Needs more info until they send it.">
-              <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px] text-adm-text">
-                {request.items.length > 0 && <p>{request.items.map((k) => infoItem(k).label).join(', ')}</p>}
-                {request.note && <p className="whitespace-pre-line rounded-md bg-adm-ink/[0.04] px-2 py-1.5">{request.note}</p>}
-                {r.reviewed_by_name && <p className="text-[11.5px] text-adm-muted">Asked by {r.reviewed_by_name}</p>}
-              </div>
-            </Panel>
-          )}
-        </div>
-
-        <div className="grid min-w-0 content-start gap-2 xl:col-start-1 xl:row-span-3 xl:row-start-1">
-          <Panel
-            title="Before and after"
-            meta={`${num(before.length + after.length + other.length)} photos · ${r.photo_display_consent ? 'customer allows display' : 'no display consent'}`}
-            tone="sales"
-            actions={hasPhotos ? <ReviewLauncher registrations={[r]} className="h-7">Favorites</ReviewLauncher> : undefined}
-            help={{
-              what: 'The photos the customer sent, before and after side by side.',
-              points: [
-                'Click a photo to see it full screen. Click again, or press Z, to zoom in where you clicked.',
-                'The small photos under each one switch the big one. “Added” marks photos they sent after we asked for more.',
-                '“Favorites” opens the photo sorter, where a star marks a photo for the designer to edit.',
-                '“Customer allows display” means they said we may show their photos on our website and social media.',
-              ],
-            }}
-          >
-            <ReviewPhotos before={before} after={after} other={other} added={added} favorites={r.favorite_photo_urls ?? []} />
-          </Panel>
-
-          {lastAdded && (lastAdded.note || added.length > 0) && (
-            <Panel title="What they sent back" tone="dealers" meta={dateTime(lastAdded.created_at)} help="What the customer or installer sent after we asked for more: their note, and the photos they added (tagged “Added” above).">
-              <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px] text-adm-text">
-                {lastAdded.note ? <p className="whitespace-pre-line">{lastAdded.note}</p> : <p className="text-adm-muted">No note.</p>}
-              </div>
-            </Panel>
-          )}
-
-          <Panel
-            title="What they said"
-            help="What the customer wrote on the form: a star rating from 1 to 5, job details, and how it went. “Installer notes” are their notes about the person who did the job."
-          >
-            <KV
-              rows={[
-                [
-                  'Rating',
-                  r.rating ? (
-                    <span key="r" className="inline-flex items-center gap-0.5 text-adm-gold-text">
-                      {Array.from({ length: 5 }, (_, i) => (
-                        <Star key={i} className={`h-3.5 w-3.5 ${i < r.rating! ? 'fill-current' : 'opacity-30'}`} />
-                      ))}
-                    </span>
-                  ) : (
-                    '—'
-                  ),
-                ],
-                [
-                  'Job details',
-                  r.customer_details ? (
-                    <span key="d" className="block whitespace-pre-line text-left">
-                      {r.customer_details}
-                    </span>
-                  ) : (
-                    '—'
-                  ),
-                ],
-              ]}
-            />
-            {r.experience_notes && <p className="whitespace-pre-line border-t border-adm-line-soft px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">{r.experience_notes}</p>}
-            {r.contractor_notes && (
-              <p className="whitespace-pre-line border-t border-adm-line-soft px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">
-                <span className="font-semibold text-adm-ink">Installer notes: </span>
-                {r.contractor_notes}
-              </p>
-            )}
-          </Panel>
-
-          {hasPhotos && (
+      {/*
+        Phone and tablet: the photos first, then the review, then the details. A wide screen puts the
+        review beside the photos. The column wrappers are display:contents below xl, so the four groups
+        are ordered on their own there.
+      */}
+      <div className="flex flex-col gap-2 xl:grid xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+        <div className="contents xl:grid xl:min-w-0 xl:content-start xl:gap-2">
+          <div className="order-1 grid min-w-0 content-start gap-2 xl:order-none">
             <Panel
-              title="Edited photos"
-              meta={needsEditedPhotos(r) ? 'marked for edits · none uploaded yet' : 'designer finals for marketing'}
-              tone="dealers"
+              title="Before and after"
+              meta={`${num(before.length + after.length + other.length)} photos · ${r.photo_display_consent ? 'customer allows display' : 'no display consent'}`}
+              tone="sales"
+              actions={hasPhotos ? <ReviewLauncher registrations={[r]} className="h-7">Favorites</ReviewLauncher> : undefined}
               help={{
-                what: 'The designer’s finished, touched-up photos, for marketing. The customer’s own photos stay as they are.',
-                points: ['“Favorites to edit” are the photos starred in the photo sorter.', 'Drop files in the box, or click it, to upload. They save straight away.', 'The X on an edited photo removes it at once.'],
+                what: 'The photos the customer sent, before and after side by side.',
+                points: [
+                  'Click a photo to see it full screen. Click again, or press Z, to zoom in where you clicked.',
+                  'The small photos under each one switch the big one. “Added” marks photos they sent after we asked for more.',
+                  '“Favorites” opens the photo sorter, where a star marks a photo for the designer to edit.',
+                  '“Customer allows display” means they said we may show their photos on our website and social media.',
+                ],
               }}
             >
-              <EditedPhotos urls={r.edited_photo_urls ?? []} favorites={r.favorite_photo_urls ?? []} save={updateEditedPhotos.bind(null, r.id)} />
+              <ReviewPhotos before={before} after={after} other={other} added={added} favorites={r.favorite_photo_urls ?? []} />
             </Panel>
-          )}
 
-          <Panel title="Installation" help="Who did the job: the customer (DIY, do it yourself) or a dealer or contractor, and how to reach them. Fix anything here, then click “Save installer”.">
-            <InstallerForm
-              action={saveInstaller.bind(null, r.id)}
-              initial={{ install_type: r.install_type, installer_name: r.installer_name, installer_phone: r.installer_phone, installer_email: r.installer_email }}
-            />
-          </Panel>
+            {lastAdded && (lastAdded.note || added.length > 0) && (
+              <Panel title="What they sent back" tone="dealers" meta={dateTime(lastAdded.created_at)} help="What the customer or installer sent after we asked for more: their note, and the photos they added (tagged “Added” above).">
+                <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px] text-adm-text">
+                  {lastAdded.note ? <p className="whitespace-pre-line">{lastAdded.note}</p> : <p className="text-adm-muted">No note.</p>}
+                </div>
+              </Panel>
+            )}
+          </div>
+          <div className="order-3 grid min-w-0 content-start gap-2 xl:order-none">
+            <Panel
+              title="What they said"
+              help="What the customer wrote on the form: a star rating from 1 to 5, job details, and how it went. “Installer notes” are their notes about the person who did the job."
+            >
+              <KV
+                rows={[
+                  [
+                    'Rating',
+                    r.rating ? (
+                      <span key="r" className="inline-flex items-center gap-0.5 text-adm-gold-text">
+                        {Array.from({ length: 5 }, (_, i) => (
+                          <Star key={i} className={`h-3.5 w-3.5 ${i < r.rating! ? 'fill-current' : 'opacity-30'}`} />
+                        ))}
+                      </span>
+                    ) : (
+                      '—'
+                    ),
+                  ],
+                  [
+                    'Job details',
+                    r.customer_details ? (
+                      <span key="d" className="block whitespace-pre-line text-left">
+                        {r.customer_details}
+                      </span>
+                    ) : (
+                      '—'
+                    ),
+                  ],
+                ]}
+              />
+              {r.experience_notes && <p className="whitespace-pre-line border-t border-adm-line-soft px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">{r.experience_notes}</p>}
+              {r.contractor_notes && (
+                <p className="whitespace-pre-line border-t border-adm-line-soft px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">
+                  <span className="font-semibold text-adm-ink">Installer notes: </span>
+                  {r.contractor_notes}
+                </p>
+              )}
+            </Panel>
+
+            {hasPhotos && (
+              <Panel
+                title="Edited photos"
+                meta={needsEditedPhotos(r) ? 'marked for edits · none uploaded yet' : 'designer finals for marketing'}
+                tone="dealers"
+                help={{
+                  what: 'The designer’s finished, touched-up photos, for marketing. The customer’s own photos stay as they are.',
+                  points: ['“Favorites to edit” are the photos starred in the photo sorter.', 'Drop files in the box, or click it, to upload. They save straight away.', 'The X on an edited photo removes it at once.'],
+                }}
+              >
+                <EditedPhotos urls={r.edited_photo_urls ?? []} favorites={r.favorite_photo_urls ?? []} save={updateEditedPhotos.bind(null, r.id)} />
+              </Panel>
+            )}
+
+            <Panel title="Installation" help="Who did the job: the customer (DIY, do it yourself) or a dealer or contractor, and how to reach them. Fix anything here, then click “Save installer”.">
+              <InstallerForm
+                action={saveInstaller.bind(null, r.id)}
+                initial={{ install_type: r.install_type, installer_name: r.installer_name, installer_phone: r.installer_phone, installer_email: r.installer_email }}
+              />
+            </Panel>
+          </div>
         </div>
+        <div className="contents xl:grid xl:min-w-0 xl:content-start xl:gap-2">
+          <div className="order-2 grid min-w-0 content-start gap-2 xl:order-none">
+            <Panel
+              title="Review"
+              tone="dealers"
+              meta={reviewOn ? reviewStatusLabel(status) : undefined}
+              help={{
+                what: 'Your review of this warranty, in the order we do it.',
+                points: [
+                  'Image type: the kind of job, like RV.',
+                  'Review type: what we can use for marketing (good photos, good review, use for website…). Press 1 to 6 to pick one.',
+                  'Approve: emails the customer their certificate (and the installer a copy when they registered on our website). Your choices above are saved with it.',
+                  'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted.',
+                  'Save review: saves the image type and review type only. It never approves or emails anyone.',
+                ],
+              }}
+            >
+              <ReviewDesk
+                id={r.id}
+                status={status}
+                reviewOn={reviewOn}
+                reviewRequired={!!r.review_required}
+                email={r.email}
+                installerCopyTo={installerCopyTo}
+                installerRequestTo={installerRequestTo}
+                classification={{ image_type: r.image_type, reviews_for_marketing: r.reviews_for_marketing, lucid_link: r.lucid_link }}
+                request={r.status === 'flagged' && request ? request : null}
+                approvedLine={approvedLine}
+                canUndo={canUndo}
+                nextHref={nextHref}
+                nextLabel={nextLabel}
+                prevHref={prevHref}
+              />
+            </Panel>
+            {r.status === 'flagged' && request && (
+              <Panel title="What we asked for" tone="info" meta={r.info_requested_at ? dateTime(r.info_requested_at) : undefined} help="The request for more that’s out now. The customer and installer got it by email with a link to add it. It waits in Needs more info until they send it.">
+                <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px] text-adm-text">
+                  {request.items.length > 0 && <p>{request.items.map((k) => infoItem(k).label).join(', ')}</p>}
+                  {request.note && <p className="whitespace-pre-line rounded-md bg-adm-ink/[0.04] px-2 py-1.5">{request.note}</p>}
+                  {r.reviewed_by_name && <p className="text-[11.5px] text-adm-muted">Asked by {r.reviewed_by_name}</p>}
+                </div>
+              </Panel>
+            )}
+          </div>
+          <div className="order-4 grid min-w-0 content-start gap-2 xl:order-none">
+            <Panel title="Customer and order" tone="info" help="Who sent the form, how to reach them, and the order it’s for. “Edit details” fixes their contact details, order number or what they wrote. It doesn’t email anyone.">
+              <KV
+                rows={[
+                  ['Email', <a key="e" href={`mailto:${r.email}`} className="text-adm-blue-bright hover:underline">{r.email}</a>],
+                  ['Phone', r.phone ? <a key="p" href={`tel:${r.phone}`} className="text-adm-blue-bright hover:underline">{r.phone}</a> : '—'],
+                  ['Order', order ? <CellLink key="o" href={`/portal/admin/orders/${order.legacyId}/`}>{order.name}</CellLink> : r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'],
+                  ...(orderCheck
+                    ? ([
+                        [
+                          <HelpLabel
+                            key="oc"
+                            help="When the form came in, we looked for its order number in our Shopify orders (Shopify runs our online store). “Not found” doesn’t mean it’s fake: many people buy from a dealer."
+                          >
+                            Order check
+                          </HelpLabel>,
+                          ORDER_CHECK_LABEL[orderCheck],
+                        ],
+                      ] as [ReactNode, ReactNode][])
+                    : []),
+                  ...(customer
+                    ? ([
+                        [
+                          <HelpLabel key="sc" help="The customer in our online store (Shopify) with the same email. Click the name to open them.">
+                            Shopify customer
+                          </HelpLabel>,
+                          <CellLink key="c" href={`/portal/admin/customers/${customer.legacy_resource_id}/`}>{customerName(customer)}</CellLink>,
+                        ],
+                        [
+                          <HelpLabel key="ol" help="How many online orders this customer has placed with us, and the total Shopify says they spent.">
+                            Orders · lifetime
+                          </HelpLabel>,
+                          `${num(customer.number_of_orders)} · ${money0(customer.amount_spent)}`,
+                        ],
+                      ] as [ReactNode, ReactNode][])
+                    : []),
+                ]}
+              />
+              <DetailsForm
+                action={saveRegistrationDetails.bind(null, r.id)}
+                className="border-t border-adm-line-soft px-3 py-2"
+                fields={[
+                  { name: 'name', label: 'Name', value: r.name, required: true },
+                  { name: 'email', label: 'Email', value: r.email, type: 'email', required: true },
+                  { name: 'phone', label: 'Phone', value: r.phone, type: 'tel' },
+                  { name: 'order_number', label: 'Order number', value: r.order_number },
+                  { name: 'customer_details', label: 'Job details', value: r.customer_details, multiline: true },
+                  { name: 'experience_notes', label: 'Experience notes', value: r.experience_notes, multiline: true },
+                  { name: 'contractor_notes', label: 'Installer notes', value: r.contractor_notes, multiline: true },
+                ]}
+              />
+            </Panel>
 
-        <div className="grid min-w-0 content-start gap-2 xl:col-start-2 xl:row-start-2">
-          <Panel title="Customer and order" tone="info" help="Who sent the form, how to reach them, and the order it’s for. “Edit details” fixes their contact details, order number or what they wrote. It doesn’t email anyone.">
-            <KV
-              rows={[
-                ['Email', <a key="e" href={`mailto:${r.email}`} className="text-adm-blue-bright hover:underline">{r.email}</a>],
-                ['Phone', r.phone ? <a key="p" href={`tel:${r.phone}`} className="text-adm-blue-bright hover:underline">{r.phone}</a> : '—'],
-                ['Order', order ? <CellLink key="o" href={`/portal/admin/orders/${order.legacyId}/`}>{order.name}</CellLink> : r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'],
-                ...(orderCheck
-                  ? ([
-                      [
-                        <HelpLabel
-                          key="oc"
-                          help="When the form came in, we looked for its order number in our Shopify orders (Shopify runs our online store). “Not found” doesn’t mean it’s fake: many people buy from a dealer."
-                        >
-                          Order check
-                        </HelpLabel>,
-                        ORDER_CHECK_LABEL[orderCheck],
-                      ],
-                    ] as [ReactNode, ReactNode][])
-                  : []),
-                ...(customer
-                  ? ([
-                      [
-                        <HelpLabel key="sc" help="The customer in our online store (Shopify) with the same email. Click the name to open them.">
-                          Shopify customer
-                        </HelpLabel>,
-                        <CellLink key="c" href={`/portal/admin/customers/${customer.legacy_resource_id}/`}>{customerName(customer)}</CellLink>,
-                      ],
-                      [
-                        <HelpLabel key="ol" help="How many online orders this customer has placed with us, and the total Shopify says they spent.">
-                          Orders · lifetime
-                        </HelpLabel>,
-                        `${num(customer.number_of_orders)} · ${money0(customer.amount_spent)}`,
-                      ],
-                    ] as [ReactNode, ReactNode][])
-                  : []),
-              ]}
-            />
-            <DetailsForm
-              action={saveRegistrationDetails.bind(null, r.id)}
-              className="border-t border-adm-line-soft px-3 py-2"
-              fields={[
-                { name: 'name', label: 'Name', value: r.name, required: true },
-                { name: 'email', label: 'Email', value: r.email, type: 'email', required: true },
-                { name: 'phone', label: 'Phone', value: r.phone, type: 'tel' },
-                { name: 'order_number', label: 'Order number', value: r.order_number },
-                { name: 'customer_details', label: 'Job details', value: r.customer_details, multiline: true },
-                { name: 'experience_notes', label: 'Experience notes', value: r.experience_notes, multiline: true },
-                { name: 'contractor_notes', label: 'Installer notes', value: r.contractor_notes, multiline: true },
-              ]}
-            />
-          </Panel>
-
-          <Panel
-            title="Timeline and internal notes"
-            help={{
-              what: 'Everything that happened to this registration, newest first.',
-              points: [
-                'When it came in, who approved it or asked for more and what for, and what the customer sent back.',
-                'Every email it sent, who to, and whether it went. “Failed” means it didn’t go after several tries.',
-                'Internal notes are for staff only. Customers never see them.',
-              ],
-            }}
-          >
-            <NoteBox id={r.id} disabled={!events} />
-            {!events && <p className="px-3 pt-2 text-[11.5px] text-adm-muted">The timeline starts once warranty review is switched on (migration 060). Until then it shows the emails we have on record.</p>}
-            <Timeline entries={timeline} />
-          </Panel>
+            <Panel
+              title="Timeline and internal notes"
+              help={{
+                what: 'Everything that happened to this registration, newest first.',
+                points: [
+                  'When it came in, who approved it or asked for more and what for, and what the customer sent back.',
+                  'Every email it sent, who to, and whether it went. “Failed” means it didn’t go after several tries.',
+                  'Internal notes are for staff only. Customers never see them.',
+                ],
+              }}
+            >
+              <NoteBox id={r.id} disabled={!events} />
+              {!events && <p className="px-3 pt-2 text-[11.5px] text-adm-muted">The timeline starts once warranty review is switched on (migration 060). Until then it shows the emails we have on record.</p>}
+              <Timeline entries={timeline} />
+            </Panel>
+          </div>
         </div>
       </div>
     </>

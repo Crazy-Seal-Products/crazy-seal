@@ -29,7 +29,8 @@ export default async function OrdersPage() {
     <OrdersView
       orders={orders.map((o) => {
         const reg = registrationForOrder(o.name, registrations)
-        return { ...o, certificateUrl: reg?.certificateUrl ?? null }
+        // Under the warranty review a registered order has no certificate yet: it shows where it stands.
+        return { ...o, hasWarranty: Boolean(reg), certificateUrl: reg?.certificateUrl ?? null, moreInfoUrl: reg?.moreInfoUrl ?? null }
       })}
       quotes={quotes}
       projects={projects}

@@ -4,7 +4,7 @@ import { escapeHtml, firstNameHtml } from '@/lib/email/html'
 import { flush, queue, type OutboxJob } from '@/lib/outbox'
 import { overLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { certificateUrl } from './certificate'
+import { certificateUrl, moreInfoUrl } from './certificate'
 import { isSendableCustomerEmail } from './legacy'
 import { certificateOpens, reviewIsOn } from './review'
 
@@ -41,7 +41,44 @@ const PER_EMAIL_PER_DAY = { max: 2, windowSeconds: 86_400 }
 /** More than any inbox has (11 when checked); one email lists them all. */
 const MAX_CERTIFICATES = 100
 
-function linkEmail(to: string, rows: Row[]): EmailMessage {
+/**
+ * The answer when every registration on the address is still under the warranty review (migration
+ * 060): it's being reviewed, the certificate comes once it's approved, and, where the reviewer asked
+ * for more, the link to add it. No time is given.
+ */
+function reviewingEmail(to: string, rows: Row[]): EmailMessage {
+  const first = firstNameHtml(rows[0].name) || 'there'
+  const orders = rows.map((r) => r.order_number).filter(Boolean) as string[]
+  const forOrders = orders.length ? ` for order${orders.length > 1 ? 's' : ''} ${orders.map((o) => `<strong>${escapeHtml(o)}</strong>`).join(', ')}` : ''
+  const asked = rows
+    .filter((r) => r.status === 'flagged')
+    .map(
+      (r) => `<p style="margin:20px 0;">
+        ${r.order_number ? `<span style="display:block;font-size:13px;color:#555;margin-bottom:8px;">Order ${escapeHtml(r.order_number)}</span>` : ''}
+        <a href="${escapeHtml(moreInfoUrl(r.id))}" target="_blank" rel="noopener noreferrer"
+           style="display:inline-block;background:#5BA411;color:#ffffff;font-weight:bold;padding:12px 24px;border-radius:8px;text-decoration:none;">
+          Add Photos and Details
+        </a>
+      </p>`,
+    )
+    .join('')
+  return {
+    to,
+    subject: 'Your Crazy Seal warranty is being reviewed',
+    html: `
+      <div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333;max-width:600px;">
+        <p>Hi ${first},</p>
+        <p>You asked for your Crazy Seal 50-year warranty certificate. We received your warranty registration${forOrders}, and our warranty team is reviewing it. Once it’s approved, we’ll email you your certificate.</p>
+        ${asked ? `<p>Our team asked for a little more before it can be approved. You can add it here:</p>${asked}` : ''}
+        <p style="font-size:12px;color:#888;">If you didn’t ask for this, you can ignore it.</p>
+        <p>Questions? Call us at <strong>(800) 963-0131</strong> (M-F 9AM-6PM EST) or reply to this email.</p>
+        <p>— The Crazy Seal Team</p>
+      </div>
+    `,
+  }
+}
+
+function linkEmail(to: string, rows: Row[], reviewing = 0): EmailMessage {
   const first = firstNameHtml(rows[0].name) || 'there'
   const items = rows
     .map((r) => {
@@ -63,6 +100,7 @@ function linkEmail(to: string, rows: Row[]): EmailMessage {
         <p>Hi ${first},</p>
         <p>You asked for your Crazy Seal 50-year warranty certificate. ${rows.length > 1 ? 'Here are the certificates registered with this email address:' : 'Here it is:'}</p>
         ${items}
+        ${reviewing ? `<p>Our warranty team is still reviewing ${reviewing === 1 ? 'one more registration' : `${reviewing} more registrations`} for this address. We’ll email ${reviewing === 1 ? 'its certificate once it’s' : 'each certificate once it’s'} approved.</p>` : ''}
         <p style="font-size:12px;color:#888;">Save or bookmark ${rows.length > 1 ? 'these links' : 'this link'}: you can view and print your certificate any time. If you didn’t ask for this, you can ignore it.</p>
         <p>Questions? Call us at <strong>(800) 963-0131</strong> (M-F 9AM-6PM EST) or reply to this email.</p>
         <p>— The Crazy Seal Team</p>
@@ -76,7 +114,9 @@ function linkEmail(to: string, rows: Row[]): EmailMessage {
  * address. `entryId` (the old Gravity Forms entry number, from an old /pdf/
  * link) narrows the email to that one certificate when it belongs to this
  * address; when it doesn't (a mistyped link, or someone else's), the address
- * still gets its own certificates and nothing about the number. Returns how
+ * still gets its own certificates and nothing about the number. When every
+ * registration on the address is still under the warranty review, the email
+ * says so instead (and links to add what a reviewer asked for). Returns how
  * many registrations were in the email (0 when the address has none, or has
  * had its emails for today). Never throws.
  */
@@ -87,7 +127,8 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
 
     const db = createAdminClient()
     // Under the warranty review (migration 060) only approved certificates are sent: one still being
-    // reviewed is emailed by the review itself once it's approved.
+    // reviewed is emailed by the review itself once it's approved. If that's all the address has, it
+    // hears that it's being reviewed instead of nothing.
     const reviewOn = await reviewIsOn()
     const registrations = async (entry: number | null): Promise<Row[]> => {
       // Exact address, any case (older registrations were saved as typed). PostgREST reads * as a
@@ -98,11 +139,13 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
       // Every certificate for the address (the most any inbox has is 11), newest first.
       const { data, error } = await query.order('created_at', { ascending: false }).limit(MAX_CERTIFICATES)
       if (error) throw new Error(error.message)
-      return ((data ?? []) as unknown as Row[]).filter((r) => r.email?.trim().toLowerCase() === address && certificateOpens(r.status, reviewOn, r.review_required))
+      return ((data ?? []) as unknown as Row[]).filter((r) => r.email?.trim().toLowerCase() === address)
     }
-    let rows = entryId ? await registrations(entryId) : []
-    if (!rows.length) rows = await registrations(null)
-    if (!rows.length) return 0
+    let found = entryId ? await registrations(entryId) : []
+    if (!found.length) found = await registrations(null)
+    const rows = found.filter((r) => certificateOpens(r.status, reviewOn, r.review_required))
+    const reviewing = found.filter((r) => !certificateOpens(r.status, reviewOn, r.review_required))
+    if (!rows.length && !reviewing.length) return 0
 
     // At most two emails a day to an address, counted only for addresses that do have a
     // registration (so the limit can't be used to probe), and only for emails that are going or
@@ -116,19 +159,17 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
       if (await overLimit('certificate-link', `email:${address}`, PER_EMAIL_PER_DAY)) return 0
     } else {
       const live = ((recent.data ?? []) as { status: string }[]).filter((r) => ['pending', 'sending', 'sent'].includes(r.status))
-      if (live.some((r) => r.status !== 'sent')) return rows.length
+      if (live.some((r) => r.status !== 'sent')) return rows.length || reviewing.length
       if (live.length >= PER_EMAIL_PER_DAY.max) return 0
     }
 
-    const job: OutboxJob = {
-      kind: 'email',
-      topic: 'warranty.certificate_link',
-      dedupeKey: `${tag}${randomUUID()}`,
-      subject: { table: 'warranty_registrations', id: rows[0].id },
-      payload: linkEmail(address, rows),
-    }
+    // The certificates there are, or (when every one is still being reviewed) where they stand. The
+    // second carries no certificate link, so it has its own topic.
+    const job: OutboxJob = rows.length
+      ? { kind: 'email', topic: 'warranty.certificate_link', dedupeKey: `${tag}${randomUUID()}`, subject: { table: 'warranty_registrations', id: rows[0].id }, payload: linkEmail(address, rows, reviewing.length) }
+      : { kind: 'email', topic: 'warranty.review_status', dedupeKey: `${tag}${randomUUID()}`, subject: { table: 'warranty_registrations', id: reviewing[0].id }, payload: reviewingEmail(address, reviewing) }
     await flush(await queue([job]))
-    return rows.length
+    return rows.length || reviewing.length
   } catch (err) {
     console.error('[warranty] certificate link request failed', err)
     return 0

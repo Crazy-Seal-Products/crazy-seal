@@ -15,7 +15,8 @@ const PAGE_HELP: Record<'registration' | 'claim', Help> = {
     what: 'Register a finished Crazy Seal roof for its 50 year warranty. Fill in each numbered step, then tap Register this warranty.',
     points: [
       'You fill it in for the roof or RV owner (your customer). The certificate is in their name.',
-      'When you save, your customer gets an email with their certificate. Crazy Seal gets a copy and checks it.',
+      'When you save, your customer gets an email that we received it. Crazy Seal’s warranty team reviews it and emails them the certificate once it’s approved.',
+      'If the team needs more photos or details, you and your customer get an email with a link to add them.',
       'Each job can have only one warranty.',
       'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Support.',
     ],
@@ -75,7 +76,7 @@ export function NewWarrantyView({
         description={
           type === 'claim'
             ? 'Tell Crazy Seal what’s wrong with a roof you installed. Photos help the warranty team answer faster.'
-            : 'Register every finished roof: the owner gets their 50 year certificate by email.'
+            : 'Register every finished roof. Crazy Seal reviews it, then emails the owner their 50 year certificate.'
         }
         help={PAGE_HELP[type]}
       >

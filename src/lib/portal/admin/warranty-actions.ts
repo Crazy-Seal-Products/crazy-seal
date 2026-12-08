@@ -87,13 +87,19 @@ function deliver(ids: string[]) {
   if (ids.length) after(() => flush({ queued: true, ids }))
 }
 
-function classification(input: { image_type?: string | null; reviews_for_marketing?: string | null } | undefined): Record<string, string | null> | { error: string } {
+type ClassificationInput = { image_type?: string | null; reviews_for_marketing?: string | null; lucid_link?: string | null }
+
+/** The classification picked on the review page, checked, for saving with an approval or a request. */
+function classification(input: ClassificationInput | undefined): Record<string, string | null> | { error: string } {
   if (!input) return {}
   if (input.image_type && !(IMAGE_TYPES as readonly string[]).includes(input.image_type)) return { error: 'Unknown image type' }
   if (input.reviews_for_marketing && !(REVIEWS_FOR_MARKETING as readonly string[]).includes(input.reviews_for_marketing)) return { error: 'Unknown classification' }
+  const lucid = 'lucid_link' in input ? input.lucid_link?.trim() || null : undefined
+  if (lucid && !/^https?:\/\//i.test(lucid)) return { error: 'Lucid link must start with http' }
   return {
     ...('image_type' in input ? { image_type: input.image_type ?? null } : {}),
     ...('reviews_for_marketing' in input ? { reviews_for_marketing: input.reviews_for_marketing ?? null } : {}),
+    ...(lucid !== undefined ? { lucid_link: lucid } : {}),
   }
 }
 
@@ -112,7 +118,7 @@ async function reviewable(id: string): Promise<{ reg: Registration } | { error: 
  * picked on the page is saved with it. Only from Needs review, Resubmitted or Needs more info, so
  * two reviewers approving at once send one certificate.
  */
-export async function approveRegistration(id: string, input?: { image_type?: string | null; reviews_for_marketing?: string | null }): Promise<ActionResult> {
+export async function approveRegistration(id: string, input?: ClassificationInput): Promise<ActionResult> {
   const admin = await requirePortalAdmin('warranties')
   const found = await reviewable(id)
   if ('error' in found) return { ok: false, error: found.error }
@@ -140,7 +146,7 @@ export async function approveRegistration(id: string, input?: { image_type?: str
  * with a signed link to add photos and details from their phone. The registration waits in Needs
  * more info until they do. Asking again (while it waits) sends a new request.
  */
-export async function requestMoreInfo(id: string, input: { items: string[]; note?: string | null; image_type?: string | null; reviews_for_marketing?: string | null }): Promise<ActionResult> {
+export async function requestMoreInfo(id: string, input: { items: string[]; note?: string | null } & ClassificationInput): Promise<ActionResult> {
   const admin = await requirePortalAdmin('warranties')
   const items = [...new Set((input.items ?? []).filter(isInfoItem))] as InfoItem[]
   const note = String(input.note ?? '').trim().slice(0, INFO_NOTE_MAX) || null

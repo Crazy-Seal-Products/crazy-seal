@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, Calculator, ChevronDown, FolderKanban, Loader2, Package, PackageCheck, Receipt, RotateCcw, ShieldCheck, ShoppingBag, Truck } from 'lucide-react'
+import { ArrowUpRight, Calculator, Camera, ChevronDown, FolderKanban, Loader2, Package, PackageCheck, Receipt, RotateCcw, ShieldCheck, ShoppingBag, Truck } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { linkOrderToProject } from '@/lib/contractor/order-actions'
 import type { CheckoutQuote, PortalOrder, ProjectOption } from '@/lib/contractor/orders'
@@ -72,8 +72,12 @@ const HEAD = 'block p-0 text-[11px] font-semibold uppercase tracking-[0.14em] te
 const CARD_LABEL = 'mb-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--p-muted)] xl:hidden'
 
 export interface OrderWithWarranty extends PortalOrder {
-  /** The order's warranty certificate, when it has a registration. */
+  /** The order has a warranty registration (whether or not Crazy Seal has approved it yet). */
+  hasWarranty?: boolean
+  /** The order's warranty certificate, once Crazy Seal has approved it. */
   certificateUrl: string | null
+  /** Where to add what Crazy Seal asked for, while its warranty is waiting on that. */
+  moreInfoUrl?: string | null
 }
 
 /** The company's and the signed-in account's Shopify orders, and the quotes waiting at checkout (Thermo's orders table). */
@@ -276,7 +280,8 @@ export function OrdersView({
                         what: 'What you can do with each order.',
                         points: [
                           ...(canRegister ? ['Register warranty opens the warranty form with this order filled in.'] : []),
-                          'Certificate opens the order’s warranty certificate, once it’s registered.',
+                          'Certificate opens the order’s warranty certificate, once Crazy Seal has approved it.',
+                          'Pending review means the warranty is registered and Crazy Seal’s team is reviewing it. Add photos means the team asked for more: tap it to send them.',
                           'Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay.',
                         ],
                       }}
@@ -472,6 +477,14 @@ function OrderRow({
             <a href={o.certificateUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_GOOD)}>
               <ShieldCheck className="h-3.5 w-3.5" /> Certificate
             </a>
+          ) : o.moreInfoUrl ? (
+            <a href={o.moreInfoUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_ACCENT)}>
+              <Camera className="h-3.5 w-3.5" /> Add photos
+            </a>
+          ) : o.hasWarranty ? (
+            <span className={twMerge(PILL_BTN, PILL_GLASS, 'hover:translate-y-0')}>
+              <ShieldCheck className="h-3.5 w-3.5" /> Pending review
+            </span>
           ) : (
             canRegister &&
             !o.cancelled && (

@@ -166,7 +166,7 @@ BEGIN
   -- Only the review's own columns, the classification saved with an approval, and what a customer can add when asked for more.
   FOR k IN SELECT jsonb_object_keys(COALESCE(p_patch, '{}'::jsonb)) LOOP
     IF k NOT IN ('status', 'reviewed_at', 'reviewed_by_email', 'reviewed_by_name', 'approved_at', 'info_requested_at',
-                 'info_request', 'resubmitted_at', 'image_type', 'reviews_for_marketing', 'before_photo_urls', 'after_photo_urls',
+                 'info_request', 'resubmitted_at', 'image_type', 'reviews_for_marketing', 'lucid_link', 'before_photo_urls', 'after_photo_urls',
                  'photo_urls', 'order_number', 'order_check', 'order_checked_at', 'order_shopify_id') THEN
       RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = format('warranty_review_step: %s is not a review column', k);
     END IF;

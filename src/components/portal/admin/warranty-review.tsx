@@ -311,6 +311,8 @@ export interface DeskProps {
   /** The approval can still be taken back (its certificate email hasn't gone). */
   canUndo: boolean
   nextHref: string | null
+  /** When "next" crosses into another queue (Needs review into Resubmitted), what to call it. */
+  nextLabel?: string | null
   prevHref: string | null
 }
 
@@ -371,7 +373,7 @@ export function ReviewDesk(props: DeskProps) {
   const approve = (andNext: boolean) => {
     setConfirming(false)
     run(
-      () => approveRegistration(id, dirty ? { image_type: v.image_type, reviews_for_marketing: v.reviews_for_marketing } : undefined),
+      () => approveRegistration(id, dirty ? { image_type: v.image_type, reviews_for_marketing: v.reviews_for_marketing, lucid_link: v.lucid_link } : undefined),
       (r) => {
         if (r.ok && andNext && nextHref) router.push(nextHref)
       },
@@ -379,7 +381,7 @@ export function ReviewDesk(props: DeskProps) {
   }
   const sendRequest = () =>
     run(
-      () => requestMoreInfo(id, { items, note, ...(dirty ? { image_type: v.image_type, reviews_for_marketing: v.reviews_for_marketing } : {}) }),
+      () => requestMoreInfo(id, { items, note, ...(dirty ? { image_type: v.image_type, reviews_for_marketing: v.reviews_for_marketing, lucid_link: v.lucid_link } : {}) }),
       (r) => {
         if (r.ok) setAsking(false)
       },
@@ -620,8 +622,8 @@ export function ReviewDesk(props: DeskProps) {
           </Link>
         ) : null}
         {nextHref ? (
-          <Link href={nextHref} className={twMerge(BUTTON.default, 'font-semibold')} aria-label="Next in the queue (N)">
-            Next in queue
+          <Link href={nextHref} className={twMerge(BUTTON.default, 'font-semibold')} aria-label={`${props.nextLabel ?? 'Next in the queue'} (N)`}>
+            {props.nextLabel ?? 'Next in queue'}
             <ChevronRight className="h-3.5 w-3.5" />
             <span className={KBD}>N</span>
           </Link>
@@ -633,7 +635,14 @@ export function ReviewDesk(props: DeskProps) {
           size="xs"
           help={{
             what: 'Keyboard shortcuts, to work through the queue quickly (not while you’re typing in a box).',
-            points: ['1 to 6: pick the review type.', 'A: approve (asks you to confirm).', 'R: ask for more.', 'S: save the review type.', 'N or J: next in the queue. P or K: previous.', 'In the photo viewer: arrows go through the photos, Z zooms, Esc closes.'],
+            points: [
+              '1 to 6: pick the review type.',
+              'A: approve (asks you to confirm).',
+              'R: ask for more.',
+              'S: save the review type.',
+              'N or J: next in the queue. P or K: previous. At the end of Needs review, Next goes on to Resubmitted.',
+              'In the photo viewer: arrows go through the photos, Z zooms, Esc closes.',
+            ],
           }}
         />
       </div>
@@ -650,7 +659,7 @@ export function ReviewDesk(props: DeskProps) {
               ) : null}
               . A sent email can’t be taken back.
             </p>
-            {dirty && <p className="text-[12px] text-adm-muted">Your image type and review type are saved with it.</p>}
+            {dirty && <p className="text-[12px] text-adm-muted">Your image type, review type and Lucid link are saved with it.</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" onClick={() => setConfirming(false)} className={BUTTON.default}>
                 Cancel

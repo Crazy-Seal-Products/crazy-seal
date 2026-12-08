@@ -428,7 +428,23 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 </TBody>
               </Table>
             ) : (
-              <Empty>{working && !q && review === 'all' && install === 'all' ? 'Nothing waiting here. Nice work.' : 'No registrations match.'}</Empty>
+              <Empty>
+                {working && !q && review === 'all' && install === 'all' ? (
+                  shownQueue === 'review' && data.queueCounts.resubmitted > 0 ? (
+                    <>
+                      Nothing new to review.{' '}
+                      <Link href={`${BASE}?queue=resubmitted`} className="font-semibold text-adm-blue-bright hover:underline">
+                        {num(data.queueCounts.resubmitted)} resubmitted {data.queueCounts.resubmitted === 1 ? 'is' : 'are'} waiting
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    'Nothing waiting here. Nice work.'
+                  )
+                ) : (
+                  'No registrations match.'
+                )}
+              </Empty>
             )}
             <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="registrations" />
           </Panel>

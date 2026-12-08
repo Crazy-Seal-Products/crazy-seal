@@ -185,10 +185,23 @@ test('warranty review: a registration still under review is not in the email; it
   assert.ok(links.every((l) => l.includes(RUTH) || l.includes(RUTH_2)))
   assert.ok(!sent.html.includes('#9001') && !sent.html.includes('#9002'))
 
-  // Only registrations under review: nothing is sent, and the page says the same as always.
-  world().tables.warranty_registrations.push({ id: '77777777-7777-4777-8777-777777777777', name: 'New Person', email: 'new@example.com', order_number: '1', gf_entry_id: null, created_at: '2026-12-08T00:00:00Z', status: 'submitted', review_required: true })
+  assert.match(sent.html, /still reviewing 2 more registrations for this address/)
+
+  // Only registrations under review: the page says the same as always, and the email says it's being
+  // reviewed (no certificate link), with the link to add what the reviewer asked for.
+  const db2 = world()
+  db2.tables.warranty_registrations.push(
+    { id: '77777777-7777-4777-8777-777777777777', name: 'New Person', email: 'new@example.com', order_number: '1', gf_entry_id: null, created_at: '2026-12-08T00:00:00Z', status: 'submitted', review_required: true },
+    { id: '88888888-8888-4888-8888-888888888888', name: 'New Person', email: 'new@example.com', order_number: '2', gf_entry_id: null, created_at: '2026-12-08T01:00:00Z', status: 'flagged', review_required: true },
+  )
   const res = await ask({ email: 'new@example.com' })
   assert.equal((await res.json()).message, CERTIFICATE_REQUEST_ANSWER)
   await runAfter()
-  assert.equal(mail().length, 0)
+  const [reviewing] = mail()
+  assert.equal(reviewing.subject, 'Your Crazy Seal warranty is being reviewed')
+  assert.equal(linksIn(reviewing).length, 0, 'no certificate link')
+  assert.match(reviewing.html, /\/warranty\/more-info\/88888888-8888-4888-8888-888888888888\//)
+  assert.ok(!reviewing.html.includes('77777777-7777-4777-8777-777777777777'), 'no add-photos link where nothing was asked for')
+  assert.equal(db2.tables.outbox[0].topic, 'warranty.review_status')
+  assert.ok(!/24 hours|within|business days|shortly|soon/i.test(reviewing.html))
 })
