@@ -83,15 +83,47 @@ export function textUnits(text: string): number {
 }
 
 /**
+ * Whether words of these widths (in font sizes) wrap into `lines` lines of `width` pixels at `size`,
+ * line by line the way the renderer wraps: a word that doesn't fit goes to the next line, and a
+ * word is never split, so each must fit a line on its own.
+ */
+function wrapsInto(words: number[], space: number, size: number, width: number, lines: number): boolean {
+  let used = 1
+  let line = 0
+  for (const word of words) {
+    const w = word * size
+    if (w > width) return false
+    if (line === 0) line = w
+    else if (line + space * size + w <= width) line += space * size + w
+    else if (++used > lines) return false
+    else line = w
+  }
+  return true
+}
+
+/**
  * A font size that fits `text` into `lines` lines of `width` pixels: its full size when there's room,
  * smaller when not, never below 45% (what's still too long is cut at its box's edge, see oneLine).
- * A wrapped line rarely fills its width, so a second line counts as 85% of one.
+ * More than one line: the size at which it really wraps into that many, breaking only at spaces
+ * (the renderer also breaks after hyphens, which only ever takes fewer lines).
  */
 export function fitWidth(text: string | null | undefined, size: number, width: number, lines = 1): number {
   if (!text) return size
-  if (width <= 0) return size * 0.45
-  const room = width * (1 + (lines - 1) * 0.85)
-  return Math.max(size * 0.45, Math.min(size, room / textUnits(text)))
+  const floor = size * 0.45
+  if (width <= 0) return floor
+  if (lines <= 1) return Math.max(floor, Math.min(size, width / textUnits(text)))
+  const words = text.split(/\s+/).filter(Boolean).map(textUnits)
+  const space = textUnits(' ')
+  if (wrapsInto(words, space, size, width, lines)) return size
+  if (!wrapsInto(words, space, floor, width, lines)) return floor
+  let fits = floor
+  let tooBig = size
+  for (let i = 0; i < 20; i++) {
+    const mid = (fits + tooBig) / 2
+    if (wrapsInto(words, space, mid, width, lines)) fits = mid
+    else tooBig = mid
+  }
+  return fits
 }
 
 /** The width a pill takes: its text and its padding. */
@@ -216,9 +248,9 @@ function CertifiedMark({ h, color, ren, fontSize, label }: { h: number; color: s
 }
 
 /** A check mark drawn with two borders (no font has to carry ✓). */
-function Check({ size, color, ink }: { size: number; color: string; ink: string }) {
+function Check({ size, color, ink, ring }: { size: number; color: string; ink: string; ring?: string }) {
   return (
-    <div style={flex({ alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: size, backgroundColor: color, flexShrink: 0 })}>
+    <div style={flex({ alignItems: 'center', justifyContent: 'center', width: size, height: size, borderRadius: size, backgroundColor: color, flexShrink: 0, border: ring ? `${size * 0.06}px solid ${ring}` : undefined })}>
       <div
         style={flex({
           width: size * 0.24,
@@ -447,7 +479,7 @@ function Traits({ asset, brand, ren, k }: Props) {
           <div key={i} style={flex({ gap: 24 * k })}>
             {pair.map((p) => (
               <div key={p} style={flex({ alignItems: 'center', width: 464 * k, gap: 18 * k })}>
-                <Check size={46 * k} color={brand.accent} ink={brand.onAccent} />
+                <Check size={46 * k} color={brand.accent} ink={brand.onAccent} ring={ringFor(brand)} />
                 <div style={flex({ fontSize: 32 * k, fontWeight: 700, color: brand.onPrimary })}>{p}</div>
               </div>
             ))}
@@ -517,7 +549,7 @@ function Story({ asset, brand, ren, k }: Props) {
         <div style={flex({ flexDirection: 'column', marginTop: 38 * k, gap: 20 * k })}>
           {asset.points.slice(0, 3).map((p) => (
             <div key={p} style={flex({ alignItems: 'center', gap: 20 * k })}>
-              <Check size={48 * k} color={brand.accent} ink={brand.onAccent} />
+              <Check size={48 * k} color={brand.accent} ink={brand.onAccent} ring={ringFor(brand)} />
               <div style={flex({ fontSize: 36 * k, fontWeight: 700, color: brand.onPrimary })}>{p}</div>
             </div>
           ))}
@@ -559,7 +591,11 @@ function Flyer({ asset, brand, ren, k }: Props) {
   // The footer's words: what's left beside the phone pill.
   const footerPill = brand.phone ? fitWidth(brand.phone, 38 * k, 1147 * k * 0.42 - 60 * k) : 0
   const footerText = 1147 * k - (brand.phone ? pillWidth(brand.phone, footerPill, 30 * k) + 24 * k : 0)
-  const ask = `Ask ${brand.name} for a quote`
+  // "Ask <name> for a quote", or "Ask us for a quote" when that wouldn't fit at a readable size (the name is in the header).
+  const askFull = `Ask ${brand.name} for a quote`
+  const ask = fitWidth(askFull, 36 * k, footerText) >= 20 * k ? askFull : 'Ask us for a quote'
+  // A main color as light as the white page gets an outline on its circles.
+  const onWhiteRing = contrast(brand.primary, '#ffffff') < 1.5 ? rgba('#0b1220', 0.35) : undefined
   // The tagline: one line when it reads at that size, otherwise two (a tagline is at most 90 letters).
   const tag = brand.tagline ?? brand.badge
   const tagOneLine = fitWidth(tag, 25 * k, headerText)
@@ -603,7 +639,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
           <div key={s.title} style={flex({ flexDirection: 'column', width: 361 * k })}>
             <PhotoBox photo={s.photo} w={361 * k} h={182 * k} r={18 * k} ren={ren} />
             <div style={flex({ alignItems: 'center', gap: 12 * k, marginTop: 18 * k })}>
-              <div style={flex({ alignItems: 'center', justifyContent: 'center', width: 38 * k, height: 38 * k, borderRadius: 38 * k, backgroundColor: brand.primary, color: brand.onPrimary, fontSize: 21 * k, fontWeight: 800 })}>
+              <div style={flex({ alignItems: 'center', justifyContent: 'center', width: 38 * k, height: 38 * k, borderRadius: 38 * k, backgroundColor: brand.primary, color: brand.onPrimary, fontSize: 21 * k, fontWeight: 800, border: onWhiteRing ? `${2 * k}px solid ${onWhiteRing}` : undefined })}>
                 {String(i + 1)}
               </div>
               <div style={flex({ fontSize: 27 * k, fontWeight: 800, color: INK })}>{s.title}</div>
@@ -615,7 +651,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
       <div style={flex({ padding: `${30 * k}px ${64 * k}px 0`, gap: 14 * k, flexWrap: 'wrap' })}>
         {asset.points.map((p) => (
           <div key={p} style={flex({ alignItems: 'center', gap: 12 * k, padding: `${10 * k}px ${20 * k}px ${10 * k}px ${12 * k}px`, borderRadius: 9999, backgroundColor: '#f1f5f9' })}>
-            <Check size={32 * k} color={brand.primary} ink={brand.onPrimary} />
+            <Check size={32 * k} color={brand.primary} ink={brand.onPrimary} ring={onWhiteRing} />
             <div style={flex({ fontSize: 22 * k, fontWeight: 700, color: INK })}>{p}</div>
           </div>
         ))}

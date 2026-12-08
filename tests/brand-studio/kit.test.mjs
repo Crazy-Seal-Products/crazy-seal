@@ -320,7 +320,9 @@ test('text is sized to the room it has: full size when it fits, smaller when not
   assert.ok(textUnits('MMMM') > textUnits('iiii') * 2)
   assert.ok(fitWidth('BLUE RIDGE RV ROOFING & REPAIR', 40, 600) < fitWidth('Blue Ridge RV Roofing & Repair', 40, 600))
   assert.equal(fitWidth(long, 22, 10), 22 * 0.45)
-  assert.ok(fitWidth(long, 22, 400, 2) > fitWidth(long, 22, 400), 'two lines give more room')
+  const name = 'Southwest Commercial Roofing & Coatings Group'
+  assert.ok(fitWidth(name, 40, 500, 2) > fitWidth(name, 40, 500), 'two lines give more room')
+  assert.ok(Math.abs(fitWidth(long, 22, 400, 2) - fitWidth(long, 22, 400)) < 0.01, 'a word with no spaces can’t wrap')
   assert.equal(fitWidth(null, 22, 400), 22)
 })
 
@@ -353,6 +355,54 @@ test('the width of text is never under what the font really draws, so sized text
     // Each letter counts at its widest weight (Medium's 0 is wider than ExtraBold's), so a few percent over.
     assert.ok(textUnits(text) <= real(text) * 1.07, `${text}: counted far too wide`)
   }
+})
+
+test('a name sized for two lines really wraps into two, measured with the font itself, whatever its words', () => {
+  const font = fontWidths(path.join(root, 'src/lib/brand-studio/fonts/PlusJakartaSans-ExtraBold.ttf'))
+  // How the renderer wraps: word after word, a word that doesn't fit starting the next line.
+  const linesAt = (text, size, width) => {
+    let lines = 1
+    let line = 0
+    for (const word of text.split(/\s+/).filter(Boolean)) {
+      const w = font(word) * size
+      if (w > width) return Infinity
+      if (line === 0) line = w
+      else if (line + font(' ') * size + w <= width) line += font(' ') * size + w
+      else {
+        lines += 1
+        line = w
+      }
+    }
+    return lines
+  }
+  const names = [
+    'PROFESSIONAL WATERPROOFING CONTRACTORS',
+    'NORTHWESTERN WEATHERPROOFING INCORPORATED',
+    'MOUNTAIN STATES COMMERCIAL ROOFING SYSTEMS',
+    'Pennsylvania Weatherproofing Solutions',
+    'SOUTHWEST COMMERCIAL ROOFING & COATINGS GROUP',
+    'Blue Ridge RV Roofing & Repair',
+    'O’Brien & Sons Roofing',
+    'Summit RV Roofing',
+    'WOW! ROOF COATINGS',
+  ]
+  // Each two-line name's size and the widths its box can have: the Facilities box, the wide post, the
+  // square posts' contact block, the story and the flyer's header.
+  const boxes = [[11, [110, 130, 160]], [30, [300, 380, 464]], [40, [560, 700, 820]], [48, [700, 800, 936]], [52, [560, 760, 1117]]]
+  for (const text of names) {
+    for (const [size, widths] of boxes) {
+      for (const width of widths) {
+        const fit = fitWidth(text, size, width, 2)
+        assert.ok(fit > size * 0.45, `${text} at ${size} in ${width}: only fits at the smallest size`)
+        assert.ok(linesAt(text, fit, width) <= 2, `${text} at ${size} in ${width}: ${linesAt(text, fit, width)} lines at ${fit.toFixed(1)}`)
+      }
+    }
+  }
+  // Three long words that would wrap to three lines at full size are made smaller instead.
+  assert.equal(linesAt('NORTHWESTERN WEATHERPROOFING INCORPORATED', 12, 150), 3)
+  assert.ok(fitWidth('NORTHWESTERN WEATHERPROOFING INCORPORATED', 12, 150, 2) < 12)
+  // The flyer's header (214 high) holds a two-line name at its largest and a two-line tagline at its largest.
+  assert.ok(2 * 52 * 1.08 + 8 + 2 * 22 * 1.2 < 214)
 })
 
 test('every piece draws for a company with no website of its own and a long name (the page address stands in)', async () => {
