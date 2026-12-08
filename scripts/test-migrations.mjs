@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'warranty_review_on', 'warranty_review_step']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -132,6 +132,11 @@ await db.query(`
     ('44444444-4444-4444-8444-444444444444', '22222222-2222-4222-8222-222222222222', '/contact/', 'https://crazyseal.com/contact/?utm_source=google&gclid=abc');
   insert into managed_redirects (source, destination, notes, enabled) values ('/old', '/new', 'private staff note', true);
   insert into pricing_log (subject, summary) values ('settings', 'before 043');
+  insert into warranty_registrations (id, name, email, status) values
+    ('a0000000-0000-4000-8000-000000000001', 'Was Submitted', 'a@example.com', 'submitted'),
+    ('a0000000-0000-4000-8000-000000000002', 'Was Flagged', 'b@example.com', 'flagged'),
+    ('a0000000-0000-4000-8000-000000000003', 'Was Approved', 'c@example.com', 'approved'),
+    ('a0000000-0000-4000-8000-000000000004', 'No Status', 'd@example.com', null);
 `)
 const before = (await db.query('select (select count(*) from page_views)::int pv, (select count(*) from sessions)::int s, (select count(*) from visitors)::int v')).rows[0]
 for (const f of files.filter((f) => f >= '038')) {
@@ -159,6 +164,21 @@ ok(settings.r === '99.99' && settings.a === false && settings.c === false, 'the 
 let subj = 'ok'
 try { await db.query(`insert into pricing_log (subject, summary) values ('contractor', 'x')`) } catch (e) { subj = e.message }
 ok(subj === 'ok', "pricing_log takes the 'contractor' subject")
+
+// 060: every registration from before the warranty review counts as approved (its certificate went
+// out when it came in), with what it was kept; one added without the review (an old copy of the app)
+// counts as approved too; one filed under the review is never touched by a re-run.
+const regs = (await db.query(`select name, status, status_before_review b, review_required r from warranty_registrations where id::text like 'a0000000%' order by id`)).rows
+ok(
+  JSON.stringify(regs.map((r) => [r.status, r.b, r.r])) === JSON.stringify([['approved', 'submitted', false], ['approved', 'flagged', false], ['approved', null, false], ['approved', 'submitted', false]]),
+  '060: existing registrations count as approved, their old status kept',
+  JSON.stringify(regs),
+)
+await db.query(`insert into warranty_registrations (id, name, email) values ('a0000000-0000-4000-8000-000000000005', 'Old App', 'e@example.com')`)
+await db.query(`insert into warranty_registrations (id, name, email, status, review_required) values ('a0000000-0000-4000-8000-000000000006', 'Under Review', 'f@example.com', 'submitted', true)`)
+await apply(db, '060_warranty_review.sql')
+const after060 = (await db.query(`select name, status from warranty_registrations where id in ('a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000006') order by id`)).rows
+ok(after060[0].status === 'approved' && after060[1].status === 'submitted', '060: a row added without the review is approved; a re-run leaves one under review alone', JSON.stringify(after060))
 
 // ───────── 4. The functions do what the app relies on ─────────
 console.log('\n4. Functions')
@@ -428,6 +448,46 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
 
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
 ok(staffCol.n === 1, 'staff has sessions_valid_from')
+
+// 060: one warranty review step. Only from the statuses given; its outbox jobs and timeline line in
+// the same transaction; only the review's columns; an approval's emails taken back only while none
+// has gone; two reviewers at once: one step.
+{
+  const REG = 'a0000000-0000-4000-8000-000000000006'
+  const step = async (from, patch, jobs = '[]', event = null, cancel = null, client = db) =>
+    (await client.query('select warranty_review_step($1::uuid, $2::text[], $3::jsonb, $4::jsonb, $5::jsonb, $6::uuid[]) r', [REG, from, JSON.stringify(patch), jobs, event && JSON.stringify(event), cancel])).rows[0].r
+  const job = (key) => JSON.stringify([{ kind: 'email', topic: 'warranty.approved', dedupe_key: key, payload: { to: 'f@example.com', subject: 'Approved', html: '' }, subject_table: 'warranty_registrations', subject_id: REG, max_attempts: 10 }])
+  const wrong = await step(['approved'], { status: 'submitted' })
+  ok(wrong.ok === false && wrong.reason === 'status' && wrong.status === 'submitted', '060 step: refused from a status it does not start from', JSON.stringify(wrong))
+  let col = 'ok'
+  try { await step(['submitted'], { email: 'x@example.com' }) } catch (e) { col = e.code }
+  ok(col === '22023', '060 step: a column that is not the review\'s is refused', col)
+  const approved = await step(['submitted', 'resubmitted', 'flagged'], { status: 'approved', approved_at: new Date().toISOString(), reviewed_by_name: 'Amber', image_type: 'RV' }, job('w-approve-1'), { kind: 'approved', actor_name: 'Amber', detail: { emails: [] } })
+  const ev = await one(`select kind, actor_name, detail from warranty_review_events where registration_id = $1 order by created_at desc limit 1`, [REG])
+  ok(approved.ok && approved.row.status === 'approved' && approved.row.image_type === 'RV' && approved.outbox_ids.length === 1 && ev.kind === 'approved' && ev.detail.from === 'submitted' && ev.detail.outbox_ids[0] === approved.outbox_ids[0], '060 step: approved, its email queued and the timeline line written together', JSON.stringify({ approved: approved.ok, ev }))
+  const undone = await step(['approved'], { status: 'submitted', approved_at: null }, '[]', { kind: 'approval_undone' }, approved.outbox_ids)
+  const taken = await one(`select status from outbox where id = $1`, [approved.outbox_ids[0]])
+  ok(undone.ok && undone.row.status === 'submitted' && taken.status === 'dismissed', '060 step: an approval whose email is still waiting is undone, and the email taken back', JSON.stringify({ undone: undone.ok, taken }))
+  const again = await step(['submitted'], { status: 'approved' }, job('w-approve-2'), { kind: 'approved' })
+  await db.query(`update outbox set status = 'sent', sent_at = now() where id = $1`, [again.outbox_ids[0]])
+  const late = await step(['approved'], { status: 'submitted' }, '[]', { kind: 'approval_undone' }, again.outbox_ids)
+  ok(late.ok === false && late.reason === 'sent' && (await one(`select status from warranty_registrations where id = $1`, [REG])).status === 'approved', '060 step: once the certificate email has gone, the approval stands', JSON.stringify(late))
+  // Two reviewers at once, from Needs review: the second waits for the first's lock, then is refused.
+  await db.query(`update warranty_registrations set status = 'submitted' where id = $1`, [REG])
+  const r1 = conn('cs_migrations_upgrade'), r2 = conn('cs_migrations_upgrade')
+  await r1.connect(); await r2.connect()
+  await r1.query('begin')
+  const first = await step(['submitted'], { status: 'approved' }, job('w-race-1'), { kind: 'approved' }, null, r1)
+  const second = step(['submitted'], { status: 'approved' }, job('w-race-2'), { kind: 'approved' }, null, r2)
+  await new Promise((res) => setTimeout(res, 200))
+  await r1.query('commit')
+  const secondResult = await second
+  const queuedRace = await one(`select count(*)::int n from outbox where dedupe_key like 'w-race-%'`)
+  ok(first.ok && secondResult.ok === false && secondResult.reason === 'status' && queuedRace.n === 1, '060 step: two reviewers approving at once queue one certificate', JSON.stringify({ second: secondResult, queued: queuedRace.n }))
+  await r1.end(); await r2.end()
+  const onAnon = await (async () => { await db.query('set role anon'); try { await db.query('select warranty_review_on()'); return 'callable' } catch { return 'denied' } finally { await db.query('reset role') } })()
+  ok(onAnon === 'denied' && (await one('select warranty_review_on() v')).v === true, '060: warranty_review_on() answers the service role only')
+}
 await db.end()
 
 // ───────── 5. The migration runner (scripts/apply-migration.mjs) ─────────
