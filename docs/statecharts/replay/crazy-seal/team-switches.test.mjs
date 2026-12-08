@@ -147,7 +147,6 @@ async function opens(jar, cap, { account: forAccount = false } = {}) {
 const ALL_CAPS = [...new Set(Object.values(CAPABILITIES).flat())].sort()
 const seatOf = (db, id) => db.tables.contractor_members.find((m) => m.pro_user_id === id) ?? null
 const rows = (db, table) => db.tables[table]?.length ?? 0
-const REFUSED = /don’t have access|Your role can’t|can’t give that role|isn’t on a contractor team/
 
 /** Plays migration 066 not being applied: no access column to read or write, and the role check refuses 'member'. */
 function before066(db) {

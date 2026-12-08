@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowRight, Calculator, ChevronRight, LayoutGrid, LifeBuoy, Loader2, PackagePlus, Phone, ShieldCheck, ShoppingBag, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Calculator, ChevronRight, GraduationCap, LayoutGrid, LifeBuoy, Loader2, PackagePlus, Phone, ShieldCheck, ShoppingBag, type LucideIcon } from 'lucide-react'
 import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { useSwitchView } from '@/components/contractor/ViewSwitch'
 import { Panel, StatusPill } from '@/components/portal/ui'
@@ -17,14 +17,14 @@ export interface SimpleHomeProps {
   companyName: string
   data: SimpleHomeData
   /** What this person can open; a button only shows when they can. */
-  can: { buildKit: boolean; quotes: boolean; orders: boolean; warranties: boolean; fileWarranty: boolean }
+  can: { buildKit: boolean; quotes: boolean; orders: boolean; warranties: boolean; fileWarranty: boolean; training: boolean }
   /** A Team member: their company decides what they get, so say who to ask. */
   teamMember: boolean
   /** Their company turned their access off (they have their own account's things only). */
   accessOff: boolean
   supportPhone: string
   supportTel: string
-  /** Shown first: a team's invitation waiting for an answer. */
+  /** Shown first: a team's invitation waiting for an answer, or another part of the portal's card (onboarding's next step). */
   children?: React.ReactNode
 }
 
@@ -116,6 +116,16 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
           'Each warranty shows where it stands: waiting for Crazy Seal’s review, approved, or needing something from you.',
         ],
       },
+    })
+  }
+  if (can.training) {
+    actions.push({
+      key: 'training',
+      href: '/portal/training/',
+      title: 'Learn how',
+      text: 'Short lessons: building a kit, ordering, putting on Crazy Seal and filing warranties.',
+      icon: GraduationCap,
+      help: { what: 'Crazy Seal’s training for contractors.', points: ['Watch a lesson whenever you have a few minutes. Most questions are answered there.', 'Still stuck? Tap Get help.'] },
     })
   }
   actions.push({

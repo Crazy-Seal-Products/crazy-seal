@@ -59,6 +59,7 @@ export default async function PortalDashboardPage() {
           orders: showOrders,
           warranties: !viewer || can(viewer, 'warranties.view'),
           fileWarranty: !viewer || can(viewer, 'warranties.edit'),
+          training: !viewer || can(viewer, 'training.view'),
         }}
         teamMember={viewer?.role === 'member'}
         accessOff={state.status === 'personal' && state.disabled}

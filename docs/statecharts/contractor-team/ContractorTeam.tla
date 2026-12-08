@@ -16,6 +16,16 @@
 \*     joinedOk, which is exactly when that row was made active);
 \*   - "has an owner" means an active owner everywhere: claims, Forgot password activation, View as.
 \*
+\* 2026-12-08 (wave2/11-simple-portal-team): the tier below owners and admins is one role, Team member
+\* (contractor_members.role = 'member', 066_simple_portal_team.sql), whose owner picks switches for what
+\* they see and do (contractor_members.access). The old fixed roles (sales manager, sales rep,
+\* operations) are no longer given. In the model, invites in the team start are as Team member, and a
+\* team change can now move someone (an owner too, while M keeps another active owner) to Team member
+\* (op "tomember": changeMemberRole to 'member', which the database's last-owner guard checks like a
+\* demotion). A Team member never manages the team (MayManage: owners and admins only). Their switches
+\* change neither role nor status, so they're outside the model; their rules are tested in
+\* tests/security/team-access.test.mjs and docs/statecharts/replay/crazy-seal/team-switches.test.mjs.
+\*
 \* Code this model describes (chore/nextjs-security-patch, 2026-12-05):
 \*   src/lib/contractor/viewer.ts      getViewerState, on every portal page load and at the start of
 \*                                     every portal write (portalAction). It links an account whose
@@ -37,7 +47,7 @@
 \*
 \* Start = "team": contractor M's team is two active owners, Oli (added first) and Ann. Ivy has a
 \* Pro account and her own automatic company, empty so far; her email is no contractor's. Staff,
-\* Oli and Ann change the team (whoever is in Actors); staff or an owner invite Ivy as a sales rep;
+\* Oli and Ann change the team (whoever is in Actors); staff or an owner invite Ivy as a Team member;
 \* Ivy makes a project in her company, loads the portal, accepts or declines.
 \*
 \* Start = "unclaimed": M is on Crazy Seal's list with Eve's email and nobody on its team. Eve signed
@@ -65,8 +75,8 @@ CONSTANTS
 People == IF Start = "team" THEN {"Oli", "Ann", "Ivy"} ELSE {"Eve", "Ivy"}
 AutoOwner == IF Start = "team" THEN "Ivy" ELSE "Eve"     \* the one automatic company's owner
 OwnEmail == "Eve"                                         \* M's email on record is Eve's
-InviteRole == IF Start = "team" THEN "rep" ELSE "owner"   \* staff usually add a contractor's owner
-Ops == {"demote", "disable", "enable", "remove"}
+InviteRole == IF Start = "team" THEN "member" ELSE "owner"   \* a Team member; staff usually add a contractor's owner
+Ops == {"demote", "tomember", "disable", "enable", "remove"}
 
 VARIABLES
     mem,         \* mem[p]: p's contractor_members row: [co: "M", "Auto" or "none", role, st]
@@ -139,6 +149,8 @@ MayManage(a, t) ==
 
 Allowed(t, op) ==
     CASE op = "demote"  -> mem[t].role = "owner" /\ ~OnlyActiveOwner(t)
+      \* changeMemberRole(target, 'member'): from owner (lastOwnerProblem) or admin.
+      [] op = "tomember" -> mem[t].role \in {"owner", "admin"} /\ ~OnlyActiveOwner(t)
       [] op = "disable" -> mem[t].st # "disabled" /\ ~OnlyActiveOwner(t)
       [] op = "enable"  -> mem[t].st = "disabled"
       [] op = "remove"  -> ~OnlyActiveOwner(t)
@@ -157,9 +169,10 @@ WritesChange(a) ==
     /\ LET t == pend[a].t
            op == pend[a].op
            \* Fixed: the database refuses a change that leaves M with no active owner, as it lands.
-           here == mem[t].co = "M" /\ ~(Fixed /\ op \in {"demote", "disable", "remove"} /\ OnlyActiveOwner(t))
+           here == mem[t].co = "M" /\ ~(Fixed /\ op \in {"demote", "tomember", "disable", "remove"} /\ OnlyActiveOwner(t))
        IN /\ mem' = IF ~here THEN mem
                     ELSE CASE op = "demote"  -> [mem EXCEPT ![t].role = "admin"]
+                           [] op = "tomember" -> [mem EXCEPT ![t].role = "member"]
                            [] op = "disable" -> [mem EXCEPT ![t].st = "disabled"]
                            \* Fixed: active only for someone who had accepted (accepted_at, as it is now).
                            [] op = "enable"  -> [mem EXCEPT ![t].st = IF (IF Fixed THEN joinedOk[t] ELSE pend[a].on) THEN "active" ELSE "invited"]
