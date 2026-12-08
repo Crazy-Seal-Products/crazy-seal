@@ -101,25 +101,37 @@ test('the dealer assistant tracks only the dealer’s own orders', async () => {
   assert.match(await track.run({ order_number: '7174' }), /^No order #7174 on this account/, 'another customer’s order is not found')
 })
 
-test('the chat screen doesn’t file a ticket for a "part of my order never arrived" chat the assistant answered with tracking', async () => {
+test('the chat screen: a "never arrived" chat answered with tracking files no ticket; a failed lookup, a second message with no lookup, damage and missing items do', async () => {
   for (const key of ['OPENAI_API_KEY', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'VERCEL', 'ANTHROPIC_API_KEY']) delete process.env[key]
   process.env.AI_SCREEN_MODEL = 'gpt-6-luna'
   const { screenCustomerConversation } = await import('@/lib/ai/screen')
-  const chat = (id, messages) => ({ conversation: { id, assistant: 'customer', sampled: false }, messages: messages.map((m, i) => ({ id: `${id}-${i}`, conversation_id: id, created_at: new Date(Date.now() + i * 1000).toISOString(), error: null, tool_calls: null, ...m })) })
-  const answered = chat('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', [
-    { role: 'user', content: 'Part of my order #7173 never arrived' },
-    { role: 'assistant', content: 'Box 2 is out for delivery today: [your order page](https://crazyseal.com/order-status/1/?t=x)', tool_calls: [{ name: 'look_up_order', input: {}, ok: true }] },
-  ])
-  const unanswered = chat('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', [{ role: 'user', content: 'Part of my order never arrived' }, { role: 'assistant', content: 'I couldn’t find an order with that number and email.', tool_calls: [{ name: 'look_up_order', input: {}, ok: true }] }])
-  const damaged = chat('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3', [{ role: 'user', content: 'One box arrived damaged' }, answered.messages[1]])
-  const db = setup({ tables: { ai_conversations: [answered, unanswered, damaged].map((c) => c.conversation), ai_messages: [answered, unanswered, damaged].flatMap((c) => c.messages), support_tickets: [], support_messages: [], staff: [] } })
+  let n = 0
+  const chat = (messages) => {
+    const id = `aaaaaaaa-aaaa-4aaa-8aaa-${String(++n).padStart(12, '0')}`
+    return { conversation: { id, assistant: 'customer', sampled: false }, messages: messages.map((m, i) => ({ id: `${id}-${i}`, conversation_id: id, created_at: new Date(Date.now() + i * 1000).toISOString(), error: null, tool_calls: null, ...m })) }
+  }
+  const lookup = [{ name: 'look_up_order', input: {}, ok: true }]
+  const foundAnswer = { role: 'assistant', content: 'Box 2 is out for delivery today: [your order page](https://crazyseal.com/order-status/1/?t=x)', tool_calls: lookup }
+  const askAnswer = { role: 'assistant', content: 'I can check. What’s your order number and the email you used?' }
+  const cases = {
+    'answered with tracking': [chat([{ role: 'user', content: 'Part of my order #7173 never arrived' }, foundAnswer]), false],
+    'first message, not looked up yet': [chat([{ role: 'user', content: 'Part of my order never arrived' }, askAnswer]), false],
+    'asked, then answered with tracking': [chat([{ role: 'user', content: 'Part of my order never arrived' }, askAnswer, { role: 'user', content: '#7173, dana@example.com' }, foundAnswer]), false],
+    'a plain "hasn’t arrived yet"': [chat([{ role: 'user', content: 'My order hasn’t arrived yet' }, askAnswer]), false],
+    'the lookup found nothing': [chat([{ role: 'user', content: 'My order never arrived, #7173 dana@example.com' }, { role: 'assistant', content: 'I couldn’t find an order with that number and email.', tool_calls: lookup }]), true],
+    'a second message and still no lookup': [chat([{ role: 'user', content: 'Part of my order never arrived' }, askAnswer, { role: 'user', content: 'I don’t have the number' }, askAnswer]), true],
+    'a damaged box, after tracking': [chat([{ role: 'user', content: 'One box arrived damaged' }, foundAnswer]), true],
+    'something missing from a box, after tracking': [chat([{ role: 'user', content: 'The box was missing a can, order #7173' }, foundAnswer]), true],
+  }
+  const chats = Object.values(cases).map(([c]) => c)
+  const db = setup({ tables: { ai_conversations: chats.map((c) => c.conversation), ai_messages: chats.flatMap((c) => c.messages), support_tickets: [], support_messages: [], staff: [] } })
   const original = console.error
   console.error = () => {}
   try {
-    for (const c of [answered, unanswered, damaged]) await screenCustomerConversation(c.conversation.id)
+    for (const c of chats) await screenCustomerConversation(c.conversation.id)
   } finally {
     console.error = original
   }
-  const flagged = db.tables.support_tickets.filter((t) => t.kind === 'auto_flag').map((t) => t.conversation_id).sort()
-  assert.deepEqual(flagged, ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3'], 'the unanswered and the damaged box are flagged; the answered one isn’t')
+  const flagged = new Set(db.tables.support_tickets.filter((t) => t.kind === 'auto_flag').map((t) => t.conversation_id))
+  for (const [name, [c, expected]] of Object.entries(cases)) assert.equal(flagged.has(c.conversation.id), expected, name)
 })

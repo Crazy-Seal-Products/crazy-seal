@@ -74,6 +74,28 @@ test('a dealer’s or contractor’s order is never found here, even with the ri
   assert.match(NO_MATCH_ANSWER, /dealer or contractor\? Your orders and tracking are in your Pro Portal/)
 })
 
+test('a published contractor email is caught however many contractors there are (Supabase answers 1,000 rows at most)', async () => {
+  const db = world()
+  db.tables.contractors = Array.from({ length: 2500 }, (_, i) => ({ id: `c${String(i).padStart(5, '0')}`, shopify_customer_ids: [], email: `dealer${i}@example.com`, phone: null, phone_alt: null }))
+  db.tables.contractors[2400].email = 'dana.lopez@example.com'
+  // Play PostgREST's cap: a select from contractors never returns more than 1,000 rows.
+  db.hooks.before.push(({ table, op, query }) => {
+    if (table === 'contractors' && op === 'select') query.limitN = Math.min(query.limitN ?? 1000, 1000)
+  })
+  const res = await track({ order: '7173', email: 'dana.lopez@example.com' })
+  assert.deepEqual(await res.json(), { found: false, message: NO_MATCH_ANSWER })
+})
+
+test('Crazy Seal’s own email or support number is never proof of anything', async () => {
+  const db = world()
+  db.tables.shopify_orders[0].email = 'orders@crazyseal.com'
+  db.tables.shopify_orders[0].customer_email = 'orders@crazyseal.com'
+  assert.deepEqual(await (await track({ order: '7173', email: 'orders@crazyseal.com' })).json(), { found: false, message: NO_MATCH_ANSWER })
+  const { findOrderForCustomer } = await import('@/lib/orders/lookup')
+  db.tables.shopify_orders[0].phone = '(800) 963-0131'
+  assert.equal(await findOrderForCustomer(7173, { phone: '800-963-0131' }), null)
+})
+
 test('a bot that fills the hidden field gets the ordinary "no match", even with the right details', async () => {
   world()
   const res = await track({ order: '7173', email: 'dana.lopez@example.com', website: 'spam.example' })

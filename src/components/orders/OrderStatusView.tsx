@@ -41,6 +41,7 @@ const STATE_TONE: Record<string, string> = {
   on_its_way: 'bg-white text-primary',
   partly_shipped: 'bg-highlight text-primary',
   preparing: 'bg-white/15 text-white ring-1 ring-white/30',
+  label_created: 'bg-white/15 text-white ring-1 ring-white/30',
   cancelled: 'bg-red-100 text-red-800',
 }
 
@@ -168,7 +169,7 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
   const { summary } = order
   const expected = lastExpectedDelivery(order.shipments)
   const unshipped = order.items.filter((i) => i.unshipped > 0)
-  const overallStep = order.cancelled ? -1 : summary.state === 'delivered' ? 2 : order.shipments.length ? 1 : 0
+  const overallStep = order.cancelled ? -1 : summary.state === 'delivered' ? 2 : order.shipments.length && summary.state !== 'label_created' ? 1 : 0
   const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Order ${order.name}`)}`
 
   return (
@@ -189,7 +190,7 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
               <>
                 {summary.boxes > 0 && (
                   <p className="mt-1 text-sm text-white/80">
-                    {summary.boxes} box{summary.boxes === 1 ? '' : 'es'} shipped
+                    {summary.boxes} box{summary.boxes === 1 ? '' : 'es'} {summary.state === 'label_created' ? 'packed, waiting for pickup' : 'shipped'}
                     {summary.delivered ? ` · ${summary.delivered} delivered` : ''}
                     {expected && summary.state !== 'delivered' ? ` · the last expected ${day(expected)}` : ''}
                   </p>

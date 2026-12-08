@@ -47,7 +47,7 @@ export function OrderShipments({
   return (
     <div>
       <p className="flex flex-wrap items-center gap-2 border-b border-adm-line-soft px-3 py-2 text-[12.5px]">
-        <Badge tone={summary.state === 'delivered' ? 'good' : summary.state === 'cancelled' ? 'bad' : summary.moreToShip ? 'gold' : 'info'}>{summary.label}</Badge>
+        <Badge tone={summary.state === 'delivered' ? 'good' : summary.state === 'cancelled' ? 'bad' : summary.moreToShip || summary.state === 'label_created' ? 'gold' : 'info'}>{summary.label}</Badge>
         <span className="text-adm-text">
           {summary.boxes} box{summary.boxes === 1 ? '' : 'es'}
           {summary.delivered ? ` · ${summary.delivered} delivered` : ''}

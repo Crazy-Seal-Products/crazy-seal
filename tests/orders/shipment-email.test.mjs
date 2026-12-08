@@ -170,6 +170,27 @@ test('a box voided in Shopify and made again with the same number is not emailed
   assert.equal(sent().length, 1)
 })
 
+test('before migration 062 too, a box voided and made again with the same number is not emailed about twice', async () => {
+  const first = orderNode({ boxes: [box(BOX_1, { number: '549519424233' })] })
+  const { set } = world({ node: first, notices: false })
+  await quietly(async () => {
+    await hook('orders/fulfilled', { id: Number(ORDER_ID) })
+    await runAfter()
+    set(orderNode({ boxes: [{ ...first.fulfillments[0], status: 'CANCELLED', displayStatus: 'CANCELED' }, box(BOX_2, { number: '549519424233', createdAt: ago(5 * 60_000) })] }))
+    await hook('orders/updated', { id: Number(ORDER_ID) })
+    await runAfter()
+  })
+  assert.equal(sent().length, 1)
+})
+
+test('a box with only a label says it is packed and labeled, not shipped', () => {
+  world()
+  const node = orderNode({ boxes: [box(BOX_1, { number: '1', displayStatus: 'LABEL_PRINTED' })] })
+  const email = shipmentEmail(node, shipmentsFromFulfillments(node.fulfillments))
+  assert.match(email.html, /is packed and labeled\. The tracking starts moving once FedEx picks it up\./)
+  assert.ok(!email.html.includes('has shipped'))
+})
+
 test('before migration 062, a box Shopify split in two is still one email', async () => {
   const split = orderNode({ boxes: [box(BOX_1, { number: '549519424233' }), box(BOX_2, { number: '549519424233' })] })
   const { db } = world({ node: split, notices: false })

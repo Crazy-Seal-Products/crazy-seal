@@ -64,6 +64,16 @@ test('a shipment Shopify gave two tracking numbers is one box with both, counted
   assert.equal(deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, shipments).boxes, 1, 'the count matches the one card listed')
 })
 
+test('an order whose boxes only have labels so far says so, not "shipped"', () => {
+  const shipments = shipmentsFromFulfillments([box(BOX_1, { number: '1', displayStatus: 'LABEL_PRINTED' }), box(BOX_2, { number: '2', displayStatus: 'LABEL_PURCHASED' })])
+  const summary = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, shipments)
+  assert.equal(summary.state, 'label_created')
+  assert.equal(summary.label, 'Label created')
+  assert.match(summary.detail, /once FedEx picks them up/)
+  const mixed = shipmentsFromFulfillments([box(BOX_1, { number: '1', displayStatus: 'LABEL_PRINTED' }), box(BOX_2, { number: '2', displayStatus: 'IN_TRANSIT' })])
+  assert.equal(deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, mixed).state, 'on_its_way')
+})
+
 test('the overall state as boxes ship and arrive', () => {
   const s = (statuses) => shipmentsFromFulfillments(statuses.map((d, i) => box(i ? BOX_2 : BOX_1, { number: `10${i}`, displayStatus: d, deliveredAt: d === 'DELIVERED' ? new Date().toISOString() : null })))
   const state = (fulfillmentStatus, shipments, extra = {}) => deliverySummary({ fulfillmentStatus, cancelled: false, ...extra }, shipments).state

@@ -319,7 +319,7 @@ export function boxCount(shipments: Shipment[]): number {
   return boxesOf(shipments).length
 }
 
-export type OrderDelivery = 'cancelled' | 'preparing' | 'partly_shipped' | 'on_its_way' | 'partly_delivered' | 'delivered'
+export type OrderDelivery = 'cancelled' | 'preparing' | 'label_created' | 'partly_shipped' | 'on_its_way' | 'partly_delivered' | 'delivered'
 
 export interface DeliverySummary {
   state: OrderDelivery
@@ -352,6 +352,14 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
   if (order.cancelled) return { ...base, state: 'cancelled', label: 'Cancelled', detail: 'This order was cancelled.', moreToShip: false }
   if (!live.length) {
     return { ...base, state: 'preparing', label: 'Getting ready to ship', detail: 'We’re getting your order ready. Tracking numbers show here as soon as it ships.' }
+  }
+  if (live.every((b) => b.stage === 'preparing')) {
+    return {
+      ...base,
+      state: 'label_created',
+      label: 'Label created',
+      detail: boxes > 1 ? 'Your boxes are packed and labeled. Their tracking starts moving once FedEx picks them up.' : 'Your order is packed and labeled. Its tracking starts moving once FedEx picks it up.',
+    }
   }
   if (delivered === boxes && !moreToShip) {
     return { ...base, state: 'delivered', label: 'Delivered', detail: boxes > 1 ? 'Every box has been delivered.' : 'Your order has been delivered.' }

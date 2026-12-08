@@ -48,7 +48,7 @@ priority: "high" for an active leak, damaged property, an angry customer or a sa
 /** Phrases that mark a support issue even if the model is unavailable. */
 const RULES: [RegExp, string][] = [
   [/\b(human|real person|representative|agent|talk to (someone|a person))\b/i, 'asked for a person'],
-  [/\b(refund|return|damaged|broken|wrong (item|order))\b/i, 'order problem'],
+  [/\b(refund|return|damaged|broken|missing|wrong (item|order))\b/i, 'order problem'],
   [/\b(leak(s|ing)?|peel(ing)?|fail(ed|ing)|bubbl(e|ing)|crack(ed|ing)?)\b/i, 'product problem'],
   [/\b(warranty claim|file a claim)\b/i, 'warranty claim'],
   [/\b(wrong|not helpful|useless|doesn'?t help|that'?s not what i asked|frustrat)/i, 'unhappy with the answer'],
@@ -123,24 +123,27 @@ async function decisionScreen(messages: StoredMessage[]): Promise<ScreenResult> 
 }
 
 /**
- * "Part of my order never arrived": an order problem, unless the assistant
- * looked the order up (look_up_order) and so gave its tracking. Orders often
- * come as several boxes on different days, and that answer is the point of
- * the lookup. The model screen gets the same guidance.
+ * "Part of my order never arrived": often just boxes coming on different
+ * days, which is what the assistant's order lookup (look_up_order) answers
+ * with tracking. So it's an order problem only once a lookup came up empty,
+ * or the customer has written twice and nothing was looked up (the screen
+ * runs after every answer, and the first answer is usually "what's your order
+ * number and email?"). The model screen gets the same guidance.
  */
-const NOT_ARRIVED = /\b(missing|never (arrived|received)|didn'?t (arrive|receive)|(has|have)n'?t (arrived|come))\b/i
+const NOT_ARRIVED = /\b(never (arrived|received)|didn'?t (arrive|receive))\b/i
 
 function ruleScreen(messages: StoredMessage[]): ScreenResult {
   const reasons = new Set<string>()
-  // Found: the lookup ran, and the assistant gave the order's page (only a matched lookup has one).
-  const lookedUp =
-    messages.some((m) => m.role === 'assistant' && (m.tool_calls ?? []).some((t) => t.name === 'look_up_order' && t.ok)) &&
-    messages.some((m) => m.role === 'assistant' && m.content.includes('/order-status/'))
+  const lookups = messages.filter((m) => m.role === 'assistant' && (m.tool_calls ?? []).some((t) => t.name === 'look_up_order' && t.ok))
+  // Found: the assistant gave the order's page, which only a matched lookup has.
+  const found = lookups.length > 0 && messages.some((m) => m.role === 'assistant' && m.content.includes('/order-status/'))
+  const customerTurns = messages.filter((m) => m.role === 'user').length
+  const notArrivedCounts = !found && (lookups.length > 0 || customerTurns >= 2)
   for (const m of messages) {
     if (m.role === 'assistant' && m.error) reasons.add(`assistant ${m.error === 'refusal' ? 'declined' : 'failed'}`)
     if (m.role !== 'user') continue
     for (const [re, reason] of RULES) if (re.test(m.content)) reasons.add(reason)
-    if (!lookedUp && NOT_ARRIVED.test(m.content)) reasons.add('order problem')
+    if (notArrivedCounts && NOT_ARRIVED.test(m.content)) reasons.add('order problem')
   }
   const first = messages.find((m) => m.role === 'user')?.content.slice(0, 120) ?? 'Customer chat'
   return reasons.size

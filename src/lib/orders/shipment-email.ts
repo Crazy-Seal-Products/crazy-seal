@@ -145,7 +145,11 @@ export function shipmentEmail(order: ShipmentOrder, shipments: Shipment[]): Emai
     html: `
       <div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333;max-width:600px;">
         <p>Hi ${first},</p>
-        <p>Good news: ${count} from your Crazy Seal order <strong>${escapeHtml(name)}</strong> ${boxes.length === 1 ? 'has' : 'have'} shipped.</p>
+        <p>${
+          boxes.every((b) => b.stage === 'preparing')
+            ? `Good news: ${count} from your Crazy Seal order <strong>${escapeHtml(name)}</strong> ${boxes.length === 1 ? 'is' : 'are'} packed and labeled. The tracking starts moving once FedEx picks ${boxes.length === 1 ? 'it' : 'them'} up.`
+            : `Good news: ${count} from your Crazy Seal order <strong>${escapeHtml(name)}</strong> ${boxes.length === 1 ? 'has' : 'have'} shipped.`
+        }</p>
         ${separateBoxesNoticeHtml()}
         <table style="border-collapse:collapse;width:100%;max-width:600px;font-size:14px;margin:8px 0;">${rows}</table>
         ${rest}
@@ -213,7 +217,8 @@ export async function queueShipmentEmails(order: ShipmentOrder, opts: { now?: nu
   const plan = shipmentEmailPlan(order, opts.now ?? Date.now(), opts.settleMs ?? SETTLE_MS)
   if (!plan || plan.waitMs > 0) return []
   for (let attempt = 0; attempt < 3; attempt++) {
-    const done = await covered(order.id, plan.ready.map((s) => s.id))
+    // Every fulfillment, cancelled ones too: one emailed about and then voided still counts as told.
+    const done = await covered(order.id, shipmentsFromFulfillments(order.fulfillments).map((s) => s.id))
     // Tracking numbers the customer already has: a fulfillment Shopify split off a box already
     // emailed about adds nothing new, so it's left out (and never emailed about on its own).
     // Cancelled ones count too: a box voided and made again with the same number is already told.

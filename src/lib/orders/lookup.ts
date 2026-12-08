@@ -1,4 +1,4 @@
-import { SUPPORT_PHONE } from '@/lib/pro/config'
+import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { overLimit, type RateRule } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -13,8 +13,9 @@ import { createAdminClient } from '@/lib/supabase/admin'
  * prices and their customer's name and town) using contact details the
  * dealer didn't give them. An order is trade when its Shopify customer is
  * tagged a dealer, is linked to a contractor, or has a Pro account, or when
- * the email or phone typed is a contractor's published one. Dealers see their
- * orders and tracking in the Pro Portal instead.
+ * the email or phone typed is a contractor's published one (or Crazy Seal's
+ * own, which staff may have put on a phone order). Dealers see their orders
+ * and tracking in the Pro Portal instead.
  *
  * The order number alone proves nothing (they run 7001, 7002…), so an order
  * is only found when the number and the contact detail both match it. The
@@ -91,13 +92,23 @@ export function contactMatches(order: Pick<OrderRow, 'email' | 'customer_email' 
 let published: { at: number; emails: Set<string>; phones: Set<string> } | null = null
 const PUBLISHED_TTL_MS = 5 * 60_000
 
+/**
+ * Every contractor's email and phones, read 1,000 rows at a time (Supabase
+ * answers at most 1,000 rows per request, without saying it stopped). Also
+ * Crazy Seal's own support number: a contact detail anyone knows.
+ */
 async function publishedContacts(): Promise<{ emails: Set<string>; phones: Set<string> }> {
   if (published && Date.now() - published.at < PUBLISHED_TTL_MS) return published
-  const { data, error } = await createAdminClient().from('contractors').select('email, phone, phone_alt').limit(5000)
-  if (error) throw new Error(`contractors: ${error.message}`)
+  const rows: { email: string | null; phone: string | null; phone_alt: string | null }[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await createAdminClient().from('contractors').select('email, phone, phone_alt').order('id').range(from, from + 999)
+    if (error) throw new Error(`contractors: ${error.message}`)
+    rows.push(...((data ?? []) as typeof rows))
+    if ((data ?? []).length < 1000) break
+  }
   const emails = new Set<string>()
-  const phones = new Set<string>()
-  for (const c of (data ?? []) as { email: string | null; phone: string | null; phone_alt: string | null }[]) {
+  const phones = new Set<string>([SUPPORT_PHONE_TEL])
+  for (const c of rows) {
     if (lower(c.email)) emails.add(lower(c.email))
     for (const p of [c.phone, c.phone_alt]) {
       const key = phoneKey(p)
@@ -149,7 +160,8 @@ export async function findOrderForCustomer(orderNumber: number, contact: OrderCo
   const [contacts, trade] = await Promise.all([publishedContacts(), Promise.all(rows.map(isTradeOrder))])
   const email = lower(contact.email)
   const phone = phoneKey(contact.phone)
-  if ((email && contacts.emails.has(email)) || (phone && contacts.phones.has(phone))) return null
+  // A contractor's published contact, or Crazy Seal's own (staff may put one on a phone order).
+  if ((email && (contacts.emails.has(email) || email.endsWith('@crazyseal.com'))) || (phone && contacts.phones.has(phone))) return null
   const match = rows.find((o, i) => !trade[i] && contactMatches(o, contact))
   if (!match?.legacy_resource_id) return null
   return { shopifyId: match.shopify_id, legacyId: match.legacy_resource_id, name: match.name }
