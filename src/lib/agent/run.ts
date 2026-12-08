@@ -1,3 +1,4 @@
+import { after } from 'next/server'
 import { assistantSettings, estimateCost, type Assistant } from '@/lib/ai/config'
 import { formatKnowledge, searchKnowledge } from '@/lib/ai/knowledge'
 import { withReference } from '@/lib/ai/prompts'
@@ -56,7 +57,8 @@ export interface TurnInput {
   browser: ToolContext['browser']
 }
 
-const FAILED = 'Sorry, something went wrong on my side and I couldn’t answer that. Try again, or file a ticket below.'
+// Shown above the ticket form, which opens with what they typed (the AI is down: the form needs none of it).
+const FAILED = 'Sorry, something went wrong on my side and I couldn’t answer that. File a ticket here and it goes straight to the developers.'
 const TIMED_OUT = 'That took me too long. Try again, or file a ticket below.'
 const NOT_CONFIGURED = 'I can’t reach my AI right now. File a ticket below and it goes straight to the developers.'
 
@@ -88,6 +90,11 @@ function failedMessage(model: string, error: string): Omit<StoredMessage, 'id' |
 export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversation: Conversation, rawInput: TurnInput): Response {
   const encoder = new TextEncoder()
   const input = { ...rawInput, page: safePage(rawInput.page) }
+  // The platform keeps the function running until the turn is finished, even if the browser left
+  // and the response ended early (Vercel may otherwise freeze it once the response is over).
+  let finished: () => void = () => {}
+  const turnDone = new Promise<void>((resolve) => (finished = resolve))
+  after(() => turnDone)
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       // If the browser goes away mid-answer the stream is closed; the turn still finishes, is
@@ -107,7 +114,7 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
         await runAgentTurn(def, actor, conversation, input, send, audits)
       } catch (err) {
         console.error(`[agent/${def.id}] turn failed`, err)
-        send({ t: 'error', message: FAILED })
+        send({ t: 'error', message: FAILED, fallback: true })
       } finally {
         await writeAudit(audits)
         try {
@@ -115,6 +122,7 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
         } catch {
           // already closed by the browser leaving
         }
+        finished()
       }
     },
     cancel() {
@@ -175,9 +183,13 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
   if (route.escalate) send({ t: 'notice', kind: 'escalate', message: 'Want a person? File a ticket and the developers will pick it up.' })
 
   const history = toHistory(previous, 30)
+  // The window can open on an assistant turn (a card's outcome is saved as one); some providers
+  // refuse a conversation that doesn't start with the person.
+  while (history[0]?.role === 'assistant') history.shift()
   history.push({ role: 'user', content: withReference(formatKnowledge(hits), input.message, contextBlock(actor, input, notes)) })
 
   const abort = new AbortController()
+  let streamedChars = 0
   const timer = setTimeout(() => abort.abort(new Error('turn time limit')), limits.turnTimeoutMs)
   try {
     const result = await runChat({
@@ -188,7 +200,10 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
       tools: chatTools,
       maxTokens: settings.maxTokens,
       cacheKey: `crazyseal-${def.id}`,
-      onText: (d) => send({ t: 'text', d }),
+      onText: (d) => {
+        streamedChars += d.length
+        send({ t: 'text', d })
+      },
       onTool: (name) => send({ t: 'tool', name, label: labels[name] ?? 'Looking that up…' }),
       signal: abort.signal,
       maxToolRounds: 4,
@@ -218,14 +233,17 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
     const notConfigured = err instanceof AiNotConfiguredError
     await addMessage(conversation.id, failedMessage(settings.model, timedOut ? 'timeout' : err instanceof Error ? err.message.slice(0, 300) : String(err)))
     // A turn cut off by the time limit was paid for but its usage never came back: charge at
-    // least what was sent (about 4 characters a token), so long turns that time out still move
-    // today's caps.
+    // least what was sent and what had streamed back (about 4 characters a token), so long turns
+    // that time out still move today's caps. A floor: tool definitions and later rounds aren't in it.
     const sentTokens = timedOut ? Math.ceil((def.system.length + JSON.stringify(history).length) / 4) : 0
-    const sentCost = sentTokens ? (estimateCost(settings.model, { input: sentTokens, cached: 0, cacheWrite: 0, output: 0 }) ?? 0) : 0
-    await chargeUsage({ agent: def.id, who: actor.email, tokens: sentTokens + decisionTokens, costUsd: sentCost + decisionCost })
+    const backTokens = timedOut ? Math.ceil(streamedChars / 4) : 0
+    const sentCost = sentTokens ? (estimateCost(settings.model, { input: sentTokens, cached: 0, cacheWrite: 0, output: backTokens }) ?? 0) : 0
+    await chargeUsage({ agent: def.id, who: actor.email, tokens: sentTokens + backTokens + decisionTokens, costUsd: sentCost + decisionCost })
     if (timedOut) audits.push({ agent: def.id, conversationId: conversation.id, actor, tool: 'turn', risk: null, outcome: 'timeout', ms: limits.turnTimeoutMs })
     else if (!notConfigured) console.error(`[agent/${def.id}] provider error`, err)
-    send({ t: 'error', message: timedOut ? TIMED_OUT : notConfigured ? NOT_CONFIGURED : FAILED, fallback: notConfigured || undefined })
+    // The AI down or not set up: the ticket form takes over, with what they typed. A turn that only
+    // took too long stays in the chat (asking again usually works), with the form a tap away.
+    send({ t: 'error', message: timedOut ? TIMED_OUT : notConfigured ? NOT_CONFIGURED : FAILED, fallback: !timedOut || undefined })
   } finally {
     clearTimeout(timer)
   }

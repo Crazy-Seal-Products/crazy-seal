@@ -52,6 +52,19 @@ export const DEFAULT_LIMITS: AgentLimits = {
   proposalMinutes: 30,
 }
 
+/**
+ * The most a limit may be set to. The time limits stay under the routes' own maxDuration (the chat
+ * route allows 120 seconds): past that the platform stops the function, and the turn is neither
+ * saved nor charged.
+ */
+export const LIMIT_MAX: Partial<Record<keyof AgentLimits, number>> = {
+  toolCallsPerTurn: 20,
+  turnTimeoutMs: 110_000,
+  toolTimeoutMs: 60_000,
+  decisionTimeoutMs: 20_000,
+  proposalMinutes: 24 * 60,
+}
+
 /** What each limit means, for the usage page. */
 export const LIMIT_LABELS: Record<keyof AgentLimits, string> = {
   userMessagesPer5Min: 'Messages per person, 5 minutes',
@@ -77,7 +90,7 @@ export function resolveLimits(stored: Partial<Record<string, unknown>> = {}): Ag
   for (const key of Object.keys(DEFAULT_LIMITS) as (keyof AgentLimits)[]) {
     for (const raw of [process.env[envName(key)], stored[key]]) {
       const n = Number(raw)
-      if (raw != null && raw !== '' && Number.isFinite(n) && n > 0) out[key] = n
+      if (raw != null && raw !== '' && Number.isFinite(n) && n > 0) out[key] = Math.min(n, LIMIT_MAX[key] ?? Infinity)
     }
   }
   return out
@@ -176,12 +189,6 @@ export async function checkBeforeTurn(input: { agent: string; who: string; turns
   if (day > limits.userMessagesPerDay) {
     return { ok: false, limit: 'user_day', message: `That’s all the messages I can take from you today. ${FORM}`, fallback: true, status: 429 }
   }
-  // Everyone's hourly count goes up only for a message that passed the person's own limits, so
-  // one person (or a stuck page retrying) can't use up everyone's hour.
-  if ((await hit(`${input.agent}-msg-hour`, 'all', 3600)) > limits.globalMessagesPerHour) {
-    console.error(`[agent] ${input.agent}: everyone's hourly message limit reached`)
-    return { ok: false, limit: 'global_rate', message: `I’m very busy right now. ${FORM}`, fallback: true, status: 429 }
-  }
   const [tokens, cost, allTokens, allCost] = await Promise.all([
     peek(`${input.agent}-tokens-day`, who, DAY),
     peek(`${input.agent}-cost-day`, who, DAY),
@@ -193,6 +200,12 @@ export async function checkBeforeTurn(input: { agent: string; who: string; turns
   if (allTokens >= limits.globalTokensPerDay || allCost >= toMicros(limits.globalCostPerDayUsd)) {
     console.error(`[agent] ${input.agent}: today's overall limit reached`)
     return { ok: false, limit: allTokens >= limits.globalTokensPerDay ? 'global_tokens' : 'global_cost', message: `I’ve reached today’s limit for everyone. ${FORM}`, fallback: true, status: 429 }
+  }
+  // Everyone's hourly count goes up last, only for a message that passed every other limit, so one
+  // person (or a stuck page retrying) can't use up everyone's hour.
+  if ((await hit(`${input.agent}-msg-hour`, 'all', 3600)) > limits.globalMessagesPerHour) {
+    console.error(`[agent] ${input.agent}: everyone's hourly message limit reached`)
+    return { ok: false, limit: 'global_rate', message: `I’m very busy right now. ${FORM}`, fallback: true, status: 429 }
   }
   return { ok: true }
 }

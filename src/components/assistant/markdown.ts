@@ -12,7 +12,8 @@ function escape(text: string): string {
 
 function inline(text: string): string {
   return escape(text)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/(?!\/)[^\s)]*)\)/g, (_, label: string, url: string) => {
+    // A site link starts with one slash: not "//host" or "/\host", which browsers open as another site.
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/(?![\/\\])[^\s)\\]*)\)/g, (_, label: string, url: string) => {
       const external = url.startsWith('http') && !/^https?:\/\/(www\.)?crazyseal\.com/i.test(url)
       return `<a href="${url}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''} class="underline underline-offset-2">${label}</a>`
     })

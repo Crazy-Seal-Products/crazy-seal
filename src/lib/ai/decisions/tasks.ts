@@ -198,7 +198,8 @@ export async function policyCheck(
     'policy_check',
     [
       { type: 'text', text: transcript || '(no messages)' },
-      { type: 'text', text: `Action: ${input.action.slice(0, 400)}` },
+      // One line: a name typed by a customer can't start a fake "Staff member:" line.
+      { type: 'text', text: `Action: ${input.action.replace(/\s+/g, ' ').trim().slice(0, 400)}` },
     ],
     questions,
     opts.timeoutMs,

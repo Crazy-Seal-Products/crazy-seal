@@ -7,7 +7,7 @@ import { isMissingTable } from '@/lib/portal/admin/permissions'
 import { clearAdminCache } from '@/lib/portal/admin/cache'
 import { logAccess } from '@/lib/portal/admin/access-log'
 import type { ActionResult } from '@/components/portal/admin/controls'
-import { DEFAULT_LIMITS, forgetAgentSettings, type AgentLimits } from './limits'
+import { DEFAULT_LIMITS, forgetAgentSettings, LIMIT_LABELS, LIMIT_MAX, type AgentLimits } from './limits'
 
 /**
  * The usage page's controls (developers only, like AI review): the switch
@@ -44,6 +44,8 @@ export async function saveAgentLimits(_prev: ActionResult | null, form: FormData
     if (!raw) continue
     const n = Number(raw)
     if (!Number.isFinite(n) || n <= 0) return { ok: false, error: `“${raw}” isn’t a number above 0.` }
+    const max = LIMIT_MAX[key]
+    if (max !== undefined && n > max) return { ok: false, error: `${LIMIT_LABELS[key]}: ${max.toLocaleString('en-US')} at most.` }
     limits[key] = n
   }
   const { error } = await createAdminClient()

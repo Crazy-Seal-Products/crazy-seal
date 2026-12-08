@@ -20,12 +20,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const actor = await staffActor()
   if (!actor) return NextResponse.json({ error: 'Your session ended. Sign in again.' }, { status: 401 })
   const { id } = await params
-  const body = (await request.json().catch(() => null)) as { decision?: unknown; edits?: unknown; attachments?: unknown } | null
+  const body = (await request.json().catch(() => null)) as { decision?: unknown; edits?: unknown; attachments?: unknown; removedAttachments?: unknown } | null
   const decision = body?.decision === 'confirm' || body?.decision === 'cancel' ? body.decision : null
   if (!decision) return NextResponse.json({ error: 'Confirm or cancel?' }, { status: 400 })
   const edits = body?.edits && typeof body.edits === 'object' && !Array.isArray(body.edits) ? (body.edits as Record<string, unknown>) : {}
-  // Pictures and videos added after the card appeared (only tools that take them use this).
+  // Pictures and videos added after the card appeared, and ones taken out of the tray since (only
+  // tools that take them use these; see file_ticket's mergeEdits).
   if (Array.isArray(body?.attachments)) edits.attachments = body.attachments
+  if (Array.isArray(body?.removedAttachments)) edits.removedAttachments = body.removedAttachments
 
   const audits: AuditEntry[] = []
   const result = await decideAction({ tools: CURTIS_STAFF.tools, actor, actionId: id, decision, edits, onAudit: (e) => audits.push(e) })

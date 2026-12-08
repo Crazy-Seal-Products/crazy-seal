@@ -257,9 +257,19 @@ test('a turn that runs past its time limit is cut off and audited', async () => 
   const ev = await events(await chat(request('/api/admin/curtis/chat/', { method: 'POST', body: BODY })))
   assert.equal(ev.at(-1).t, 'error')
   assert.match(ev.at(-1).message, /took me too long/)
+  assert.equal(ev.at(-1).fallback, undefined, 'a slow answer stays in the chat: asking again usually works')
   assert.ok(db.tables.agent_audit.some((a) => a.tool === 'turn' && a.outcome === 'timeout'))
   assert.equal(db.tables.ai_messages.at(-1).error, 'timeout')
   assert.ok((await usageToday('curtis-staff', 'amber@crazyseal.com')).tokens > 1000, 'what was sent is charged, though the answer never came back')
+})
+
+test('the AI down: the error opens the ticket form, with what they typed', async () => {
+  world({ model: [new Response(JSON.stringify({ error: { message: 'The model is unavailable.' } }), { status: 400, headers: { 'content-type': 'application/json' } })] })
+  const ev = await events(await chat(request('/api/admin/curtis/chat/', { method: 'POST', body: BODY })))
+  const last = ev.at(-1)
+  assert.equal(last.t, 'error')
+  assert.equal(last.fallback, true)
+  assert.match(last.message, /File a ticket here/)
 })
 
 test('limits: environment variables, then the usage page’s values; nonsense is ignored', () => {
@@ -272,6 +282,7 @@ test('limits: environment variables, then the usage page’s values; nonsense is
     assert.equal(l.turnsPerChat, 40)
     assert.equal(l.userTokensPerDay, 900_000)
     assert.equal(resolveLimits().userCostPerDayUsd, 3)
+    assert.equal(resolveLimits({ turnTimeoutMs: 600_000 }).turnTimeoutMs, 110_000, 'a time limit stays under the route’s 120 seconds')
   } finally {
     delete process.env.CURTIS_USER_COST_PER_DAY_USD
     delete process.env.CURTIS_TOOL_CALLS_PER_TURN

@@ -42,6 +42,9 @@ export function nameFor(kind: AttachmentKind, source: AttachmentSource, duration
 
 export function useAttachments() {
   const [items, setItems] = useState<AttachmentItem[]>([])
+  // Uploads the person took out of the tray: a ticket card proposed earlier may still list them,
+  // and Confirm sends these so the server leaves them off (see file_ticket's mergeEdits).
+  const [removed, setRemoved] = useState<string[]>([])
   const entries = useRef(new Map<string, Entry>())
 
   useEffect(() => {
@@ -114,21 +117,27 @@ export function useAttachments() {
     [items, start],
   )
 
-  const remove = useCallback((id: string) => {
-    const entry = entries.current.get(id)
-    entry?.abort.abort()
-    entries.current.delete(id)
-    setItems((prev) => {
-      const gone = prev.find((i) => i.id === id)
-      if (gone) URL.revokeObjectURL(gone.previewUrl)
-      return prev.filter((i) => i.id !== id)
-    })
-  }, [])
+  const remove = useCallback(
+    (id: string) => {
+      const entry = entries.current.get(id)
+      entry?.abort.abort()
+      entries.current.delete(id)
+      const handle = items.find((i) => i.id === id)?.handle
+      if (handle) setRemoved((r) => (r.includes(handle) ? r : [...r, handle]))
+      setItems((prev) => {
+        const gone = prev.find((i) => i.id === id)
+        if (gone) URL.revokeObjectURL(gone.previewUrl)
+        return prev.filter((i) => i.id !== id)
+      })
+    },
+    [items],
+  )
 
   /** Empties the tray after a ticket took them (the files are in S3 and on the ticket). */
   const clear = useCallback(() => {
     for (const e of entries.current.values()) e.abort.abort()
     entries.current.clear()
+    setRemoved([])
     setItems((prev) => {
       for (const i of prev) URL.revokeObjectURL(i.previewUrl)
       return []
@@ -139,7 +148,7 @@ export function useAttachments() {
   const uploading = items.some((i) => i.status === 'uploading')
   const failed = items.some((i) => i.status === 'error')
 
-  return { items, add, retry, remove, clear, handles, uploading, failed }
+  return { items, add, retry, remove, clear, handles, removed, uploading, failed }
 }
 
 export type Attachments = ReturnType<typeof useAttachments>

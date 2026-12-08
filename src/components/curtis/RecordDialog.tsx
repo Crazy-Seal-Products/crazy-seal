@@ -74,7 +74,12 @@ export function RecordDialog({ onAttach, onClose }: { onAttach: (video: Recorded
     return () => setCapture('idle')
   }, [screenRecording])
 
+  // Escape, a tap on the dimmed edge and the X all come here: a video being recorded, or recorded
+  // and not attached yet, is only thrown away when the person says so.
   const close = () => {
+    const losing =
+      state.phase === 'recording' ? 'Stop and throw away this recording?' : state.phase === 'done' ? 'Throw away this video? It isn’t attached yet.' : null
+    if (losing && !window.confirm(losing)) return
     rec.reset()
     onClose()
   }

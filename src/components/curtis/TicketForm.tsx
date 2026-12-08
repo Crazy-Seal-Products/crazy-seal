@@ -127,7 +127,8 @@ export function TicketForm({
               <label
                 key={t.key}
                 className={twMerge(
-                  'flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition',
+                  // The radio is hidden; its label shows the keyboard focus.
+                  'flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-adm-blue-bright',
                   on ? 'border-adm-blue-bright bg-adm-blue-bright/10 ring-1 ring-adm-blue-bright/40' : 'border-adm-line bg-adm-input hover:border-adm-blue-bright/50',
                 )}
               >
@@ -155,7 +156,7 @@ export function TicketForm({
               <label
                 key={u.key}
                 className={twMerge(
-                  'flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition',
+                  'flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-adm-blue-bright',
                   on
                     ? u.key === 'urgent'
                       ? 'border-red-400/70 bg-red-500/10 text-adm-red'

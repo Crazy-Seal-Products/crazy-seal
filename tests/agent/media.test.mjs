@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { recordOptions, platformOf, pickRecorderType, baseType, captureError, bitrateFor, policyAllows } = await import('@/components/curtis/media')
+const { recordOptions, platformOf, pickRecorderType, baseType, captureError, bitrateFor, policyAllows, captureBlocked, needsPolicyReload } = await import('@/components/curtis/media')
 
 const supports = (...types) => (t) => types.includes(t)
 const MP4 = 'video/mp4;codecs=avc1.42E01E,mp4a.40.2'
@@ -80,6 +80,20 @@ test('the page’s own Permissions-Policy: read where the browser can say, unkno
   assert.equal(policyAllows({ featurePolicy: { features: () => ['camera'], allowsFeature: () => false } }, 'display-capture'), null, 'a feature the browser doesn’t know is unknown, not blocked')
   assert.equal(policyAllows({}, 'camera'), null, 'Safari and Firefox can’t say')
   assert.equal(policyAllows({ featurePolicy: { allowsFeature: () => { throw new Error('x') } } }, 'camera'), null)
+})
+
+test('an admin page loaded as another page (signing in) reloads once; a page loaded as an admin page never does', () => {
+  const chromium = (allowed) => ({ featurePolicy: { features: () => ['camera', 'microphone', 'display-capture'], allowsFeature: (f) => allowed.includes(f) } })
+  assert.equal(captureBlocked(chromium(['display-capture'])), true, 'the sign-in page’s camera=() is still in force')
+  assert.equal(captureBlocked(chromium(['camera', 'microphone', 'display-capture'])), false)
+  assert.equal(captureBlocked({}), null, 'Safari and Firefox can’t say')
+
+  assert.equal(needsPolicyReload('/portal/login/', true), true, 'Chrome after sign-in')
+  assert.equal(needsPolicyReload('/portal/login/', null), true, 'Safari after sign-in: it can’t say, so reload to be safe')
+  assert.equal(needsPolicyReload('/portal/login/', false), false, 'nothing to fix')
+  assert.equal(needsPolicyReload('/portal/admin/orders/', true), false, 'loaded as an admin page: a reload wouldn’t change anything, so no loop')
+  assert.equal(needsPolicyReload('/portal/admin/orders/', null), false)
+  assert.equal(needsPolicyReload(null, true), false, 'no navigation entry: leave it')
 })
 
 test('blocked by the page itself: reload, not browser settings', () => {

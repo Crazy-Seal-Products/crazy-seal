@@ -150,6 +150,26 @@ export function policyAllows(doc: unknown, feature: CaptureFeature): boolean | n
   }
 }
 
+/**
+ * Whether an admin page should reload itself so the admin's Permissions-Policy applies to it: the
+ * browser loaded it as another page (sign-in, a public page) and it was reached by an in-app
+ * navigation. `loadedAs` is the path the page was loaded at (the navigation entry, which in-app
+ * navigations don't change); `blocked` is whether the browser reports capture as blocked (null:
+ * it can't say, as in Safari and Firefox, so reload to be safe). Once reloaded the page was loaded
+ * as an admin page, so this can't loop.
+ */
+export function needsPolicyReload(loadedAs: string | null, blocked: boolean | null): boolean {
+  if (!loadedAs || loadedAs.startsWith('/portal/admin')) return false
+  return blocked !== false
+}
+
+/** policyAllows() for every capture feature, as one answer: blocked, allowed, or unknown (null). */
+export function captureBlocked(doc: unknown): boolean | null {
+  const answers = CAPTURE_FEATURES.map((f) => policyAllows(doc, f))
+  if (answers.includes(false)) return true
+  return answers.every((a) => a === null) ? null : false
+}
+
 const RELOAD = 'This page has to be reloaded before it can record. Reload it and try again.'
 
 /**

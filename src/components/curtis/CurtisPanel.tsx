@@ -12,7 +12,7 @@ import { markdownToHtml } from '@/components/assistant/markdown'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { AttachmentTray } from './AttachmentTray'
 import { useCapture } from './capture-state'
-import { CAPTURE_FEATURES, policyAllows } from './media'
+import { captureBlocked, needsPolicyReload } from './media'
 import { OPEN_CURTIS, type CurtisView } from './events'
 import { ProposalCard } from './ProposalCard'
 import { TicketForm } from './TicketForm'
@@ -110,19 +110,18 @@ export function CurtisLauncher({
 
   // Recording needs the admin's Permissions-Policy (camera, microphone, screen capture; see
   // next.config.ts), which a browser applies to a page as it loads. Arriving here by an in-app
-  // navigation (signing in redirects that way) keeps the policy of the page it started on, where
-  // those are off. Where the browser can tell (Chrome, Edge, Android), reload once so this page
-  // gets the admin's. At most once every ten minutes per tab, so a missing header can't loop.
+  // navigation (signing in redirects that way) keeps the policy of the page it was loaded as,
+  // where those are off: reload once, so this page is loaded as an admin page. This runs once per
+  // page load (the launcher stays mounted across admin pages) and can't loop.
   useEffect(() => {
-    if (!CAPTURE_FEATURES.some((f) => policyAllows(document, f) === false)) return
-    const KEY = 'cs_curtis_policy_reload'
+    let loadedAs: string | null = null
     try {
-      if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < 10 * 60_000) return
-      sessionStorage.setItem(KEY, String(Date.now()))
+      const entry = performance.getEntriesByType('navigation')[0]
+      loadedAs = entry ? new URL(entry.name).pathname : null
     } catch {
       return
     }
-    window.location.reload()
+    if (needsPolicyReload(loadedAs, captureBlocked(document))) window.location.reload()
   }, [])
 
   useEffect(() => {
@@ -148,6 +147,18 @@ export function CurtisLauncher({
     return () => window.removeEventListener('keydown', onKey)
   }, [open, capture])
 
+  // Closing the panel puts the keyboard focus back on the seal button, unless the person has
+  // already moved on to something else on the page.
+  const launcher = useRef<HTMLButtonElement>(null)
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && !open) {
+      const active = document.activeElement
+      if (!active || active === document.body || active.closest('[data-curtis-ui]')) launcher.current?.focus({ preventScroll: true })
+    }
+    wasOpen.current = open
+  }, [open])
+
   const toForm = useCallback((message: string, typed = '') => {
     setFallback(message)
     setFormSeed((s) => ({ key: s.key + 1, text: typed }))
@@ -159,6 +170,7 @@ export function CurtisLauncher({
   return (
     <div data-curtis-ui="" className={twMerge(hiddenForCapture && 'invisible', capture === 'recording' && 'hidden')}>
       <button
+        ref={launcher}
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label={open ? `Close ${MASCOT_NAME}` : `Ask ${MASCOT_NAME} for help`}
@@ -455,7 +467,7 @@ function CurtisChat({
           // Links to admin pages in Curtis's answers open here, without losing the chat.
           const a = (e.target as HTMLElement).closest('a')
           const href = a?.getAttribute('href')
-          if (a && href?.startsWith('/') && !href.startsWith('//') && !a.target) {
+          if (a && href?.startsWith('/') && !href.startsWith('//') && !href.includes('\\') && !a.target) {
             e.preventDefault()
             router.push(href)
             onNavigate()
@@ -516,7 +528,7 @@ function CurtisChat({
             <ProposalCard
               key={item.id}
               card={item.card}
-              extraBody={() => (item.card.tool === 'file_ticket' ? { attachments: attachments.handles } : {})}
+              extraBody={() => (item.card.tool === 'file_ticket' ? { attachments: attachments.handles, removedAttachments: attachments.removed } : {})}
               hold={item.card.tool === 'file_ticket' && attachments.uploading ? 'Wait for the upload to finish. Then file it.' : null}
               warning={item.card.tool === 'file_ticket' && attachments.failed ? 'A picture or video didn’t upload, so it won’t be attached. Retry or remove it below first.' : null}
               onDecided={(card, message) => {
@@ -567,7 +579,7 @@ function CurtisChat({
             rows={1}
             maxLength={2000}
             disabled={Boolean(fallback)}
-            placeholder={fallback ? 'Curtis is off. Use “Just file a ticket” above.' : 'Ask Curtis anything…'}
+            placeholder={fallback ? 'Use “Just file a ticket” above for now.' : 'Ask Curtis anything…'}
             aria-label={`Message ${MASCOT_NAME}`}
             className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-adm-line bg-adm-input px-3 py-2.5 text-base text-adm-ink placeholder:text-adm-muted focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:text-[14px]"
           />

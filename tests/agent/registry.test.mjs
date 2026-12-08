@@ -178,6 +178,23 @@ test('Confirm adds the pictures sent with it to the ones saved with the card; an
   assert.equal(second.ok, true, second.error)
   const filed = db.tables.support_attachments.filter((r) => r.ticket_id === db.tables.support_tickets[1].id).map((r) => r.s3_key).sort()
   assert.deepEqual(filed, ['user-uploads/support/2026/12/s2.png', 'user-uploads/support/2026/12/v.mp4'])
+
+  // The wrong picture: she took it out of the tray after the card appeared and snapped another.
+  const wrong = signAttachment({ key: 'user-uploads/support/2026/12/wrong.png', url: 'https://media.crazyseal.com/user-uploads/support/2026/12/wrong.png', kind: 'screenshot', mime: 'image/png', bytes: 100, durationMs: null, source: 'page', pagePath: '/portal/admin/quotes/', by: 'amber@crazyseal.com', exp })
+  const right = signAttachment({ key: 'user-uploads/support/2026/12/right.png', url: 'https://media.crazyseal.com/user-uploads/support/2026/12/right.png', kind: 'screenshot', mime: 'image/png', bytes: 100, durationMs: null, source: 'page', pagePath: '/portal/admin/quotes/', by: 'amber@crazyseal.com', exp })
+  await build(a, ctx({ attachments: [wrong] })).call('file_ticket', { title: 'Totals look off', details: 'See the picture.' })
+  const third = await decideAction({ tools: STAFF_TOOLS, actor: a, actionId: db.tables.agent_actions[2].id, decision: 'confirm', edits: { attachments: [right], removedAttachments: [wrong] }, onAudit })
+  assert.equal(third.ok, true, third.error)
+  assert.deepEqual(db.tables.support_attachments.filter((r) => r.ticket_id === db.tables.support_tickets[2].id).map((r) => r.s3_key), ['user-uploads/support/2026/12/right.png'], 'the picture she removed is left off')
+})
+
+test('the tray’s own pictures come first, so the cap of 6 never drops one the person can see', () => {
+  const tool = STAFF_TOOLS.find((t) => t.name === 'file_ticket')
+  const tray = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6']
+  const merged = tool.mergeEdits({ attachments: ['old'], title: 'x' }, { attachments: tray, removedAttachments: [] })
+  assert.deepEqual(merged.attachments, tray)
+  assert.equal('removedAttachments' in merged, false, 'only used to merge')
+  assert.equal(merged.title, 'x')
 })
 
 test('a card cut off while running shows as failed, saying it may or may not have happened', async () => {

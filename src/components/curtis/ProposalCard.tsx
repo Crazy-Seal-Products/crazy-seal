@@ -127,7 +127,8 @@ export function ProposalCard({
                 <label
                   key={o.key}
                   className={twMerge(
-                    'cursor-pointer rounded-md border px-2 py-1 text-[12px] transition has-[:disabled]:cursor-default',
+                    // The radio is hidden; its label shows the keyboard focus.
+                    'cursor-pointer rounded-md border px-2 py-1 text-[12px] transition has-[:disabled]:cursor-default has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-adm-blue-bright',
                     on ? 'border-adm-blue-bright bg-adm-blue-bright/15 font-semibold text-adm-ink' : 'border-adm-line bg-adm-input text-adm-text hover:border-adm-blue-bright/50',
                   )}
                 >

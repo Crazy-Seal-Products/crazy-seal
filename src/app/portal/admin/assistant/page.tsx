@@ -33,9 +33,11 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
       .select('id, title, last_message_at, prompt_version')
       .eq('assistant', 'staff')
       .eq('staff_email', email)
+      // Not Crazy Curtis's chats (stored as staff chats too); filtered again below to be sure.
+      .or('prompt_version.is.null,prompt_version.not.like.curtis-staff*')
       .order('last_message_at', { ascending: false })
-      .limit(60)
-      .then((r) => (r.data ?? []).filter((c) => !isCurtisChat(c)).slice(0, 20)),
+      .limit(20)
+      .then((r) => (r.data ?? []).filter((c) => !isCurtisChat(c))),
   ])
   const settings = assistantSettings('staff')
 

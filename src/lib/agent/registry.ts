@@ -14,7 +14,7 @@ import type { Actor, AgentTool, ToolContext, ToolFamily } from './types'
  *   the input, has a time limit, and counts against the per-message cap.
  * - A read runs. A write or destructive tool never runs here: it builds its
  *   card, passes the policy check, and is saved as a proposal the person
- *   confirms (confirmAction below, from the confirm route).
+ *   confirms (decideAction below, from the confirm route).
  * - Every call is one audit entry.
  */
 
@@ -188,7 +188,7 @@ export async function decideAction(opts: {
     result = await tool.execute(actor, input, { agent: row.agent, conversationId: row.conversation_id })
   } catch (err) {
     console.error(`[agent] ${row.tool} failed`, err)
-    result = { ok: false, error: 'That didn’t work. Try again, or file a ticket.' }
+    result = { ok: false, error: 'That didn’t work. Ask Curtis to try again, or file a ticket.' }
   }
   const done = result.ok
     ? { status: 'done' as const, input, result: { message: result.message, ...(result.link ? { link: result.link } : {}) } }

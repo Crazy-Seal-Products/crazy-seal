@@ -53,6 +53,9 @@ test('limit boxes: a number replaces the default, empty goes back to it, nonsens
   const bad = new FormData()
   bad.set('toolCallsPerTurn', '-2')
   assert.equal((await saveAgentLimits(null, bad)).ok, false)
+  const tooLong = new FormData()
+  tooLong.set('turnTimeoutMs', '300000')
+  assert.deepEqual(await saveAgentLimits(null, tooLong), { ok: false, error: 'Time per message (ms): 110,000 at most.' })
 })
 
 test('before migration 059 the controls say what to apply', async () => {
