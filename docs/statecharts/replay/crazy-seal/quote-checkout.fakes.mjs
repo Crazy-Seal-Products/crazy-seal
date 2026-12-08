@@ -111,7 +111,13 @@ export async function shopifyAdminGraphql(query, variables) {
     if (d) d.deleted = true
     return { draftOrderDelete: { deletedId: d ? d.id : null, userErrors: [] } }
   }
-  throw new Error('fake: the replay only fakes draft orders')
+  // The order confirmation's tracking link (src/lib/quotes/order-links.ts): Shopify's order status
+  // page for an order the fake holds.
+  if (/QuoteOrderStatusPage/.test(query)) {
+    const o = shop.orders.find((x) => x.id === variables.id)
+    return { order: o ? { id: o.id, statusPageUrl: `https://crazyseal.myshopify.com/orders/status/${o.id.split('/').pop()}` } : null }
+  }
+  throw new Error('fake: the replay only fakes draft orders and order status pages')
 }
 
 /**
@@ -267,12 +273,22 @@ export async function requirePortalAdmin() {
 export async function getPortalAdmin() {
   return globalThis.__cs.admin ?? null
 }
-// src/lib/portal/admin/reps.ts (only a Sales rep's quotes are checked against the roster)
+// The sections the signed-in admin can open: globalThis.__cs.sections, or every one.
+export async function getAdminSections() {
+  return globalThis.__cs.sections ?? ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'pricing', 'view_as', 'contractors']
+}
+export async function adminCan(section) {
+  return (await getAdminSections()).includes(section)
+}
+// src/lib/portal/admin/reps.ts (only a Sales rep's quotes are checked against the roster). The
+// signed-in admin's rep is globalThis.__cs.rep (a sales_reps row), when a test gives one.
 export async function getRepRoster() {
-  return { reps: [], stored: true }
+  const rep = globalThis.__cs.rep
+  return { reps: rep ? [{ id: rep.id, name: rep.name, staffEmail: rep.staff_email ?? null, monthlyGoal: null, active: true }] : [], stored: true }
 }
 export function repForAdmin() {
-  return null
+  const rep = globalThis.__cs.rep
+  return rep ? { id: rep.id, name: rep.name, staffEmail: rep.staff_email ?? null, monthlyGoal: null, active: true } : null
 }
 // src/lib/contractor/guard.ts: the portal's signed-in viewer is globalThis.__cs.viewer.
 export async function portalAction() {
@@ -305,6 +321,13 @@ export async function loadPricing() {
   const { buildPriceMap } = await import('@/lib/pricing/engine')
   const settings = await getPricingSettings()
   return { settings, tiers: [], priceBook: [], catalog: CATALOG, prices: buildPriceMap(CATALOG, [], settings.price_list) }
+}
+// The browser's pricing (the staff builder's preview), shaped as the real clientPricing returns it.
+export function clientPricing(ctx, buyer) {
+  return {
+    catalog: ctx.catalog, prices: ctx.prices, priceList: ctx.settings.price_list, tiers: [], settings: ctx.settings,
+    audience: buyer.audience, contractorTierId: buyer.contractorTierId ?? null, orderCount: buyer.orderCount ?? null, paymentTerms: buyer.paymentTerms ?? null,
+  }
 }
 // src/lib/pricing/order-count.ts
 export async function contractorOrderCount() {

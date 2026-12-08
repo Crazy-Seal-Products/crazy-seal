@@ -185,6 +185,31 @@ export async function renderEmails() {
     return { emails: await settle() }
   })
 
+  // ── Added in Wave 1 (2026-12-08): the sales rep's phone-call flow. The quote a rep sends, with its
+  // price lock and pay link; the same without a pay link (payment terms, and one staff must finish);
+  // and the order confirmation once it's paid, with tracking and the warranty link. ──
+  await scenario('quote sent by a sales rep, and its order confirmation', async () => {
+    world({ sales_reps: [{ id: 'rep-1', name: 'Amber', staff_email: 'amber@crazyseal.com', is_active: true }], quotes: [], quote_events: [] })
+    const e = await import('@/lib/quotes/emails')
+    const { sendEmail } = await import('@/lib/email/gmail')
+    const q = {
+      id: '22222222-2222-4222-8222-222222222222', number: 'Q-1001', token: 'a'.repeat(32), audience: 'public', source: 'admin', status: 'checkout', revision: 1, contractor_id: null, rep_id: 'rep-1',
+      name: 'Quinn Builder', company: 'Quinn Storage', email: 'quinn@example.com', phone: '813-555-0123', zip: '33601',
+      inputs: { application: 'commercial', installMethod: 'over-existing', color: 'White', sqft: 2400, rvLengthFt: null, seamsFt: 120, roofType: null },
+      lines: [{ variant_id: 'v1', product_title: 'Crazy Seal', variant_title: '5 Gallon', quantity: 4, unit_price: 350.1, line_total: 1400.4 }, { variant_id: 'v2', product_title: 'Crazy Patch', variant_title: '1 Gallon', quantity: 1, unit_price: 99, line_total: 99 }],
+      subtotal_full: 1655, discount_pct: 10, discount_total: 155.6, tier_name: null, total: 1499.4, shipping: 'free', shipping_total: 0, missing: [], handoff: null, price_override: null,
+      ship_to: { name: 'Quinn Builder', company: 'Quinn Storage', street: '1 Main St', street2: null, city: 'Tampa', state: 'FL', zip: '33601' },
+      shopify_draft_order_id: 'gid://shopify/DraftOrder/1', invoice_url: 'https://render.myshopify.com/invoices/1', draft_revision: 1, expires_at: '2026-12-10T20:15:00Z', priced_at: '2026-12-07T20:15:00Z', created_at: '2026-12-07T20:15:00Z', notes: null,
+    }
+    const rep = await e.quoteRep('rep-1')
+    await e.emailQuoteSent(q, { payUrl: q.invoice_url, how: 'pay', repName: rep.name, replyTo: rep.email })
+    await e.emailQuoteSent({ ...q, status: 'open', invoice_url: null, shopify_draft_order_id: null, audience: 'contractor', handoff: 'terms' }, { payUrl: null, how: 'terms', repName: rep.name, replyTo: rep.email })
+    await e.emailQuoteSent({ ...q, status: 'open', invoice_url: null, shopify_draft_order_id: null, rep_id: null }, { payUrl: null, how: 'rep' })
+    await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1042', trackUrl: 'https://render.myshopify.com/orders/status/1042' }, { replyTo: rep.email }))
+    await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1043', trackUrl: null }))
+    return { emails: await settle() }
+  })
+
   Object.assign(console, quiet)
   return out
 }
