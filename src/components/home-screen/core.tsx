@@ -1,0 +1,315 @@
+'use client'
+
+import React, { useCallback, useEffect, useState } from 'react'
+import { usePathname } from 'next/navigation'
+import { Check, Copy } from 'lucide-react'
+import type { Help } from '@/components/help/HelpTip'
+import { tourSeen, useTour } from '@/components/onboarding/tour'
+import { HOME_SCREEN_APPS, type HomeScreenApp } from '@/lib/home-screen/apps'
+import { canOffer, type HomeScreenWay } from '@/lib/home-screen/platform'
+import { isLastChance, isQuietPath, noteAnswer, noteShown, noteVisit, popupDueAt, readRecord, type PopupAnswer, type PopupRecord } from '@/lib/home-screen/rules'
+import { HOME_SCREEN_POPUP } from '@/lib/home-screen/settings'
+import { homeScreenSteps } from '@/lib/home-screen/steps'
+import { StepPicture } from './StepPicture'
+import { installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
+
+/**
+ * The pieces the contractor portal (portal.tsx) and the admin (admin.tsx) share: the steps with
+ * their pictures, the pop-up's question, and the pop-up's timing. Each place brings its own skin:
+ * its dialog, its buttons and its "?".
+ */
+
+export interface HomeScreenSkin {
+  /** A dialog in this place's look. `onClose`: the X, Escape, or a tap outside. */
+  Frame: (props: { title: string; help: Help; onClose: () => void; children: React.ReactNode }) => React.ReactNode
+  primary: string
+  secondary: string
+  /** A plain text button (No thanks). */
+  quiet: string
+}
+
+/* ───────────────────────── words ───────────────────────── */
+
+export function addLabel(info: HomeScreenInfo | null): string {
+  return info?.way.kind === 'desktop' || (info?.way.kind === 'one-tap' && !info.way.touch) ? 'Install as an app' : 'Add to home screen'
+}
+
+/** The "?" beside the menu item and on the steps. */
+export function homeScreenHelp(app: HomeScreenApp): { what: string; points: string[] } {
+  const portal = app === 'portal'
+  return {
+    what: portal
+      ? 'Puts a Crazy Seal button on your phone’s home screen. Tap it and your portal opens full screen, like an app. There’s nothing to download from an app store, and it’s free.'
+      : 'Puts a CS Admin button on your phone’s home screen. Tap it and the admin opens full screen, like an app. There’s nothing to download from an app store.',
+    points: [
+      'On an Android phone it takes one tap. On an iPhone or iPad you add it from the Share button; the steps show you where.',
+      portal
+        ? 'It opens already signed in. You stay signed in for 30 days at a time, then it asks you to sign in once more.'
+        : 'It opens already signed in, the same as this browser.',
+      'On a computer it opens in its own window, like any other program.',
+      'To remove it later, press and hold the icon on your home screen and choose Remove.',
+    ],
+  }
+}
+
+/* ───────────────────────── the steps ───────────────────────── */
+
+/** How to add it on this device, a picture for each step. Null when there are no steps to show. */
+export function StepsView({ app, way }: { app: HomeScreenApp; way: HomeScreenWay }) {
+  const a = HOME_SCREEN_APPS[app]
+  const steps = homeScreenSteps(way.kind === 'one-tap' ? { kind: 'desktop', browser: 'chrome' } : way, a.labels)
+  if (!steps) return null
+  return (
+    <div className="grid gap-3 text-[var(--hs-ink)]">
+      <p className="text-[15px] font-semibold">{steps.title}</p>
+      <ol className="grid gap-2.5">
+        {steps.steps.map((step, i) => (
+          <li key={i} className="flex items-start gap-3">
+            {step.picture ? (
+              <StepPicture picture={step.picture} iconSrc={a.icons.apple} iconName={a.labels.iconName} />
+            ) : (
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--hs-mark)_16%,transparent)] text-[12px] font-bold text-[var(--hs-mark)]">
+                {i + 1}
+              </span>
+            )}
+            <p className="min-w-0 pt-0.5 text-[14px] leading-snug">
+              {step.picture && <span className="mr-1 font-bold text-[var(--hs-mark)]">{i + 1}.</span>}
+              {step.text}
+            </p>
+          </li>
+        ))}
+      </ol>
+      {steps.openIn && <CopyStartLink app={app} browser={steps.openIn} />}
+      {steps.note && <p className="text-[13px] leading-snug text-[var(--hs-muted)]">{steps.note}</p>}
+    </div>
+  )
+}
+
+function CopyStartLink({ app, browser }: { app: HomeScreenApp; browser: string }) {
+  const [copied, setCopied] = useState(false)
+  const url = typeof window === 'undefined' ? HOME_SCREEN_APPS[app].startUrl : new URL(HOME_SCREEN_APPS[app].startUrl, window.location.origin).href
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-xl border border-[var(--hs-line)] bg-[var(--hs-soft)] px-3 py-2">
+      <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-[var(--hs-muted)]">{url}</span>
+      <button
+        type="button"
+        onClick={() =>
+          navigator.clipboard
+            ?.writeText(url)
+            .then(() => {
+              setCopied(true)
+              window.setTimeout(() => setCopied(false), 1800)
+            })
+            .catch(() => undefined)
+        }
+        className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-semibold text-[var(--hs-mark)] ring-1 ring-[var(--hs-line)] transition hover:bg-[var(--hs-soft)]"
+        aria-label={`Copy the link, to open it in ${browser}`}
+      >
+        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? 'Copied' : 'Copy link'}
+      </button>
+    </div>
+  )
+}
+
+/* ───────────────────────── the pop-up ───────────────────────── */
+
+const recordKey = (app: HomeScreenApp, userKey: string) => `cs_home_screen_v1:${app}:popup:${userKey}`
+
+function readStored(key: string): PopupRecord | null {
+  try {
+    return readRecord(window.localStorage.getItem(key))
+  } catch {
+    return null
+  }
+}
+
+function store(key: string, rec: PopupRecord) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(rec))
+  } catch {
+    // Blocked storage: nothing is counted, so the pop-up never appears (rather than every visit).
+  }
+}
+
+/** Something else has the screen: another pop-up, a menu, or a page that asks for quiet (data-hold-popups). */
+function screenBusy(): boolean {
+  if (document.querySelector('[aria-modal="true"], [data-hold-popups]')) return true
+  const el = document.activeElement as HTMLElement | null
+  // Typing into a form: don't take the keyboard away.
+  if (el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el.tagName === 'INPUT' && !/^(button|checkbox|radio|submit|reset|range|color|file)$/i.test((el as HTMLInputElement).type)))) {
+    return true
+  }
+  return false
+}
+
+export interface PopupState {
+  info: HomeScreenInfo
+  /** The last time it will appear: no Later. */
+  lastChance: boolean
+  view: 'ask' | 'steps'
+}
+
+/**
+ * The pop-up's timing for one person (settings.ts has the rule). Counts their visits on this device,
+ * and opens the pop-up when it is due and the screen is clear: never during the branded intro
+ * (`paused`), before they have closed the welcome tour or while it is open, during another pop-up,
+ * on onboarding and training pages, while they type, or in View as (`off`).
+ */
+export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused = false, off = false }: { paused?: boolean; off?: boolean } = {}) {
+  const info = useHomeScreen(app)
+  const tour = useTour()
+  const tourOpen = Boolean(tour?.open)
+  const pathname = usePathname()
+  const [state, setState] = useState<PopupState | null>(null)
+  const key = recordKey(app, userKey)
+  const open = state !== null
+
+  // Count the visit, and keep it going while the page is open (every page, and every 30 seconds).
+  useEffect(() => {
+    if (off) return
+    const seen = () => {
+      if (document.visibilityState === 'visible') store(key, noteVisit(readStored(key), Date.now()))
+    }
+    seen()
+    const t = window.setInterval(seen, 30_000)
+    document.addEventListener('visibilitychange', seen)
+    return () => {
+      window.clearInterval(t)
+      document.removeEventListener('visibilitychange', seen)
+    }
+  }, [key, off, pathname])
+
+  const s = HOME_SCREEN_POPUP
+  const eligible =
+    !off &&
+    info !== null &&
+    canOffer(info.way) &&
+    !(info.way.kind === 'ios' && info.way.needsSafari) &&
+    (!s.phonesAndTabletsOnly || info.touch)
+
+  useEffect(() => {
+    if (!eligible || open || paused || tourOpen) return
+    const check = () => {
+      if (!tourSeen(app, userKey) || wasAdded(app)) return
+      if (document.visibilityState !== 'visible' || isQuietPath(window.location.pathname) || screenBusy()) return
+      const rec = readStored(key)
+      const due = rec ? popupDueAt(rec) : null
+      if (!rec || due === null || Date.now() < due) return
+      store(key, noteShown(rec, Date.now()))
+      setState({ info: info!, lastChance: isLastChance(rec), view: 'ask' })
+    }
+    // A moment after each page settles, then every 15 seconds.
+    const first = window.setTimeout(check, 1500)
+    const t = window.setInterval(check, 15_000)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(t)
+    }
+  }, [eligible, open, paused, tourOpen, app, userKey, key, info, pathname])
+
+  const answer = useCallback(
+    (a: PopupAnswer) => {
+      const rec = readStored(key)
+      if (rec) store(key, noteAnswer(rec, a, Date.now()))
+      if (a === 'added') rememberAdded(app)
+      setState(null)
+    },
+    [key, app],
+  )
+
+  // The browser said it was installed (from its own menu, say) while the pop-up was open: it counts
+  // as added, and the pop-up goes (below).
+  const justAdded = Boolean(info?.justAdded)
+  useEffect(() => {
+    if (!open || !justAdded) return
+    const rec = readStored(key)
+    if (rec) store(key, noteAnswer(rec, 'added', Date.now()))
+    rememberAdded(app)
+  }, [open, justAdded, key, app])
+
+  /** "Add to home screen": the browser's one tap where there is one, otherwise the steps. */
+  const add = useCallback(async () => {
+    if (!state) return
+    if (state.info.way.kind === 'one-tap') {
+      const r = await installNow()
+      if (r !== 'unavailable') return answer(r === 'accepted' ? 'added' : 'later')
+    }
+    setState({ ...state, view: 'steps' })
+  }, [state, answer])
+
+  return { state: justAdded ? null : state, add, answer }
+}
+
+/** The pop-up itself, in a place's skin. */
+export function HomeScreenPopupView({
+  app,
+  skin,
+  popup,
+}: {
+  app: HomeScreenApp
+  skin: HomeScreenSkin
+  popup: ReturnType<typeof useHomeScreenPopup>
+}) {
+  const { state, add, answer } = popup
+  if (!state) return null
+  const a = HOME_SCREEN_APPS[app]
+  const portal = app === 'portal'
+  const { Frame } = skin
+  const where = portal ? 'the round button with your initials at the top right' : 'Your account (your name at the bottom of the menu)'
+  return (
+    <Frame
+      title={portal ? 'Add Crazy Seal to your home screen' : 'Add the admin to your home screen'}
+      help={{
+        what: homeScreenHelp(app).what,
+        points: [
+          state.lastChance ? 'This is the last time we’ll ask.' : 'Later asks you once more, in a week or so. No thanks means we won’t ask again.',
+          `You can always do it yourself from ${where}.`,
+        ],
+      }}
+      onClose={() => answer('later')}
+    >
+      {state.view === 'ask' ? (
+        <div className="grid gap-4 text-[var(--hs-ink)]">
+          <div className="flex items-center gap-3.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={a.icons.apple} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-contain shadow-md ring-1 ring-[var(--hs-line)]" />
+            <p className="text-[15px] leading-snug">
+              {portal
+                ? 'Open your portal with one tap, like an app. Quotes, orders and warranties are right there on the job site, and you stay signed in.'
+                : 'Open the admin with one tap, like an app, and stay signed in.'}
+            </p>
+          </div>
+          <p className="text-[13px] leading-snug text-[var(--hs-muted)]">
+            {state.info.way.kind === 'one-tap' ? 'It takes one tap, and it’s free.' : 'It takes about 10 seconds, and it’s free. We’ll show you how.'}
+          </p>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={() => answer('no')} className={skin.quiet}>
+              No thanks
+            </button>
+            {!state.lastChance && (
+              <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+                Later
+              </button>
+            )}
+            <button type="button" onClick={() => void add()} className={skin.primary} data-autofocus>
+              {addLabel(state.info)}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          <StepsView app={app} way={state.info.way} />
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+              Close
+            </button>
+            <button type="button" onClick={() => answer('added')} className={skin.primary} data-autofocus>
+              Done, I added it
+            </button>
+          </div>
+        </div>
+      )}
+    </Frame>
+  )
+}

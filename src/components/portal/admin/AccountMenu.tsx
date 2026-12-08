@@ -1,8 +1,9 @@
 'use client'
 
 import React, { useActionState, useEffect, useState } from 'react'
-import { Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, LogIn, LogOut, PenLine, UserRound } from 'lucide-react'
+import { Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, LogIn, LogOut, PenLine, Smartphone, UserRound } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
+import { AdminHomeScreenSection, useAdminHomeScreenOffer } from '@/components/home-screen/admin'
 import { initials } from '@/lib/portal/brand'
 import { adminSignOut } from '@/lib/portal/actions'
 import { changeMyPassword, getMyAccount, updateMyName, type MyAccount } from '@/lib/portal/admin/account-actions'
@@ -54,6 +55,8 @@ export function AccountMenu({ admin, compact = false }: { admin: Who; compact?: 
 function AccountModal({ admin, onClose }: { admin: Who; onClose: () => void }) {
   const [account, setAccount] = useState<MyAccount | null>(null)
   const [loadError, setLoadError] = useState(false)
+  // Put the admin on this phone's home screen (or install it on a computer), where that can be done.
+  const homeScreen = useAdminHomeScreenOffer()
 
   useEffect(() => {
     let alive = true
@@ -133,6 +136,12 @@ function AccountModal({ admin, onClose }: { admin: Who; onClose: () => void }) {
             <p>After 8 wrong passwords in a row, sign-in pauses for 15 minutes.</p>
           </div>
         </Section>
+
+        {homeScreen && (
+          <Section icon={Smartphone} title={homeScreen.label}>
+            <AdminHomeScreenSection info={homeScreen.info} />
+          </Section>
+        )}
       </div>
 
       <div className="mt-3 flex justify-end border-t border-adm-line px-4 py-3">

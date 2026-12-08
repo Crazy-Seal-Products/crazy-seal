@@ -54,6 +54,14 @@ function hasSeen(key: string): boolean {
   }
 }
 
+/**
+ * Whether this person has closed the `id` tour in this browser. The home screen pop-up waits for it,
+ * so a first visit is the tour's alone.
+ */
+export function tourSeen(id: string, userKey: string): boolean {
+  return hasSeen(`${STORE}:${id}:${userKey}`)
+}
+
 function markSeen(key: string) {
   closedHere.add(key)
   try {

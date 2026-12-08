@@ -65,6 +65,7 @@ import { RowLinks } from './RowLinks'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { adminTourSteps } from '@/components/onboarding/admin-tour'
+import { AdminHomeScreenPopup } from '@/components/home-screen/admin'
 
 const LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 
@@ -418,6 +419,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
         <div data-tour="admin-feedback" className="contents">
           <FeedbackButton pageLabel={crumbs(pathname).join(' › ')} firstName={admin.name.split(' ')[0]} />
         </div>
+        {/* "Add the admin to your home screen", once in a while on a phone or tablet (src/lib/home-screen/settings.ts). */}
+        <AdminHomeScreenPopup userKey={admin.email} />
 
         <AnimatePresence>
           {activityOpen && (

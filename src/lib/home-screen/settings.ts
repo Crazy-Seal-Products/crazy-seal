@@ -1,0 +1,45 @@
+/**
+ * When the "Add Crazy Seal to your home screen" pop-up appears, in the contractor portal and the
+ * admin. Change a number here to change it for everyone (the next deploy).
+ *
+ * The rule, in words: it can first appear on someone's third visit on a phone or tablet, at least two
+ * days after their first visit there, two minutes into that visit, and never while the welcome tour
+ * or another pop-up is open. "No thanks" ends it. "Later" brings it back once more, a week or more
+ * later; that second time has no Later. Adding Crazy Seal to the home screen ends it, and it never
+ * appears inside the home screen app itself. It is remembered per person on each phone or tablet.
+ *
+ * The "Add to home screen" item in the account menu is always there for anyone who wants it sooner.
+ */
+export interface HomeScreenPopupSettings {
+  /** The visit it can first appear on (a visit starts when someone opens the portal after a break). */
+  fromVisit: number
+  /** No sooner than this many days after their first visit on this phone or tablet. */
+  daysAfterFirstVisit: number
+  /** How many minutes into the visit, so it never greets someone the moment they arrive. */
+  minutesIntoVisit: number
+  /** A new visit starts when nothing has been opened for this many minutes. */
+  newVisitAfterMinutes: number
+  /** "Later" brings it back once, no sooner than this many days later. */
+  laterDays: number
+  /** The most times it appears for one person on one phone or tablet: the first, and once after Later. */
+  maxTimes: number
+  /** Phones and tablets only. On a computer the menu item is enough. */
+  phonesAndTabletsOnly: boolean
+}
+
+export const HOME_SCREEN_POPUP: HomeScreenPopupSettings = {
+  fromVisit: 3,
+  daysAfterFirstVisit: 2,
+  minutesIntoVisit: 2,
+  newVisitAfterMinutes: 30,
+  laterDays: 7,
+  maxTimes: 2,
+  phonesAndTabletsOnly: true,
+}
+
+/**
+ * Pages where it never appears, whatever the timing: onboarding and training, where someone is
+ * working through steps or watching a video. A page can also hold it off by putting
+ * `data-hold-popups` on any element (an intro video, an onboarding step).
+ */
+export const QUIET_PATHS: readonly string[] = ['/portal/onboarding/', '/portal/training/', '/portal/modules/', '/portal/welcome/']
