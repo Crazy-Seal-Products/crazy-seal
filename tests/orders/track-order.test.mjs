@@ -99,6 +99,38 @@ test('guessing order numbers for one email from many IPs is slowed too', async (
   assert.equal(statuses[10], 429)
 })
 
+test('a day’s cap per order number and per email holds when the hourly windows reset', async () => {
+  world()
+  const { LOOKUP_LIMITS } = await import('@/lib/orders/lookup')
+  assert.equal(LOOKUP_LIMITS.orderDaily.windowSeconds, 86_400)
+  // 20 tries a day against one email, spread over IPs and order numbers, then refused, even after
+  // the hourly bucket would have let more through.
+  const statuses = []
+  for (let i = 0; i < 21; i++) {
+    if (i === 10) globalThis.__cs.db.tables.rate_limits = globalThis.__cs.db.tables.rate_limits.filter((r) => !r.bucket.startsWith('order-lookup:'))
+    statuses.push((await track({ order: String(7000 + i), email: 'dealer@example.com' }, { ip: `198.51.100.${i}` })).status)
+  }
+  assert.deepEqual(statuses.slice(0, 20), Array(20).fill(200))
+  assert.equal(statuses[20], 429)
+})
+
+test('requests that fail the human check use up no tries for the order number or the email', async () => {
+  world()
+  const original = console.error
+  console.error = () => {}
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response(JSON.stringify({ success: false }), { headers: { 'content-type': 'application/json' } })
+  try {
+    for (let i = 0; i < 15; i++) assert.equal((await track({ order: '7173', email: 'dana.lopez@example.com' }, { ip: `198.51.100.${i}` })).status, 403)
+  } finally {
+    globalThis.fetch = realFetch
+    console.error = original
+  }
+  const res = await track({ order: '7173', email: 'dana.lopez@example.com' }, { ip: '203.0.113.50' })
+  assert.equal(res.status, 200)
+  assert.equal((await res.json()).found, true, 'the customer can still look their order up')
+})
+
 test('what the form says about a badly typed order number or email names the field, not the order', async () => {
   world()
   assert.equal((await track({ order: 'abc', email: 'dana.lopez@example.com' })).status, 400)
@@ -112,6 +144,7 @@ test('order numbers, phone numbers and contact matching', () => {
   for (const bad of ['', '0', '#', '7173a', '71 73', '-7173', '1234567890', null, {}]) assert.equal(parseOrderNumber(bad), null, String(bad))
   assert.equal(phoneKey('+1 (805) 555-0142'), '8055550142')
   assert.equal(phoneKey('555-0142'), null, 'too short to identify anyone')
+  for (const placeholder of ['000-000-0000', '(555) 555-5555', '123-456-7890', '987-654-3210', '1-111-111-1111']) assert.equal(phoneKey(placeholder), null, placeholder)
   const order = orderRowFor(orderNode())
   assert.ok(contactMatches(order, { email: 'DANA.LOPEZ@example.com' }))
   assert.ok(contactMatches(order, { phone: '813.555.0199' }), 'the order phone')

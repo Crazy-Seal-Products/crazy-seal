@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { box, BOX_1, BOX_2, orderNode } from './fixtures.mjs'
 
-const { boxCount, deliverySummary, liveShipments, shipmentsFromFulfillments, stepOf, lastExpectedDelivery } = await import('@/lib/orders/shipments')
+const { boxCount, boxesOf, deliverySummary, liveShipments, shipmentsFromFulfillments, stepOf, lastExpectedDelivery } = await import('@/lib/orders/shipments')
 const { trackingLink, carrierName } = await import('@/lib/orders/carriers')
 
 test('an order with two boxes: both tracking numbers, each linked to FedEx, oldest box first', () => {
@@ -25,10 +25,35 @@ test('an order with two boxes: both tracking numbers, each linked to FedEx, olde
   assert.ok(summary.multipleBoxes)
 })
 
-test('two fulfillments with the same tracking number are one box', () => {
-  const shipments = shipmentsFromFulfillments([box(BOX_1, { number: '549519424233' }), box(BOX_2, { number: '549519424233' })])
-  assert.equal(shipments.length, 2)
+test('two fulfillments with the same tracking number are one box, everywhere it is counted', () => {
+  // As order #7177 in the real copy: one box Shopify split into two fulfillments, both delivered.
+  const shipments = shipmentsFromFulfillments([
+    box(BOX_1, { number: '549519424233', displayStatus: 'DELIVERED', deliveredAt: '2026-12-08T18:15:21Z', items: [[3, 'Crazy Seal', '1 Gallon / White']] }),
+    box(BOX_2, { number: '549519424233', displayStatus: 'DELIVERED', deliveredAt: '2026-12-08T18:15:21Z', items: [[2, 'Crazy Seal', '1 Gallon / White'], [1, 'Crazy Cloth', '324 FT']] }),
+  ])
+  assert.equal(shipments.length, 2, 'staff can still see both of Shopify’s fulfillments')
+  const boxes = boxesOf(shipments)
+  assert.equal(boxes.length, 1)
+  assert.deepEqual(boxes[0].fulfillmentIds.sort(), [BOX_1, BOX_2].sort())
+  assert.deepEqual(boxes[0].packages.map((p) => p.number), ['549519424233'])
+  assert.deepEqual(boxes[0].items, [{ title: 'Crazy Seal', variant: '1 Gallon / White', quantity: 5 }, { title: 'Crazy Cloth', variant: '324 FT', quantity: 1 }])
   assert.equal(boxCount(shipments), 1)
+  const summary = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, shipments)
+  assert.deepEqual([summary.boxes, summary.delivered, summary.state, summary.multipleBoxes], [1, 1, 'delivered', false])
+  assert.equal(summary.detail, 'Your order has been delivered.')
+})
+
+test('a split box that is still moving: one box, the furthest-along status, and a box joined through a second number', () => {
+  const shipments = shipmentsFromFulfillments([
+    box(BOX_1, { number: '111', displayStatus: 'IN_TRANSIT' }),
+    box(BOX_2, { number: '111', displayStatus: 'OUT_FOR_DELIVERY' }),
+    box('gid://shopify/Fulfillment/3', { number: '222' }),
+  ])
+  const boxes = boxesOf(shipments)
+  assert.equal(boxes.length, 2)
+  assert.equal(boxes[0].label, 'Out for delivery')
+  const summary = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, shipments)
+  assert.deepEqual([summary.boxes, summary.delivered], [2, 0])
 })
 
 test('the overall state as boxes ship and arrive', () => {
@@ -39,6 +64,12 @@ test('the overall state as boxes ship and arrive', () => {
   assert.equal(state('FULFILLED', s(['IN_TRANSIT', 'LABEL_PRINTED'])), 'on_its_way')
   assert.equal(state('FULFILLED', s(['DELIVERED', 'IN_TRANSIT'])), 'partly_delivered')
   assert.equal(state('PARTIALLY_FULFILLED', s(['DELIVERED'])), 'partly_delivered', 'delivered, with more still to ship')
+  assert.equal(
+    deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false }, s(['DELIVERED'])).detail,
+    'Everything that has shipped so far has arrived. The rest of your order ships separately, with its own tracking number.',
+    'nothing is said to be on the way when nothing is',
+  )
+  assert.match(deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false }, s(['DELIVERED', 'IN_TRANSIT'])).detail, /More are on the way/)
   assert.equal(state('FULFILLED', s(['DELIVERED', 'DELIVERED'])), 'delivered')
   assert.equal(deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: true }, s(['DELIVERED'])).state, 'cancelled')
   assert.ok(deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false }, s(['IN_TRANSIT'])).multipleBoxes, 'more to ship counts as more than one box')

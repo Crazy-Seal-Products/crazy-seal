@@ -61,6 +61,7 @@ const REQUIRED_SETTINGS: [string[], string][] = [
 ]
 const RECOMMENDED_SETTINGS: [string[], string][] = [
   [['PDF_SECRET'], 'warranty certificate links are signed with the database key instead of their own secret'],
+  [['ORDER_PAGE_SECRET'], 'customer order page links are signed with PDF_SECRET (or the database key) instead of their own secret'],
   [['NEXT_PUBLIC_SITE_URL'], 'emailed links fall back to https://crazyseal.com'],
   [['ZOHO_CLIENT_ID', 'ZOHO_CLIENT_SECRET', 'ZOHO_REFRESH_TOKEN'], 'leads are not sent to Zoho CRM'],
   [['SHOPIFY_STORE_DOMAIN', 'SHOPIFY_CLIENT_ID', 'SHOPIFY_CLIENT_SECRET'], 'the store, orders and quotes can’t reach Shopify'],

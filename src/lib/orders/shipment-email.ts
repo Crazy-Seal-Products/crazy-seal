@@ -6,7 +6,7 @@ import type { ShopifyOrderNode } from '@/lib/shopify/commerce-map'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { orderPageUrl } from './links'
 import { separateBoxesNoticeHtml } from './notice'
-import { deliverySummary, liveShipments, shipmentsFromFulfillments, type Shipment } from './shipments'
+import { boxesOf, deliverySummary, liveShipments, shipmentsFromFulfillments, type Shipment } from './shipments'
 
 /**
  * "Your order is on its way": emailed to the customer when Thermo ships
@@ -106,15 +106,19 @@ function boxHtml(s: Shipment, number: number): string {
 }
 
 /**
- * The email about `boxes` (the ones not emailed about yet) for an order.
- * Exported for the email snapshot tests.
+ * The email about `shipments` (the fulfillments not emailed about yet) for an
+ * order. Exported for the email snapshot tests. Fulfillments that share a
+ * tracking number are one box (boxesOf), so they're one line.
  */
-export function shipmentEmail(order: ShipmentOrder, boxes: Shipment[]): EmailMessage {
+export function shipmentEmail(order: ShipmentOrder, shipments: Shipment[]): EmailMessage {
   const to = recipient(order)
   if (!to) throw new Error('shipment email: the order has no usable email address')
-  const all = liveShipments(shipmentsFromFulfillments(order.fulfillments))
+  const all = boxesOf(shipmentsFromFulfillments(order.fulfillments))
   const unshipped = (order.lineItems?.nodes ?? []).reduce((n, li) => n + Math.max(0, Number(li.unfulfilledQuantity ?? 0)), 0)
   const summary = deliverySummary({ fulfillmentStatus: order.displayFulfillmentStatus ?? null, cancelled: false, unshipped }, all)
+  const freshIds = new Set(shipments.flatMap((s) => s.fulfillmentIds))
+  const boxes = all.filter((b) => b.fulfillmentIds.some((id) => freshIds.has(id)))
+  if (!boxes.length) throw new Error('shipment email: none of those shipments is a box of this order')
   const fresh = new Set(boxes.map((b) => b.id))
   const firstFresh = Math.min(...boxes.map((b) => Date.parse(b.shippedAt ?? '') || Infinity))
   const earlier = all.some((s) => !fresh.has(s.id) && (Date.parse(s.shippedAt ?? '') || 0) < firstFresh)
@@ -202,7 +206,10 @@ export async function queueShipmentEmails(order: ShipmentOrder, opts: { now?: nu
   if (!plan || plan.waitMs > 0) return []
   for (let attempt = 0; attempt < 3; attempt++) {
     const done = await covered(order.id, plan.ready.map((s) => s.id))
-    const fresh = plan.ready.filter((s) => !done.ids.has(s.id))
+    // Tracking numbers the customer already has: a fulfillment Shopify split off a box already
+    // emailed about adds nothing new, so it's left out (and never emailed about on its own).
+    const told = new Set(liveShipments(shipmentsFromFulfillments(order.fulfillments)).filter((s) => done.ids.has(s.id)).flatMap((s) => s.packages.map((p) => p.number)))
+    const fresh = plan.ready.filter((s) => !done.ids.has(s.id) && !s.packages.every((p) => told.has(p.number)))
     if (!fresh.length) return []
     if (!done.claims) return queuePerBox(order, fresh)
     const { data, error } = await createAdminClient().rpc('order_shipment_notice', {

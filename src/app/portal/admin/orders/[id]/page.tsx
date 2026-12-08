@@ -217,7 +217,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
                 'Click a tracking number to open the carrier’s tracking page (FedEx for almost every order).',
                 'The coloured label is where the box is now: Shipped, In transit, Out for delivery or Delivered. Yellow means a delivery problem.',
                 'Expected is the carrier’s guess. It can change.',
-                'Latest scan is the last thing the carrier reported. Click it to see every scan.',
+                'Latest scan is the last thing the carrier reported. Click it to see the most recent scans (up to 10).',
                 'Copy customer link copies the customer’s own order page. Text or email it to them. It needs no login, so only send it to this order’s customer.',
               ],
             }}

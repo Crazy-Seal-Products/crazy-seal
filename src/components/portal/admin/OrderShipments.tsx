@@ -2,7 +2,7 @@ import { ExternalLink, Truck } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { dateShort, dateTime } from '@/lib/portal/admin/format'
 import type { ShipmentEmailNote } from '@/lib/orders/shipment-email'
-import { deliverySummary, isDone, needsAttention, type Shipment, type ShipmentStage } from '@/lib/orders/shipments'
+import { boxesOf, deliverySummary, isDone, needsAttention, type Shipment, type ShipmentStage } from '@/lib/orders/shipments'
 import { Badge, Empty, HelpLabel } from './ui'
 
 /**
@@ -39,6 +39,9 @@ export function OrderShipments({
   emails?: Record<string, ShipmentEmailNote>
 }) {
   const summary = deliverySummary({ fulfillmentStatus, cancelled, unshipped }, shipments)
+  // One line per box (Shopify's fulfillments that share a tracking number are one box), then any
+  // cancelled ones, faded.
+  const rows = [...boxesOf(shipments).map((s, i) => ({ s, label: `Box ${i + 1}` })), ...shipments.filter((s) => s.cancelled).map((s) => ({ s, label: 'Cancelled shipment' }))]
   if (!shipments.length) return <Empty>{cancelled ? 'Cancelled before it shipped.' : 'Not shipped yet. Tracking numbers show here as soon as Thermo ships a box.'}</Empty>
 
   return (
@@ -52,14 +55,14 @@ export function OrderShipments({
         </span>
       </p>
       <ul className="divide-y divide-adm-line-soft">
-        {shipments.map((s, i) => {
-          const email = emails?.[s.id]
+        {rows.map(({ s, label }) => {
+          const email = s.fulfillmentIds.map((id) => emails?.[id]).find(Boolean)
           return (
             <li key={s.id} className={twMerge('px-3 py-2 text-[12.5px]', s.cancelled && 'opacity-55')}>
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <Truck className="h-4 w-4 shrink-0 text-adm-blue-bright" aria-hidden="true" />
                 <span className="font-semibold text-adm-ink">
-                  Box {i + 1}
+                  {label}
                   {s.name && <span className="ml-1 font-normal text-adm-muted">{s.name}</span>}
                 </span>
                 <Badge tone={stageTone(s.stage)}>{s.label}</Badge>
@@ -104,7 +107,7 @@ export function OrderShipments({
                     <span className="text-adm-muted">Latest scan:</span> {s.events[0].message ?? s.events[0].label}
                     {s.events[0].location ? ` · ${s.events[0].location}` : ''}
                     {s.events[0].at ? ` · ${dateTime(s.events[0].at)}` : ''}
-                    <span className="ml-1.5 font-medium text-adm-blue-bright group-open:hidden">All {s.events.length} scans</span>
+                    <span className="ml-1.5 font-medium text-adm-blue-bright group-open:hidden">Latest {s.events.length} scans</span>
                   </summary>
                   <ol className="mt-1 space-y-0.5 border-l border-adm-line pl-2.5 text-[11.5px]">
                     {s.events.map((e, n) => (

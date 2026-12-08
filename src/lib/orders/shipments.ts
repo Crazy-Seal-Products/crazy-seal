@@ -125,9 +125,11 @@ export interface ShipmentItem {
 }
 
 export interface Shipment {
-  /** Shopify's fulfillment id (gid://shopify/Fulfillment/…). */
+  /** Shopify's fulfillment id (gid://shopify/Fulfillment/…); for a box made of several, the first one's. */
   id: string
-  /** Shopify's name for it, e.g. "#7173-F2". */
+  /** Every Shopify fulfillment this box is: more than one when Shopify split one box (boxesOf). */
+  fulfillmentIds: string[]
+  /** Shopify's name for it, e.g. "#7173-F2" (joined for a box made of several). */
   name: string | null
   stage: ShipmentStage
   label: string
@@ -213,6 +215,7 @@ function parseShipment(raw: unknown): Shipment | null {
     .filter((i): i is ShipmentItem => Boolean(i))
   return {
     id,
+    fulfillmentIds: [id],
     name: text(f.name, 40),
     stage,
     label: STAGE_LABEL[stage],
@@ -244,13 +247,81 @@ export function liveShipments(shipments: Shipment[]): Shipment[] {
   return shipments.filter((s) => !s.cancelled)
 }
 
-/** How many boxes: distinct tracking numbers, plus shipments that have none. */
+const byShipped = (a: Shipment, b: Shipment) => (a.shippedAt ?? '').localeCompare(b.shippedAt ?? '') || (a.name ?? '').localeCompare(b.name ?? '')
+
+function mergeInto(group: Shipment[]): Shipment {
+  if (group.length === 1) return group[0]
+  const sorted = [...group].sort(byShipped)
+  // The furthest along wins; at the same step, the one that needs attention.
+  const lead = [...sorted].sort((a, b) => stepOf(b.stage) - stepOf(a.stage) || Number(needsAttention(b.stage)) - Number(needsAttention(a.stage)))[0]
+  const packages = new Map<string, ShipmentPackage>()
+  for (const s of sorted) for (const p of s.packages) if (!packages.has(p.number)) packages.set(p.number, p)
+  const items = new Map<string, ShipmentItem>()
+  for (const s of sorted) for (const it of s.items) {
+    const key = `${it.title}\u0000${it.variant ?? ''}`
+    const had = items.get(key)
+    items.set(key, had ? { ...had, quantity: had.quantity + it.quantity } : { ...it })
+  }
+  const events = new Map<string, ShipmentEvent>()
+  for (const s of sorted) for (const e of s.events) events.set(`${e.at}|${e.message}|${e.location}`, e)
+  const latest = (values: (string | null)[]) => values.filter((v): v is string => Boolean(v)).sort().at(-1) ?? null
+  const done = isDone(lead.stage)
+  return {
+    ...sorted[0],
+    fulfillmentIds: sorted.flatMap((s) => s.fulfillmentIds),
+    name: sorted.map((s) => s.name).filter(Boolean).join(', ') || null,
+    stage: lead.stage,
+    label: lead.label,
+    carrier: sorted.find((s) => s.carrier)?.carrier ?? null,
+    packages: [...packages.values()],
+    deliveredAt: done ? latest(sorted.map((s) => s.deliveredAt)) : null,
+    estimatedDeliveryAt: done ? null : latest(sorted.map((s) => s.estimatedDeliveryAt)),
+    items: [...items.values()],
+    events: [...events.values()].sort((a, b) => (b.at ?? '').localeCompare(a.at ?? '')),
+  }
+}
+
+/**
+ * The boxes a customer (and staff) should see: shipments that aren't
+ * cancelled, with fulfillments that share a tracking number merged into one
+ * box (Shopify sometimes splits one box into two fulfillments), oldest first.
+ */
+export function boxesOf(shipments: Shipment[]): Shipment[] {
+  const live = liveShipments(shipments)
+  // Group by shared tracking number: a box joins the group of any number it shares.
+  const groupOf = new Map<string, number>()
+  const groups: Shipment[][] = []
+  for (const s of live) {
+    const found = [...new Set(s.packages.map((p) => groupOf.get(p.number)).filter((g): g is number => g !== undefined))]
+    let target: number
+    if (!found.length) {
+      target = groups.push([]) - 1
+    } else {
+      target = found[0]
+      for (const other of found.slice(1)) {
+        groups[target].push(...groups[other])
+        for (const moved of groups[other]) for (const p of moved.packages) groupOf.set(p.number, target)
+        groups[other] = []
+      }
+    }
+    groups[target].push(s)
+    for (const p of s.packages) groupOf.set(p.number, target)
+  }
+  return groups.filter((g) => g.length).map(mergeInto).sort(byShipped)
+}
+
+/** How many boxes: distinct tracking numbers, plus boxes that have none. */
 export function boxCount(shipments: Shipment[]): number {
+  return countBoxes(boxesOf(shipments), () => true)
+}
+
+function countBoxes(boxes: Shipment[], which: (box: Shipment) => boolean): number {
   const numbers = new Set<string>()
   let untracked = 0
-  for (const s of liveShipments(shipments)) {
-    if (!s.packages.length) untracked++
-    for (const p of s.packages) numbers.add(p.number)
+  for (const b of boxes) {
+    if (!which(b)) continue
+    if (!b.packages.length) untracked++
+    for (const p of b.packages) numbers.add(p.number)
   }
   return numbers.size + untracked
 }
@@ -265,6 +336,7 @@ export interface DeliverySummary {
   detail: string
   /** Boxes shipped so far (distinct tracking numbers). */
   boxes: number
+  /** Of those, delivered (counted the same way). */
   delivered: number
   /** True when more than one box is involved, so the "separate boxes" notice matters most. */
   multipleBoxes: boolean
@@ -278,9 +350,9 @@ export interface DeliverySummary {
  * of units not shipped yet, when known.
  */
 export function deliverySummary(order: { fulfillmentStatus: string | null; cancelled: boolean; unshipped?: number | null }, shipments: Shipment[]): DeliverySummary {
-  const live = liveShipments(shipments)
-  const boxes = boxCount(shipments)
-  const delivered = live.filter((s) => isDone(s.stage)).length
+  const live = boxesOf(shipments)
+  const boxes = countBoxes(live, () => true)
+  const delivered = countBoxes(live, (b) => isDone(b.stage))
   const status = (order.fulfillmentStatus ?? '').toUpperCase()
   const moreToShip = live.length > 0 && (status === 'PARTIALLY_FULFILLED' || (status !== 'FULFILLED' && Number(order.unshipped ?? 0) > 0))
   const base = { boxes, delivered, multipleBoxes: boxes > 1 || moreToShip, moreToShip }
@@ -288,8 +360,16 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
   if (!live.length) {
     return { ...base, state: 'preparing', label: 'Getting ready to ship', detail: 'We’re getting your order ready. Tracking numbers show here as soon as it ships.' }
   }
-  if (delivered === live.length && !moreToShip) {
-    return { ...base, state: 'delivered', label: 'Delivered', detail: live.length > 1 ? 'Every box has been delivered.' : 'Your order has been delivered.' }
+  if (delivered === boxes && !moreToShip) {
+    return { ...base, state: 'delivered', label: 'Delivered', detail: boxes > 1 ? 'Every box has been delivered.' : 'Your order has been delivered.' }
+  }
+  if (delivered === boxes) {
+    return {
+      ...base,
+      state: 'partly_delivered',
+      label: 'Partly delivered',
+      detail: 'Everything that has shipped so far has arrived. The rest of your order ships separately, with its own tracking number.',
+    }
   }
   if (delivered > 0) {
     return {
@@ -302,7 +382,7 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
   if (moreToShip) {
     return { ...base, state: 'partly_shipped', label: 'Partly shipped', detail: 'Part of your order has shipped. The rest ships separately, with its own tracking number.' }
   }
-  return { ...base, state: 'on_its_way', label: 'On its way', detail: live.length > 1 ? 'Every box has shipped.' : 'Your order has shipped.' }
+  return { ...base, state: 'on_its_way', label: 'On its way', detail: boxes > 1 ? 'Every box has shipped.' : 'Your order has shipped.' }
 }
 
 /** The latest expected delivery among the boxes still on the way, or null. */

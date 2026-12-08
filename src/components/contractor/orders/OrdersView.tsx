@@ -318,7 +318,7 @@ export function OrdersView({
                         points: [
                           ...(canRegister ? ['Register warranty opens the warranty form with this order filled in.'] : []),
                           'Certificate opens the order’s warranty certificate, once it’s registered.',
-                          'Track opens the order’s own page: every box, where it is, and when it should arrive. You can share that page with your customer.',
+                          'Track opens the order’s own page: every box, where it is, and when it should arrive. It also shows what you paid, so keep it to yourself.',
                           'Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay.',
                         ],
                       }}

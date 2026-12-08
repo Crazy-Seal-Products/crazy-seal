@@ -4,7 +4,7 @@ import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
 import { loadCustomerAndOrders } from '@/lib/shopify/commerce'
 import { orderPageUrl } from '@/lib/orders/links'
-import { boxCount, deliverySummary, isDone, needsAttention, shipmentsFromFulfillments } from '@/lib/orders/shipments'
+import { boxCount, boxesOf, deliverySummary, isDone, needsAttention, shipmentsFromFulfillments } from '@/lib/orders/shipments'
 import type { PortalContractor } from './types'
 
 /**
@@ -318,7 +318,7 @@ export async function withShipments<T extends PortalOrder>(orders: T[]): Promise
   return orders.map((o) => {
     const row = rows.get(o.shopifyId)
     if (!row) return { ...o, tracking: null }
-    const shipments = shipmentsFromFulfillments(row.fulfillments).filter((s) => !s.cancelled)
+    const shipments = boxesOf(shipmentsFromFulfillments(row.fulfillments))
     return {
       ...o,
       tracking: {

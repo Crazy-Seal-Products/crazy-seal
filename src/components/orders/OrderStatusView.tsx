@@ -145,7 +145,7 @@ function ShipmentCard({ s, index, count }: { s: Shipment; index: number; count: 
               Latest: {s.events[0].message ?? s.events[0].label}
               {s.events[0].location ? <span className="font-normal text-gray-600"> · {s.events[0].location}</span> : null}
             </span>
-            <span className="shrink-0 text-xs font-bold text-secondary group-open:hidden">See every scan</span>
+            <span className="shrink-0 text-xs font-bold text-secondary group-open:hidden">See recent scans</span>
             <span className="hidden shrink-0 text-xs font-bold text-secondary group-open:inline">Hide</span>
           </summary>
           <ol className="relative mx-4 mb-4 mt-1 border-l-2 border-gray-200 pl-4">

@@ -30,6 +30,7 @@ import {
 } from '@/components/portal/admin/ui'
 import { BarList } from '@/components/portal/admin/BarList'
 import { TrackingLinks } from '@/components/portal/admin/OrderShipments'
+import { boxCount } from '@/lib/orders/shipments'
 import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
 import { SERIES } from '@/components/portal/admin/series'
 
@@ -116,7 +117,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
               points: [
                 'This also finds orders placed with the same email address.',
                 'Totals are after refunds, with tax and shipping. A cancelled order shows $0 and “Cancelled”.',
-                'Under Fulfillment, each box’s tracking number (on a wider screen). Click one to open FedEx (or the carrier). A blue dot means delivered, yellow a delivery problem. Open the order to see every box.',
+                'Under Fulfillment, each box’s tracking number (on a phone, how many boxes). Click a number to open FedEx (or the carrier). A blue dot means delivered, yellow a delivery problem. Open the order to see every box.',
               ],
             }}
           >
@@ -150,9 +151,14 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                       <Td>
                         <FulfillmentBadge status={o.fulfillment_status} cancelled={o.cancelled} />
                         {!o.cancelled && o.shipments.length > 0 && (
-                          <span className="mt-1 hidden @md:block">
-                            <TrackingLinks shipments={o.shipments} />
-                          </span>
+                          <>
+                            <span className="mt-1 hidden @md:block">
+                              <TrackingLinks shipments={o.shipments} />
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-adm-muted @md:hidden">
+                              {boxCount(o.shipments)} box{boxCount(o.shipments) === 1 ? '' : 'es'}
+                            </span>
+                          </>
                         )}
                       </Td>
                       <Td align="right" className="font-semibold text-adm-ink">

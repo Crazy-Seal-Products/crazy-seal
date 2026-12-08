@@ -1,3 +1,4 @@
+import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { overLimit, type RateRule } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -40,11 +41,18 @@ export function parseOrderNumber(input: unknown): number | null {
   return n > 0 ? n : null
 }
 
-/** The last ten digits of a phone number, or null when it has fewer than ten. */
+/**
+ * The last ten digits of a phone number, or null when it has fewer than ten
+ * or is a placeholder (all one digit, or counting up or down), which stores
+ * and forms fill in and which would match many orders.
+ */
 export function phoneKey(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null
   const digits = String(value).replace(/\D/g, '')
-  return digits.length >= 10 && digits.length <= 15 ? digits.slice(-10) : null
+  if (digits.length < 10 || digits.length > 15) return null
+  const key = digits.slice(-10)
+  if (/^(\d)\1{9}$/.test(key) || '01234567890123456789'.includes(key) || '98765432109876543210'.includes(key)) return null
+  return key
 }
 
 const lower = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
@@ -89,31 +97,56 @@ export async function findOrderForCustomer(orderNumber: number, contact: OrderCo
 
 /**
  * How many lookups are allowed. Per caller (an IP, or a chat): enough for a
- * few typos. Per order number and per contact detail: enough for a family
- * sharing a computer, and few enough that spreading guesses over many IPs
- * doesn't help.
+ * few typos. Per order number and per contact detail, an hour and a day:
+ * enough for a family sharing a computer, and few enough that spreading
+ * guesses over many IPs doesn't help. A dealer's email or phone is public on
+ * the dealer finder and order numbers count up, so the daily cap is what
+ * stops someone walking through a dealer's recent orders.
  */
-export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact', RateRule> = {
+export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact' | 'orderDaily' | 'contactDaily', RateRule> = {
   caller: { max: 8, windowSeconds: 15 * 60 },
   order: { max: 10, windowSeconds: 60 * 60 },
   contact: { max: 10, windowSeconds: 60 * 60 },
+  orderDaily: { max: 20, windowSeconds: 86_400 },
+  contactDaily: { max: 20, windowSeconds: 86_400 },
 }
 
 /**
- * Counts one lookup against each caller (an IP, a chat), the order number and
- * the contact detail, and says whether any of them is over its limit. Every
- * try counts, found or not, so the limit itself says nothing about what exists.
+ * Counts one lookup against each caller (an IP, a chat) and says whether any
+ * is over its limit. Checked before anything else (the website form checks it
+ * before Turnstile), so a flood from one place is turned away without
+ * counting against the order numbers and contact details it names.
  */
-export async function lookupOverLimit(callers: string[], orderNumber: number | null, contact: OrderContact): Promise<boolean> {
-  const checks = callers.map((caller) => overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller))
-  if (orderNumber) checks.push(overLimit('order-lookup', `order:${orderNumber}`, LOOKUP_LIMITS.order))
+export async function callerOverLimit(callers: string[]): Promise<boolean> {
+  return (await Promise.all(callers.map((caller) => overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller)))).some(Boolean)
+}
+
+/**
+ * Counts one lookup against the order number and the contact detail (an hour
+ * and a day each) and says whether any is over its limit. Every try counts,
+ * found or not, so the limit itself says nothing about what exists.
+ */
+export async function subjectOverLimit(orderNumber: number | null, contact: OrderContact): Promise<boolean> {
+  const checks: Promise<boolean>[] = []
+  if (orderNumber) {
+    checks.push(overLimit('order-lookup', `order:${orderNumber}`, LOOKUP_LIMITS.order))
+    checks.push(overLimit('order-lookup-day', `order:${orderNumber}`, LOOKUP_LIMITS.orderDaily))
+  }
   const email = lower(contact.email)
   const phone = phoneKey(contact.phone)
-  if (email) checks.push(overLimit('order-lookup', `email:${email}`, LOOKUP_LIMITS.contact))
-  if (phone) checks.push(overLimit('order-lookup', `phone:${phone}`, LOOKUP_LIMITS.contact))
+  for (const key of [email ? `email:${email}` : null, phone ? `phone:${phone}` : null]) {
+    if (!key) continue
+    checks.push(overLimit('order-lookup', key, LOOKUP_LIMITS.contact))
+    checks.push(overLimit('order-lookup-day', key, LOOKUP_LIMITS.contactDaily))
+  }
   return (await Promise.all(checks)).some(Boolean)
 }
 
+/** Both: the callers, then the order number and contact detail. */
+export async function lookupOverLimit(callers: string[], orderNumber: number | null, contact: OrderContact): Promise<boolean> {
+  if (await callerOverLimit(callers)) return true
+  return subjectOverLimit(orderNumber, contact)
+}
+
 /** What "no match" says, every time, whatever the reason. */
-export const NO_MATCH_ANSWER =
-  'We couldn’t find an order with that order number and email. Check both (use the email you checked out with) and try again, or call us at (800) 963-0131.'
+export const NO_MATCH_ANSWER = `We couldn’t find an order with that order number and email. Check both (use the email you checked out with) and try again, or call us at ${SUPPORT_PHONE}.`

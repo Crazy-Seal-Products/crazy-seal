@@ -6,7 +6,7 @@ import { createTicket } from '@/lib/support/tickets'
 import { lookUpOrderForAssistant } from '@/lib/orders/assistant'
 import { loadCustomerOrder, orderStatusForAssistant } from '@/lib/orders/customer-order'
 import { orderPageUrl } from '@/lib/orders/links'
-import { boxCount, deliverySummary, shipmentsFromFulfillments } from '@/lib/orders/shipments'
+import { boxCount, boxesOf, deliverySummary, shipmentsFromFulfillments } from '@/lib/orders/shipments'
 import { formatKnowledge, searchKnowledge } from './knowledge'
 import type { ChatTool } from './providers'
 
@@ -216,7 +216,7 @@ export function staffTools(): ChatTool[] {
         const rows = new Map<string, Record<string, unknown>>()
         for (const res of results) for (const r of res.data ?? []) rows.set(String(r.legacy_resource_id), r)
         const list = [...rows.values()].slice(0, 10).map(({ fulfillments, ...r }) => {
-          const shipments = shipmentsFromFulfillments(fulfillments).filter((sh) => !sh.cancelled)
+          const shipments = boxesOf(shipmentsFromFulfillments(fulfillments))
           return {
             ...r,
             delivery: deliverySummary({ fulfillmentStatus: (r.fulfillment_status as string | null) ?? null, cancelled: Boolean(r.cancelled_at) }, shipments).label,

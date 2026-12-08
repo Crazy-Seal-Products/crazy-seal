@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAndUpsertOrder } from '@/lib/shopify/sync'
 import { orderPageUrl } from './links'
 import { separateBoxesNoticeText } from './notice'
-import { deliverySummary, isDone, lastExpectedDelivery, liveShipments, shipmentsFromFulfillments, type DeliverySummary, type Shipment } from './shipments'
+import { boxesOf, deliverySummary, isDone, lastExpectedDelivery, liveShipments, shipmentsFromFulfillments, type DeliverySummary, type Shipment } from './shipments'
 
 /**
  * One order as its customer sees it: on their order page (/order-status/<id>/),
@@ -34,7 +34,7 @@ export interface CustomerOrderView {
    */
   totals: { subtotal: number | null; discounts: number | null; discountsIncluded: number | null; shipping: number | null; tax: number | null; total: number | null; refunded: number | null }
   items: CustomerOrderItem[]
-  /** Not cancelled ones, oldest first. */
+  /** The boxes (boxesOf: not cancelled, split boxes merged), oldest first. */
   shipments: Shipment[]
   summary: DeliverySummary
   /** Just enough to recognise the delivery: the name and the town. */
@@ -167,7 +167,7 @@ export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean
   const discounts = num(row.total_discounts)
   const off = discounts != null && discounts > 0.004 ? discounts : null
   const addsUp = off != null && subtotal != null && Math.abs(itemsSum - (subtotal + off)) < 0.02
-  const shipments = liveShipments(shipmentsFromFulfillments(row.fulfillments))
+  const shipments = boxesOf(shipmentsFromFulfillments(row.fulfillments))
   const unshipped = items.reduce((n, li) => n + li.unshipped, 0)
   const a = row.shipping_address
   const place = a ? [a.city, a.provinceCode || a.province].filter(Boolean).join(', ') || null : null

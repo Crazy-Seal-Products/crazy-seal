@@ -13,7 +13,7 @@ import { FieldLabel, FormError, SubmitButton, fieldClass } from '@/components/fo
  * "we couldn't find it" whether or not the order exists
  * (/api/orders/track/).
  */
-export function TrackOrderForm() {
+export function TrackOrderForm({ defaultOrder }: { defaultOrder?: string }) {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
@@ -63,7 +63,7 @@ export function TrackOrderForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate={false}>
+    <form onSubmit={handleSubmit}>
       <div className="space-y-3.5">
         <div aria-hidden="true" className="absolute -z-10 h-0 w-0 overflow-hidden opacity-0">
           <label htmlFor="track-website">Website</label>
@@ -72,7 +72,7 @@ export function TrackOrderForm() {
 
         <div>
           <FieldLabel required>Order number</FieldLabel>
-          <Input name="order" size="md" required inputMode="numeric" autoComplete="off" placeholder="e.g. 7173" aria-label="Order number" className={fieldClass} />
+          <Input name="order" size="md" required inputMode="numeric" autoComplete="off" placeholder="e.g. 7173" aria-label="Order number" defaultValue={defaultOrder} className={fieldClass} />
           <span className="mt-1 ml-1 block text-xs text-gray-500">It’s in your order confirmation email, after the #.</span>
         </div>
 

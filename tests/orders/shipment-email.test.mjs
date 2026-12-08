@@ -139,6 +139,25 @@ test('a box shipped days later gets its own "more of your order" email, about th
   assert.equal(db.tables.order_shipment_notices.length, 2)
 })
 
+test('one box Shopify split into two fulfillments is one box in the email, and a later split of an emailed box sends nothing', async () => {
+  const split = orderNode({ boxes: [box(BOX_1, { number: '549519424233', items: [[3, 'Crazy Seal', '1 Gallon / White']] }), box(BOX_2, { number: '549519424233', items: [[1, 'Crazy Cloth', '324 FT']] })] })
+  const { db, set } = world({ node: split })
+  await hook('orders/fulfilled', { id: Number(ORDER_ID) })
+  await runAfter()
+  assert.equal(sent().length, 1)
+  const [email] = sent()
+  assert.match(email.html, /Good news: a box from your Crazy Seal order/)
+  assert.equal(email.html.split('549519424233').length - 1, 2, 'the number once (its link and its label)')
+  assert.match(email.html, /In this box: 3 × Crazy Seal \(1 Gallon \/ White\), 1 × Crazy Cloth \(324 FT\)/)
+  assert.ok(!email.html.includes('>Box 2<'))
+  // A third fulfillment for the same box turns up later: nothing new to tell.
+  set(orderNode({ boxes: [...split.fulfillments, box('gid://shopify/Fulfillment/3', { number: '549519424233', createdAt: ago(5 * 60_000) })] }))
+  await hook('orders/updated', { id: Number(ORDER_ID) })
+  await runAfter()
+  assert.equal(sent().length, 1)
+  assert.equal(db.tables.outbox.length, 1)
+})
+
 test('boxes that only just shipped wait a minute for the rest of the burst', () => {
   world()
   const node = orderNode({ boxes: [box(BOX_1, { number: '1', createdAt: ago(20_000) }), box(BOX_2, { number: '2', createdAt: ago(5_000) })] })

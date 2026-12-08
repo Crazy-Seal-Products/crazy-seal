@@ -3,6 +3,8 @@ import { Truck } from 'lucide-react'
 import { Container, LinkButton, SectionHeading } from '@/lib/design-system'
 import { TrackOrderForm } from '@/components/orders/TrackOrderForm'
 import { SeparateBoxesNotice } from '@/components/orders/SeparateBoxesNotice'
+import { parseOrderNumber } from '@/lib/orders/lookup'
+import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 
 export const metadata: Metadata = {
   title: 'Track Your Order',
@@ -12,8 +14,12 @@ export const metadata: Metadata = {
 /**
  * "Track your order": the order number and the email on the order open the
  * order's own page (/order-status/<id>/), with every box and its tracking.
+ * ?order=7173 fills the order number in (the link pasted into Shopify's order
+ * emails), so the customer only types their email.
  */
-export default function TrackOrderPage() {
+export default async function TrackOrderPage({ searchParams }: { searchParams: Promise<{ order?: string | string[] }> }) {
+  const { order } = await searchParams
+  const orderNumber = parseOrderNumber(typeof order === 'string' ? order : null)
   return (
     <>
       <Container size="xl">
@@ -36,7 +42,7 @@ export default function TrackOrderPage() {
           <div className="mx-auto max-w-xl">
             <SectionHeading heading="Find My Order" subheading="For your privacy, the order number and email have to match the same order." />
             <div className="mt-6">
-              <TrackOrderForm />
+              <TrackOrderForm defaultOrder={orderNumber ? String(orderNumber) : undefined} />
             </div>
           </div>
         </div>
@@ -52,8 +58,8 @@ export default function TrackOrderPage() {
         <div className="rounded-3xl border border-gray-200/80 bg-white px-4 py-6 text-center md:p-6 lg:p-8">
           <SectionHeading heading="Can’t Find It?" subheading="Ordered by phone, or used a different email? We can look it up for you." />
           <div className="mt-6 flex flex-col items-center justify-center gap-4 sm:flex-row">
-            <LinkButton href="tel:+18009630131" variant="accent" size="lg">
-              Call (800) 963-0131
+            <LinkButton href={`tel:+1${SUPPORT_PHONE_TEL}`} variant="accent" size="lg">
+              Call {SUPPORT_PHONE}
             </LinkButton>
             <LinkButton href="/contact/" variant="outline" size="lg">
               Contact Us
