@@ -234,6 +234,19 @@ export async function renderEmails() {
     return { status: `${res.status}/${asked.ok ? 'asked' : asked.error}/${approved.ok ? 'approved' : approved.error}`, emails: await settle() }
   })
 
+  await scenario('warranty review: certificate asked for while it is still being reviewed', async () => {
+    const db = world(reviewTables)
+    const { POST } = await import('@/app/api/warranty/register/route')
+    await post(POST, '/api/warranty/register/', RUTH_FORM)
+    const actions = await reviewer()
+    await actions.requestMoreInfo(db.tables.warranty_registrations[0].id, { items: ['after_photos'], note: null })
+    await settle()
+    globalThis.__cs.mail.length = 0
+    const { sendCertificateLinks } = await import('@/lib/warranty/certificate-request')
+    const n = await sendCertificateLinks({ email: 'ruth@example.com' })
+    return { status: `${n} under review`, emails: await settle() }
+  })
+
   Object.assign(console, quiet)
   return out
 }

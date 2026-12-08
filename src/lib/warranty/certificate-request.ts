@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { EmailMessage } from '@/lib/email/gmail'
 import { escapeHtml, firstNameHtml } from '@/lib/email/html'
 import { flush, queue, type OutboxJob } from '@/lib/outbox'
@@ -6,7 +6,7 @@ import { overLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { certificateUrl, moreInfoUrl } from './certificate'
 import { isSendableCustomerEmail } from './legacy'
-import { certificateOpens, reviewIsOn } from './review'
+import { certificateLinkTag, certificateOpens, reviewIsOn } from './review'
 
 /**
  * "Email me my warranty certificate": the replacement for the old
@@ -151,7 +151,7 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
     // registration (so the limit can't be used to probe), and only for emails that are going or
     // went: one that is still waiting to go answers a repeat request instead of a second email,
     // and one that gave up doesn't count.
-    const tag = `cert-link:${createHash('sha256').update(address).digest('hex').slice(0, 32)}:`
+    const tag = certificateLinkTag(address)
     const since = new Date(Date.now() - PER_EMAIL_PER_DAY.windowSeconds * 1000).toISOString()
     const recent = await db.from('outbox').select('status').ilike('dedupe_key', `${tag}%`).gte('created_at', since)
     if (recent.error) {

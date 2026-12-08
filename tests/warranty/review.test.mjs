@@ -394,3 +394,14 @@ test('approve saves the Lucid link with the classification; undo is refused whil
   assert.match(undo.error, /already gone out/)
   globalThis.__cs.mailFails = false
 })
+
+test('undo is refused when the approval email was already tried once (a timed-out send may still have arrived)', async () => {
+  const db = await world()
+  const row = await registered(db)
+  assert.equal((await actions.approveRegistration(row.id)).ok, true)
+  globalThis.__cs.after.length = 0
+  for (const r of db.tables.outbox.filter((o) => o.topic.startsWith('warranty.approved'))) Object.assign(r, { attempts: 1, last_error: 'Greeting never received' })
+  const undo = await actions.undoApproval(row.id)
+  assert.equal(undo.ok, false)
+  assert.equal(row.status, 'approved')
+})

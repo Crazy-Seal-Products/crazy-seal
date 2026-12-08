@@ -477,13 +477,13 @@ function OrderRow({
             <a href={o.certificateUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_GOOD)}>
               <ShieldCheck className="h-3.5 w-3.5" /> Certificate
             </a>
-          ) : o.moreInfoUrl ? (
+          ) : o.moreInfoUrl && canRegister ? (
             <a href={o.moreInfoUrl} target="_blank" rel="noopener noreferrer" className={twMerge(PILL_BTN, PILL_ACCENT)}>
               <Camera className="h-3.5 w-3.5" /> Add photos
             </a>
           ) : o.hasWarranty ? (
             <span className={twMerge(PILL_BTN, PILL_GLASS, 'hover:translate-y-0')}>
-              <ShieldCheck className="h-3.5 w-3.5" /> Pending review
+              <ShieldCheck className="h-3.5 w-3.5" /> {o.moreInfoUrl ? 'Needs more info' : 'Pending review'}
             </span>
           ) : (
             canRegister &&

@@ -263,13 +263,15 @@ export function WarrantiesView({
                     Crazy Seal needs more for {needsMore.length === 1 ? `${needsMore[0].name}’s warranty` : `${needsMore.length} warranties`}.
                   </strong>{' '}
                   <span className="text-[var(--p-muted)]">
-                    {needsMore.length === 1
-                      ? 'Add the photos or details the warranty team asked for, and it goes back for review.'
-                      : 'Tap “Add photos” on each one below. Once it’s sent, it goes back for review.'}
+                    {!canEdit
+                      ? 'Someone on your team who can register warranties can add the photos or details the warranty team asked for.'
+                      : needsMore.length === 1
+                        ? 'Add the photos or details the warranty team asked for, and it goes back for review.'
+                        : 'Tap “Add photos” on each one below. Once it’s sent, it goes back for review.'}
                   </span>
                 </p>
               </div>
-              {needsMore.length === 1 && needsMore[0].moreInfoUrl && (
+              {canEdit && needsMore.length === 1 && needsMore[0].moreInfoUrl && (
                 <a href={needsMore[0].moreInfoUrl} target="_blank" rel="noopener noreferrer" className={twMerge(portalButton, 'justify-center')}>
                   <Camera className="h-4 w-4" /> Add photos
                 </a>
@@ -350,7 +352,7 @@ export function WarrantiesView({
                         >
                           View <ArrowUpRight className="h-3.5 w-3.5" />
                         </a>
-                      ) : r.moreInfoUrl ? (
+                      ) : r.moreInfoUrl && canEdit ? (
                         <a
                           href={r.moreInfoUrl}
                           target="_blank"
@@ -360,7 +362,7 @@ export function WarrantiesView({
                           <Camera className="h-3.5 w-3.5" /> Add photos
                         </a>
                       ) : (
-                        <span className="whitespace-nowrap text-xs text-[var(--p-muted)]">After approval</span>
+                        <span className="whitespace-nowrap text-xs text-[var(--p-muted)]">{r.moreInfoUrl ? 'Needs more info' : 'After approval'}</span>
                       )}
                     </td>
                   </Row>

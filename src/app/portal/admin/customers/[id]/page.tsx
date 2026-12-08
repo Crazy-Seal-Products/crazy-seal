@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { notFound } from 'next/navigation'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getCustomerDetail } from '@/lib/portal/admin/details'
@@ -195,7 +196,7 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
                   <li key={w.id} className="flex flex-wrap items-center gap-2 px-3 py-1.5">
                     <Badge tone="good">Warranty</Badge>
                     <CellLink href={`/portal/admin/warranties/${w.id}/`}>{w.install_type === 'contractor' ? 'Installed by a pro' : w.install_type === 'diy' ? 'DIY install' : 'Registration'}</CellLink>
-                    <span className="flex-1 text-adm-muted">{humanize(w.status)}</span>
+                    <span className="flex-1 text-adm-muted">{reviewStatusLabel(w.status)}</span>
                     <span className="text-[11px] text-adm-muted">{dateShort(w.created_at)}</span>
                   </li>
                 ))}

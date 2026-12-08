@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { toRow, type OutboxJob, type Queued } from '@/lib/outbox'
 import type { WarrantyMailInput } from '@/lib/email/warranty'
@@ -170,6 +171,8 @@ export interface SentEmail {
   to: string
   subject: string
   status: string
+  /** How many times delivery was tried (a try that timed out may still have reached the inbox). */
+  attempts: number
   at: string
   sentAt: string | null
   error: string | null
@@ -179,19 +182,20 @@ export interface SentEmail {
 export async function registrationEmails(registrationId: string): Promise<SentEmail[]> {
   const { data, error } = await createAdminClient()
     .from('outbox')
-    .select('id, topic, payload, status, created_at, sent_at, last_error')
+    .select('id, topic, payload, status, attempts, created_at, sent_at, last_error')
     .eq('subject_table', 'warranty_registrations')
     .eq('subject_id', registrationId)
     .eq('kind', 'email')
     .order('created_at', { ascending: true })
     .limit(200)
   if (error) return []
-  return ((data ?? []) as { id: string; topic: string; payload: { to?: string | string[]; subject?: string } | null; status: string; created_at: string; sent_at: string | null; last_error: string | null }[]).map((r) => ({
+  return ((data ?? []) as { id: string; topic: string; payload: { to?: string | string[]; subject?: string } | null; status: string; attempts: number | null; created_at: string; sent_at: string | null; last_error: string | null }[]).map((r) => ({
     id: r.id,
     topic: r.topic,
     to: [r.payload?.to ?? ''].flat().join(', '),
     subject: r.payload?.subject ?? '',
     status: r.status,
+    attempts: r.attempts ?? 0,
     at: r.created_at,
     sentAt: r.sent_at,
     error: r.last_error,
@@ -248,22 +252,35 @@ export async function undoBlocker(reg: { id: string; email: string; installer_em
   if (!ids.length) return GONE
   const own = ids.map((id) => emails.find((e) => e.id === id))
   if (own.some((e) => !e || !['pending', 'dead', 'dismissed'].includes(e.status))) return GONE
+  // A try that failed may still have reached the inbox (a timeout after Gmail took it), unless the
+  // address itself was refused: only a waiting email that was never tried, or one that gave up, is safe.
+  if (own.some((e) => e!.status === 'pending' && e!.attempts > 0)) return GONE
   const approvedAt = Date.parse(approval.created_at)
   const since = (e: SentEmail) => Date.parse(e.at) >= approvedAt && !ids.includes(e.id)
   // Sent, being sent, or waiting to go: any of them puts the link in someone's inbox.
   const live = (status: string) => status === 'sent' || status === 'sending' || status === 'pending'
   if (emails.some((e) => since(e) && CERTIFICATE_TOPICS.has(e.topic) && live(e.status))) return GONE
-  // A certificate request lists every approved certificate for the address, but is filed under one.
-  const to = new Set([reg.email, reg.installer_email].filter((v): v is string => !!v).map((v) => v.trim().toLowerCase()))
-  const { data } = await createAdminClient()
-    .from('outbox')
-    .select('payload, status, created_at')
-    .eq('topic', 'warranty.certificate_link')
-    .gte('created_at', approval.created_at)
-    .in('status', ['sent', 'sending', 'pending'])
-    .limit(50)
-  const linked = ((data ?? []) as { payload: { to?: string | string[] } | null }[]).some((r) => [r.payload?.to ?? ''].flat().some((a) => to.has(String(a).trim().toLowerCase())))
-  return linked ? GONE : null
+  // A certificate request lists every approved certificate for the address, but is filed under one
+  // of them: find the address's own requests by the tag their keys carry (certificate-request.ts).
+  const addresses = [...new Set([reg.email, reg.installer_email].filter((v): v is string => !!v).map((v) => v.trim().toLowerCase()))]
+  const db = createAdminClient()
+  for (const address of addresses) {
+    const { data } = await db
+      .from('outbox')
+      .select('id')
+      .ilike('dedupe_key', `${certificateLinkTag(address)}%`)
+      .eq('topic', 'warranty.certificate_link')
+      .gte('created_at', approval.created_at)
+      .in('status', ['sent', 'sending', 'pending'])
+      .limit(1)
+    if (data?.length) return GONE
+  }
+  return null
+}
+
+/** The start of every certificate-request email's key for one address (one per address, so it can be found again). */
+export function certificateLinkTag(address: string): string {
+  return `cert-link:${createHash('sha256').update(address.trim().toLowerCase()).digest('hex').slice(0, 32)}:`
 }
 
 export function outboxIdsOf(event: ReviewEvent | null): string[] {
