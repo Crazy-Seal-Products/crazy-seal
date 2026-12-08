@@ -61,15 +61,15 @@ The model leaves out: more people, contractors or automatic companies; Oli and A
    Run each config once with no `INVARIANT` lines and `-workers auto` to see the whole state space. Then compare with the expected results. The pstack `/statechart` skill can draw charts too, but this model has no `view.mts` yet, and its state spaces are far over the chart budget.
 4. Replay against the real code: from `docs/statecharts/replay/crazy-seal/`, run `node --import ./contractor-team.register.mjs --test contractor-team.test.mjs` and `node --import ./contractor-team.register.mjs --test team-switches.test.mjs` (both are also in `npm test` since 2026-12-08). `team-switches.test.mjs` (28 tests) plays the Team member tier: each person against every page guard and write, server actions and routes refused, invites with switches and accepting them, switch changes racing a role change, cancelling an invite racing an accept, access off and on, the last owner, View as of each role, automatic companies, the simple portal / View all choice, and before 066. It runs the real `getViewerState`, the Team page and staff actions, `inviteMember`, accept, `createProject`, the sync action, `activateContractorOwner` and View as against a fake database (with row counts), fake browsers that each keep their own cookies (`asBrowser`), a fake staff sign-in and a fake Gmail. A race is played by holding one request's query (`pauseAt`, `meetAt`) until another request has run, in the order of the model's trace. Each test named "breaks" asserts what the code does today, so it fails once that bug is fixed: turn it round to assert the rule. The tests named "holds" assert a rule. All 17 pass on 2026-12-05.
 
-Expected results after the fixes of 2026-12-05 (`Fixed = TRUE`: 050_contractor_team_guards.sql and 040's release, with the code that calls them; the header of `ContractorTeam.tla` lists what changed), with the Team member tier of 2026-12-08 (`tomember`; before it the counts were 391,072, 35,952, 2,471,860, 17,458 and 8,156):
+Expected results after the fixes of 2026-12-05 (`Fixed = TRUE`: 050_contractor_team_guards.sql and 040's release, with the code that calls them; the header of `ContractorTeam.tla` lists what changed), with the Team member tier of 2026-12-08 (`tomember`, `promote`, role-filtered writes and `AdminsNeverChangeOwners`; before them the counts were 391,072, 35,952, 2,471,860, 17,458 and 8,156). `today.cfg` now takes about six minutes with `-workers auto`:
 
 | Config | Distinct states | Rules that break |
 |---|---|---|
-| `today.cfg` | 787,696 | none |
-| `today-staff.cfg` | 64,112 | none |
-| `today-unclaimed.cfg` | 5,453,968 | none |
-| `today-unclaimed-tabs.cfg` | 27,852 | none |
-| `today-unclaimed-sync.cfg` | 13,230 | none |
+| `today.cfg` | 47,337,984 | none |
+| `today-staff.cfg` | 845,580 | none |
+| `today-unclaimed.cfg` | 8,298,400 | none |
+| `today-unclaimed-tabs.cfg` | 44,842 | none |
+| `today-unclaimed-sync.cfg` | 20,940 | none |
 
 `OwnerMeansTheSame` holds by construction once fixed: every check uses one definition (an active owner, `hasActiveOwner` in link.ts), so the rule now records that there is one.
 
