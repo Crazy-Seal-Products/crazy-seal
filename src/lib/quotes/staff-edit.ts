@@ -63,7 +63,19 @@ export interface StaffQuoteEdit {
  * words (notes, a reason). payLinkClosed: the pay link the buyer had stopped working.
  */
 export type StaffQuoteEditResult =
-  | { ok: true; message: string; changed: boolean; priceChanged: boolean; detailsChanged: boolean; payLinkClosed: boolean; revision: number; sent: boolean | null }
+  | {
+      ok: true
+      message: string
+      changed: boolean
+      priceChanged: boolean
+      detailsChanged: boolean
+      payLinkClosed: boolean
+      revision: number
+      /** With send: whether the email went (null without send). */
+      sent: boolean | null
+      /** With send: why no pay link went with it, or null when one did. */
+      noPayLink: string | null
+    }
   | { ok: false; error: string }
 
 const sameInputs = (a: unknown, b: unknown) => {
@@ -154,13 +166,16 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
     }
   } catch (err) {
     revalidate(id)
-    if (err instanceof QuoteError || err instanceof CheckoutNotClosed) return { ok: false, error: err.message }
+    // The details may be saved already (and their pay link closed) when the new price then fails.
+    const partly = current !== quote ? 'Their details were saved, but the rest wasn’t: ' : ''
+    if (err instanceof QuoteError || err instanceof CheckoutNotClosed) return { ok: false, error: `${partly}${err.message}` }
     console.error('[admin quotes] edit failed', err)
-    return { ok: false, error: 'The changes couldn’t be saved. Try again.' }
+    return { ok: false, error: partly ? `${partly}try again.` : 'The changes couldn’t be saved. Try again.' }
   }
 
   const changed = detailsChanged || priceChanged || notesChanged || Boolean(newReason)
   let sent: boolean | null = null
+  let noPayLink: string | null = null
   let message = changed ? `Saved${priceChanged ? ` as revision ${current.revision}` : ''}.` : 'Nothing changed.'
   if (input?.send) {
     try {
@@ -172,7 +187,8 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
     }
     const out = await sendQuoteToBuyer(current, { actor, repId: f.repId })
     sent = out.emailed
-    message = `${changed ? message : ''} ${out.message}`.trim()
+    noPayLink = out.noPayLink
+    message = `${changed ? message : ''} ${out.message}${out.emailed && out.noPayLink ? ` ${out.noPayLink}` : ''}`.trim()
   }
   revalidate(id)
   return {
@@ -184,6 +200,7 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
     payLinkClosed: (detailsChanged || priceChanged) && Boolean(quote.shopify_draft_order_id),
     revision: current.revision,
     sent,
+    noPayLink,
   }
 }
 
@@ -200,6 +217,7 @@ export async function sendStaffQuote(id: string, opts: { reprice?: boolean } = {
   if (!f.ok) return f
   const actor = actorOf(f.admin)
   let quote = f.quote
+  if (quote.source === 'portal') return { ok: false, error: 'The contractor made this quote in their portal: use Email the link again.' }
   if (!isActive(quote)) return { ok: false, error: `This quote is ${quote.status}, so there’s nothing to send.` }
   if (isExpired(quote)) {
     if (!opts.reprice) return { ok: false, error: 'Its price lock has ended. Use Reprice and send, so the email doesn’t promise a price that has run out.' }

@@ -78,7 +78,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
   const expired = isExpired(quote, now)
   const sendState = quoteSendState(quote, events, now)
   const justSaved: { tone: 'good' | 'warn'; text: string } | null =
-    editSavedNote(saved, { email: quote.email, revision: quote.revision, everSent: Boolean(sendState.lastSent) }) ??
+    editSavedNote(saved, { email: quote.email, revision: quote.revision, everSent: Boolean(sendState.lastSent), noPayLink: sendState.lastSent?.noPayLink }) ??
     (created ? { tone: 'good', text: 'Saved. Send it with “Send to customer”, or copy its link to text it.' } : null)
 
   return (

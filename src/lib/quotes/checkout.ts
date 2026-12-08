@@ -688,7 +688,8 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
   }
   await addQuoteEvent(claimed.id, 'checkout', `Checkout opened: Shopify draft ${draft.name} for revision ${claimed.revision}`, {
     actor: opts.actor,
-    data: { draft_order_id: draft.id, draft_name: draft.name, revision: claimed.revision },
+    // staff: opened by staff (Send, Create checkout), who hold its pay link: confirmation.ts reads it.
+    data: { draft_order_id: draft.id, draft_name: draft.name, revision: claimed.revision, ...(opts.staff ? { staff: true } : {}) },
   })
   return { ok: true, url: draft.invoiceUrl, reused: false }
 }

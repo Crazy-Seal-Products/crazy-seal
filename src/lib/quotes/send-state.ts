@@ -32,6 +32,8 @@ export interface SentRecord {
   to: string
   /** Whether it carried a pay link (unknown, so false, for sends before 2026-12). */
   payLink: boolean
+  /** Why it went without one, when the send says. */
+  noPayLink: string | null
   actor: string | null
 }
 
@@ -53,9 +55,10 @@ export interface QuoteSendState {
 /** A send in the history: the staff send, and the two kinds older code wrote ("Quote link emailed…", Email the link again). */
 function sentRecord(e: Pick<QuoteEventRow, 'kind' | 'at' | 'summary' | 'data' | 'actor'>, fallbackTo: string): SentRecord | null {
   const data = (e.data ?? {}) as Record<string, unknown>
-  if (e.kind === 'sent') return { at: e.at, to: typeof data.to === 'string' ? data.to : fallbackTo, payLink: data.pay_link === true, actor: e.actor }
-  if (e.kind === 'note' && /^Quote link emailed to /.test(e.summary)) return { at: e.at, to: e.summary.replace(/^Quote link emailed to /, ''), payLink: false, actor: e.actor }
-  if (e.kind === 'reminder' && data.manual === true) return { at: e.at, to: fallbackTo, payLink: false, actor: e.actor }
+  if (e.kind === 'sent')
+    return { at: e.at, to: typeof data.to === 'string' ? data.to : fallbackTo, payLink: data.pay_link === true, noPayLink: typeof data.no_pay_link === 'string' ? data.no_pay_link : null, actor: e.actor }
+  if (e.kind === 'note' && /^Quote link emailed to /.test(e.summary)) return { at: e.at, to: e.summary.replace(/^Quote link emailed to /, ''), payLink: false, noPayLink: null, actor: e.actor }
+  if (e.kind === 'reminder' && data.manual === true) return { at: e.at, to: fallbackTo, payLink: false, noPayLink: null, actor: e.actor }
   return null
 }
 
@@ -98,34 +101,45 @@ export function quoteSendState(
 }
 
 /**
- * What an Edit save did, for the quote page it goes back to (?saved=): sent; a new price (its old
- * pay link closed, or none to close); new details (likewise); or staff words only.
+ * What an Edit save did, for the quote page it goes back to (?saved=): sent (with or without a pay
+ * link); a new price (its old pay link closed, or none to close); new details (likewise); or staff
+ * words only.
  */
-export type EditSaved = 'sent' | 'send_failed' | 'repriced_closed' | 'repriced' | 'saved' | 'details' | 'saved_kept' | 'unchanged'
+export type EditSaved = 'sent' | 'sent_no_pay' | 'send_failed' | 'repriced_closed' | 'repriced' | 'saved' | 'details' | 'saved_kept' | 'unchanged'
 
 export function editSaved(
-  r: { changed: boolean; priceChanged: boolean; detailsChanged: boolean; payLinkClosed: boolean; sent: boolean | null },
+  r: { changed: boolean; priceChanged: boolean; detailsChanged: boolean; payLinkClosed: boolean; sent: boolean | null; noPayLink?: string | null },
   send: boolean,
 ): EditSaved {
-  if (send) return r.sent ? 'sent' : 'send_failed'
+  if (send) return r.sent ? (r.noPayLink ? 'sent_no_pay' : 'sent') : 'send_failed'
   if (r.priceChanged) return r.payLinkClosed ? 'repriced_closed' : 'repriced'
   if (r.detailsChanged) return r.payLinkClosed ? 'saved' : 'details'
   return r.changed ? 'saved_kept' : 'unchanged'
 }
 
-/** The note the quote page shows for an Edit save (?saved=), or null for anything else. */
-export function editSavedNote(saved: string | null | undefined, q: { email: string; revision: number; everSent: boolean }): { tone: 'good' | 'warn'; text: string } | null {
+/**
+ * The note the quote page shows for an Edit save (?saved=), or null for anything else. `everSent`
+ * names the button the page shows (Resend, or Send to customer); `noPayLink`: why the last send went
+ * without a pay link.
+ */
+export function editSavedNote(
+  saved: string | null | undefined,
+  q: { email: string; revision: number; everSent: boolean; noPayLink?: string | null },
+): { tone: 'good' | 'warn'; text: string } | null {
+  const button = q.everSent ? 'Resend' : 'Send to customer'
   switch (saved) {
     case 'sent':
       return { tone: 'good', text: `Saved and sent to ${q.email}.` }
+    case 'sent_no_pay':
+      return { tone: 'warn', text: `Saved and sent to ${q.email}, but without a pay link${q.noPayLink ? `: ${q.noPayLink}` : '.'}` }
     case 'send_failed':
-      return { tone: 'warn', text: 'Saved, but the email didn’t send. Press Resend.' }
+      return { tone: 'warn', text: `Saved, but the email didn’t send. Press ${button}.` }
     case 'repriced_closed':
-      return { tone: 'warn', text: `Saved as a new price (revision ${q.revision}). Their old pay link no longer works: press Resend to send them the new quote.` }
+      return { tone: 'warn', text: `Saved as a new price (revision ${q.revision}). Their old pay link no longer works: press ${button} to send them the new quote.` }
     case 'repriced':
-      return { tone: 'warn', text: `Saved as a new price (revision ${q.revision}). Press ${q.everSent ? 'Resend' : 'Send to customer'} so they have it.` }
+      return { tone: 'warn', text: `Saved as a new price (revision ${q.revision}). Press ${button} so they have it.` }
     case 'saved':
-      return { tone: 'warn', text: 'Saved their details. Their old pay link no longer works: press Resend to send them the quote again.' }
+      return { tone: 'warn', text: `Saved their details. Their old pay link no longer works: press ${button} to send them the quote again.` }
     case 'details':
       return { tone: 'good', text: `Saved their details.${q.everSent ? ' If their email changed, press Resend so the quote reaches them there.' : ''}` }
     case 'saved_kept':

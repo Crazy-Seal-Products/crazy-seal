@@ -80,22 +80,34 @@ export function cantSend(q: Pick<QuoteRow, 'status' | 'expires_at'>, now = Date.
 }
 
 /**
- * A website quote no rep has yet, sent by a rep: it becomes theirs (quotes.rep_id), so it shows in
- * their Quotes and Your day and its order counts for them (staffOrderTags). Only while it has no
- * rep; the price and the draft don't change, so updated_at is left alone.
+ * A website quote no rep has yet, sent (or taken to checkout) by a rep: it becomes theirs
+ * (quotes.rep_id), so it shows in their Quotes and Your day and its order counts for them
+ * (staffOrderTags). Only while it has no rep; the price and the draft don't change, so updated_at is
+ * left alone. `taggedDraft`: the buyer's open draft it tagged for the rep, if any.
  */
-async function takeForRep(quote: QuoteRow, repId: string | null | undefined, actor: string): Promise<QuoteRow> {
-  if (!repId || quote.rep_id || quote.audience !== 'public') return quote
+export async function takeForRep(quote: QuoteRow, repId: string | null | undefined, actor: string): Promise<{ quote: QuoteRow; taggedDraft: string | null }> {
+  if (!repId || quote.rep_id || quote.audience !== 'public') return { quote, taggedDraft: null }
   const { data } = await createAdminClient().from('quotes').update({ rep_id: repId }).eq('id', quote.id).is('rep_id', null).select('*').maybeSingle()
-  if (!data) return (await getQuote(quote.id)) ?? quote
+  if (!data) return { quote: (await getQuote(quote.id)) ?? quote, taggedDraft: null }
   const taken = toQuote(data as Record<string, unknown>)
   // The buyer may have opened checkout already: the pay link this send reuses gets the rep's tags too.
   const tagged = taken.shopify_draft_order_id ? await addDraftTags(taken.shopify_draft_order_id, await staffOrderTags(taken)) : null
-  await addQuoteEvent(quote.id, 'note', `${actor.replace(/ \(Crazy Seal\)$/, '')} took this quote by sending it${tagged === false ? ' (its open Shopify checkout couldn’t be tagged for them)' : ''}`, {
+  await addQuoteEvent(quote.id, 'note', `${actor.replace(/ \(Crazy Seal\)$/, '')} took this quote${tagged === false ? ' (its open Shopify checkout couldn’t be tagged for them)' : ''}`, {
     actor,
     data: { rep_id: repId, taken: true, ...(tagged != null ? { draft_tagged: tagged } : {}) },
   })
-  return taken
+  return { quote: taken, taggedDraft: tagged ? taken.shopify_draft_order_id : null }
+}
+
+/**
+ * A website quote a rep took whose open draft was made without the rep's tags (a tagging that
+ * failed, or the buyer's checkout opening while the rep took it): tagged when staff reuse it.
+ * Shopify's tagsAdd skips tags the draft has. Staff-made quotes' drafts are made with their tags.
+ */
+export async function tagReusedDraft(quote: QuoteRow, alreadyTagged: string | null): Promise<void> {
+  if (quote.source !== 'builder' || !quote.rep_id || !quote.shopify_draft_order_id || quote.shopify_draft_order_id === alreadyTagged) return
+  const tags = await staffOrderTags(quote)
+  if (tags.length) await addDraftTags(quote.shopify_draft_order_id, tags)
 }
 
 /** `repId`: the sender's sales rep, who takes a website quote no rep has yet (takeForRep). */
@@ -103,7 +115,8 @@ export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string; r
   let quote = input
   const refused = cantSend(quote)
   if (refused) return { ok: false, quote, emailed: false, payUrl: null, how: 'rep', noPayLink: refused, message: refused }
-  quote = await takeForRep(quote, opts.repId, opts.actor)
+  const take = await takeForRep(quote, opts.repId, opts.actor)
+  quote = take.quote
   let payUrl: string | null = null
   let noPayLink = noPayLinkReason(quote, Date.now(), await leftMaterialsOut(quote))
   if (!noPayLink) {
@@ -111,6 +124,7 @@ export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string; r
     if (checkout.ok) payUrl = checkout.url
     else noPayLink = checkout.handedOff ? `Shopify couldn’t make the pay link (${checkout.error.replace(/^Shopify refused the draft order: /, '')}). Try Resend in a minute.` : checkout.error
     quote = (await getQuote(quote.id)) ?? quote
+    if (checkout.ok && checkout.reused) await tagReusedDraft(quote, take.taggedDraft)
   }
   const how: SentHow = payUrl ? 'pay' : quote.handoff === 'terms' ? 'terms' : 'rep'
   const rep = await quoteRep(quote.rep_id)

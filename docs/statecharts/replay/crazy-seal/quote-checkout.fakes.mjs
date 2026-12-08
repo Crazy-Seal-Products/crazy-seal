@@ -111,8 +111,9 @@ export async function shopifyAdminGraphql(query, variables) {
     if (d) d.deleted = true
     return { draftOrderDelete: { deletedId: d ? d.id : null, userErrors: [] } }
   }
-  // Tags added to a draft already made (send.ts takeForRep).
+  // Tags added to a draft already made (send.ts takeForRep, tagReusedDraft). shop.tagsDown: Shopify refuses.
   if (/tagsAdd/.test(query)) {
+    if (shop.tagsDown) return { tagsAdd: { node: null, userErrors: [{ message: 'Throttled (fake)' }] } }
     const d = shop.drafts.find((x) => x.id === variables.id)
     if (!d) return { tagsAdd: { node: null, userErrors: [{ message: 'Draft order not found' }] } }
     d.input.tags = [...new Set([...(d.input.tags ?? []), ...variables.tags])]

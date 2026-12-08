@@ -93,15 +93,22 @@ type QuoteLite = {
   audience: 'public' | 'contractor'
 }
 
+/** The most recent 3,000 quotes, read 1,000 at a time (PostgREST returns at most 1,000 rows a read). */
 function recentQuotes(): Promise<QuoteLite[]> {
   return memo('quote-search:quotes', 30_000, async () => {
-    const { data, error } = await createAdminClient()
-      .from('quotes')
-      .select('id, number, name, email, phone, company, ship_to, total, status, created_at, rep_id, audience')
-      .order('created_at', { ascending: false })
-      .limit(3000)
-    if (error) throw new Error(`quotes: ${error.message}`)
-    return (data ?? []).map((r) => ({ ...(r as QuoteLite), total: Number((r as QuoteLite).total) || 0 }))
+    const rows: QuoteLite[] = []
+    for (let from = 0; from < 3000; from += 1000) {
+      const { data, error } = await createAdminClient()
+        .from('quotes')
+        .select('id, number, name, email, phone, company, ship_to, total, status, created_at, rep_id, audience')
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, from + 999)
+      if (error) throw new Error(`quotes: ${error.message}`)
+      rows.push(...((data ?? []) as QuoteLite[]).map((r) => ({ ...r, total: Number(r.total) || 0 })))
+      if ((data ?? []).length < 1000) break
+    }
+    return rows
   })
 }
 

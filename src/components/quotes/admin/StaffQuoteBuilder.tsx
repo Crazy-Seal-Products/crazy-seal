@@ -1104,7 +1104,7 @@ export function StaffQuoteBuilder({
             : 'Build a quote while you’re on the phone, one question at a time, and send it straight to the customer.',
           points: editing
             ? [
-                'Changing the roof, ship-to, notes or staff price prices it again, with a new price lock.',
+                'Changing the roof, ship-to or staff price prices it again, with a new price lock.',
                 'Changing their details, the roof, the ship-to or the staff price closes the pay link they have. “Save and send” emails them the new one. Notes alone change nothing they see.',
                 'Jump to any step from the list on the right (on a phone, tap the price bar at the bottom).',
               ]

@@ -15,11 +15,12 @@ import type { QuoteRow } from './types'
  * notice that it may come in more than one box, and the warranty
  * registration link. Shopify still sends its own receipt.
  *
- * Only quotes staff handled in the phone-call flow (staffHandled: sent,
- * made in the staff builder, or taken by a rep by sending) and ordered in
- * the last CONFIRM_WINDOW_DAYS get one, so quotes ordered before this
- * existed, contractors' own portal orders and a Shopify history backfill
- * never email anyone. Each order is confirmed once: the email is queued in the outbox
+ * Only quotes staff handled in the phone-call flow (staffHandled: sent, made
+ * in the staff builder, its pay link handed to staff, or taken by a rep)
+ * and ordered in the last CONFIRM_WINDOW_DAYS through their own checkout
+ * get one, so quotes ordered before this existed, contractors' own portal
+ * orders, orders linked by hand and a Shopify history backfill never email
+ * anyone. Each order is confirmed once: the email is queued in the outbox
  * under a key made of the quote and its order (a second caller's copy is the
  * same email), and an 'order_confirmation' line marks it done.
  *
@@ -33,15 +34,36 @@ export const CONFIRM_WINDOW_DAYS = 7
 export const TRACKING_WAIT_HOURS = 24
 /**
  * A line that says staff took the quote to the customer in the phone-call flow: they emailed it
- * ('sent'), made it in the staff builder ('created' with flow 'staff_builder': a saved quote whose
- * checkout staff opened), a rep took a website quote by sending it (a 'note' with taken), or a send's
- * email failed with the pay link ready for the rep to text (a 'note' with send_failed and pay_link).
- * Only code from 2026-12-08 on writes these, so quotes ordered before it never get a confirmation.
+ * ('sent'); made it in the staff builder ('created' with flow 'staff_builder'); opened its checkout
+ * and so hold its pay link ('checkout' with staff: Send, Create checkout); took a website quote
+ * (a 'note' with taken); were handed the open pay link by Create checkout (pay_link_to_staff); or a
+ * send's email failed with the pay link ready for the rep to text (send_failed with pay_link). Only
+ * code from 2026-12-08 on writes these, so quotes ordered before it never get a confirmation.
  */
-function staffHandled(e: { kind: string; data: Record<string, unknown> | null }): boolean {
+type EventLite = { quote_id: string; kind: string; data: Record<string, unknown> | null }
+function staffHandled(e: EventLite): boolean {
+  const d = e.data ?? {}
   if (e.kind === 'sent') return true
-  if (e.kind === 'created') return e.data?.flow === 'staff_builder'
-  return e.kind === 'note' && (e.data?.taken === true || (e.data?.send_failed === true && e.data?.pay_link === true))
+  if (e.kind === 'created') return d.flow === 'staff_builder'
+  if (e.kind === 'checkout') return d.staff === true
+  return e.kind === 'note' && (d.taken === true || d.pay_link_to_staff === true || (d.send_failed === true && d.pay_link === true))
+}
+
+/** An order staff linked to the quote by hand (Link order): it came some other way, so no confirmation. */
+function linkedByHand(rows: EventLite[], quote: Pick<QuoteRow, 'id' | 'shopify_order_id'>): boolean {
+  return rows.some((e) => e.quote_id === quote.id && e.kind === 'ordered' && e.data?.shopify_order_id === quote.shopify_order_id && e.data?.manual === true)
+}
+
+const HISTORY_KINDS = ['sent', 'order_confirmation', 'ordered', 'created', 'note', 'checkout']
+/** Ten quotes a read, so a quote's long history can't push another's lines past PostgREST's row cap. */
+async function historyOf(ids: string[]): Promise<EventLite[]> {
+  const db = createAdminClient()
+  const chunks: string[][] = []
+  for (let i = 0; i < ids.length; i += 10) chunks.push(ids.slice(i, i + 10))
+  const reads = await Promise.all(chunks.map((chunk) => db.from('quote_events').select('quote_id, kind, data').in('quote_id', chunk).in('kind', HISTORY_KINDS)))
+  const failed = reads.find((r) => r.error)
+  if (failed?.error) throw new Error(`quote_events: ${failed.error.message}`)
+  return reads.flatMap((r) => (r.data ?? []) as EventLite[])
 }
 
 /** How many confirmations it queued. Never throws. */
@@ -69,18 +91,10 @@ async function confirm({ orderIds, now = Date.now(), limit = 25 }: { orderIds?: 
   const quotes = (data ?? []).map((r) => toQuote(r as Record<string, unknown>))
   if (!quotes.length) return 0
 
-  const { data: events, error: eventsError } = await db
-    .from('quote_events')
-    .select('quote_id, kind, data')
-    .in(
-      'quote_id',
-      quotes.map((x) => x.id),
-    )
-    .in('kind', ['sent', 'order_confirmation', 'ordered', 'created', 'note'])
-  if (eventsError) throw new Error(`quote_events: ${eventsError.message}`)
-  const rows = (events ?? []) as { quote_id: string; kind: string; data: Record<string, unknown> | null }[]
+  const rows = await historyOf(quotes.map((x) => x.id))
   const due = quotes
     .filter((x) => rows.some((e) => e.quote_id === x.id && staffHandled(e)))
+    .filter((x) => !linkedByHand(rows, x))
     .filter((x) => !rows.some((e) => e.quote_id === x.id && e.kind === 'order_confirmation' && e.data?.shopify_order_id === x.shopify_order_id))
     .slice(0, limit)
 
@@ -129,7 +143,7 @@ async function orderName(shopifyOrderId: string): Promise<string | null> {
 }
 
 /** The order's number from the quote's 'ordered' line (the app wrote it when it found the draft paid). */
-function orderNameFromEvents(rows: { quote_id: string; kind: string; data: Record<string, unknown> | null }[], quote: Pick<QuoteRow, 'id' | 'shopify_order_id'>): string | null {
+function orderNameFromEvents(rows: EventLite[], quote: Pick<QuoteRow, 'id' | 'shopify_order_id'>): string | null {
   const hit = rows.find((e) => e.quote_id === quote.id && e.kind === 'ordered' && e.data?.shopify_order_id === quote.shopify_order_id && typeof e.data?.name === 'string')
   return hit ? String(hit.data!.name) : null
 }
