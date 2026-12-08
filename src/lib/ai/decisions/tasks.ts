@@ -37,10 +37,9 @@ async function attempt<K extends string>(
   timeoutMs: number,
   log?: (entry: DecisionLog) => void,
 ): Promise<DecideResult<K> | null> {
-  if (!decisionsConfigured()) {
-    log?.({ task, ok: false, error: 'not configured' })
-    return null
-  }
+  // No provider set up: nothing was tried, so nothing is logged (an audit row per turn
+  // would only fill the usage page with the same non-error).
+  if (!decisionsConfigured()) return null
   try {
     const r = await decide({ task, input, questions, timeoutMs })
     log?.({ task, ok: true, provider: r.provider, model: r.model, ms: r.ms, inputTokens: r.usage.input, costUsd: r.costUsd })

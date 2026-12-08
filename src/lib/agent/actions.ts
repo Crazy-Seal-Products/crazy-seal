@@ -58,7 +58,8 @@ export function toView(row: ActionRow): ProposalView {
     title: row.summary.title,
     lines: row.summary.lines ?? [],
     confirmLabel: row.summary.confirmLabel,
-    fields: row.summary.fields ?? [],
+    // Once it ran, a field shows what was actually used (the person may have changed it on the card).
+    fields: (row.summary.fields ?? []).map((f) => (row.status !== 'proposed' && typeof row.input?.[f.name] === 'string' ? { ...f, value: row.input[f.name] as string } : f)),
     note: row.summary.note ?? null,
     status: expired ? 'expired' : row.status,
     message: row.result?.message ?? row.error ?? null,

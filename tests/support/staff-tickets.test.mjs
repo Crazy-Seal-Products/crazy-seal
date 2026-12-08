@@ -213,7 +213,7 @@ test('a developer’s status change and reply show as a dot for the filer, witho
 
   const reply = await replyToTicket(id, 'Can you tell me which quote?', false)
   assert.equal(reply.ok, true, reply.error)
-  assert.equal(db.tables.support_tickets[0].status, 'waiting')
+  assert.equal(db.tables.support_tickets[0].status, 'in_progress', 'a reply on a staff ticket keeps the status the developer set')
   assert.equal(mail().length, 0, 'no email to the filer while SUPPORT_STAFF_EMAILS is off')
 
   const ticket = await getTicket(id)

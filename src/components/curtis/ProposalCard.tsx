@@ -96,7 +96,11 @@ export function ProposalCard({
       </div>
 
       <dl className="grid gap-1">
-        {card.lines.map((l, i) => (
+        {[
+          ...card.lines,
+          // Decided: the choices as plain lines, as they were used.
+          ...(waiting && !expired ? [] : card.fields.map((f) => ({ label: f.label, value: f.options.find((o) => o.key === f.value)?.label ?? f.value }))),
+        ].map((l, i) => (
           <div key={i} className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2">
             <dt className="text-[11.5px] text-adm-muted">{l.label}</dt>
             <dd className="whitespace-pre-wrap break-words text-adm-text">{l.value}</dd>
@@ -104,7 +108,7 @@ export function ProposalCard({
         ))}
       </dl>
 
-      {card.fields.map((f) => (
+      {waiting && !expired && card.fields.map((f) => (
         <fieldset key={f.name} className="grid gap-1" disabled={!waiting || expired || Boolean(busy)}>
           <legend className="mb-0.5 flex items-center gap-1 text-[11.5px] font-medium text-adm-muted">
             {f.label}

@@ -149,7 +149,7 @@ export function CurtisLauncher({
           <img src={MASCOT_HEAD} alt="" className="h-full w-full rounded-full object-cover transition-transform duration-200 group-hover:scale-105" draggable={false} />
         )}
         {!open && unreadTickets > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-adm-blue-bright px-1 text-[10.5px] font-bold text-white ring-2 ring-adm-bg" aria-label={`${unreadTickets} of your tickets have news`}>
+          <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-adm-blue-bright px-1 text-[10.5px] font-bold text-white ring-2 ring-adm-bg" aria-label={unreadTickets === 1 ? 'One of your tickets has news' : `${unreadTickets} of your tickets have news`}>
             {unreadTickets}
           </span>
         )}

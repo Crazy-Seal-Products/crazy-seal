@@ -24,7 +24,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Sear
   const sp = await searchParams
   const filter = pick(sp.show, MY_FILTERS, 'open')
   const [mine, status, sections] = await Promise.all([listMyTickets(admin.email, filter), curtisStatus(), getAdminSections()])
-  const unread = mine.rows.filter((r) => r.unread).length
+  const unread = mine.counts.unread
 
   return (
     <>
@@ -50,7 +50,7 @@ export default async function SupportPage({ searchParams }: { searchParams: Sear
       >
         <StatGrid>
           <Stat hero label="Open" value={num(mine.counts.open)} sub="your tickets" help="Your tickets that aren’t finished yet: New, Seen, In progress or Waiting on you." />
-          <Stat label="Updated" value={num(unread)} tone="info" sub="not seen yet" help="Your tickets with a reply or a status change you haven’t opened yet." />
+          <Stat label="Updated" value={num(unread)} tone="info" sub="not seen yet" help="Your tickets (open or closed) with a reply or a status change you haven’t opened yet. They have a blue dot in the list." />
           <Stat label="Closed" value={num(mine.counts.closed)} tone="info" help="Your tickets that are Resolved or Won’t fix." />
         </StatGrid>
       </PageHeader>

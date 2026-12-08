@@ -32,7 +32,7 @@ Confirm on a proposal card ──POST──▶  /api/admin/curtis/actions/<id>
 | `src/lib/agent/limits.ts` | Every cut-off and rate limit, the kill switch, and the friendly messages. |
 | `src/lib/agent/audit.ts` | One audit row per tool call and per decision. |
 | `src/lib/agent/run.ts` | One streamed agent turn (limits → decisions → model → save). |
-| `src/lib/agent/attachments.ts` | Screenshot and video handles (signed), presigned uploads, linking to tickets. |
+| `src/lib/support/attachments.ts` | Screenshot and video handles (signed), presigned uploads, linking to tickets. |
 | `src/lib/agent/staff/` | Crazy Curtis for staff: prompt, back-office guide, tools. |
 | `src/lib/ai/decisions/` | The decisions layer: one interface, Gemini and OpenAI behind it, and the named decision tasks. |
 | `src/lib/ai/` | Unchanged home of chat turns (`providers.ts`), knowledge search, conversation storage, and the customer, dealer and staff assistants. |
@@ -116,7 +116,7 @@ decide({
   | `gemini-decision-1` | Google's API, `POST generativelanguage.googleapis.com/v1beta/decisions`: text, images, video, audio, PDF | Vercel AI Gateway, `POST ai-gateway.vercel.sh/v1/decisions`, model `google/gemini-decision-1`: text and images (the gateway's HTTP Decisions API doesn't take video yet; video parts become a one-line text note) |
   | `gpt-6-luna` | Gateway as `openai/gpt-6-luna-decisions`, or OpenAI directly with `OPENAI_API_KEY`, exactly as before | Same |
 
-  The gateway signs in the way chat turns already do (the project's Vercel OIDC token, or `AI_GATEWAY_API_KEY`). No new secret is needed for text and images. `GEMINI_API_KEY` is already in `.env.local`. Put it in Vercel only if decisions should see videos too.
+  The gateway signs in the way chat turns already do (the project's Vercel OIDC token, or `AI_GATEWAY_API_KEY`). No new secret is needed for text and images. `GEMINI_API_KEY` is listed in `.env.local` but empty: add a real key in Vercel only if decisions should see videos too.
 - **Neutral answers.** Gemini's `noul` and OpenAI's `predicate` both become `yesno` with a `probability` (Gemini's runs 0.01 to 0.99). Gemini's `criteria` map and OpenAI's `choices` list both become `options`. A refusal or a provider error becomes `{ type: 'refusal' }` for that question, never a thrown guess.
 - **Failure.** Every call has a timeout (5 seconds by default). Callers decide whether to fail open or closed (see each task below).
 

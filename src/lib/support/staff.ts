@@ -180,7 +180,7 @@ function toRow(t: Ticket): MyTicketRow {
 }
 
 /** The tickets this person filed, newest first. */
-export async function listMyTickets(email: string, filter: MyFilter = 'all', limit = 200): Promise<{ rows: MyTicketRow[]; counts: Record<MyFilter, number>; missing: boolean }> {
+export async function listMyTickets(email: string, filter: MyFilter = 'all', limit = 200): Promise<{ rows: MyTicketRow[]; counts: Record<MyFilter | 'unread', number>; missing: boolean }> {
   const { data, error } = await createAdminClient()
     .from('support_tickets')
     .select('*')
@@ -191,7 +191,7 @@ export async function listMyTickets(email: string, filter: MyFilter = 'all', lim
   if (error && !isMissingTable(error)) throw new Error(`support_tickets: ${error.message}`)
   const all = ((data ?? []) as Ticket[]).map(toRow)
   const open = (r: MyTicketRow) => OPEN_STATUSES.includes(r.status)
-  const counts = { open: all.filter(open).length, closed: all.filter((r) => !open(r)).length, all: all.length }
+  const counts = { open: all.filter(open).length, closed: all.filter((r) => !open(r)).length, all: all.length, unread: all.filter((r) => r.unread).length }
   const rows = filter === 'open' ? all.filter(open) : filter === 'closed' ? all.filter((r) => !open(r)) : all
   // Unread first, then open, then newest.
   rows.sort((a, b) => Number(b.unread) - Number(a.unread) || Number(open(b)) - Number(open(a)) || b.createdAt.localeCompare(a.createdAt))

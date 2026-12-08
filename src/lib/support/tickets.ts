@@ -267,7 +267,9 @@ export async function addTicketReply(
     if (staffTicket) patch.staff_unread = true
     await updateTicketRow(ticket.id, patch)
     // Waiting on them, only while it's still open as it is now: a resolve that landed meanwhile stays.
-    await supabase.from('support_tickets').update({ status: 'waiting' }).eq('id', ticket.id).in('status', OPEN_STATUSES)
+    // A staff member's own ticket keeps the status the developer set: a reply there is often just
+    // news ("looking at it now"), and "Waiting on you" would tell them they owe an answer.
+    if (!staffTicket) await supabase.from('support_tickets').update({ status: 'waiting' }).eq('id', ticket.id).in('status', OPEN_STATUSES)
     if (!staffTicket || staffEmailsOn()) {
       await emailRequester(ticket, reply.body, reply.name ?? 'Crazy Seal Support').catch((err) => console.error('[support] reply email failed', err))
     }

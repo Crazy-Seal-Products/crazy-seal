@@ -77,7 +77,9 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
             ...(ticket.pro_user_id ? ['Picking “Resolved” emails the dealer that it is done.'] : []),
             ticket.pro_user_id
               ? 'When you reply, the status changes to “Waiting on them”. When the dealer answers, it goes back to “In progress”.'
-              : 'When you reply, the status changes to “Waiting on them”.',
+              : isStaffTicket(ticket)
+                ? 'A staff member’s ticket keeps the status you pick when you reply: set “Waiting on them” yourself when you ask them something. Their comment moves it back to “In progress”.'
+                : 'When you reply, the status changes to “Waiting on them”.',
           ],
         }}
         actions={<StatusSelect value={ticket.status} options={TICKET_STATUSES} action={setTicketStatus.bind(null, ticket.id, { status: ticket.status, lastReplyAt: ticket.last_reply_at })} label="Status" />}
@@ -110,7 +112,15 @@ export default async function SupportTicketPage({ params }: { params: Params }) 
                     <span className="font-semibold text-adm-soft">
                       {m.author_name || (m.author_type === 'system' ? 'System' : m.author_email || m.author_type)}
                     </span>
-                    <span>{m.author_type === 'staff' ? (m.internal ? 'internal note' : 'staff reply') : m.author_type}</span>
+                    <span>
+                      {m.author_type !== 'staff'
+                        ? m.author_type
+                        : m.internal
+                          ? 'internal note'
+                          : staffTicket && m.author_email && m.author_email.toLowerCase() === ticket.staff_email?.toLowerCase()
+                            ? 'filed it'
+                            : 'staff reply'}
+                    </span>
                     <span>{dateTime(m.created_at)}</span>
                   </p>
                   <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-adm-text">{m.body}</p>

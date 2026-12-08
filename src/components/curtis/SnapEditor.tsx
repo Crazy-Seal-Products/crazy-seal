@@ -152,14 +152,21 @@ export function SnapEditor({ snap, onAttach, onClose }: { snap: Snap; onAttach: 
               className={twMerge('absolute inset-0 h-full w-full', drawing ? 'cursor-crosshair touch-none' : 'pointer-events-none')}
               onPointerDown={(e) => {
                 if (!drawing) return
-                e.currentTarget.setPointerCapture(e.pointerId)
-                live.current = [point(e)]
-                setStrokes((s) => [...s, live.current!])
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                } catch {
+                  // Some browsers refuse capture for a pen or a synthetic pointer: drawing still works.
+                }
+                const stroke = [point(e)]
+                live.current = stroke
+                setStrokes((s) => [...s, [...stroke]])
               }}
               onPointerMove={(e) => {
                 if (!drawing || !live.current) return
                 live.current.push(point(e))
-                setStrokes((s) => [...s.slice(0, -1), [...live.current!]])
+                // Copied now: React may run the update after the pen has lifted (live is null by then).
+                const stroke = [...live.current]
+                setStrokes((s) => [...s.slice(0, -1), stroke])
               }}
               onPointerUp={() => {
                 live.current = null
