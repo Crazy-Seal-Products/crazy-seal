@@ -52,7 +52,7 @@ export function CurtisSwitch({ on, locked }: { on: boolean; locked: string | nul
 export function LimitsForm({
   rows,
 }: {
-  rows: { key: string; label: string; effective: number; fallback: number; stored: number | null; env: string | null; help: string }[]
+  rows: { key: string; label: string; effective: number; fallback: number; stored: number | null; env: string | null; max: number | null; help: string }[]
 }) {
   const [state, action, pending] = useActionState<ActionResult | null, FormData>(saveAgentLimits, null)
   return (
@@ -79,7 +79,7 @@ export function LimitsForm({
                   {r.env && <span className="block text-[10.5px] text-adm-faint">from {r.env}</span>}
                 </td>
                 <td className="px-3 py-1.5">
-                  <input name={r.key} type="number" min="0" step="any" defaultValue={r.stored ?? ''} placeholder={String(r.fallback)} aria-label={`Change ${r.label}`} className={twMerge(inputCls, 'h-7 w-28')} />
+                  <input name={r.key} type="number" min="0" max={r.max ?? undefined} step="any" defaultValue={r.stored ?? ''} placeholder={String(r.fallback)} aria-label={`Change ${r.label}`} className={twMerge(inputCls, 'h-7 w-28')} />
                 </td>
               </tr>
             ))}

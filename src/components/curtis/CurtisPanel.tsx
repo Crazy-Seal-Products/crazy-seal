@@ -16,7 +16,8 @@ import { captureBlocked, needsPolicyReload } from './media'
 import { OPEN_CURTIS, type CurtisView } from './events'
 import { ProposalCard } from './ProposalCard'
 import { TicketForm } from './TicketForm'
-import { useAttachments } from './useAttachments'
+import { useCurtisTray } from './tray-context'
+import type { Attachments } from './useAttachments'
 
 /**
  * Crazy Curtis in the admin: the round seal button in the bottom-right corner
@@ -104,7 +105,7 @@ export function CurtisLauncher({
     if (!status.available) setView('ticket')
   }
   const [formSeed, setFormSeed] = useState({ key: 0, text: '' })
-  const attachments = useAttachments()
+  const { attachments } = useCurtisTray()
   const capture = useCapture()
   const reduce = useReducedMotion() ?? false
 
@@ -137,14 +138,17 @@ export function CurtisLauncher({
   // Escape closes the panel, but not while a picture or video dialog is open over it, and not
   // while the screen is being captured or recorded: the panel is only hidden then, and closing
   // it would stop the recording (the person may press Escape on the page they are showing).
+  // Listened for in the capture phase, so it runs before a dialog's own Escape handler (useEscape)
+  // has closed the dialog, whichever was set up first; otherwise it could find no dialog and close
+  // the panel too.
   useEffect(() => {
     if (!open || capture !== 'idle') return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('[data-adm-portal] [role="dialog"][aria-modal="true"]')) return
       setOpen(false)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [open, capture])
 
   // Closing the panel puts the keyboard focus back on the seal button, unless the person has
@@ -309,7 +313,7 @@ function CurtisChat({
   firstName: string
   email: string
   pageLabel: string
-  attachments: ReturnType<typeof useAttachments>
+  attachments: Attachments
   fallback: string | null
   /** The server said to use the form (Curtis off, over a limit): switch to it, with what they typed. */
   onFallback: (message: string, typed?: string) => void

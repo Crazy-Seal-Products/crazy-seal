@@ -282,7 +282,9 @@ test('limits: environment variables, then the usage page’s values; nonsense is
     assert.equal(l.turnsPerChat, 40)
     assert.equal(l.userTokensPerDay, 900_000)
     assert.equal(resolveLimits().userCostPerDayUsd, 3)
-    assert.equal(resolveLimits({ turnTimeoutMs: 600_000 }).turnTimeoutMs, 110_000, 'a time limit stays under the route’s 120 seconds')
+    assert.equal(resolveLimits({ turnTimeoutMs: 600_000 }).turnTimeoutMs, 75_000, 'a time limit is capped')
+    const worst = resolveLimits({ turnTimeoutMs: 1e9, toolTimeoutMs: 1e9, decisionTimeoutMs: 1e9 })
+    assert.ok(worst.decisionTimeoutMs + worst.turnTimeoutMs + worst.toolTimeoutMs < 120_000, 'a decision, the turn and a lookup cut off mid-way all fit in the chat route’s 120 seconds')
   } finally {
     delete process.env.CURTIS_USER_COST_PER_DAY_USD
     delete process.env.CURTIS_TOOL_CALLS_PER_TURN

@@ -43,7 +43,9 @@ export function nameFor(kind: AttachmentKind, source: AttachmentSource, duration
 export function useAttachments() {
   const [items, setItems] = useState<AttachmentItem[]>([])
   // Uploads the person took out of the tray: a ticket card proposed earlier may still list them,
-  // and Confirm sends these so the server leaves them off (see file_ticket's mergeEdits).
+  // and Confirm sends these so the server leaves them off (see file_ticket's mergeEdits). Kept for
+  // the page's life, filing included (another card may still be waiting); each upload's handle is
+  // its own, so an old entry can never hide a new picture.
   const [removed, setRemoved] = useState<string[]>([])
   const entries = useRef(new Map<string, Entry>())
 
@@ -137,7 +139,6 @@ export function useAttachments() {
   const clear = useCallback(() => {
     for (const e of entries.current.values()) e.abort.abort()
     entries.current.clear()
-    setRemoved([])
     setItems((prev) => {
       for (const i of prev) URL.revokeObjectURL(i.previewUrl)
       return []

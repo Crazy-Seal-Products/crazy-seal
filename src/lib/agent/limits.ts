@@ -53,15 +53,16 @@ export const DEFAULT_LIMITS: AgentLimits = {
 }
 
 /**
- * The most a limit may be set to. The time limits stay under the routes' own maxDuration (the chat
- * route allows 120 seconds): past that the platform stops the function, and the turn is neither
- * saved nor charged.
+ * The most a limit may be set to. A turn can take a decision (routing, before the turn's timer
+ * starts), the turn's own time, and a lookup that was already running when that ran out (it isn't
+ * interrupted): together they stay under the chat route's 120-second maxDuration, past which the
+ * platform stops the function and the turn is neither saved nor charged. 10 + 75 + 20 = 105.
  */
 export const LIMIT_MAX: Partial<Record<keyof AgentLimits, number>> = {
   toolCallsPerTurn: 20,
-  turnTimeoutMs: 110_000,
-  toolTimeoutMs: 60_000,
-  decisionTimeoutMs: 20_000,
+  turnTimeoutMs: 75_000,
+  toolTimeoutMs: 20_000,
+  decisionTimeoutMs: 10_000,
   proposalMinutes: 24 * 60,
 }
 

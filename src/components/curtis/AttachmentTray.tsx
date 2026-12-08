@@ -6,7 +6,7 @@ import { twMerge } from 'tailwind-merge'
 import { durationLabel, sizeLabel } from '@/lib/support/attachment-types'
 import { MAX_ATTACHMENTS } from '@/lib/support/staff-types'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
-import { RecordDialog } from './RecordDialog'
+import { useCurtisTray } from './tray-context'
 import { SnapEditor } from './SnapEditor'
 import { canBrowserSnap, snapPage, snapWithBrowser, type Snap } from './snap'
 import type { Attachments } from './useAttachments'
@@ -19,7 +19,8 @@ import { setCapture } from './capture-state'
 export function AttachmentTray({ attachments, pageLabel, className, dense }: { attachments: Attachments; pageLabel: string; className?: string; dense?: boolean }) {
   const [snap, setSnap] = useState<Snap | null>(null)
   const [snapping, setSnapping] = useState(false)
-  const [recording, setRecording] = useState(false)
+  // The recorder lives in the admin shell (see tray-context), so a screen recording carries on across pages.
+  const { openRecorder } = useCurtisTray()
   const [error, setError] = useState<string | null>(null)
   const [browserFallback, setBrowserFallback] = useState(false)
   const picture = useRef<HTMLInputElement>(null)
@@ -63,7 +64,7 @@ export function AttachmentTray({ attachments, pageLabel, className, dense }: { a
           {snapping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
           {snapping ? 'Snapping…' : 'Snap this page'}
         </button>
-        <button type="button" onClick={() => setRecording(true)} disabled={full} className={button}>
+        <button type="button" onClick={openRecorder} disabled={full} className={button}>
           <Video className="h-3.5 w-3.5" /> Record a video
         </button>
         <button type="button" onClick={() => picture.current?.click()} disabled={full} className={button}>
@@ -163,7 +164,6 @@ export function AttachmentTray({ attachments, pageLabel, className, dense }: { a
           }}
         />
       )}
-      {recording && <RecordDialog onClose={() => setRecording(false)} onAttach={(v) => attachments.add(v.blob, { kind: 'video', source: v.source, durationMs: v.durationMs, fileName: v.fileName })} />}
     </div>
   )
 }

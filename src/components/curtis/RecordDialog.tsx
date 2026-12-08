@@ -75,13 +75,20 @@ export function RecordDialog({ onAttach, onClose }: { onAttach: (video: Recorded
   }, [screenRecording])
 
   // Escape, a tap on the dimmed edge and the X all come here: a video being recorded, or recorded
-  // and not attached yet, is only thrown away when the person says so.
-  const close = () => {
-    const losing =
-      state.phase === 'recording' ? 'Stop and throw away this recording?' : state.phase === 'done' ? 'Throw away this video? It isn’t attached yet.' : null
-    if (losing && !window.confirm(losing)) return
+  // and not attached yet, is only thrown away when the person says so, on a question in the dialog
+  // (not window.confirm, which a browser can suppress and which pauses the 3-minute stop). Asked
+  // again while the question is up, it keeps the video.
+  const [asking, setAsking] = useState(false)
+  const losing = state.phase === 'recording' || state.phase === 'done'
+  const discard = () => {
+    setAsking(false)
     rec.reset()
     onClose()
+  }
+  const close = () => {
+    if (asking) return setAsking(false)
+    if (losing) return setAsking(true)
+    discard()
   }
 
   const attach = (video: RecordedVideo) => {
@@ -146,6 +153,18 @@ export function RecordDialog({ onAttach, onClose }: { onAttach: (video: Recorded
     <Modal title="Record a video" icon={<Video className="h-4 w-4 text-adm-gold" />} onClose={close} className="max-w-lg">
       <div className="grid gap-3 p-3 sm:p-4" data-curtis-ui="">
         <input ref={file} type="file" accept="video/*,.mov,.mp4,.webm" className="hidden" onChange={pick} />
+
+        {asking && losing && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-adm-gold/50 bg-adm-gold/10 p-2.5 text-[12.5px] text-adm-gold-text">
+            <span className="min-w-0 flex-1">{state.phase === 'recording' ? 'Stop and throw away this recording?' : 'Throw away this video? It isn’t attached yet.'}</span>
+            <button type="button" autoFocus onClick={() => setAsking(false)} className={BUTTON.default}>
+              Keep it
+            </button>
+            <button type="button" onClick={discard} className={BUTTON.danger}>
+              Throw away
+            </button>
+          </div>
+        )}
 
         {state.phase === 'idle' || state.phase === 'error' || state.phase === 'starting' ? (
           <>

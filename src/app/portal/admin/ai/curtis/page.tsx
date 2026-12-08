@@ -3,7 +3,7 @@ import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { dateTime, num } from '@/lib/portal/admin/format'
 import { assistantSettings } from '@/lib/ai/config'
 import { decisionRoute, decisionsModel } from '@/lib/ai/decisions'
-import { agentSettings, curtisStatus, DEFAULT_LIMITS, LIMIT_LABELS, usageToday, type AgentLimits } from '@/lib/agent/limits'
+import { agentSettings, curtisStatus, DEFAULT_LIMITS, LIMIT_LABELS, LIMIT_MAX, usageToday, type AgentLimits } from '@/lib/agent/limits'
 import { curtisUsage } from '@/lib/agent/usage'
 import { BackLink, Badge, Empty, KV, PageHeader, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 import { CurtisSwitch, LimitsForm } from '@/components/curtis/UsageControls'
@@ -235,7 +235,8 @@ export default async function CurtisUsagePage() {
                 fallback: DEFAULT_LIMITS[key],
                 stored: typeof settings.stored[key] === 'number' ? (settings.stored[key] as number) : null,
                 env: process.env[envName(key)] ? envName(key) : null,
-                help: LIMIT_HELP[key],
+                max: LIMIT_MAX[key] ?? null,
+                help: LIMIT_MAX[key] ? `${LIMIT_HELP[key]} Up to ${LIMIT_MAX[key].toLocaleString('en-US')}.` : LIMIT_HELP[key],
               }))}
             />
           </Panel>

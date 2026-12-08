@@ -62,6 +62,7 @@ import type { AdminSection } from '@/lib/portal/admin/sections'
 import { AccountMenu } from './AccountMenu'
 import { InfoTip, type Help } from './InfoTip'
 import { CurtisLauncher, type CurtisStatus } from '@/components/curtis/CurtisPanel'
+import { CurtisTrayProvider } from '@/components/curtis/tray-context'
 import { RowLinks } from './RowLinks'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
@@ -336,6 +337,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
 
   return (
     <TourProvider id="admin" userKey={admin.email} steps={tourSteps} home={sections.includes('overview') ? '/portal/admin/' : null} autoStart>
+    {/* Crazy Curtis's tray and video recorder outlive the page, so a screen recording carries on across pages. */}
+    <CurtisTrayProvider>
     <div data-theme={theme} className="cs-admin min-h-screen bg-adm-bg text-adm-ink">
       <div aria-hidden="true" className="adm-aurora pointer-events-none fixed inset-0" />
 
@@ -461,6 +464,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
         </AnimatePresence>
       </div>
     </div>
+    </CurtisTrayProvider>
     </TourProvider>
   )
 }

@@ -161,7 +161,11 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
 
   const earlierFromThem = previous.filter((m) => m.role === 'user').slice(-3).map((m) => m.content)
   const [hits, route] = await Promise.all([
-    searchKnowledge(`${input.message} ${earlierFromThem.at(-1) ?? ''}`.slice(0, 500), def.dealerKnowledge),
+    // A failed search isn't the end of the turn: carry on without it (the turn is still saved and charged).
+    searchKnowledge(`${input.message} ${earlierFromThem.at(-1) ?? ''}`.slice(0, 500), def.dealerKnowledge).catch((err) => {
+      console.error(`[agent/${def.id}] knowledge search failed`, err)
+      return []
+    }),
     routeTurn({ message: input.message, earlier: earlierFromThem, page: input.page.label }, { timeoutMs: limits.decisionTimeoutMs, log: logDecision }),
   ])
 

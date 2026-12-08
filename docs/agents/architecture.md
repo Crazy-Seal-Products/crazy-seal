@@ -150,11 +150,11 @@ Counted in Postgres with the shared rate limiter from `038_rate_limits.sql` (`ra
 | Cost per person per day | $2.00 | Same |
 | Tokens, everyone, per day | 5,000,000 | The ticket form for everyone |
 | Cost, everyone, per day | $25.00 | Same |
-| Tool calls per message | 6 | Curtis answers with what he has |
-| Time per message | 60 seconds (each tool 15 s, each decision 5 s) | "That took too long. Try again or file a ticket." |
+| Tool calls per message | 6 (at most 20) | Curtis answers with what he has |
+| Time per message | 60 seconds, each tool 15 s, each decision 5 s (at most 75 s, 20 s and 10 s: together they stay under the chat route's 120-second `maxDuration`) | "That took too long. Try again or file a ticket." |
 | Screenshot | 15 MB, PNG/JPEG/WebP | Refused before upload |
 | Video | 3 minutes, 250 MB, MP4/WebM/MOV | Recording stops at 3:00. A chosen file is refused when the length the browser reads from it is over 3:00 (5 seconds' grace); a file whose length can't be read is let through, still under the 250 MB cap, which the signed upload enforces |
-| Proposal | 30 minutes to confirm | The card says it expired; ask Curtis again |
+| Proposal | 30 minutes to confirm (at most a day) | The card says it expired; ask Curtis again |
 
 Developers see every one of these, today's usage per person and overall, and the switch at **AI review › Crazy Curtis usage** (`/portal/admin/ai/curtis/`).
 
