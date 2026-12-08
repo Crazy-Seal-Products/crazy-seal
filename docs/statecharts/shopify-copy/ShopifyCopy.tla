@@ -8,6 +8,10 @@
 \*   src/app/api/shopify/webhooks/route.ts   orders/* call fetchAndUpsertOrder; orders/delete marks deleted
 \*   src/lib/portal/admin/refresh.ts         refresh after admin page loads and "Sync now"
 \*   src/lib/portal/admin/details.ts         staff opening an order not yet copied fetches and writes it
+\*   src/lib/orders/customer-order.ts        the customer's order page asks Shopify again for an order
+\*                                           still on its way when the copy is ten minutes old; the
+\*                                           webhook asks again a minute later for the shipment email
+\*                                           (fetchAndUpsertOrder, like the webhook): ReadFetches/ReadWrites
 \*
 \* Fixed = TRUE is the code on branch fix/shopify-copy: a write replaces a stored order only when
 \* Shopify's updated_at is the same or newer and never clears a delete (upsert_shopify_orders), and the
@@ -35,6 +39,8 @@ VARIABLES
     cursor,     \* Fixed only: the refresh's own cursor
     hook,       \* what O's update webhook fetched
     hookState,  \* "idle", "fetched", "done"
+    read,       \* what a one-off read of O fetched (the order page, the webhook's second read)
+    readState,  \* "idle", "fetched", "done"
     pull,       \* what the running refresh fetched, per order
     pullState,  \* "idle", "fetched", "done"
     pulledAt,   \* the time the running refresh asked Shopify
@@ -42,9 +48,9 @@ VARIABLES
     undeleted,  \* a write cleared a delete that Shopify still has
     wentBack    \* a write replaced a newer copy with an older one
 
-vars == <<shop, clock, copy, cursor, hook, hookState, pull, pullState, pulledAt, events, undeleted, wentBack>>
+vars == <<shop, clock, copy, cursor, hook, hookState, read, readState, pull, pullState, pulledAt, events, undeleted, wentBack>>
 copyFlags == <<copy, undeleted, wentBack>>
-runs == <<hook, hookState, pull, pullState, pulledAt>>
+runs == <<hook, hookState, read, readState, pull, pullState, pulledAt>>
 
 Init ==
     /\ shop = [o \in Orders |-> IF o = "O" THEN [ver |-> 1, upd |-> 1, gone |-> FALSE] ELSE None]
@@ -52,6 +58,7 @@ Init ==
     /\ copy = [o \in Orders |-> IF o = "O" THEN [ver |-> 1, upd |-> 1, gone |-> FALSE] ELSE None]
     /\ cursor = 1
     /\ hook = None /\ hookState = "idle"
+    /\ read = None /\ readState = "idle"
     /\ pull = [o \in Orders |-> None] /\ pullState = "idle" /\ pulledAt = 0
     /\ events = 0
     /\ undeleted = FALSE /\ wentBack = FALSE
@@ -96,12 +103,25 @@ Idle ==
 HookFetches ==
     /\ Webhooks /\ hookState = "idle" /\ shop["O"].ver > copy["O"].ver
     /\ hook' = shop["O"] /\ hookState' = "fetched"
-    /\ UNCHANGED <<shop, clock, copyFlags, cursor, pull, pullState, pulledAt, events>>
+    /\ UNCHANGED <<shop, clock, copyFlags, cursor, read, readState, pull, pullState, pulledAt, events>>
 HookWrites ==
     /\ hookState = "fetched"
     /\ IF hook.gone THEN UNCHANGED copyFlags ELSE Write("O", hook)
     /\ hook' = None /\ hookState' = "done"
-    /\ UNCHANGED <<shop, clock, cursor, pull, pullState, pulledAt, events>>
+    /\ UNCHANGED <<shop, clock, cursor, read, readState, pull, pullState, pulledAt, events>>
+
+\* A one-off read of O, with or without webhooks: the customer's order page refreshing an order still
+\* on its way, or the webhook's second read before the shipment email. fetchAndUpsertOrder again:
+\* ask Shopify, then write later (Shopify answers nothing for a deleted order, so nothing is written).
+ReadFetches ==
+    /\ readState = "idle" /\ shop["O"].ver > 0
+    /\ read' = shop["O"] /\ readState' = "fetched"
+    /\ UNCHANGED <<shop, clock, copyFlags, cursor, hook, hookState, pull, pullState, pulledAt, events>>
+ReadWrites ==
+    /\ readState = "fetched"
+    /\ IF read.gone THEN UNCHANGED copyFlags ELSE Write("O", read)
+    /\ read' = None /\ readState' = "done"
+    /\ UNCHANGED <<shop, clock, cursor, hook, hookState, pull, pullState, pulledAt, events>>
 
 \* Staff open an order that isn't copied yet (details.ts): fetch and write it at once.
 StaffOpensNew ==
@@ -114,35 +134,35 @@ RefreshFetches ==
     /\ pullState = "idle"
     /\ pull' = [o \in Orders |-> IF shop[o].ver > 0 /\ ~shop[o].gone /\ shop[o].upd >= From - 1 THEN shop[o] ELSE None]
     /\ pullState' = "fetched" /\ pulledAt' = clock
-    /\ UNCHANGED <<shop, clock, copyFlags, cursor, hook, hookState, events>>
+    /\ UNCHANGED <<shop, clock, copyFlags, cursor, hook, hookState, read, readState, events>>
 RefreshWrites ==
     /\ pullState = "fetched"
     /\ \E o \in Orders :
          /\ pull[o] # None
          /\ Write(o, pull[o])
          /\ pull' = [pull EXCEPT ![o] = None]
-    /\ UNCHANGED <<shop, clock, cursor, hook, hookState, pullState, pulledAt, events>>
+    /\ UNCHANGED <<shop, clock, cursor, hook, hookState, read, readState, pullState, pulledAt, events>>
 RefreshEnds ==
     /\ pullState = "fetched" /\ \A o \in Orders : pull[o] = None
     /\ pullState' = "done"
     /\ cursor' = IF Fixed THEN pulledAt ELSE cursor
-    /\ UNCHANGED <<shop, clock, copyFlags, hook, hookState, pull, pulledAt, events>>
+    /\ UNCHANGED <<shop, clock, copyFlags, hook, hookState, read, readState, pull, pulledAt, events>>
 
 \* The next admin page load starts another refresh.
 NextRefresh ==
     /\ pullState = "done" /\ hookState # "fetched"
     /\ \E o \in Orders : copy[o].ver # shop[o].ver /\ ~(shop[o].gone /\ copy[o].gone)
     /\ pullState' = "idle"
-    /\ UNCHANGED <<shop, clock, copyFlags, cursor, hook, hookState, pull, pulledAt, events>>
+    /\ UNCHANGED <<shop, clock, copyFlags, cursor, hook, hookState, read, readState, pull, pulledAt, events>>
 
-Quiet == pullState \in {"idle", "done"} /\ hookState # "fetched"
+Quiet == pullState \in {"idle", "done"} /\ hookState # "fetched" /\ readState # "fetched"
 Finished ==
     /\ Quiet /\ ~ENABLED NextRefresh /\ ~ENABLED HookFetches /\ ~ENABLED RefreshFetches
     /\ UNCHANGED vars
 
 Next ==
     \/ EditO \/ DeleteO \/ NewOrder \/ Idle
-    \/ HookFetches \/ HookWrites \/ StaffOpensNew
+    \/ HookFetches \/ HookWrites \/ ReadFetches \/ ReadWrites \/ StaffOpensNew
     \/ RefreshFetches \/ RefreshWrites \/ RefreshEnds \/ NextRefresh
     \/ Finished
 

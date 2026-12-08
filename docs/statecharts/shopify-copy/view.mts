@@ -52,6 +52,10 @@ export const step = (action: string) => {
       return "the update webhook asks Shopify for the order";
     case "HookWrites":
       return "the webhook writes what it got";
+    case "ReadFetches":
+      return "the customer's order page (or the shipment email) asks Shopify for the order";
+    case "ReadWrites":
+      return "that read writes what it got";
     case "StaffOpensNew":
       return "staff open the new order, which copies it";
     case "RefreshFetches":

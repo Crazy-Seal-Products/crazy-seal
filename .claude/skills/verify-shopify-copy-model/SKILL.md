@@ -26,6 +26,7 @@ description: Recheck the TLA+ model of Crazy Seal's local copy of Shopify orders
 | `DeleteO` with webhooks | `markShopifyDeleted` from orders/delete |
 | `RefreshFetches`, `RefreshWrites`, `RefreshEnds` | `src/lib/portal/admin/refresh.ts`: start from its own row in `shopify_sync_state` (`orders_refresh`), fetch, write in batches, and when it reads to the end save the time it asked Shopify less 60 seconds (`cursor := pulledAt`, read from `From - 1`) |
 | `StaffOpensNew` | `src/lib/portal/admin/details.ts` fetching an order that isn't copied yet (the Pro Hub's customer fetch in `src/lib/shopify/commerce.ts` writes the same way; neither moves the refresh's starting point now) |
+| `ReadFetches`, `ReadWrites` | Other `fetchAndUpsertOrder` calls on an order already copied, with or without webhooks: the customer's order page refreshing an order still on its way when the copy is ten minutes old (`src/lib/orders/customer-order.ts`), and the webhook's second read a minute later for the shipment email (`emailAboutShipments` in the webhook route). The `fulfillments/*` and `fulfillment_events/*` webhooks call `fetchAndUpsertOrder` for the order, the same as `HookFetches`/`HookWrites`. The refresh also queues the shipment email after each write; that writes nothing to the copy. |
 
 Not modeled, and covered elsewhere:
 
