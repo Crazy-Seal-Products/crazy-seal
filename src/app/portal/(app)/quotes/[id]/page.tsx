@@ -12,7 +12,7 @@ import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import { discountLabel, MISSING_LABEL, stripCosts, usd } from '@/lib/pricing/types'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { deleteLock, editLock, termsOrderRequested } from '@/lib/quotes/locks'
-import { getPortalQuote, projectNames, proposalPrefill } from '@/lib/quotes/portal'
+import { getPortalQuote, projectNamesFor, proposalPrefill } from '@/lib/quotes/portal'
 import { normalizeProposal } from '@/lib/quotes/proposal'
 import { isExpired } from '@/lib/quotes/types'
 import { DeleteQuoteButton } from '@/components/quotes/DeleteQuote'
@@ -78,7 +78,7 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   const seesQuotes = can(viewer, 'quotes.view')
   const [events, projects, prefill] = await Promise.all([
     listQuoteEvents(quote.id, 50),
-    projectNames(viewer.contractor.id, quote.project_id ? [quote.project_id] : []),
+    projectNamesFor(viewer, quote.project_id ? [quote.project_id] : []),
     seesQuotes && !quote.proposal ? proposalPrefill(viewer, quote) : undefined,
   ])
   const proposal = normalizeProposal(quote.proposal, quote.inputs, prefill)

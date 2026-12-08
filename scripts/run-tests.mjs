@@ -20,6 +20,8 @@ const REPLAYS = [
   ['register-view-as.mjs', 'view-as.test.mjs'],
   ['contractor-records.register.mjs', 'contractor-records.test.mjs'],
   ['register-quote-requests.mjs', 'quote-requests.test.mjs'],
+  ['contractor-team.register.mjs', 'contractor-team.test.mjs'],
+  ['contractor-team.register.mjs', 'team-switches.test.mjs'],
 ]
 
 function walk(dir) {

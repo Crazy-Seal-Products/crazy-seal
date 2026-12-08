@@ -9,7 +9,7 @@ import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
 import { receivedJobs } from '@/lib/warranty/notify'
 import { loadPortalOrders } from '@/lib/contractor/orders'
-import { contractorProject, orderNumberSet, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
+import { viewerProject, orderNumberSet, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
 import { normalizeOrderNumber } from '@/lib/pro/status'
 import { certificateUrl } from '@/lib/warranty/certificate'
 
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not save the registration. Try again.' }, { status: 429 })
     }
 
-    const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null
+    const project = body?.project_id && viewer ? await viewerProject(viewer, body.project_id) : null
     if (body?.project_id && !project) return NextResponse.json({ error: 'That project isn’t one of yours. Refresh the page.' }, { status: 400 })
     if (project && (await projectRegistration(project.id))) return NextResponse.json({ error: ALREADY }, { status: 409 })
 

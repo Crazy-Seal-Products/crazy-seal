@@ -98,7 +98,8 @@ export async function listProjects(
 
 /** One project row, if it's the viewer's contractor's and the viewer may see it. */
 export async function getProjectRow(viewer: ContractorViewer, id: string): Promise<ProjectRow | null> {
-  if (!isUuid(id)) return null
+  // Every project page, photo, link and form goes through here: without Jobs, no project is anyone's to open.
+  if (!isUuid(id) || !can(viewer, 'projects.view')) return null
   const { data, error } = await createAdminClient()
     .from('contractor_projects')
     .select('*')
@@ -282,7 +283,8 @@ export async function getProjectDetail(viewer: ContractorViewer, id: string): Pr
   return {
     project: normalize({ ...row, customer: customer ? { name: customer.name } : null }, names),
     customer,
-    customerVisible: Boolean(customer && viewerSees(viewer, customer)),
+    // The job's customer shows on the job; opening the customer's own page takes Customers.
+    customerVisible: Boolean(customer && can(viewer, 'customers.view') && viewerSees(viewer, customer)),
     quotes,
     orders,
     warranty,

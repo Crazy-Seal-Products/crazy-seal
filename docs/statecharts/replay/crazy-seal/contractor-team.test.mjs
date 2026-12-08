@@ -230,7 +230,7 @@ test('NothingLeftInAutoCompany holds: Oli invites Ivy while she makes a project 
   const hold = pauseAt(db, ({ table, op }) => table === 'contractor_projects' && op === 'insert')
   const making = settle(asBrowser(ivy, () => createProject(null, form({ name: 'Smith RV roof', customer_mode: 'none' }))))
   await hold.reached
-  const invited = await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'sales_rep' }))
+  const invited = await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'member' }))
   assert.equal(invited.ok, true, 'release_auto_company found nothing in her company, took her seat there and deleted it')
   assert.equal(db.tables.contractors.some((c) => c.id === AUTO), false, 'no empty company left behind')
   hold.release()
@@ -238,7 +238,7 @@ test('NothingLeftInAutoCompany holds: Oli invites Ivy while she makes a project 
   assert.equal(made.redirected, undefined)
   assert.equal(made.ok, false, 'the project insert is refused')
   assert.deepEqual(db.tables.contractor_projects, [], 'nothing stranded')
-  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'sales_rep', status: 'invited' })
+  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'member', status: 'invited' })
 })
 
 test('NothingLeftInAutoCompany holds: a project saved first keeps Ivy in her own company, and the invite says so', async () => {
@@ -246,7 +246,7 @@ test('NothingLeftInAutoCompany holds: a project saved first keeps Ivy in her own
   const oli = await signIn(OLI)
   const ivy = await signIn(IVY)
   assert.match((await settle(asBrowser(ivy, () => createProject(null, form({ name: 'Smith RV roof', customer_mode: 'none' }))))).redirected, /^\/portal\/projects\//)
-  const invited = await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'sales_rep' }))
+  const invited = await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'member' }))
   assert.equal(invited.ok, false)
   assert.match(invited.error, /already on another company/)
   assert.deepEqual(seatOf(db, IVY), { contractor: 'Auto', role: 'owner', status: 'active' })
@@ -341,12 +341,12 @@ test('OnlyAcceptingJoins holds: Oli turns an invited Ivy off and on again, and s
   const db = teamStart()
   const oli = await signIn(OLI)
   const ivy = await signIn(IVY)
-  assert.equal((await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'sales_rep' }))).ok, true)
-  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'sales_rep', status: 'invited' })
+  assert.equal((await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'member' }))).ok, true)
+  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'member', status: 'invited' })
   assert.equal((await asBrowser(oli, () => setTeamAccess(IVY, false))).ok, true)
   assert.equal((await asBrowser(oli, () => setTeamAccess(IVY, true))).ok, true)
   // She never accepted (accepted_at is empty), so back on is invited.
-  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'sales_rep', status: 'invited' })
+  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'member', status: 'invited' })
   const state = await asBrowser(ivy, () => getViewerState())
   assert.equal(state.status, 'personal')
   assert.equal(state.invitation?.contractorId, M, 'her portal asks her to accept')
@@ -357,11 +357,11 @@ test('OnlyAcceptingJoins holds: someone who had accepted comes back on as active
   const db = teamStart()
   const oli = await signIn(OLI)
   const ivy = await signIn(IVY)
-  await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'sales_rep' }))
+  await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'member' }))
   await settle(asBrowser(ivy, () => acceptInvitation()))
   assert.equal((await asBrowser(oli, () => setTeamAccess(IVY, false))).ok, true)
   assert.equal((await asBrowser(oli, () => setTeamAccess(IVY, true))).ok, true)
-  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'sales_rep', status: 'active' })
+  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'member', status: 'active' })
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -387,7 +387,7 @@ test('holds: Ivy accepting while Oli turns her access off leaves her off', async
   const db = teamStart()
   const oli = await signIn(OLI)
   const ivy = await signIn(IVY)
-  await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'sales_rep' }))
+  await asBrowser(oli, () => inviteTeamMember({ email: IVY_EMAIL, name: '', role: 'member' }))
   // acceptInvitation has read the invitation; its update (filtered on status 'invited') waits.
   const hold = pauseAt(db, ({ table, op, query }) => table === 'contractor_members' && op === 'update' && query.payload.status === 'active' && currentBrowser() === ivy)
   const accepting = settle(asBrowser(ivy, () => acceptInvitation()))
@@ -395,7 +395,7 @@ test('holds: Ivy accepting while Oli turns her access off leaves her off', async
   assert.equal((await asBrowser(oli, () => setTeamAccess(IVY, false))).ok, true)
   hold.release()
   await accepting
-  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'sales_rep', status: 'disabled' }, 'still off')
+  assert.deepEqual(seatOf(db, IVY), { contractor: 'M', role: 'member', status: 'disabled' }, 'still off')
   assert.equal((await asBrowser(ivy, () => getViewerState())).disabled, true)
   // The accept still logs that she joined (it doesn't check that its update changed a row).
   assert.ok(db.tables.contractor_activity.some((a) => /accepted the invitation and joined the team/.test(a.summary)))

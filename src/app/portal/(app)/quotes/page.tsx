@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react'
 import { requirePortal } from '@/lib/contractor/guard'
 import { can } from '@/lib/contractor/roles'
 import { listContractorQuotes } from '@/lib/quotes/data'
-import { projectNames } from '@/lib/quotes/portal'
+import { projectNamesFor } from '@/lib/quotes/portal'
 import { isExpired, type QuoteRow } from '@/lib/quotes/types'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
@@ -26,7 +26,7 @@ export default async function PortalQuotesPage() {
   sweepEndedCheckoutsSoon()
   const mine = !can(viewer, 'sales.view_all')
   const quotes = await listContractorQuotes(viewer.contractor.id, { createdBy: mine ? viewer.proUserId : null })
-  const projects = await projectNames(viewer.contractor.id, quotes.map((q) => q.project_id ?? ''))
+  const projects = await projectNamesFor(viewer, quotes.map((q) => q.project_id ?? ''))
   // Staff in View as get the builder too and save quotes as the account they view.
   const canCreate = can(viewer, 'quotes.create')
   const canOrder = can(viewer, 'orders.create')

@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from '@/lib/contractor/activity'
 import { portalAction } from '@/lib/contractor/guard'
-import { seesRecord } from '@/lib/contractor/roles'
+import { can, seesRecord } from '@/lib/contractor/roles'
 import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { parseRoofInputs, roofSummary, round2 } from '@/lib/pricing/engine'
 import { stripCosts, usd, type Handoff, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
@@ -97,6 +97,8 @@ async function projectForQuote(viewer: ContractorViewer, projectId: unknown, cur
     .eq('contractor_id', viewer.contractor.id)
     .maybeSingle<QuoteProject>()
   if (id === current) return { ok: true, project: data ?? null }
+  // Putting a quote on a job is work on the job: a Team member without Jobs saves quotes on their own.
+  if (!can(viewer, 'projects.view')) return { ok: false, error: 'You don’t have access to jobs, so this quote can’t go on one. Save it on its own.' }
   if (!data || !seesRecord(viewer, [data.assigned_to, data.created_by, data.ops_lead_id])) return { ok: false, error: 'That project isn’t one of yours.' }
   if (data.stage === 'complete' || data.stage === 'lost') return { ok: false, error: `That project is ${data.stage === 'complete' ? 'complete' : 'marked lost'}. Reopen it to quote it again.` }
   return { ok: true, project: data }

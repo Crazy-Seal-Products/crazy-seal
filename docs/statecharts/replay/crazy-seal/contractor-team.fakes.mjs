@@ -77,6 +77,9 @@ export async function headers() {
 
 // next/cache
 export function revalidatePath() {}
+export function revalidateTag() {}
+export const unstable_cache = (fn) => fn
+export function unstable_noStore() {}
 
 // next/navigation: a server action's redirect ends it, as in Next.js.
 export function redirect(url) {
@@ -111,6 +114,14 @@ export const sendStaffPasswordLink = record('staff-password')
 export const sendProMagicLink = record('sign-in')
 export const sendProSignupLink = record('signup')
 export const sendProPasswordReset = record('reset')
+// The rest of gmail.ts's exports, for code that only imports them (the outbox, the warranty emails).
+export class UndeliverableEmailError extends Error {}
+export async function verifyGmail() {}
+const built = (kind) => (data) => ({ to: data?.email ?? 'staff@crazyseal.com', subject: kind, html: '' })
+export const leadNotificationEmail = built('lead')
+export const leadAutoReplyEmail = built('lead-reply')
+export const warrantyNotificationEmail = built('warranty')
+export const warrantyAutoReplyEmail = built('warranty-reply')
 
 // src/lib/shopify/admin.ts: no live Shopify in this replay.
 export async function getShopifyAdminToken() {

@@ -216,7 +216,8 @@ export async function listCustomers(viewer: ContractorViewer): Promise<CustomerL
 
 /** One customer, if it's the viewer's contractor's and the viewer may see it. */
 export async function getCustomer(viewer: ContractorViewer, id: string): Promise<CustomerRow | null> {
-  if (!isUuid(id)) return null
+  // Customer pages, and picking a customer for a job or a roof, take Customers.
+  if (!isUuid(id) || !can(viewer, 'customers.view')) return null
   const { data, error } = await createAdminClient()
     .from('contractor_customers')
     .select('*')
@@ -235,8 +236,9 @@ export interface CustomerOption {
   detail: string
 }
 
-/** Customers for a picker: name plus contact and town. */
+/** Customers for a picker: name plus contact and town. None without Customers (the job keeps the customer it has). */
 export async function customerOptions(viewer: ContractorViewer): Promise<CustomerOption[]> {
+  if (!can(viewer, 'customers.view')) return []
   let q = createAdminClient()
     .from('contractor_customers')
     .select('id, name, contact_name, city, state, assigned_to, created_by')

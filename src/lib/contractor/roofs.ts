@@ -571,8 +571,9 @@ export async function roofFormOptions(
   return { customers, team: teamOptions(team, opts.keep ?? []), projects, warranties, me }
 }
 
-/** Projects the viewer can see, for linking a roof or a document. */
+/** Projects the viewer can see, for linking a roof or a document. None without Jobs. */
 export async function projectOptions(viewer: ContractorViewer): Promise<RoofProjectOption[]> {
+  if (!can(viewer, 'projects.view')) return []
   const rows = await contractorProjects(viewer.contractor.id)
   return rows.filter((p) => viewerSees(viewer, p)).map((p) => ({ id: p.id, name: p.name, stage: p.stage, sqft: p.sqft }))
 }

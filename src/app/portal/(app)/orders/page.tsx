@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { requireAccount } from '@/lib/contractor/guard'
-import { listCheckoutQuotes, loadPortalOrders, projectOptions } from '@/lib/contractor/orders'
+import { listCheckoutQuotes, loadPortalOrders, projectOptionsFor, withVisibleProjects } from '@/lib/contractor/orders'
 import { can } from '@/lib/contractor/roles'
 import { loadPortalWarranties, registrationForOrder } from '@/lib/contractor/warranties'
 import { OrdersView } from '@/components/contractor/orders/OrdersView'
@@ -17,12 +17,18 @@ export default async function OrdersPage() {
   const { account, viewer } = await requireAccount('orders.view')
   const user = account.user
   const contractor = viewer?.contractor ?? null
-  const canLink = Boolean(viewer && (can(viewer, 'orders.create') || can(viewer, 'projects.edit')))
-  const [{ orders, shopifyError }, quotes, projects] = await Promise.all([
+  // Linking an order to a job is work on the job: it takes Jobs too, and only jobs this person can open.
+  const canLink = Boolean(viewer && can(viewer, 'projects.view') && (can(viewer, 'orders.create') || can(viewer, 'projects.edit')))
+  const [{ orders: allOrders, shopifyError }, allQuotes, visibleProjects] = await Promise.all([
     loadPortalOrders(user, contractor),
     contractor ? listCheckoutQuotes(contractor.id) : Promise.resolve([]),
-    canLink && contractor ? projectOptions(contractor.id) : Promise.resolve([]),
+    viewer ? projectOptionsFor(viewer) : Promise.resolve([]),
   ])
+  // An order (or a quote at checkout) names only the jobs this person can open.
+  const orders = viewer ? withVisibleProjects(allOrders, visibleProjects) : allOrders
+  const seen = new Set(visibleProjects.map((p) => p.id))
+  const quotes = viewer ? allQuotes.map((q) => (q.project && !seen.has(q.project.id) ? { ...q, project: null } : q)) : allQuotes
+  const projects = canLink ? visibleProjects : []
   const { registrations } = await loadPortalWarranties(user, contractor, { orders })
 
   return (

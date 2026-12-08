@@ -8,7 +8,7 @@ import { flush, saveWithJobs } from '@/lib/outbox'
 import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
 import { receivedJobs } from '@/lib/warranty/notify'
-import { contractorProject, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
+import { viewerProject, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
 import { registrationFor } from '@/lib/warranty/match'
 
 /**
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not save the claim. Try again.' }, { status: 429 })
     }
 
-    const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null
+    const project = body?.project_id && viewer ? await viewerProject(viewer, body.project_id) : null
     if (body?.project_id && !project) return NextResponse.json({ error: 'That project isn’t one of yours. Refresh the page.' }, { status: 400 })
 
     let registrationId = project ? ((await projectRegistration(project.id))?.id ?? null) : null

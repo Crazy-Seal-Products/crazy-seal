@@ -70,8 +70,6 @@ export type Capability =
   | 'roofs.edit'
   /** Products: catalog with this company's prices, roof systems, the customer view. */
   | 'catalog.view'
-  /** Dollar amounts: Crazy Seal's prices and the money on the dashboard. */
-  | 'prices.view'
   | 'team.view'
   | 'team.manage'
   | 'brand.manage'
@@ -96,7 +94,6 @@ const EVERYTHING: Capability[] = [
   'roofs.view',
   'roofs.edit',
   'catalog.view',
-  'prices.view',
   'team.view',
   'team.manage',
   'brand.manage',
@@ -128,7 +125,6 @@ export const CAPABILITIES: Record<ContractorRole, readonly Capability[]> = {
     'roofs.view',
     'roofs.edit',
     'catalog.view',
-    'prices.view',
     'team.view',
     'activity.view',
     'sales.view_all',
@@ -146,7 +142,6 @@ export const CAPABILITIES: Record<ContractorRole, readonly Capability[]> = {
     'roofs.view',
     'roofs.edit',
     'catalog.view',
-    'prices.view',
   ],
   operations: [
     'dashboard.view',
@@ -162,7 +157,6 @@ export const CAPABILITIES: Record<ContractorRole, readonly Capability[]> = {
     'roofs.view',
     'roofs.edit',
     'catalog.view',
-    'prices.view',
     'sales.view_all',
   ],
 }
@@ -194,12 +188,12 @@ export const ACCESS_INFO: Record<AccessKey, { label: string; summary: string; gr
   },
   warranties: {
     label: 'Warranties',
-    summary: 'File warranties for finished roofs and see where each one stands.',
+    summary: 'File warranties for finished roofs, and see where each of the company’s warranties stands.',
     grants: ['warranties.view', 'warranties.edit'],
   },
   pipeline: {
     label: 'Jobs and pipeline',
-    summary: 'Jobs from first call to finished, with their photos.',
+    summary: 'Jobs from first call to finished, with their photos and each job’s customer.',
     grants: ['projects.view', 'projects.edit'],
   },
   customers: {
@@ -209,8 +203,8 @@ export const ACCESS_INFO: Record<AccessKey, { label: string; summary: string; gr
   },
   prices: {
     label: 'See prices',
-    summary: 'Crazy Seal’s prices and your price list. Quotes and ordering need this.',
-    grants: ['prices.view', 'catalog.view'],
+    summary: 'Crazy Seal’s price list for every product. Quotes and ordering show prices, so they need this.',
+    grants: ['catalog.view'],
   },
   everyone: {
     label: 'See everyone’s work',

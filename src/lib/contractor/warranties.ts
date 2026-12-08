@@ -7,8 +7,10 @@ import { certificateUrl } from '@/lib/warranty/certificate'
 import { projectPhotos } from './media'
 import type { ProjectPhotos } from './media-shared'
 import { loadPortalOrders, toShopifyOrder, type OrderContractor, type PortalOrder } from './orders'
+import { can, seesRecord } from './roles'
 import { listTeam } from './team-data'
 import type { TeamMember } from './types'
+import type { ContractorViewer } from './viewer'
 
 /**
  * Warranties in the portal: the contractor's registrations and claims (those
@@ -213,6 +215,24 @@ export async function projectRegistration(projectId: string): Promise<{ id: stri
     .maybeSingle<{ id: string; created_at: string | null }>()
   if (error) throw new Error(`warranty_registrations: ${error.message}`)
   return data
+}
+
+/**
+ * One of the contractor's projects that this person can open (Jobs, and their
+ * own unless they see everyone's work), or null: what a warranty filed from
+ * the portal may be filed against.
+ */
+export async function viewerProject(viewer: ContractorViewer, projectId: unknown): Promise<{ id: string; name: string; customer_id: string | null } | null> {
+  if (!can(viewer, 'projects.view') || typeof projectId !== 'string' || !/^[0-9a-f-]{36}$/i.test(projectId)) return null
+  const { data, error } = await createAdminClient()
+    .from('contractor_projects')
+    .select('id, name, customer_id, assigned_to, created_by, ops_lead_id')
+    .eq('id', projectId)
+    .eq('contractor_id', viewer.contractor.id)
+    .maybeSingle<{ id: string; name: string; customer_id: string | null; assigned_to: string | null; created_by: string | null; ops_lead_id: string | null }>()
+  if (error) throw new Error(`contractor_projects: ${error.message}`)
+  if (!data || !seesRecord(viewer, [data.assigned_to, data.created_by, data.ops_lead_id])) return null
+  return { id: data.id, name: data.name, customer_id: data.customer_id }
 }
 
 /** One of the contractor's projects, or null. */

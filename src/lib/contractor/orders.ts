@@ -3,7 +3,9 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
 import { loadCustomerAndOrders } from '@/lib/shopify/commerce'
+import { can, seesRecord } from './roles'
 import type { PortalContractor } from './types'
+import type { ContractorViewer } from './viewer'
 
 /**
  * Orders in the portal: the contractor's Crazy Seal orders plus everything
@@ -334,4 +336,28 @@ export async function projectOptions(contractorId: string): Promise<ProjectOptio
     .limit(300)
   if (error) throw new Error(`contractor_projects: ${error.message}`)
   return (data ?? []) as ProjectOption[]
+}
+
+/**
+ * The contractor's projects this person can open, for linking an order or
+ * filing a warranty against a job: none without Jobs, and only their own
+ * unless they see everyone's work.
+ */
+export async function projectOptionsFor(viewer: ContractorViewer): Promise<ProjectOption[]> {
+  if (!can(viewer, 'projects.view')) return []
+  const { data, error } = await createAdminClient()
+    .from('contractor_projects')
+    .select('id, name, stage, assigned_to, created_by, ops_lead_id')
+    .eq('contractor_id', viewer.contractor.id)
+    .order('updated_at', { ascending: false })
+    .limit(300)
+  if (error) throw new Error(`contractor_projects: ${error.message}`)
+  type Row = ProjectOption & { assigned_to: string | null; created_by: string | null; ops_lead_id: string | null }
+  return ((data ?? []) as Row[]).filter((p) => seesRecord(viewer, [p.assigned_to, p.created_by, p.ops_lead_id])).map((p) => ({ id: p.id, name: p.name, stage: p.stage }))
+}
+
+/** Orders with only the linked projects this person can open (none without Jobs), so an order never shows a job they weren't given. */
+export function withVisibleProjects<T extends { projects: { id: string; name: string }[] }>(orders: T[], visible: readonly { id: string }[]): T[] {
+  const ids = new Set(visible.map((p) => p.id))
+  return orders.map((o) => ({ ...o, projects: o.projects.filter((p) => ids.has(p.id)) }))
 }
