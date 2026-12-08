@@ -19,13 +19,19 @@
 \*   - link_quote_order cancels the quote when its order is cancelled or deleted (038).
 \* Added the same day, on top of the fixes (so only when Fixed): the portal's builder can change a
 \* saved quote (ContractorEdits: Save changes) and delete one (ContractorDeletes: Delete quote).
+\* Added 2026-12-08 (Wave 1, the sales rep's phone-call flow; only when Fixed): staff Edit before
+\* checkout (StaffEditsDetails, StaffEditsQuote; actor "staffedit"). The rep's Send and Resend
+\* open the checkout as staff (StaffChecksOut) and email it, which the model doesn't need to tell
+\* apart from Create checkout.
 \*
 \* Code this model describes (chore/nextjs-security-patch, 2026-12-05):
 \*   src/lib/quotes/checkout.ts         createCheckout (claim, Shopify, save or release), discardDraft, checkoutBlocker
 \*   src/lib/quotes/create.ts           repriceQuote, updateBuyerInfo; handoffs from decideHandoff (src/lib/pricing/engine.ts)
 \*   src/lib/quotes/handoff.ts          requestHandoff ("Talk to a specialist", a terms contractor's order)
 \*   src/lib/quotes/admin-actions.ts    overrideQuotePrice, repriceQuoteAsStaff, markQuoteLost / cancelQuote,
-\*                                      reopenQuote, createQuoteCheckout, linkQuoteOrder
+\*                                      reopenQuote, createQuoteCheckout, linkQuoteOrder, resendQuoteLink
+\*   src/lib/quotes/send.ts             sendQuoteToBuyer (Send / Resend: createCheckout as staff, then the email)
+\*   src/lib/quotes/staff-edit.ts       updateStaffQuote (Edit before checkout)
 \*   src/lib/quotes/portal-actions.ts   placePortalOrder, refreshPortalQuote, savePortalQuoteInfo, savePortalProposal,
 \*                                      updatePortalQuote (Save changes), deletePortalQuote (Delete quote)
 \*   src/lib/quotes/followups.ts        the quote-followups cron's re-offer
@@ -48,7 +54,7 @@
 \* changes), "details" (filling in missing details, "Talk to a specialist"), "contractor" (payment
 \* terms changing, Place order on terms, the proposal, Delete quote), "close" (Mark lost, Cancel,
 \* Link order, Reopen), "override" (staff's price
-\* override) and "pay" (the buyer paying an invoice, the order arriving, the order cancelled or
+\* override), "staffedit" (staff's Edit before checkout) and "pay" (the buyer paying an invoice, the order arriving, the order cancelled or
 \* deleted). The offer can always end. Each config names the actors its rules need.
 \*
 \* Abstractions: one quote. Prices are revisions (a reprice is revision + 1, a new live offer);
@@ -346,24 +352,28 @@ ClaimGoesStale ==
 \* Because the details changed, an open checkout is closed: before the fix, the columns cleared and
 \* the draft deleted in the same step; when Fixed, closed in Shopify first, and nothing is saved if
 \* it was paid (the quote is ordered) or Shopify couldn't close it.
-DetailsWritten ==
-    /\ missing' = FALSE
-    /\ handoff' = IF handoff = "no_access" \/ (Fixed /\ handoff = "specialist") THEN handoff ELSE Decide(terms, FALSE)
+\* m: whether the phone or ship-to address is still needed once the details are saved (a buyer
+\* filling them in leaves none missing; staff changing them may take one out again).
+DetailsWrittenAs(m) ==
+    /\ missing' = m
+    /\ handoff' = IF handoff = "no_access" \/ (Fixed /\ handoff = "specialist") THEN handoff ELSE Decide(terms, m)
     /\ req' = Touch(0)
-FillsIn ==
-    /\ "details" \in Actors /\ Active /\ missing
+DetailsWritten == DetailsWrittenAs(FALSE)
+ChangesDetails(m) ==
+    /\ Active
     /\ IF qDraft = 0
-       THEN DetailsWritten /\ UNCHANGED <<qDraft, drafts, status, claimBy, order, orderLive>>
+       THEN DetailsWrittenAs(m) /\ UNCHANGED <<qDraft, drafts, status, claimBy, order, orderLive>>
        ELSE IF ~Fixed
-       THEN /\ DetailsWritten /\ qDraft' = 0 /\ drafts' \in Discards(qDraft)
+       THEN /\ DetailsWrittenAs(m) /\ qDraft' = 0 /\ drafts' \in Discards(qDraft)
             /\ status' = "open" /\ claimBy' = 0 /\ UNCHANGED <<order, orderLive>>
        ELSE \E o \in RetireOutcomes(qDraft) :
             /\ o.kind # "failed" /\ drafts' = o.ds
             /\ IF o.kind = "closed"
-               THEN DetailsWritten /\ qDraft' = 0 /\ status' = "open" /\ claimBy' = 0 /\ UNCHANGED <<order, orderLive>>
+               THEN DetailsWrittenAs(m) /\ qDraft' = 0 /\ status' = "open" /\ claimBy' = 0 /\ UNCHANGED <<order, orderLive>>
                ELSE PaidNow /\ req' = Touch(0) /\ UNCHANGED <<missing, handoff>>
     /\ UNCHANGED <<rev, live, claimFresh, pending, staffVars, others>>
     /\ UNCHANGED <<paidClosed, paidOld, paidTwice, paidExpired, orderUnheard, paidDeleted>>
+FillsIn == "details" \in Actors /\ missing /\ ChangesDetails(FALSE)
 \* On the public link (/api/quotes/<token>/info): no audience check.
 \* Fixed: the route refuses contractor quotes.
 FillsInOnLink == (Fixed => audience = "public") /\ FillsIn /\ linkChanged' = (linkChanged \/ audience = "contractor")
@@ -571,6 +581,28 @@ OrderGone ==
        ELSE /\ orderLive' = FALSE /\ UNCHANGED <<status, order, req, drafts, pending, qDraft>>
     /\ UNCHANGED <<rev, live, missing, handoff, claimBy, claimFresh, staffVars, others, flags>>
 
+\* ---------------------------------------------------------------- staff edits (2026-12-08)
+\* Edit before checkout (updateStaffQuote, src/lib/quotes/staff-edit.ts): staff change a quote that
+\* isn't paid, from the staff builder. Only the code after the fixes has it.
+\*   - The buyer's details (name, email, phone, company) through updateBuyerInfo: an open checkout
+\*     is closed in Shopify first (paid: the quote is ordered; Shopify can't: nothing is saved),
+\*     and what's missing is worked out again, so a phone taken out may be needed again (m). A
+\*     specialist request stays with staff.
+\*   - The roof, ship-to, notes or staff price through repriceQuote with the changes, by staff
+\*     (live offer or not): a new revision priced with the staff price v it saves in the same
+\*     update (none, the one stored, or staff s's), the draft closed first.
+\* The code refuses a contractor's own portal quote (source 'portal'), which the model's one quote
+\* doesn't tell apart, so it allows more than the code. Send and Resend afterwards are StaffChecksOut.
+StaffEditsDetails ==
+    /\ Fixed /\ "staffedit" \in Actors
+    /\ \E m \in BOOLEAN : ChangesDetails(m)
+    /\ UNCHANGED linkChanged
+StaffEditsQuote ==
+    /\ Fixed /\ "staffedit" \in Actors
+    /\ \E m \in BOOLEAN, v \in {overrideStored, "none"} \cup Staff : RepricesWith(v, TRUE, v, m)
+    /\ asked' = FALSE
+    /\ UNCHANGED <<ov, reoffered, linkChanged>>
+
 Next ==
     \/ \E r \in Reqs :
          \/ BuyerChecksOut(r) \/ ContractorChecksOut(r) \/ StaffChecksOut(r)
@@ -578,6 +610,7 @@ Next ==
          \/ FinishesCreated(r) \/ FinishesFailed(r) \/ RequestStops(r)
     \/ OfferEnds \/ ClaimGoesStale
     \/ RefreshOnLink \/ ContractorRefreshes \/ ContractorEdits \/ StaffReprices \/ CronReoffers
+    \/ StaffEditsDetails \/ StaffEditsQuote
     \/ FillsInOnLink \/ ContractorFillsIn \/ AsksForSpecialist
     \/ ContractorOrdersOnTerms \/ ContractorOrderRefused \/ ContractorRedecides \/ TermsChange \/ SavesProposal \/ ContractorDeletes
     \/ \E k \in {"lost", "cancelled"} : Closes(k)

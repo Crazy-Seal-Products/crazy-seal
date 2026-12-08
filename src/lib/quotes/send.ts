@@ -1,3 +1,4 @@
+import { createAdminClient } from '@/lib/supabase/admin'
 import { createCheckout, checkoutBlocker } from './checkout'
 import { getQuote } from './data'
 import { emailQuoteSent, quoteRep, type SentHow } from './emails'
@@ -14,9 +15,10 @@ import { isActive, type QuoteRow } from './types'
  *      prices, createCheckout as staff), reused when the current revision
  *      already has one. None is opened for a contractor on payment terms
  *      (Crazy Seal invoices them), a buyer who asked for a specialist (a rep
- *      talks to them first), or while checkoutBlocker says it can't be paid
- *      yet (the offer ended, details missing, freight not priced); the email
- *      then says how they'll order instead.
+ *      talks to them first), a kit the store couldn't price all of, or while
+ *      checkoutBlocker says it can't be paid yet (the offer ended, details
+ *      missing, freight not priced); the email then says how they'll order
+ *      instead.
  *   2. The email (quoteSentEmail): the 72-hour price lock, the materials and
  *      the pay link, sent now so the rep sees at once whether it went.
  *   3. A 'sent' line in the quote's history: who it went to, when, and with
@@ -37,9 +39,10 @@ export interface SendOutcome {
   message: string
 }
 
-/** Why no pay link goes out with this quote, or null when one can. */
-export function noPayLinkReason(q: QuoteRow, now = Date.now()): string | null {
+/** Why no pay link goes out with this quote, or null when one can. `unpriced`: the store had no price for some of its materials. */
+export function noPayLinkReason(q: QuoteRow, now = Date.now(), unpriced = false): string | null {
   if (q.handoff === 'terms') return 'They’re on payment terms, so Crazy Seal invoices them. No pay link is sent.'
+  if (unpriced) return 'The store had no price for some of the materials, so no pay link is sent. Invoice them in Shopify instead.'
   if (q.handoff === 'specialist') return 'They asked a sales rep to call them, so no pay link is sent until you’ve talked.'
   const blocked = checkoutBlocker(q, { staff: true }, now)
   if (!blocked) return null
@@ -48,10 +51,26 @@ export function noPayLinkReason(q: QuoteRow, now = Date.now()): string | null {
   return blocked
 }
 
+/**
+ * Whether the quote's current price left materials out (the store had nothing to price them with):
+ * createQuote and repriceQuote write a 'handoff' line with `unavailable` right after their
+ * 'created' or 'priced' line. A pay link for it would charge for an incomplete kit. (Its handoff,
+ * no_access, is the same as a checkout Shopify refused, which staff should be able to retry.)
+ */
+async function leftMaterialsOut(quote: QuoteRow): Promise<boolean> {
+  if (quote.handoff !== 'no_access') return false
+  const { data } = await createAdminClient().from('quote_events').select('kind, data').eq('quote_id', quote.id).in('kind', ['created', 'priced', 'handoff']).order('at', { ascending: false }).limit(10)
+  for (const e of (data ?? []) as { kind: string; data: { unavailable?: unknown } | null }[]) {
+    if (e.kind !== 'handoff') return false
+    if (Array.isArray(e.data?.unavailable) && e.data.unavailable.length) return true
+  }
+  return false
+}
+
 export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string }): Promise<SendOutcome> {
   let quote = input
   let payUrl: string | null = null
-  let noPayLink = isActive(quote) ? noPayLinkReason(quote) : `This quote is ${quote.status}.`
+  let noPayLink = isActive(quote) ? noPayLinkReason(quote, Date.now(), await leftMaterialsOut(quote)) : `This quote is ${quote.status}.`
   if (!noPayLink) {
     const checkout = await createCheckout(quote, { actor: opts.actor, staff: true })
     if (checkout.ok) payUrl = checkout.url

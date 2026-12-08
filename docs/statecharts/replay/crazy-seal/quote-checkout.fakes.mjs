@@ -309,7 +309,7 @@ const v = (id, size, color, price, sizeOption = 'Container Size') => ({
 })
 const product = (handle, title, variants, options) => ({ handle, title, featuredImage: null, options, variants })
 const SIZE_COLOR = [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['White', 'Gray', 'Tan'] }]
-const CATALOG = {
+export const CATALOG = {
   'crazy-seal': product('crazy-seal', 'Crazy Seal', [v('gid://shopify/ProductVariant/1', '5 Gallon', 'White', 1125), v('gid://shopify/ProductVariant/2', '3 Gallon', 'White', 675), v('gid://shopify/ProductVariant/3', '1 Gallon', 'White', 225)], SIZE_COLOR),
   'crazy-patch': product('crazy-patch', 'Crazy Patch', [v('gid://shopify/ProductVariant/4', '1 Gallon', 'White', 225)], SIZE_COLOR),
   'crazy-caulk': product('crazy-caulk', 'Crazy Caulk', [v('gid://shopify/ProductVariant/5', '1 Tube', 'White', 25)], SIZE_COLOR),

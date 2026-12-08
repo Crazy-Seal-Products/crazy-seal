@@ -855,7 +855,13 @@ export function StaffQuoteBuilder({
         </div>
       )
     }
-    const noPayLink = onTerms ? 'They’re on payment terms, so Crazy Seal invoices them.' : freightNeeded ? 'It ships freight and has no freight price yet.' : null
+    const noPayLink = onTerms
+      ? 'They’re on payment terms, so Crazy Seal invoices them.'
+      : freightNeeded
+        ? 'It ships freight and has no freight price yet.'
+        : priced && result!.unavailable.length
+          ? `The store has no price for ${result!.unavailable.join(', ')}; add it before they pay.`
+          : null
     const busy = saving || Boolean(blocked)
     return (
       <div>

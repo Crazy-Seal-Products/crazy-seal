@@ -11,7 +11,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { advance, HOUR, liveDrafts, newDb, newShop, orderArrives, pay } from './quote-checkout.fakes.mjs'
+import { advance, CATALOG, HOUR, liveDrafts, newDb, newShop, orderArrives, pay } from './quote-checkout.fakes.mjs'
 
 process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
 
@@ -157,6 +157,32 @@ test('no pay link goes when it can’t be paid yet, and the email says how to or
   assert.equal(edited.ok, true, edited.error)
   assert.equal(liveDrafts().length, 1)
   assert.match(mail().at(-1).html, /Pay now/)
+})
+
+test('a kit the store couldn’t price all of goes out without a pay link, so nobody pays for half a kit', async () => {
+  setup()
+  const patch = CATALOG['crazy-patch']
+  delete CATALOG['crazy-patch']
+  try {
+    const made = await call({ inputs: { ...ROOF, seamsFt: 40 } })
+    assert.equal(made.ok, true, made.error)
+    const q = await getQuote(made.id)
+    assert.equal(q.handoff, 'no_access', 'the quote went to staff')
+    assert.equal(made.sent.payUrl, null)
+    assert.match(made.sent.noPayLink, /no price for some of the materials/)
+    assert.equal(liveDrafts().length, 0)
+  } finally {
+    CATALOG['crazy-patch'] = patch
+  }
+  // A checkout Shopify refused (the same handoff) can still be sent with a pay link once it works.
+  globalThis.__cs.shop.refuse = 'Shopify is down'
+  const refused = await call({ email: 'retry@example.com' })
+  assert.equal(refused.sent.payUrl, null)
+  assert.equal((await getQuote(refused.id)).handoff, 'no_access')
+  globalThis.__cs.shop.refuse = null
+  const retried = await resendQuoteLink(refused.id)
+  assert.equal(retried.ok, true, retried.error)
+  assert.equal(liveDrafts().length, 1, 'the retry opened the pay link')
 })
 
 test('a staff price is saved with the first price, and a sales rep can’t go past their limit', async () => {
