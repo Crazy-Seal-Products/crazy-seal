@@ -10,7 +10,7 @@ The prototype is `predictSeams()` in `src/lib/pricing/seam-prediction.ts`, with 
 
 | Job | Can we predict it? | How sure | Recommendation |
 |---|---|---|---|
-| RV, over the existing roof | **Yes, for membrane roofs.** It's the front and rear caps: 2 seams, 16 ft. That's one gallon of Crazy Patch, the gallon the over-existing RV kits ship. An aluminum or metal roof has seams of its own, so it isn't covered. | High for membranes (whether the sides count is question 7). Low for aluminum or metal roofs | **Don't ask** on a membrane roof: fill it in silently. Ask on an aluminum or metal roof. |
+| RV, over the existing roof | **Yes, for membrane roofs.** It's the front and rear caps: 2 seams, 16 ft. That's one gallon of Crazy Patch, the gallon the over-existing RV kits ship. An aluminum or metal roof has seams of its own, so it isn't covered. | High for membranes (whether the sides count is question 7). Low for aluminum or metal roofs. No builder asks an RV's roof type today, so in practice every RV is treated as a membrane roof | **Don't ask:** fill in 16 ft silently, as a floor for every RV. If Mike and Amber say aluminum roofs need more, add a roof-type question for over-existing RVs. |
 | RV, direct to deck | **Yes, roughly.** Lee's rule (a seam every 4 ft of length, each the roof's width) fits decks of 4 ft sheets. | On those decks, the real count is likely up to 2 fewer or 1 more than the estimate. This is a judgement from one factory bulletin and the kits; no real job has been measured. Some factories use 8 ft wide panels, or panels up to 24.5 ft long, which leave about half as many seams, or only one or two. | **Fill it in and let people change it**, in the public builder too: show "about 9 seams" already filled in, with a way to change it. |
 | RV, hybrid | **Yes, if we know how many feet go direct to deck.** The hybrid option will ask that anyway. | Same as above | Fill it in and let people change it. |
 | Flat roof, roof type known | **Partly.** The roll and panel geometry is fairly fixed for modified bitumen and R-panel metal. Single-ply (TPO, PVC, EPDM) varies about 2× with roll width. Concrete can't be predicted. **But we don't know which laps Crazy Seal actually patches.** The coating makers we checked treat every R-panel lap, but Crazy Seal's own small flat-roof kits ship less Crazy Patch than that would need. | Low for now | Show the estimate as a hint and keep asking. Once Mike and Amber say which laps they patch, fill in modified bitumen and R-panel. |
@@ -19,7 +19,7 @@ The prototype is `predictSeams()` in `src/lib/pricing/seam-prediction.ts`, with 
 
 What the data check found:
 - **No real RV seam counts exist yet.** Quotes, contractor quotes and projects are all empty. Leads hold the RV's length, but never its year, make or model.
-- **Old website answers can't settle it.** The old website's Instant Quote form collected 150 seam answers for flat roofs. They don't behave like measurements: they barely grow with roof size, and 19% are exactly 250 ft, which looks like a default on the old form. We can't tell whether a prediction or a customer's answer would be closer.
+- **Old website answers can't settle it.** The old website's Instant Quote form collected 150 seam answers, 149 of them for flat roofs. They don't behave like measurements: they barely grow with roof size, and 19% are exactly 250 ft, which looks like a default on the old form. We can't tell whether a prediction or a customer's answer would be closer.
 - **Crazy Seal's own Direct-to-Deck RV kits are consistent with Lee's rule.** At the top of each kit size, seams plus the roof's outline come within one roll of the kit's Crazy Tape. The Crazy Patch agrees at the top of each kit size too, but that's weak evidence: there are only two values (1 and 2 gallons), and the same kits are also sold by square feet.
 
 **Two things to settle before any prediction goes into the engine:**
@@ -38,8 +38,10 @@ What the data check found:
 
 ### How the deck is built
 
-- **Material.** Under the rubber or TPO membrane, the deck is thin wood sheet: 1/8" lauan on lighter and older units, and 3/8" plywood or OSB on many current ones.
-  - Dicor's installation guide asks for at least 1/8" lauan and notes 3/8" is more common [Dicor, Camping World].
+- **Material.** Under the rubber or TPO membrane is a wood deck [Camping World], usually thin sheet:
+  - Dicor's guide asks for "at least 1/8” lauan plywood" and says "In most new unit applications, ¼” luan or plywood is the minimum material used, while 3/8” material is more prevalent" [Dicor].
+  - OSB is sold as RV roof sheathing too [Tolko].
+  - Dicor also says "All substrate seams should be on a rafter", and to bridge seams wider than 1/16" with its fleece tape [Dicor].
 - **Sheet sizes are not only 4 × 8.** The panel makers sell RV roof sheathing bigger than that:
   - Tolko's OSB "RV Roof" sheathing comes 3/8" or 7/16" thick, in lengths of 8 ft and 9 ft and widths of 4 ft and 8 ft [Tolko].
   - West Fraser's StableRV panels are "for use in floor, roof and slide-out applications", "in widths from 48" to 99.5", and up to 294" in length", with a "One-piece per size requirement [that] eliminates seams" [West Fraser].
@@ -102,7 +104,7 @@ What this shows, and what it doesn't:
 - **At the top of each size, the Crazy Tape comes within one roll.** The instructions say "seams and edges", and the kits look sized that way. Lower in a range the kit ships more: at 39 ft the rule gives 7 rolls and the 39–45 ft kit ships 9.
   - The fit is empirical, though. The count already includes the cap joints, and the outline counts both ends again (about 16 ft).
   - Seams plus the two sides only also lands within a roll, but a roll short of the kits at four of the six sizes.
-- **The kits' Crazy Caulk grows with length too:** 1, 3, 4, 5, 6 and 6 tubes. The engine gives one tube (one per 400 sq ft) to any RV up to 50 ft, and two from 51 ft. That's about a tube per 30 to 40 ft of seams plus outline, so on a bare deck caulk is seam-driven as well.
+- **The kits' Crazy Caulk grows with length too:** 1, 3, 4, 5, 6 and 6 tubes. The engine gives one tube (one per 400 sq ft) to any RV up to 50 ft, and two from 51 ft. That's a tube per 29 to 50 ft of seams plus outline, close to the kit builder's own "approximately 40 feet per tube" [Crazy Seal kit builder], so on a bare deck caulk is seam-driven as well.
 - **The kits can't tell length-based sizing from area-based sizing.** The same contents are also sold by square feet (0–75 up to 375–450 sq ft), and for an 8 ft wide roof length and area move together.
 - **The Crazy Patch agreement is weak evidence.**
   - It only compares 1 gallon against 2.
@@ -125,7 +127,7 @@ What this shows, and what it doesn't:
 - **Very short or suspicious lengths.** 25 of the 242 RV lengths on our leads are exactly "8". That's almost certainly the width or a typo, and the engine accepts it (5 to 60 ft).
 
 **Expected accuracy** on a deck of 4 ft sheets: the real count is likely up to 2 fewer or 1 more than the estimate, −16 to +8 ft on a standard roof. This is a judgement from the factory example and the kits. **No real job has been measured against it**, because no seam counts exist in our data. What an error of that size costs depends on question 1:
-- **If seam feet size Crazy Patch,** as the engine does today: a gallon covers 70 ft, almost 9 seams. For about half of real RV lengths (52% of our leads, mostly 32 to 43 ft), an error at the edge of that range moves the patch by one gallon, $225 at retail.
+- **If seam feet size Crazy Patch,** as the engine does today: a gallon covers 70 ft, almost 9 seams. For about half of real RV lengths (52% of our leads, those from 32 to 43 ft), an error at the edge of that range moves the patch by one gallon, $225 at retail.
 - **If they size Crazy Tape:** 16 ft is under one 25 ft roll, $48.
 
 On a deck of 8 ft panels, the prefilled number would be about twice the real count until someone changes it.
@@ -162,9 +164,9 @@ All dimensions are in feet.
 | Wood deck (direct to deck) | 4 × 8 ft sheets: each shares half of its 24 ft outline, 12 ft per 32 sq ft = 0.375, less half the roof's outline (edge sheets have no neighbour) | 0.375 − 2 ÷ √area (0.30–0.40) | 3,550 ft | Medium on homes. Low on commercial unless the deck is known to be wood (commercial decks are often steel or concrete) |
 
 **Cross-checks against published totals.**
-- **Duro-Last.** On a 50,000 sq ft roof, 7,968 ft of field seams with 6 ft rolls (0.159 per sq ft) and 5,130 ft with 10 ft rolls (0.103) [Duro-Last]. The formula above gives 0.19 and 0.115, so it runs 12–20% high. That's the half-sheet and layout detail it ignores.
+- **Duro-Last.** On a 50,000 sq ft roof, 7,968 ft of field seams with 6 ft rolls (0.159 per sq ft) and 5,130 ft with 10 ft rolls (0.103) [Duro-Last]. The formula above gives 0.19 and 0.115, so it runs 12–20% high, probably from the half-sheet and layout detail it ignores (the sheet doesn't say).
 - **Uniflex.** A 100 × 50 ft metal roof has "34 side laps at 50' each = 1,700 linear feet" (0.34). With its end laps, ridge, rakes and skylights it comes to "Total Linear Feet of metal laps: 2,498 lf" (0.50) [Uniflex].
-- **Gaco.** Gaco's silicone spec for metal roofs applies its seam mastic "at the approximate rate of 70 LF / gal and 3 in (76 mm) wide" [Gaco], the same 70 ft per gallon the engine uses for Crazy Patch.
+- **Gaco.** Gaco's silicone spec for metal roofs applies its seam mastic "at the approximate rate of 70 LF / gal and 3 in (76 mm) wide" [Gaco], the same 70 ft per gallon the engine uses for Crazy Patch. The rate depends on the width: GAF's 525 ft per 3.5 gallon pail at 2 in wide is 150 ft per gallon, and Uniflex gives 160 ft per gallon at 2 in [GAF estimating, Uniflex].
 
 ### What square feet and roof type can't tell you
 
@@ -199,7 +201,7 @@ All of these reads were from production and read-only. No rows were changed.
 | `legacy_gf_entries`, form 10 "INSTANT QUOTE" (the old website, Dec 2021 – Aug 2026) | 1,358 entries. The seams question ("Approximate Linear Footage of Seams") was asked only for flat roofs. **150 answered.** RV entries were never asked for seams |
 | `legacy_gf_entries`, form 4 "Warranty Form PDF" (1,434) | Installers' notes describe seam work in words, never as a count |
 
-So there are **no real seam counts for RVs at all**, and there are 150 self-reported footages for flat roofs from website visitors (not staff or contractors). That's too few for any roof type: the form never asked the roof type.
+So there are **no real seam counts for RVs at all**, and there are 150 self-reported footages (149 flat roofs, 1 transportation) from website visitors (not staff or contractors). That's too few for any roof type: the form never asked the roof type.
 
 ### The 150 flat-roof answers
 
@@ -241,7 +243,7 @@ The kit builder lists the flat-roof kits' contents (crazyseal.com/kit-builder, 2
 ### RV lengths on our leads
 
 - 242 leads have an RV length. 26 are under 10 ft, most of them exactly 8.
-- The other 216: median 32 ft, middle half 28–37 ft, middle 80% 22–40 ft, longest 45.
+- The other 216: median 32 ft, middle half 28–37 ft, middle 80% 22–40½ ft, longest 45.
 - Lee's rule gives 8 seams (64 ft) for the median RV, and 5 to 10 seams for the middle 80%.
 
 ### How often seams matter
@@ -297,9 +299,9 @@ So direct-to-deck is a big share of RV kit sales, and the seam number matters fo
 
 | Confidence | When | Suggestion |
 |---|---|---|
-| High | RV over an existing membrane roof | `hide`: fill it in, don't ask |
+| High | RV over an existing membrane roof, or with no roof type (assumed a membrane) | `hide`: fill it in, don't ask |
 | Medium | RV direct to deck or hybrid; flat direct to deck where the deck or roof type says wood | `prefill`: show it, let them change it |
-| Low | Every flat-roof covering, for now; RV direct to deck whose roof type says aluminum, fiberglass or composite; RV over an existing aluminum or metal roof; RV lengths under 10 ft; flat direct to deck with an unknown deck | `ask`: show the estimate as a hint only |
+| Low | Every flat-roof covering, for now (explanations say "if every one is patched"); RV direct to deck whose roof type says aluminum, fiberglass or composite; RV over an existing aluminum or metal roof; RV lengths under 10 ft; flat direct to deck with an unknown deck | `ask`: show the estimate as a hint only |
 | None | No length or area; flat roof with no or unknown type; concrete; steel or gypsum deck, or a metal roof going direct to deck; hybrid without the stripped size; an install method or application it doesn't know | `ask` |
 
 A prediction of 0 ft is always `ask`.
@@ -309,10 +311,11 @@ Every prediction carries a one-sentence `explanation`, worded so it works in a c
 ## 5. Recommendation
 
 1. **Settle which products seam feet size (question 1) before any prediction reaches the engine.** By the instructions, a bare deck's seams take Crazy Tape (with Crazy Caulk under it in 2020), and Crazy Patch goes on the caps and penetrations. Then make sure a 0, predicted or typed, can't remove Crazy Patch from a quote.
-2. **RV over an existing membrane roof: stop asking.**
+2. **RV over the existing roof: stop asking, and treat 16 ft as a floor.**
    - Fill in 2 caps × 8 ft = 16 ft silently. That restores the gallon of Crazy Patch the over-existing RV kits ship for the cap termination strips and penetrations. Today a blank answer gives 0.
-   - Accuracy is as good as the team's own description of the job. Whether the side edges count is still open (question 7).
-   - On an aluminum or metal roof, keep asking: its panel seams aren't in the count.
+   - Accuracy is as good as the team's own description of the job, for a membrane roof. Whether the side edges count is still open (question 7).
+   - **An aluminum or metal roof has panel seams the count leaves out, but nothing can tell them apart yet.** No builder asks an RV's roof type: `roofType` only comes from a contractor project, whose list has "RV roof" and "Metal" but no "Aluminum" (`src/lib/contractor/types.ts`). With no roof type, the prototype assumes a membrane and says so in its assumptions.
+   - The choice: accept 16 ft as a floor for every over-existing RV (what the kits do today), or add a roof-type question for over-existing RVs ("rubber or TPO, fiberglass, aluminum") so aluminum roofs can be asked. Question 7 decides it.
 3. **RV direct to deck: fill it in and let people change it.**
    - **Staff builders (admin, contractor portal):** show "About 9 seams (72 ft)", editable, with a "?" note that says why.
    - **Public builder:** show "About 9 seams" already filled in, with a way to change it and a "?" note. Don't hide it: on a deck of bigger panels the number is about double.
@@ -321,7 +324,8 @@ Every prediction carries a one-sentence `explanation`, worded so it works in a c
    - **The extra input that would help most is a roof-type question** ("rubber, TPO, aluminum, fiberglass"), not year, make or model. Add a wide-body yes/no only if Mike and Amber say wide-body seams are really longer or have a lengthwise strip. Otherwise it changes the feet by 6% and rarely the material count.
 4. **RV hybrid: fill it in from the stripped length**, which the hybrid option asks anyway.
 5. **Flat roofs: keep asking, and add "What's on the roof now?"**
-   - With the roof type, show the estimate as a hint ("A 10,000 sq ft TPO roof typically has 900 to 2,300 ft").
+   - With the roof type, show the estimate as a hint ("A 10,000 sq ft TPO roof typically has 900 to 2,300 ft"), worded "if every seam is patched", as the prototype does.
+   - **Until question 8 is answered, show the modified bitumen and metal hints to staff only, not in the public builder.** A customer who doesn't know will type the hint, and those every-lap numbers may be far too high for Crazy Seal's practice (section 2).
    - Once Mike and Amber say which laps they patch on each type, fill in modified bitumen and R-panel metal.
    - Keep asking for single-ply, metal of unknown profile, corrugated, standing seam, built-up, spray foam, concrete and unknown types.
 6. **Flat roofs going direct to deck:** fill it in, editable, when the deck is known to be 4 × 8 ft wood sheets (the staff tools can ask the deck). Otherwise show it as a hint and ask, because older homes can have plank decks and commercial decks are often steel or concrete.
@@ -348,7 +352,7 @@ predictSeams({ application: 'commercial', installMethod: 'over-existing', sqft: 
 - It accepts `installMethod: 'hybrid'` as a plain string, so it works before and after thread 7 adds hybrid to `INSTALL_METHODS`. Any other method it doesn't know returns "ask", never a guess.
 - It reads the contractor portal's roof types (`ROOF_TYPES` in `src/lib/contractor/types.ts`) and the RV pages' types (TPO, EPDM, Rubber, Vinyl, Aluminum, Fiberglass). Steep-slope coverings (shingle, shake, tile, slate) get no estimate.
 
-**Tests:** `npm test -- seam-prediction` runs 26 tests. They cover:
+**Tests:** `npm test -- seam-prediction` runs 27 tests. They cover:
 - Lee's 40 and 36 ft examples
 - rounding
 - the Direct-to-Deck kit table above, including the 30–35 ft gap
@@ -357,7 +361,7 @@ predictSeams({ application: 'commercial', installMethod: 'over-existing', sqft: 
 - ranges that always bracket the estimate and reach down to 8 ft panels
 - hybrids, which never exceed a full direct-to-deck job and never drop as more is stripped
 - every "ask" case, including 0 ft and unknown install methods and applications
-- flat roofs by type, decks read from the roof type, and an assumed deck worded as an assumption
+- flat roofs by type, decks read from the roof type, and an assumed or plank deck worded as an assumption
 - roof-type wording
 - the explanations' wording ("an 8 ft RV", no instructions to staff)
 - engine compatibility
@@ -378,14 +382,14 @@ predictSeams({ application: 'commercial', installMethod: 'over-existing', sqft: 
 
 1. **Patch, tape or caulk?** On a direct-to-deck job, what goes on the seams between deck sheets: Crazy Tape, Crazy Patch, Crazy Caulk, or a mix?
    - Crazy Seal's instructions say tape on "seams and edges", and Crazy Patch on the cap termination strips and around vents and other penetrations.
-   - The 2020 instructions also put Crazy Caulk under the tape "at seams where wood sheets meet". The Direct-to-Deck RV kits ship 1, 3, 4, 5, 6 and 6 tubes of caulk, while the engine gives any RV one tube.
+   - The 2020 instructions also put Crazy Caulk under the tape "at seams where wood sheets meet". The Direct-to-Deck RV kits ship 1, 3, 4, 5, 6 and 6 tubes of caulk, while the engine gives one tube up to 50 ft (two from 51 ft).
    - The contractor portal's Systems page already treats deck seams as (b) below: a roll of tape per 25 ft of seams, on top of the engine's patch.
 
    The answer decides what the seam number does in the quote:
    - **(a) Tape only.** The seam feet plus the roof's outline size the Crazy Tape: rolls = ceil((seam ft + outline) ÷ 25), which matches every Direct-to-Deck RV kit within a roll at the top of its size (the kits ship more lower in each range). Crazy Patch is then sized for the caps and penetrations, roughly the kits' 1 gallon up to 29 ft and 2 gallons from 30 ft, not from the seams.
    - **(b) Tape and patch.** As (a), plus Crazy Patch = ceil(seam ft ÷ 70) on top.
    - **(c) Patch only** (what the engine does today). Crazy Patch = ceil(seam ft ÷ 70), and no tape.
-   - **And caulk:** should Crazy Caulk on a bare deck also follow the seams (about a tube per 30 to 40 ft of seams and outline, as the kits do)?
+   - **And caulk:** should Crazy Caulk on a bare deck also follow the seams (about 40 ft per tube of seams and outline, as the kit builder says)?
 
    Does "how many seams" include the side edges?
 2. **Lee's count and the caps.** When Lee says a 40 ft roof has 10 seams, does that include the joints at the front and rear caps? The prototype assumes it does. If not, the count should be about 2 lower.
@@ -421,7 +425,8 @@ predictSeams({ application: 'commercial', installMethod: 'over-existing', sqft: 
 - **What the seams size.** By Crazy Seal's own instructions, a bare deck's seams take Crazy Tape (with Crazy Caulk under it in 2020), and Crazy Patch goes on the cap termination strips and penetrations. Question 1 above settles it. Until then, don't drop Crazy Patch for direct-to-deck jobs if seams move to tape.
 - **Caulk.** The Direct-to-Deck RV kits ship 1 to 6 tubes of Crazy Caulk by length; the engine gives one tube (one per 400 sq ft) to any RV up to 50 ft. Question 1 covers this too.
 - **Tape.** Seams plus the whole outline (`linearFt + edgeFt`) comes within one roll of the Direct-to-Deck RV kits' Crazy Tape at the top of each kit size; the kits ship more lower in each range (at 39 ft, 7 rolls against the kit's 9). It's an empirical fit: the cap lines are in both numbers.
-- **Seams for over-existing jobs.** Hiding the seam question for over-existing jobs leaves seamsFt at 0 and drops Crazy Patch from the quote. Fill in 2 caps × width (16 ft) instead, to keep the gallon the kits ship. On an aluminum or metal RV roof, keep the question.
+- **Seams for over-existing RVs.** Hiding the seam question for over-existing jobs leaves seamsFt at 0 and drops Crazy Patch from the quote. For RVs, fill in 2 caps × width (16 ft) instead, to keep the gallon the kits ship. No builder asks an RV's roof type, so this applies to every RV until one does (recommendation 2).
+- **Seams for over-existing flat roofs.** This report departs from brief 7 here: keep the seam question for flat roofs, because square feet alone can't predict it. If the question is hidden anyway, never let it drop Crazy Patch to 0; penetrations and flashing still need it.
 - **The RV seam hint.** The builders' hint "Front, back and side seams" and the Systems page's 60 ft sample for a 30 ft RV count the sides, which the meeting said not to. Change them once question 7 is answered.
 - **Hybrid inputs.** The prototype's optional inputs `directToDeckFt` and `directToDeckSqft` are named after the brief's "the direct-to-deck part". Rename them freely if the engine picks other names. An install method the prototype doesn't know returns "ask".
 
@@ -430,6 +435,7 @@ predictSeams({ application: 'commercial', installMethod: 'over-existing', sqft: 
 RV construction:
 - Jayco / Entegra Coach, *Roof Assembly – Plywood Decking Replacement*, bulletin 24-005 (March 2024): https://static.nhtsa.gov/odi/tsbs/2024/MC-10252389-0001.pdf
 - Entegra Coach, 2024 Aspire (length 44' 11", width 101"): https://www.entegracoach.com/models/previous-model-years/2024/aspire/ and 2023 (40' 11" – 44' 11"): https://www.entegracoach.com/models/previous-model-years/2023/aspire/
+- Crazy Seal kit builder (Crazy Caulk "approximately 40 feet per tube"): https://crazyseal.com/kit-builder/
 - Tolko, T-Strand and T-Ply RV panels brochure: https://tolko.com/wp-content/uploads/2020/07/T-STRAND-T-PLY-RV-Panels-Brochure.pdf
 - West Fraser, StableRV sheet: https://osb.westfraser.com/wp-content/uploads/2025/02/StableRV-Sheet-WF-2025-v1-WEB.pdf
 - Dicor, Retro-Fit installation guide: https://dicorproducts.com/wp-content/uploads/2019/04/Retro-Fit-Installation-Guide4.19.pdf

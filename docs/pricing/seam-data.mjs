@@ -25,7 +25,8 @@ const db = createClient(url, key, { auth: { persistSession: false } })
 async function all(table, cols, filter = (q) => q) {
   const rows = []
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await filter(db.from(table).select(cols)).range(from, from + 999)
+    // Ordered by id so the pages don't overlap or skip rows.
+    const { data, error } = await filter(db.from(table).select(cols)).order('id').range(from, from + 999)
     if (error) throw new Error(`${table}: ${error.message}`)
     rows.push(...data)
     if (data.length < 1000) return rows

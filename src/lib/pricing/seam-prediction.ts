@@ -35,8 +35,9 @@
 //     joined on a rafter (Jayco/Entegra bulletin 24-005: ten 48 x 90.25 in
 //     sheets numbered front to back). Counting from the overall length absorbs
 //     the tongue, bumper and cap overhangs, and the count includes the joints
-//     at the caps. Seams plus the roof's outline (edgeFt) come within one
-//     25 ft roll of the Crazy Tape in all six Direct-to-Deck RV kits. That
+//     at the caps. At the top of each kit size, seams plus the roof's
+//     outline (edgeFt) come within one 25 ft roll of the Crazy Tape in the
+//     Direct-to-Deck RV kits (lower in a size, the kit ships more). That
 //     fit is empirical: the cap lines are in both numbers (about 16 ft).
 //     On a deck of 4 ft sheets the real count is likely up to 2 fewer or
 //     1 more. Some factories use 8 ft wide panels, or panels up to 24.5 ft
@@ -240,9 +241,9 @@ export function classifyRoofType(roofType: string | null | undefined): FlatRoofK
 }
 
 /** RV roofs with no wood deck to strip to: aluminum or fiberglass skins, one-piece composite roofs. */
-const NO_WOOD_DECK = /alumin|fiberglass|fibreglass|composite|azdel|metal/
+const NO_WOOD_DECK = /fiberglass|fibreglass|composite|azdel|alumin|metal|steel|\btin\b|galvan/
 /** RV roofs that are their own seams: aluminum or steel panels riveted or fastened together, not a one-piece membrane. */
-const METAL_RV_ROOF = /alumin|metal|steel|\btin\b/
+const METAL_RV_ROOF = /alumin|metal|steel|\btin\b|galvan/
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -342,7 +343,11 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
         : `Over an existing roof, an RV has 2 seams to patch, where the roof meets the front and rear caps: ${ft(linearFt)} in all.`,
       assumptions: metalRoof
         ? [`“${inputs.roofType}” is panels riveted or fastened together, so its own seams aren’t counted here.`, widthNote]
-        : ['The old membrane stays, so its own joints stay sealed underneath.', widthNote],
+        : [
+            'The old membrane stays, so its own joints stay sealed underneath.',
+            ...((inputs.roofType ?? '').trim() ? [] : ['No roof type was given, so this assumes a membrane roof; an aluminum or metal roof has seams of its own.']),
+            widthNote,
+          ],
     }
   }
 
@@ -441,6 +446,7 @@ function deckRule(inputs: SeamPredictionInputs, kind: FlatRoofKind | null): { wo
   const deck = (inputs.deck ?? '').toLowerCase().trim()
   if (/concrete/.test(deck)) return { wood: false, known: true, confidence: 'none', note: 'A concrete deck’s joints depend on the slab.' }
   if (/steel|metal|gypsum/.test(deck)) return { wood: false, known: true, confidence: 'none', note: 'A steel, metal or gypsum deck has no 4 by 8 ft sheet pattern to count.' }
+  if (/plank|board/.test(deck)) return { wood: true, known: false, confidence: 'low', note: 'A plank or board deck has far more joints than 4 by 8 ft sheets; this estimate assumes sheets.' }
   if (/wood|plywood|osb/.test(deck)) return { wood: true, known: true, confidence: 'medium', note: 'Wood deck of 4 by 8 ft sheets.' }
   if (kind === 'concrete') return { wood: false, known: true, confidence: 'none', note: 'A concrete roof’s joints depend on the slab.' }
   if (kind && METAL_KINDS.includes(kind)) return { wood: false, known: true, confidence: 'none', note: 'A metal roof usually sits on purlins or a steel deck, with no 4 by 8 ft sheets to count.' }
@@ -544,7 +550,7 @@ function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
     rule: 'flat-seams',
     explanation:
       linearFt > 0
-        ? `${article(area, `${sqftText(area)} ${typeRule.label} roof`, true)} has about ${ft(linearFt)} of seams: ${typeRule.basis}.`
+        ? `${article(area, `${sqftText(area)} ${typeRule.label} roof`, true)} has about ${ft(linearFt)} of seams if every one is patched: ${typeRule.basis}.`
         : `${/^[aeiou]/i.test(typeRule.label) ? 'An' : 'A'} ${typeRule.label} roof usually has no field seams to patch: ${typeRule.basis}.`,
     assumptions: [
       ruleNote(typeRule),

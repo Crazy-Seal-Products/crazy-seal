@@ -55,6 +55,7 @@ const withSqft = iq.filter((e) => e.answers['Project Square Footage'])
 say('Entries with square feet, by type:', JSON.stringify(tally(withSqft.map(app))))
 const answered = withSqft.filter((e) => e.answers['Approximate Linear Footage of Seams'] != null)
 say(`Answered seams: ${answered.length} of ${withSqft.length} (${pct(answered.length, withSqft.length)}).`)
+say('Answered, by type:', JSON.stringify(tally(answered.map(app))))
 const rows = answered.map((e) => ({ app: app(e), sqft: num(e.answers['Project Square Footage']), seams: num(e.answers['Approximate Linear Footage of Seams']), date: e.submitted_at.slice(0, 10) }))
 const seen = new Set()
 const dedup = rows.filter((x) => {
