@@ -28,6 +28,10 @@ type Block =
   | { type: 'text'; text: string }
   | { type: 'image' | 'video' | 'audio'; uri?: string; data?: string; mime_type: string; resolution?: 'low' | 'medium' | 'high' }
 
+/** Types Google names differently from browsers: an iPhone .MOV is video/quicktime to a browser, video/mov to Gemini. */
+const GEMINI_MIME: Record<string, string> = { 'video/quicktime': 'video/mov', 'video/x-m4v': 'video/mp4' }
+const geminiMime = (mime: string) => GEMINI_MIME[mime.toLowerCase().split(';')[0].trim()] ?? mime
+
 export function toGeminiInput(input: DecisionInput): string | Block[] {
   if (typeof input === 'string') return input
   return input.map((p): Block => {
@@ -35,7 +39,7 @@ export function toGeminiInput(input: DecisionInput): string | Block[] {
     if (p.type === 'json') return { type: 'text', text: `${JSON.stringify(p.value)}\n` }
     const where = p.url ? { uri: p.url } : { data: p.data }
     if (p.type === 'image') return { type: 'image', ...where, mime_type: p.mimeType, resolution: p.detail === 'high' ? 'high' : 'low' }
-    return { type: p.type, ...where, mime_type: p.mimeType, ...(p.type === 'video' ? { resolution: 'low' as const } : {}) }
+    return { type: p.type, ...where, mime_type: geminiMime(p.mimeType), ...(p.type === 'video' ? { resolution: 'low' as const } : {}) }
   })
 }
 

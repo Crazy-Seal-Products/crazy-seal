@@ -36,7 +36,9 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: SECURITY_HEADERS },
       // Admin pages only: Crazy Curtis records a short video for a staff ticket, of the screen
       // (display-capture) or with the camera and microphone. Listed after the rule above so this
-      // Permissions-Policy wins there; every other page keeps camera and microphone off.
+      // Permissions-Policy wins there; every other page keeps camera and microphone off. A browser
+      // applies it to a page as it loads, so an admin page reached by an in-app navigation (from
+      // sign-in) keeps the off policy: Curtis's launcher reloads such a page once (CurtisPanel.tsx).
       {
         source: "/portal/admin/:path*",
         headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=(self)" }],

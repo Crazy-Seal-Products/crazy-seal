@@ -18,12 +18,18 @@ export function ProposalCard({
   card,
   onDecided,
   extraBody,
+  hold,
+  warning,
 }: {
   card: ProposalView
   /** The card after Confirm or Cancel, and the message to show. */
   onDecided: (card: ProposalView, message: string | null) => void
   /** Sent with Confirm (a ticket takes the pictures and videos added after the card appeared). */
   extraBody?: () => Record<string, unknown>
+  /** Why Confirm has to wait (a picture or video still uploading); null when it can go. */
+  hold?: string | null
+  /** Shown above the buttons without stopping them (an upload that failed won't be attached). */
+  warning?: string | null
 }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(card.fields.map((f) => [f.name, f.value])))
   const [busy, setBusy] = useState<'confirm' | 'cancel' | null>(null)
@@ -137,9 +143,16 @@ export function ProposalCard({
 
       {card.note && waiting && !expired && <p className="text-[11.5px] leading-relaxed text-adm-muted">{card.note}</p>}
 
+      {waiting && !expired && (hold || warning) && (
+        <p className={twMerge('flex items-center gap-1.5 text-[12px]', hold ? 'text-adm-muted' : 'text-adm-gold-text')} role="status">
+          {hold && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />}
+          {hold ?? warning}
+        </p>
+      )}
+
       {waiting && !expired ? (
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          <button type="button" onClick={() => decide('confirm')} disabled={Boolean(busy)} className={BUTTON.gold}>
+          <button type="button" onClick={() => decide('confirm')} disabled={Boolean(busy) || Boolean(hold)} className={BUTTON.gold}>
             {busy === 'confirm' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
             {card.confirmLabel}
           </button>

@@ -157,6 +157,38 @@ test('confirming runs it once, for its owner only; edits only touch the card’s
   assert.equal(db.tables.support_tickets.length, 1, 'a second Confirm files nothing')
 })
 
+test('Confirm adds the pictures sent with it to the ones saved with the card; an empty tray drops none', async () => {
+  const db = world()
+  const a = await actor('sales_rep', 'amber@crazyseal.com')
+  const exp = Math.floor(Date.now() / 1000) + 3600
+  const shot = signAttachment({ key: 'user-uploads/support/2026/12/s.png', url: 'https://media.crazyseal.com/user-uploads/support/2026/12/s.png', kind: 'screenshot', mime: 'image/png', bytes: 100, durationMs: null, source: 'page', pagePath: '/portal/admin/quotes/', by: 'amber@crazyseal.com', exp })
+  const video = signAttachment({ key: 'user-uploads/support/2026/12/v.mp4', url: 'https://media.crazyseal.com/user-uploads/support/2026/12/v.mp4', kind: 'video', mime: 'video/mp4', bytes: 5000, durationMs: 9000, source: 'screen', pagePath: '/portal/admin/quotes/', by: 'amber@crazyseal.com', exp })
+  const onAudit = () => {}
+
+  // The page was reloaded after the card appeared: the tray is empty, the card still says "Attached: screenshot".
+  await build(a, ctx({ attachments: [shot] })).call('file_ticket', { title: 'Send does nothing', details: 'No email goes out.' })
+  const first = await decideAction({ tools: STAFF_TOOLS, actor: a, actionId: db.tables.agent_actions[0].id, decision: 'confirm', edits: { attachments: [] }, onAudit })
+  assert.equal(first.ok, true, first.error)
+  assert.deepEqual(db.tables.support_attachments.map((r) => r.s3_key), ['user-uploads/support/2026/12/s.png'], 'the screenshot saved with the card is filed')
+
+  // A video finished after the card appeared: it joins the screenshot (sent again by the tray, once).
+  const shot2 = signAttachment({ key: 'user-uploads/support/2026/12/s2.png', url: 'https://media.crazyseal.com/user-uploads/support/2026/12/s2.png', kind: 'screenshot', mime: 'image/png', bytes: 100, durationMs: null, source: 'page', pagePath: '/portal/admin/quotes/', by: 'amber@crazyseal.com', exp })
+  await build(a, ctx({ attachments: [shot2] })).call('file_ticket', { title: 'Send still does nothing', details: 'Same again.' })
+  const second = await decideAction({ tools: STAFF_TOOLS, actor: a, actionId: db.tables.agent_actions[1].id, decision: 'confirm', edits: { attachments: [shot2, video] }, onAudit })
+  assert.equal(second.ok, true, second.error)
+  const filed = db.tables.support_attachments.filter((r) => r.ticket_id === db.tables.support_tickets[1].id).map((r) => r.s3_key).sort()
+  assert.deepEqual(filed, ['user-uploads/support/2026/12/s2.png', 'user-uploads/support/2026/12/v.mp4'])
+})
+
+test('a card cut off while running shows as failed, saying it may or may not have happened', async () => {
+  const { toView } = await import('@/lib/agent/actions')
+  const row = { id: 'x', agent: 'curtis-staff', conversation_id: null, actor_email: 'a@b.c', actor_role: 'staff', view_as_admin: null, tool: 'file_ticket', risk: 'write', input: {}, summary: { title: 'File this ticket?', lines: [], confirmLabel: 'File ticket', fields: [] }, status: 'running', result: null, error: null, created_at: new Date(Date.now() - 20 * 60_000).toISOString(), expires_at: new Date(Date.now() + 10 * 60_000).toISOString() }
+  assert.equal(toView({ ...row, decided_at: new Date(Date.now() - 30_000).toISOString() }).status, 'running', 'still within the route’s time')
+  const stuck = toView({ ...row, decided_at: new Date(Date.now() - 6 * 60_000).toISOString() })
+  assert.equal(stuck.status, 'failed')
+  assert.match(stuck.message, /may or may not have happened/)
+})
+
 test('cancel, expiry, and a role that changed before Confirm', async () => {
   const db = world()
   const a = await actor('staff', 'sam@crazyseal.com')

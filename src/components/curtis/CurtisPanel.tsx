@@ -12,6 +12,7 @@ import { markdownToHtml } from '@/components/assistant/markdown'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { AttachmentTray } from './AttachmentTray'
 import { useCapture } from './capture-state'
+import { CAPTURE_FEATURES, policyAllows } from './media'
 import { OPEN_CURTIS, type CurtisView } from './events'
 import { ProposalCard } from './ProposalCard'
 import { TicketForm } from './TicketForm'
@@ -94,10 +95,35 @@ export function CurtisLauncher({
   const [view, setView] = useState<CurtisView>(status.available ? 'chat' : 'ticket')
   // Set when the server said to use the form (switched off, over a limit) after the page loaded.
   const [fallback, setFallback] = useState<string | null>(status.available ? null : status.message)
+  // The layout's status changes when the page refreshes (a developer flipped the switch): follow it,
+  // so the panel comes back to the chat once Curtis is on again, without a full reload.
+  const [seenStatus, setSeenStatus] = useState(status)
+  if (seenStatus.available !== status.available || seenStatus.message !== status.message) {
+    setSeenStatus(status)
+    setFallback(status.available ? null : status.message)
+    if (!status.available) setView('ticket')
+  }
   const [formSeed, setFormSeed] = useState({ key: 0, text: '' })
   const attachments = useAttachments()
   const capture = useCapture()
   const reduce = useReducedMotion() ?? false
+
+  // Recording needs the admin's Permissions-Policy (camera, microphone, screen capture; see
+  // next.config.ts), which a browser applies to a page as it loads. Arriving here by an in-app
+  // navigation (signing in redirects that way) keeps the policy of the page it started on, where
+  // those are off. Where the browser can tell (Chrome, Edge, Android), reload once so this page
+  // gets the admin's. At most once every ten minutes per tab, so a missing header can't loop.
+  useEffect(() => {
+    if (!CAPTURE_FEATURES.some((f) => policyAllows(document, f) === false)) return
+    const KEY = 'cs_curtis_policy_reload'
+    try {
+      if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < 10 * 60_000) return
+      sessionStorage.setItem(KEY, String(Date.now()))
+    } catch {
+      return
+    }
+    window.location.reload()
+  }, [])
 
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -109,16 +135,18 @@ export function CurtisLauncher({
     return () => window.removeEventListener(OPEN_CURTIS, onOpen)
   }, [fallback])
 
-  // Escape closes the panel, but not while a picture or video dialog is open over it.
+  // Escape closes the panel, but not while a picture or video dialog is open over it, and not
+  // while the screen is being captured or recorded: the panel is only hidden then, and closing
+  // it would stop the recording (the person may press Escape on the page they are showing).
   useEffect(() => {
-    if (!open) return
+    if (!open || capture !== 'idle') return
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('[data-adm-portal] [role="dialog"][aria-modal="true"]')) return
       setOpen(false)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+  }, [open, capture])
 
   const toForm = useCallback((message: string, typed = '') => {
     setFallback(message)
@@ -219,6 +247,7 @@ export function CurtisLauncher({
                 attachments={attachments}
                 fallback={fallback}
                 onFallback={toForm}
+                onRetry={() => setFallback(null)}
                 onOpenForm={() => setView('ticket')}
                 onNavigate={() => {
                   if (window.matchMedia('(max-width: 639px)').matches) setOpen(false)
@@ -261,6 +290,7 @@ function CurtisChat({
   attachments,
   fallback,
   onFallback,
+  onRetry,
   onOpenForm,
   onNavigate,
 }: {
@@ -271,6 +301,8 @@ function CurtisChat({
   fallback: string | null
   /** The server said to use the form (Curtis off, over a limit): switch to it, with what they typed. */
   onFallback: (message: string, typed?: string) => void
+  /** "Try Curtis again": back to the chat; if he's still off or over a limit, the next message says so again. */
+  onRetry: () => void
   onOpenForm: () => void
   onNavigate: () => void
 }) {
@@ -432,7 +464,10 @@ function CurtisChat({
       >
         {fallback && (
           <div className="rounded-xl border border-adm-gold/40 bg-adm-gold/10 p-3 text-[12.5px] leading-relaxed text-adm-gold-text">
-            {fallback}
+            {fallback}{' '}
+            <button type="button" onClick={onRetry} className="font-semibold underline underline-offset-2 hover:no-underline">
+              Try Curtis again
+            </button>
           </div>
         )}
         {!items.length && !restoring && (
@@ -482,6 +517,8 @@ function CurtisChat({
               key={item.id}
               card={item.card}
               extraBody={() => (item.card.tool === 'file_ticket' ? { attachments: attachments.handles } : {})}
+              hold={item.card.tool === 'file_ticket' && attachments.uploading ? 'Wait for the upload to finish. Then file it.' : null}
+              warning={item.card.tool === 'file_ticket' && attachments.failed ? 'A picture or video didn’t upload, so it won’t be attached. Retry or remove it below first.' : null}
               onDecided={(card, message) => {
                 setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, card } : i)))
                 if (card.status === 'done' && card.tool === 'file_ticket') {

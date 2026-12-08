@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isMissingTable } from '@/lib/portal/admin/permissions'
-import { CURTIS_PROMPT_VERSION } from './staff/prompt'
+import { isCurtisChat } from './staff/prompt'
 
 /**
  * Crazy Curtis's usage for the developers' usage page: today per person (UTC
@@ -38,10 +38,9 @@ export async function curtisUsage() {
   const db = createAdminClient()
   const week = new Date(Date.now() - 7 * 86_400_000).toISOString()
   const today = startOfUtcDay()
-  const promptPrefix = CURTIS_PROMPT_VERSION.split('-').slice(0, 2).join('-') // "curtis-staff"
 
   const { data: convs } = await db.from('ai_conversations').select('id, staff_email, prompt_version').eq('assistant', 'staff').gte('last_message_at', week).limit(5000)
-  const curtis = (convs ?? []).filter((c) => String(c.prompt_version ?? '').startsWith(promptPrefix))
+  const curtis = (convs ?? []).filter((c) => isCurtisChat(c))
   const owner = new Map(curtis.map((c) => [c.id as string, (c.staff_email as string | null) ?? 'unknown']))
   const ids = [...owner.keys()]
   const messages = ids.length

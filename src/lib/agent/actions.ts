@@ -49,8 +49,14 @@ export interface ProposalView {
   createdAt: string
 }
 
+/** Confirm's route stops after 60 seconds; a card still "running" well after that was cut off. */
+const STUCK_MS = 5 * 60_000
+const CUT_OFF = 'This was cut off before it finished, so it may or may not have happened. Check (a ticket would be under Support › My tickets) before asking Curtis again.'
+
 export function toView(row: ActionRow): ProposalView {
   const expired = row.status === 'proposed' && Date.parse(row.expires_at) < Date.now()
+  // Shown as failed, not changed in the table: whether it ran can't be known from here.
+  const stuck = row.status === 'running' && Date.now() - Date.parse(row.decided_at ?? row.created_at) > STUCK_MS
   return {
     id: row.id,
     tool: row.tool,
@@ -61,8 +67,8 @@ export function toView(row: ActionRow): ProposalView {
     // Once it ran, a field shows what was actually used (the person may have changed it on the card).
     fields: (row.summary.fields ?? []).map((f) => (row.status !== 'proposed' && typeof row.input?.[f.name] === 'string' ? { ...f, value: row.input[f.name] as string } : f)),
     note: row.summary.note ?? null,
-    status: expired ? 'expired' : row.status,
-    message: row.result?.message ?? row.error ?? null,
+    status: expired ? 'expired' : stuck ? 'failed' : row.status,
+    message: stuck ? CUT_OFF : (row.result?.message ?? row.error ?? null),
     link: row.result?.link ?? null,
     expiresAt: row.expires_at,
     createdAt: row.created_at,

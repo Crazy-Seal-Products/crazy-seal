@@ -9,6 +9,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantSettings } from '@/lib/ai/config'
 import { isAssistantConfigured, NOT_CONFIGURED_MESSAGE } from '@/lib/ai/chat'
 import { getConversation, getMessages } from '@/lib/ai/store'
+import { isCurtisChat } from '@/lib/agent/staff/prompt'
 import { sendStaffFeedback } from '@/lib/support/actions'
 import { PageHeader, Panel } from '@/components/portal/admin/ui'
 import { AdminAssistant } from '@/components/portal/admin/support/AdminAssistant'
@@ -23,17 +24,18 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
   const wanted = one(sp.chat)
 
   const conversation = wanted ? await getConversation(wanted) : null
-  const own = conversation && conversation.assistant === 'staff' && conversation.staff_email === email ? conversation : null
+  // Crazy Curtis's chats are staff chats too, but they belong to his panel, not this page.
+  const own = conversation && conversation.assistant === 'staff' && conversation.staff_email === email && !isCurtisChat(conversation) ? conversation : null
   const [messages, chats] = await Promise.all([
     own ? getMessages(own.id) : [],
     createAdminClient()
       .from('ai_conversations')
-      .select('id, title, last_message_at')
+      .select('id, title, last_message_at, prompt_version')
       .eq('assistant', 'staff')
       .eq('staff_email', email)
       .order('last_message_at', { ascending: false })
-      .limit(20)
-      .then((r) => r.data ?? []),
+      .limit(60)
+      .then((r) => (r.data ?? []).filter((c) => !isCurtisChat(c)).slice(0, 20)),
   ])
   const settings = assistantSettings('staff')
 

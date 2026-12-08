@@ -169,18 +169,16 @@ export async function checkBeforeTurn(input: { agent: string; who: string; turns
     return { ok: false, limit: 'turns', message: 'This chat is getting long. Start a new chat so I can keep up.', fallback: false, status: 429 }
   }
   const who = input.who.toLowerCase()
-  const [burst, day, global] = await Promise.all([
-    hit(`${input.agent}-msg-5m`, who, 300),
-    hit(`${input.agent}-msg-day`, who, DAY),
-    hit(`${input.agent}-msg-hour`, 'all', 3600),
-  ])
+  const [burst, day] = await Promise.all([hit(`${input.agent}-msg-5m`, who, 300), hit(`${input.agent}-msg-day`, who, DAY)])
   if (burst > limits.userMessagesPer5Min) {
     return { ok: false, limit: 'user_rate', message: `You’re sending messages quickly. Give me a minute. ${FORM}`, fallback: false, status: 429 }
   }
   if (day > limits.userMessagesPerDay) {
     return { ok: false, limit: 'user_day', message: `That’s all the messages I can take from you today. ${FORM}`, fallback: true, status: 429 }
   }
-  if (global > limits.globalMessagesPerHour) {
+  // Everyone's hourly count goes up only for a message that passed the person's own limits, so
+  // one person (or a stuck page retrying) can't use up everyone's hour.
+  if ((await hit(`${input.agent}-msg-hour`, 'all', 3600)) > limits.globalMessagesPerHour) {
     console.error(`[agent] ${input.agent}: everyone's hourly message limit reached`)
     return { ok: false, limit: 'global_rate', message: `I’m very busy right now. ${FORM}`, fallback: true, status: 429 }
   }

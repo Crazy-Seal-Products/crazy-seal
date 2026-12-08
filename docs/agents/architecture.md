@@ -27,7 +27,7 @@ Confirm on a proposal card ──POST──▶  /api/admin/curtis/actions/<id>
 |---|---|
 | `src/lib/agent/` | The agent core. Provider-neutral and portal-neutral. |
 | `src/lib/agent/types.ts` | The tool contract (`AgentTool`), the actor, risk levels. |
-| `src/lib/agent/registry.ts` | `toolsFor(actor)`, `callTool(...)`: permission checks, timeouts, the per-turn cap, proposals, the audit log. |
+| `src/lib/agent/registry.ts` | `visibleTools(...)`, `chatToolsFor(...)` (the model's tools for one turn) and `decideAction(...)` (Confirm and Cancel): permission checks, timeouts, the per-turn cap, proposals, the audit log. |
 | `src/lib/agent/actions.ts` | Proposals: saving, confirming, cancelling, expiring. |
 | `src/lib/agent/limits.ts` | Every cut-off and rate limit, the kill switch, and the friendly messages. |
 | `src/lib/agent/audit.ts` | One audit row per tool call and per decision. |
@@ -43,19 +43,23 @@ Confirm on a proposal card ──POST──▶  /api/admin/curtis/actions/<id>
 Every tool, for every agent, is one `AgentTool`:
 
 ```ts
+// src/lib/agent/types.ts (abridged)
 interface AgentTool<Input> {
   name: string                    // snake_case, unique within an agent
   description: string             // what the model reads to choose it
   family: ToolFamily              // 'help' | 'lookup' | 'tickets' | 'actions': the decisions layer narrows by family
-  input: JsonSchema               // what the model must send
-  parse(raw): Input | string      // validates and cleans; a string is the error the model sees
   risk: 'read' | 'write' | 'destructive'
+  parameters: JsonSchema          // what the model must send
+  parse(raw): Input | string      // validates and cleans; a string is the error the model sees
   allowed(actor): boolean         // who can see and use it (role, sections, View as)
-  scope?(actor, input): Promise<true | string>   // row-level checks, e.g. "only your own tickets"
-  run(actor, input, ctx): Promise<ToolResult>    // reads: runs at once
-  // writes and destructive tools also have:
-  propose?(actor, input, ctx): Promise<Proposal> // what the person will be asked to confirm
-  editable?: string[]                            // fields the person may change on the card
+  scope?(actor, input): Promise<true | string>       // row-level checks, e.g. "only your own tickets"
+  run?(actor, input, ctx): Promise<string>           // reads: runs at once; the answer is data for the model
+  // writes and destructive tools have instead:
+  propose?(actor, input, ctx): Promise<Proposal | string>  // the card the person will be asked to confirm
+  execute?(actor, input, ctx): Promise<ExecuteResult>      // what Confirm does, with the card's final input
+  editable?: string[]                                      // fields the person may change on the card
+  mergeEdits?(saved, changes): Record<string, unknown>     // how those changes combine with the saved input
+  label?: string                                           // what the chat shows while it runs
 }
 ```
 
@@ -80,8 +84,8 @@ interface AgentTool<Input> {
 
 Checked three times, always on the server, never in the prompt:
 
-1. **Listing.** `toolsFor(actor)` gives the model only the tools whose `allowed(actor)` is true. A sales rep's Curtis has no Support inbox tools; a developer's has them all.
-2. **Calling.** `callTool` checks `allowed` and `scope` again before running or proposing. That covers a model that names a tool it wasn't given and a role that changed mid-chat.
+1. **Listing.** `chatToolsFor(...)` (through `visibleTools`) gives the model only the tools whose `allowed(actor)` is true. A sales rep's Curtis has no Support inbox tools; a developer's has them all.
+2. **Calling.** Each tool `chatToolsFor` hands the model checks `allowed` and `scope` again before running or proposing. That covers a model that names a tool it wasn't given and a role that changed mid-chat.
 3. **Confirming.** The confirm route rebuilds the actor from the session (fresh role and sections), checks the action belongs to this person's conversation, is still `proposed`, and hasn't expired (30 minutes), then checks `allowed` and `scope` once more before it runs.
 
 **Staff (admin).** The actor is `{ kind: 'staff', email, name, role, sections }`, from `requirePortalAdmin()` and `getAdminSections()`, the same reads every admin page makes. A tool's `sections` must include at least one section the person can open. Row-level rules come from the function the tool wraps (a sales rep's quotes through `repSeesQuote`), or from the tool's `scope` (your own tickets; developers can see all).
@@ -149,7 +153,7 @@ Counted in Postgres with the shared rate limiter from `038_rate_limits.sql` (`ra
 | Tool calls per message | 6 | Curtis answers with what he has |
 | Time per message | 60 seconds (each tool 15 s, each decision 5 s) | "That took too long. Try again or file a ticket." |
 | Screenshot | 15 MB, PNG/JPEG/WebP | Refused before upload |
-| Video | 3 minutes, 250 MB, MP4/WebM/MOV | Recording stops at 3:00; longer files are refused |
+| Video | 3 minutes, 250 MB, MP4/WebM/MOV | Recording stops at 3:00. A chosen file is refused when the length the browser reads from it is over 3:00 (5 seconds' grace); a file whose length can't be read is let through, still under the 250 MB cap, which the signed upload enforces |
 | Proposal | 30 minutes to confirm | The card says it expired; ask Curtis again |
 
 Developers see every one of these, today's usage per person and overall, and the switch at **AI review › Crazy Curtis usage** (`/portal/admin/ai/curtis/`).
@@ -184,14 +188,14 @@ Developers see every one of these, today's usage per person and overall, and the
 ### The contractor portal: Crazy Curtis for dealers
 
 1. `src/lib/agent/dealer/agent.ts` defines the agent with `assistantSettings('dealer')` (the dealer assistant's model, effort and token budget) and a prompt built from today's `DEALER` prompt in `src/lib/ai/prompts.ts`.
-2. The actor comes from `getViewerState()` (see Permissions). The existing `dealerTools(user, …)` from `src/lib/ai/tools.ts` are adopted with `fromChatTools(tools, { family, risk })` (in `src/lib/agent/adopt.ts`). The read lookups become `read` tools as they are. `open_support_request` becomes a `write` tool with a confirm card.
+2. The actor comes from `getViewerState()` (see Permissions). The existing read lookups in `dealerTools(user, …)` from `src/lib/ai/tools.ts` are adopted one by one with `fromChatTool(tool, { family, allowed })` (in `src/lib/agent/adopt.ts`), which makes each a `read` tool as it is. `open_support_request` changes something, so it isn't adopted: it becomes a `write` tool of its own, with `propose` and `execute` and a confirm card.
 3. New portal tools follow the recipe in section 1. Their permission is the portal capability; their writes go through `portalAction`.
-4. The route is `/api/portal/curtis/chat`, using `runAgentTurn`. The panel is the same component with the portal's skin (`variant="portal"`). The portal's `PortalFeedbackButton` becomes Curtis the way the admin's did.
+4. The route is `/api/portal/curtis/chat`, using `agentTurnResponse` (in `src/lib/agent/run.ts`). The panel is the same component with the portal's skin (`variant="portal"`). The portal's `PortalFeedbackButton` becomes Curtis the way the admin's did.
 5. Limits are the same file. Dealer buckets are keyed by contractor and account, with their own daily caps.
 
 ### The customer site
 
-The site chat stays on `src/lib/ai/chat.ts` and `src/lib/ai/tools.ts` for now. Brief 6 is adding an order-lookup tool there, in the current `ChatTool` pattern. The registry absorbs those tools unchanged with `fromChatTools(customerTools, { family: 'lookup', risk: 'read', allowed: () => true })`. When the site chat moves to `runAgentTurn`, its actor is `{ kind: 'visitor', visitorId, verifiedOrder? }`. The order tool keeps its own proof check (order number plus email), and write tools stay off for visitors.
+The site chat stays on `src/lib/ai/chat.ts` and `src/lib/ai/tools.ts` for now. Brief 6 is adding an order-lookup tool there, in the current `ChatTool` pattern. The registry absorbs those tools unchanged, one by one: `customerTools.map((t) => fromChatTool(t, { family: 'lookup', allowed: () => true }))` (adopted tools are always `read`). When the site chat moves to `agentTurnResponse`, its actor is `{ kind: 'visitor', visitorId, verifiedOrder? }`. The order tool keeps its own proof check (order number plus email), and write tools stay off for visitors.
 
 ### Agent-first back office (after the core features)
 

@@ -9,6 +9,15 @@ import { SUPPORT_EMAIL, SUPPORT_PHONE } from '@/lib/pro/config'
 
 export const CURTIS_PROMPT_VERSION = 'curtis-staff-2026-12-08.1'
 
+/**
+ * Curtis's chats are stored next to the staff Assistant's (both assistant =
+ * 'staff'); the prompt version tells them apart, so neither one lists or
+ * carries on the other's chats.
+ */
+export function isCurtisChat(c: { prompt_version?: string | null }): boolean {
+  return String(c.prompt_version ?? '').startsWith('curtis-staff')
+}
+
 export const CURTIS_STAFF_PROMPT = `You are ${MASCOT_NAME}, the Crazy Seal mascot (the seal with the cap and sunglasses), and you are the support helper inside the Crazy Seal back office: the admin website staff use for orders, customers, quotes, leads, warranties and contractors. You talk with Crazy Seal staff: sales reps, office staff, admins and developers. Many are not technical.
 
 Crazy Seal makes a DIY silicone roof coating system for RVs, trailers and low-slope roofs. Company phone ${SUPPORT_PHONE}, email ${SUPPORT_EMAIL}.

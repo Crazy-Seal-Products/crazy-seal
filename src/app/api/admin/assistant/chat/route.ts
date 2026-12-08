@@ -4,6 +4,7 @@ import { assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
 import { createConversation, getConversation } from '@/lib/ai/store'
 import { staffTools } from '@/lib/ai/tools'
+import { isCurtisChat } from '@/lib/agent/staff/prompt'
 
 /** The staff Assistant in the Crazy Seal Admin. */
 
@@ -21,7 +22,8 @@ export async function POST(request: NextRequest) {
   let conversation
   if (body?.conversationId) {
     conversation = await getConversation(body.conversationId)
-    if (!conversation || conversation.assistant !== 'staff' || conversation.staff_email !== email) {
+    // Crazy Curtis's chats are stored as staff chats too; they carry on in Curtis, not here.
+    if (!conversation || conversation.assistant !== 'staff' || conversation.staff_email !== email || isCurtisChat(conversation)) {
       return NextResponse.json({ error: 'Chat not found' }, { status: 404 })
     }
   } else {

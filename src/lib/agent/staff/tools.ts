@@ -314,6 +314,12 @@ const fileTicket: AgentTool<FileInput> = {
   allowed: everyone,
   // The card's kind, urgency and attachments can change before Filing (attachments added after the card showed up).
   editable: ['kind', 'urgency', 'attachments'],
+  // Pictures and videos sent with Confirm are added to the ones saved with the card, never
+  // instead of them: after a reload the tray is empty, and the card still says "Attached".
+  mergeEdits: (saved, changes) => {
+    const handles = (v: unknown) => (Array.isArray(v) ? v.filter((h): h is string => typeof h === 'string') : [])
+    return { ...saved, ...changes, attachments: [...new Set([...handles(saved.attachments), ...handles(changes.attachments)])].slice(0, MAX_ATTACHMENTS) }
+  },
   propose: async (actor, input, ctx): Promise<Proposal> => {
     // Only what the server knows goes on the ticket: this person's own uploads, this page, this browser.
     const attachments = readAttachments(ctx.attachments, actor.email)

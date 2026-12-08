@@ -73,7 +73,8 @@ function contextBlock(actor: Actor, input: TurnInput, notes: string[]): string {
     '<context>',
     `Staff member: ${actor.name} (${roleLabel(actor.role)})`,
     `Their pages: ${can.join(', ')}`,
-    `They are on: ${input.page.label} (${input.page.path})`,
+    // The address without its query string: a link someone was sent can't put words in here.
+    `They are on: ${input.page.label} (${input.page.path.split(/[?#]/)[0].replace(/[^\w/.~-]/g, '')})`,
     attached.length ? `In their tray, ready to attach to a ticket: ${attached.map((a) => describeAttachment(a)).join('; ')}` : 'Nothing attached yet.',
     ...notes,
     '</context>',
@@ -89,7 +90,17 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
   const input = { ...rawInput, page: safePage(rawInput.page) }
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (event: AgentEvent) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+      // If the browser goes away mid-answer the stream is closed; the turn still finishes, is
+      // saved (the chat shows it when it reopens) and is charged to today's limits.
+      let open = true
+      const send = (event: AgentEvent) => {
+        if (!open) return
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`))
+        } catch {
+          open = false
+        }
+      }
       const audits: AuditEntry[] = []
       send({ t: 'meta', conversationId: conversation.id })
       try {
@@ -99,8 +110,15 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
         send({ t: 'error', message: FAILED })
       } finally {
         await writeAudit(audits)
-        controller.close()
+        try {
+          controller.close()
+        } catch {
+          // already closed by the browser leaving
+        }
       }
+    },
+    cancel() {
+      // The browser stopped reading; start() carries on without it (see send).
     },
   })
   return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } })
@@ -199,7 +217,12 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
     const timedOut = abort.signal.aborted
     const notConfigured = err instanceof AiNotConfiguredError
     await addMessage(conversation.id, failedMessage(settings.model, timedOut ? 'timeout' : err instanceof Error ? err.message.slice(0, 300) : String(err)))
-    await chargeUsage({ agent: def.id, who: actor.email, tokens: decisionTokens, costUsd: decisionCost })
+    // A turn cut off by the time limit was paid for but its usage never came back: charge at
+    // least what was sent (about 4 characters a token), so long turns that time out still move
+    // today's caps.
+    const sentTokens = timedOut ? Math.ceil((def.system.length + JSON.stringify(history).length) / 4) : 0
+    const sentCost = sentTokens ? (estimateCost(settings.model, { input: sentTokens, cached: 0, cacheWrite: 0, output: 0 }) ?? 0) : 0
+    await chargeUsage({ agent: def.id, who: actor.email, tokens: sentTokens + decisionTokens, costUsd: sentCost + decisionCost })
     if (timedOut) audits.push({ agent: def.id, conversationId: conversation.id, actor, tool: 'turn', risk: null, outcome: 'timeout', ms: limits.turnTimeoutMs })
     else if (!notConfigured) console.error(`[agent/${def.id}] provider error`, err)
     send({ t: 'error', message: timedOut ? TIMED_OUT : notConfigured ? NOT_CONFIGURED : FAILED, fallback: notConfigured || undefined })

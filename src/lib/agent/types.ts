@@ -98,6 +98,13 @@ export interface AgentTool<I extends Record<string, unknown> = Record<string, un
   execute?(actor: Actor, input: I, ctx: Pick<ToolContext, 'agent' | 'conversationId'>): Promise<ExecuteResult>
   /** Card fields the person may change before confirming (parsed again with parse()). */
   editable?: string[]
+  /**
+   * How the card's changes combine with what was saved when it was proposed.
+   * Default: a change replaces the saved value. (A ticket adds newly attached
+   * pictures to the ones saved with the card, so a page that lost its tray
+   * can't drop them.)
+   */
+  mergeEdits?(saved: Record<string, unknown>, changes: Record<string, unknown>): Record<string, unknown>
   /** What the chat shows while it runs: "Looking up orders…". */
   label?: string
 }

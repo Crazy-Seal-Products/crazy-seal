@@ -167,7 +167,7 @@ export async function decideAction(opts: {
   }
   const editable = new Set(tool.editable ?? [])
   const changes = Object.fromEntries(Object.entries(opts.edits ?? {}).filter(([k]) => editable.has(k)))
-  const input = tool.parse({ ...row.input, ...changes })
+  const input = tool.parse(tool.mergeEdits ? tool.mergeEdits(row.input, changes) : { ...row.input, ...changes })
   if (typeof input === 'string') return { ok: false, status: 400, error: input }
   if (tool.scope) {
     const scoped = await tool.scope(actor, input)

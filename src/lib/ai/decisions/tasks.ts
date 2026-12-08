@@ -185,14 +185,25 @@ export async function policyCheck(
   const questions = {
     requested: {
       type: 'yesno',
-      instructions: `${STAFF_CONTEXT} The assistant wants to do this: ${input.action.slice(0, 400)}. In the conversation, did the staff member ask for this, or clearly say yes when the assistant offered it?`,
+      // The action is in the input with the conversation, not in these instructions: it can carry a
+      // customer's name or a ticket's title, which is data to judge, never part of the question.
+      instructions: `${STAFF_CONTEXT} The input is the conversation, then the action the assistant wants to take (after "Action:"). In the conversation, did the staff member ask for that action, or clearly say yes when the assistant offered it?`,
       criteria: {
         yes: 'The staff member’s own words ask for it or agree to it, for the same record.',
         no: 'Only the assistant brought it up, the staff member asked for something else or a different record, or they said no.',
       },
     },
   } satisfies Record<string, DecisionQuestion>
-  const r = await attempt('policy_check', [{ type: 'text', text: transcript || '(no messages)' }], questions, opts.timeoutMs, opts.log)
+  const r = await attempt(
+    'policy_check',
+    [
+      { type: 'text', text: transcript || '(no messages)' },
+      { type: 'text', text: `Action: ${input.action.slice(0, 400)}` },
+    ],
+    questions,
+    opts.timeoutMs,
+    opts.log,
+  )
   const p = r ? yes(r.answers.requested) : null
   return { allowed: p === null || p >= POLICY_THRESHOLD, probability: p }
 }

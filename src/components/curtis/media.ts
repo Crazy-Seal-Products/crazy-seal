@@ -124,14 +124,49 @@ export function bitrateFor(source: 'screen' | 'camera'): number {
 }
 
 /** A plain message for why capture failed, from the error the browser threw. */
-export function captureError(err: unknown, source: 'screen' | 'camera' | 'mic'): string {
+/** What the admin pages' Permissions-Policy turns on for recording (next.config.ts). */
+export const CAPTURE_FEATURES = ['camera', 'microphone', 'display-capture'] as const
+export type CaptureFeature = (typeof CAPTURE_FEATURES)[number]
+
+type PolicyApi = { allowsFeature(feature: string): boolean; features?(): string[] }
+
+/**
+ * Whether this page's Permissions-Policy lets it use a capture feature. The
+ * policy is fixed when a page loads: an admin page reached by an in-app
+ * navigation (signing in redirects that way) keeps the policy of the page it
+ * started on, where the camera and microphone are off. Null where the browser
+ * can't say (Safari and Firefox have no such API) or doesn't know the feature.
+ */
+export function policyAllows(doc: unknown, feature: CaptureFeature): boolean | null {
+  // Not in TypeScript's DOM types: document.permissionsPolicy (newer) and document.featurePolicy (Chromium).
+  const d = doc as { permissionsPolicy?: PolicyApi; featurePolicy?: PolicyApi } | null | undefined
+  const api = d?.permissionsPolicy ?? d?.featurePolicy
+  if (!api || typeof api.allowsFeature !== 'function') return null
+  try {
+    if (typeof api.features === 'function' && !api.features().includes(feature)) return null
+    return api.allowsFeature(feature)
+  } catch {
+    return null
+  }
+}
+
+const RELOAD = 'This page has to be reloaded before it can record. Reload it and try again.'
+
+/**
+ * A capture error in plain words. `policy` is policyAllows() for the feature:
+ * false means the page itself blocks it (reloading fixes that); null means the
+ * browser can't say, so reloading is suggested as well.
+ */
+export function captureError(err: unknown, source: 'screen' | 'camera' | 'mic', policy: boolean | null = true): string {
   const name = err && typeof err === 'object' && 'name' in err ? String((err as { name: unknown }).name) : ''
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    if (policy === false) return source === 'mic' ? `The microphone was blocked, so this recording has no sound. ${RELOAD}` : RELOAD
+    const orReload = policy === null ? ' If you just signed in, reload the page first.' : ''
     return source === 'screen'
-      ? 'Screen recording was blocked or cancelled. Try again, and pick a tab, window or screen to share.'
+      ? `Screen recording was blocked or cancelled. Try again, and pick a tab, window or screen to share.${orReload}`
       : source === 'mic'
-        ? 'The microphone was blocked, so this recording has no sound. Allow the microphone in your browser’s settings to add your voice.'
-        : 'The camera was blocked. Allow the camera for this site in your browser’s settings, or choose a video instead.'
+        ? `The microphone was blocked, so this recording has no sound. Allow the microphone in your browser’s settings to add your voice.${orReload}`
+        : `The camera was blocked. Allow the camera for this site in your browser’s settings, or choose a video instead.${orReload}`
   }
   if (name === 'NotFoundError' || name === 'OverconstrainedError' || name === 'DevicesNotFoundError') {
     return source === 'mic' ? 'No microphone was found, so this recording has no sound.' : 'No camera was found. Choose a video instead.'

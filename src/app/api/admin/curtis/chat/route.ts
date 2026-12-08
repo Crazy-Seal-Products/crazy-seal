@@ -6,6 +6,7 @@ import { agentTurnResponse, conversationView } from '@/lib/agent/run'
 import { checkBeforeTurn } from '@/lib/agent/limits'
 import { writeAudit } from '@/lib/agent/audit'
 import { CURTIS_STAFF, staffActor } from '@/lib/agent/staff/agent'
+import { isCurtisChat } from '@/lib/agent/staff/prompt'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 /**
@@ -19,11 +20,11 @@ export const maxDuration = 120
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
 
-/** Their own staff chat, or null. */
+/** Their own chat with Curtis (not one of their Assistant chats), or null. */
 async function ownChat(id: unknown, email: string): Promise<Conversation | null> {
   if (typeof id !== 'string') return null
   const c = await getConversation(id)
-  return c && c.assistant === 'staff' && c.staff_email === email ? c : null
+  return c && c.assistant === 'staff' && c.staff_email === email && isCurtisChat(c) ? c : null
 }
 
 export async function POST(request: NextRequest) {

@@ -87,6 +87,15 @@ test('Gemini, with a key: Google’s own API, its question shapes, and answers i
   assert.ok(Math.abs(r.costUsd - 0.00012) < 1e-9, 'priced at $0.10 per million input tokens')
 })
 
+test('Gemini: an iPhone .MOV (video/quicktime to the browser) is sent as video/mov, Google’s name for it', async () => {
+  const { toGeminiInput } = await import('@/lib/ai/decisions/gemini')
+  const blocks = toGeminiInput([
+    { type: 'video', url: 'https://media.test/a.mov', mimeType: 'video/quicktime', bytes: 1000 },
+    { type: 'video', url: 'https://media.test/b.webm', mimeType: 'video/webm', bytes: 1000 },
+  ])
+  assert.deepEqual(blocks.map((b) => b.mime_type), ['video/mov', 'video/webm'])
+})
+
 test('Gemini blocked by Google’s safety filters: every question is a refusal, not an error', async () => {
   env({ GEMINI_API_KEY: 'g-key' })
   world(() => json({ error: { code: 'safety', message: 'Request blocked' } }, 400))
@@ -240,6 +249,8 @@ test('policyCheck reads only the conversation, blocks what the person didn’t a
   const blocked = await policyCheck({ action: 'Resend the warranty emails for Dana Lopez', turns }, { timeoutMs: 1000 })
   assert.deepEqual(blocked, { allowed: false, probability: 0.08 })
   assert.match(calls[0].body.input[0].text, /^Staff member: Look up order 1234\nAssistant: Order 1234 shipped Monday\.\n?$/)
+  assert.match(calls[0].body.input[1].text, /^Action: Resend the warranty emails for Dana Lopez\n?$/, 'the action is data to judge')
+  assert.doesNotMatch(calls[0].body.questions.requested.instructions, /Dana Lopez/, 'and never part of the question')
   world(() => json({ error: { message: 'down' } }, 500))
   assert.deepEqual(await policyCheck({ action: 'x', turns }, { timeoutMs: 1000 }), { allowed: true, probability: null })
 })

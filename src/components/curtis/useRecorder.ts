@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { MAX_VIDEO_BYTES, MAX_VIDEO_SECONDS } from '@/lib/support/staff-types'
-import { baseType, bitrateFor, captureError, pickRecorderType } from './media'
+import { baseType, bitrateFor, captureError, pickRecorderType, policyAllows } from './media'
 
 /**
  * Records a short video in the page: the screen (desktop) or the camera
@@ -132,7 +132,7 @@ export function useRecorder() {
           surfaceSwitching: 'include',
         } as DisplayMediaStreamOptions)
       } catch (err) {
-        setState({ phase: 'error', source: 'screen', message: captureError(err, 'screen') })
+        setState({ phase: 'error', source: 'screen', message: captureError(err, 'screen', policyAllows(document, 'display-capture')) })
         return
       }
       streams.current.push(display)
@@ -144,7 +144,7 @@ export function useRecorder() {
           streams.current.push(mic)
           tracks.push(...mic.getAudioTracks())
         } catch (err) {
-          warning = captureError(err, 'mic')
+          warning = captureError(err, 'mic', policyAllows(document, 'microphone'))
         }
       }
       record('screen', new MediaStream(tracks), warning)
@@ -176,7 +176,7 @@ export function useRecorder() {
             // Fall through to the camera's own error.
           }
         }
-        setState({ phase: 'error', source: 'camera', message: captureError(err, 'camera') })
+        setState({ phase: 'error', source: 'camera', message: captureError(err, 'camera', policyAllows(document, 'camera')) })
       }
     },
     [release],

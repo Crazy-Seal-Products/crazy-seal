@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { recordOptions, platformOf, pickRecorderType, baseType, captureError, bitrateFor } = await import('@/components/curtis/media')
+const { recordOptions, platformOf, pickRecorderType, baseType, captureError, bitrateFor, policyAllows } = await import('@/components/curtis/media')
 
 const supports = (...types) => (t) => types.includes(t)
 const MP4 = 'video/mp4;codecs=avc1.42E01E,mp4a.40.2'
@@ -70,6 +70,24 @@ test('the type a recording uploads as, and its bitrate', () => {
   assert.equal(baseType('video/webm;codecs=vp9,opus'), 'video/webm')
   assert.equal(baseType('Video/MP4'), 'video/mp4')
   assert.ok(bitrateFor('screen') * 180 / 8 < 250 * 1024 * 1024, 'three minutes fit under the size limit')
+})
+
+test('the page’s own Permissions-Policy: read where the browser can say, unknown elsewhere', () => {
+  const chromium = (allowed) => ({ featurePolicy: { features: () => ['camera', 'microphone', 'display-capture', 'geolocation'], allowsFeature: (f) => allowed.includes(f) } })
+  assert.equal(policyAllows(chromium(['camera']), 'camera'), true)
+  assert.equal(policyAllows(chromium([]), 'camera'), false, 'an admin page reached from sign-in keeps camera=()')
+  assert.equal(policyAllows({ permissionsPolicy: { allowsFeature: () => true } }, 'display-capture'), true, 'the newer API name works too')
+  assert.equal(policyAllows({ featurePolicy: { features: () => ['camera'], allowsFeature: () => false } }, 'display-capture'), null, 'a feature the browser doesn’t know is unknown, not blocked')
+  assert.equal(policyAllows({}, 'camera'), null, 'Safari and Firefox can’t say')
+  assert.equal(policyAllows({ featurePolicy: { allowsFeature: () => { throw new Error('x') } } }, 'camera'), null)
+})
+
+test('blocked by the page itself: reload, not browser settings', () => {
+  assert.match(captureError({ name: 'NotAllowedError' }, 'camera', false), /reloaded before it can record/)
+  assert.doesNotMatch(captureError({ name: 'NotAllowedError' }, 'camera', false), /settings/)
+  assert.match(captureError({ name: 'NotAllowedError' }, 'mic', false), /no sound\. This page has to be reloaded/)
+  assert.match(captureError({ name: 'NotAllowedError' }, 'camera', null), /If you just signed in, reload the page first/, 'where the browser can’t say, reloading is suggested too')
+  assert.doesNotMatch(captureError({ name: 'NotAllowedError' }, 'camera', true), /reload/, 'allowed by the page: the person said no')
 })
 
 test('capture errors in plain words', () => {
