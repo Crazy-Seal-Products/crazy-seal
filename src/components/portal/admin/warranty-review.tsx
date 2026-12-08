@@ -347,6 +347,16 @@ export function ReviewDesk(props: DeskProps) {
   const reviewable = reviewOn && reviewRequired && status !== 'approved'
   const dirty = v.image_type !== props.classification.image_type || v.reviews_for_marketing !== props.classification.reviews_for_marketing || v.lucid_link !== props.classification.lucid_link
 
+  // When the saved classification changes under us (the photo sorter saved one, say), take it,
+  // unless the reviewer has edits of their own here that aren't saved yet.
+  const savedKey = JSON.stringify(props.classification)
+  const [syncedKey, setSyncedKey] = useState(savedKey)
+  if (syncedKey !== savedKey) {
+    const was = JSON.parse(syncedKey) as DeskProps['classification']
+    setSyncedKey(savedKey)
+    if (v.image_type === was.image_type && v.reviews_for_marketing === was.reviews_for_marketing && v.lucid_link === was.lucid_link) setV(props.classification)
+  }
+
   // A fresh registration (next in the queue) starts from its own answers.
   const [shownId, setShownId] = useState(id)
   if (shownId !== id) {
@@ -517,10 +527,24 @@ export function ReviewDesk(props: DeskProps) {
               </button>
             </div>
             {status === 'flagged' && props.request && (
-              <button type="button" onClick={() => run(() => resendInfoRequest(id))} disabled={pending} className={twMerge(BUTTON.default, 'w-fit')}>
-                <RotateCcw className="h-3.5 w-3.5" />
-                Send the same request again
-              </button>
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Email the same request to ${email} again?`)) run(() => resendInfoRequest(id))
+                  }}
+                  disabled={pending}
+                  className={twMerge(BUTTON.default, 'w-fit')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Send the same request again
+                </button>
+                <InfoTip
+                  label="Send the same request again"
+                  size="xs"
+                  help="Emails the same list and note again, with the same link to add photos. Use it when they lost the email or never got it. To ask for something different, use Ask for more instead."
+                />
+              </span>
             )}
             {asking && (
               <div className="grid gap-2 rounded-lg border border-adm-line bg-adm-input/60 p-2.5">
@@ -592,7 +616,7 @@ export function ReviewDesk(props: DeskProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm('Undo this approval? The certificate email hasn’t gone yet, and it won’t go. The registration goes back to the review queue.')) run(() => undoApproval(id))
+                      if (window.confirm('Undo this approval? The certificate email hasn’t gone yet, and it won’t go. The registration goes back to the review queue. If the installer already opened the certificate in their portal, their link shows “being reviewed” again.')) run(() => undoApproval(id))
                     }}
                     disabled={pending}
                     className={BUTTON.danger}
@@ -603,7 +627,7 @@ export function ReviewDesk(props: DeskProps) {
                   <InfoTip
                     label="Undo approval"
                     size="xs"
-                    help="Only while the certificate email hasn’t gone out yet (it failed, or is waiting to try again). Once the customer has their certificate, the approval stands, so they’re never left with a link that stops working."
+                    help="Only while the certificate email hasn’t gone out yet (it failed, or is waiting to try again). Once the customer has their certificate by email, the approval stands, so they’re never left with a link that stops working. A contractor can open an approved certificate in their portal straight away: after an undo, their link shows “being reviewed” again until it’s approved."
                   />
                 </>
               )}

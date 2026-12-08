@@ -363,7 +363,12 @@ export async function saveTransferDetails(id: string, _prev: ActionResult | null
   return { ok: true, message: 'Saved' }
 }
 
-export async function resendWarrantyEmails(id: string): Promise<ActionResult> {
+/**
+ * Before migration 060 (no review): the confirmation with the certificate, sent straight away, as
+ * the admin always did. Not a server action of its own: only resendCertificate calls it, and only
+ * while the review is off, so it can never email an unapproved certificate.
+ */
+async function resendWarrantyEmails(id: string): Promise<ActionResult> {
   await requirePortalAdmin('warranties')
   const { data } = await createAdminClient().from('warranty_registrations').select('*').eq('id', id).maybeSingle<Registration>()
   if (!data) return { ok: false, error: 'Registration not found' }

@@ -178,4 +178,4 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
 
 /** What the page says every time, whatever was or wasn't found. */
 export const CERTIFICATE_REQUEST_ANSWER =
-  'If a warranty is registered with that email address, we’ve sent the certificate link to it. It can take a few minutes; check your spam folder too.'
+  'If a warranty is registered with that email address, we’ve emailed it there: the certificate link, or, if our team is still reviewing it, where it stands. It can take a few minutes; check your spam folder too.'

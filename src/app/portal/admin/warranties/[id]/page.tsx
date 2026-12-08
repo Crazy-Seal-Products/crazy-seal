@@ -267,7 +267,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
                   'Image type: the kind of job, like RV.',
                   'Review type: what we can use for marketing (good photos, good review, use for website…). Press 1 to 6 to pick one.',
                   'Approve: emails the customer their certificate (and the installer a copy when they registered on our website). Your choices above are saved with it.',
-                  'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted.',
+                  'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted. While it waits, “Send the same request again” re-sends that email.',
                   'Save review: saves the image type and review type only. It never approves or emails anyone.',
                 ],
               }}

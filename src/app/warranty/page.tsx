@@ -84,7 +84,7 @@ const WARRANTY_FORMS = [
     icon: ClipboardCheck,
     eyebrow: '50 years of coverage',
     title: 'Register Your Warranty',
-    desc: 'Submit your registration with before & after photos and your application is covered.',
+    desc: 'Submit your registration with before & after photos. Once our team reviews and approves it, we email your 50 year warranty certificate.',
     cta: 'Register Now',
     featured: true,
   },
