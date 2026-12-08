@@ -13,7 +13,7 @@ import { channelLabel } from '@/lib/portal/admin/sales'
 import { ago, dateTime, humanize, legacyId, money, num, shopifyAdminUrl } from '@/lib/portal/admin/format'
 import type { MailingAddress } from '@/lib/shopify/commerce-map'
 import { orderPageUrl } from '@/lib/orders/links'
-import { shipmentsFromFulfillments } from '@/lib/orders/shipments'
+import { boxCount, shipmentsFromFulfillments } from '@/lib/orders/shipments'
 import { shipmentEmailNotes } from '@/lib/orders/shipment-email'
 import { CopyLinkButton } from '@/components/portal/admin/CopyLinkButton'
 import { OrderShipments } from '@/components/portal/admin/OrderShipments'
@@ -74,6 +74,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
   const p = o.payload
 
   const shipments = shipmentsFromFulfillments(p.fulfillments)
+  const boxes = boxCount(shipments)
   const pageUrl = orderPageUrl(o.shopify_id)
   const shipmentEmails = await shipmentEmailNotes(o.shopify_id, shipments.map((sh) => sh.id))
   const transactions = (p.transactions ?? []) as OrderTransaction[]
@@ -202,7 +203,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
 
           <Panel
             title="Shipments"
-            meta={shipments.length ? `${shipments.filter((sh) => !sh.cancelled).length} shipment${shipments.filter((sh) => !sh.cancelled).length === 1 ? '' : 's'}` : undefined}
+            meta={boxes ? `${boxes} box${boxes === 1 ? '' : 'es'}` : undefined}
             actions={
               pageUrl ? (
                 <>
