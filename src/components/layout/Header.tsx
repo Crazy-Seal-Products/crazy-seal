@@ -296,7 +296,7 @@ export function Header() {
               <>
                 <button type="button" onClick={() => openQuoteModal({ sourcePage: 'header' })} className={OUTLINE_CTA}>
                   <MessageSquare className="w-4 h-4" />
-                  Talk to a Specialist
+                  Speak to a Sales Rep
                 </button>
                 <Link href={QUOTE_HREF} className={GREEN_CTA}>
                   <Calculator className="w-4 h-4" />

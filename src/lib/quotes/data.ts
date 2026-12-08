@@ -141,7 +141,10 @@ export interface AdminQuoteQuery {
   audience: AdminAudienceFilter
   q?: string
   page: number
-  /** A Sales rep's own rep id: only quotes they own. Null: a rep with no linked roster row (sees none). Undefined: everyone's. */
+  /**
+   * A Sales rep's own rep id: the quotes they own, plus public quotes no rep has yet (repSeesQuote).
+   * Null: a rep with no linked roster row (only those unassigned public ones). Undefined: everyone's.
+   */
   repId?: string | null
 }
 
@@ -163,8 +166,11 @@ type Filter = { op: 'eq'; col: string; val: string } | { op: 'in'; col: string; 
 /** The list's filters as plain steps, applied the same way to the rows query and each count. */
 function filtersFor(opts: Omit<AdminQuoteQuery, 'page'>, status: AdminStatusFilter): Filter[] {
   const out: Filter[] = []
-  // A rep with no roster row matches nothing (the zero uuid is never a rep id).
-  if (opts.repId !== undefined) out.push({ op: 'eq', col: 'rep_id', val: opts.repId ?? '00000000-0000-0000-0000-000000000000' })
+  // A Sales rep: their own quotes, and the website's quotes no rep has yet (repSeesQuote).
+  if (opts.repId !== undefined) {
+    const unassigned = 'and(audience.eq.public,rep_id.is.null)'
+    out.push({ op: 'or', filters: opts.repId && UUID_RE.test(opts.repId) ? `rep_id.eq.${opts.repId},${unassigned}` : unassigned })
+  }
   if (opts.audience !== 'all') out.push({ op: 'eq', col: 'audience', val: opts.audience })
   if (status === 'active') out.push({ op: 'in', col: 'status', vals: ['open', 'checkout'] })
   else if (status === 'needs_staff') out.push({ op: 'or', filters: NEEDS_STAFF })

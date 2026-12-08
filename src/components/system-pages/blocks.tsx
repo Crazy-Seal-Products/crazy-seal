@@ -22,7 +22,7 @@ import { twMerge } from 'tailwind-merge'
 import { LinkButton, SectionHeading } from '@/lib/design-system'
 import { CountUp, GlowOrb } from '@/components/motion'
 import { BeforeAfterSlider } from '@/components/BeforeAfterSlider'
-import { StoreAnchor, StoreLinkButton } from '@/components/layout/StoreMode'
+import { ShopLabel, StoreAnchor, StoreLinkButton } from '@/components/layout/StoreMode'
 import { FREE_SHIPPING_OVER_TEXT } from '@/lib/shipping'
 
 export const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
@@ -326,8 +326,7 @@ export function ShopHero({
             style={fadeDelay(240)}
           >
             <StoreLinkButton href={shopHref} variant="accent" size="lg" external={shopExternal}>
-              <ShoppingCart className="w-5 h-5" />
-              {shopLabel}
+              <ShopLabel label={shopLabel} cart iconClassName="w-5 h-5" />
             </StoreLinkButton>
             <StoreLinkButton href={secondary.href} variant="white" size="lg">
               {secondary.label}
@@ -436,7 +435,7 @@ export function ProductDetail({
           <SpecTable rows={specs} caption={`${name} specifications`} className="mb-7" />
           {footer}
           <StoreLinkButton href={shopHref} variant="accent" size="md" external>
-            {shopLabel}
+            <ShopLabel label={shopLabel} />
             <ArrowRight className="w-4 h-4" />
           </StoreLinkButton>
         </div>
@@ -841,8 +840,7 @@ export function KitAbout({
           <div className="text-gray-600 text-base md:text-lg leading-relaxed mb-6 text-pretty">{lead}</div>
           <Checklist items={checklist} className="mb-8 max-w-xl mx-auto md:mx-0" />
           <StoreLinkButton href={shopHref} variant="accent" size="md" external>
-            <ShoppingCart className="w-4 h-4" />
-            {shopLabel}
+            <ShopLabel label={shopLabel} cart />
           </StoreLinkButton>
         </div>
         <div className="space-y-4">{aside}</div>

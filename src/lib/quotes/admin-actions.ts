@@ -12,12 +12,13 @@ import { CheckoutNotClosed, QuoteError, repriceQuote } from './create'
 import { getQuote } from './data'
 import { emailQuoteToBuyer } from './emails'
 import { addQuoteEvent } from './events'
-import { isActive, type PriceOverride, type QuoteRow } from './types'
+import { isActive, repSeesQuote, type PriceOverride, type QuoteRow } from './types'
 
 /**
  * Staff writes to a quote (Admin > Quotes > a quote). Every one takes the
  * Quotes section; a Sales rep only reaches quotes whose rep is them
- * (sales_reps.staff_email = their login). Each leaves a quote_events line.
+ * (sales_reps.staff_email = their login) and the website's quotes no rep has
+ * yet (repSeesQuote). Each leaves a quote_events line.
  */
 
 type Found = { ok: true; admin: PortalAdmin; quote: QuoteRow } | { ok: false; error: string }
@@ -26,9 +27,8 @@ async function staffQuote(id: string): Promise<Found> {
   const admin = await requirePortalAdmin('quotes')
   const quote = await getQuote(id)
   if (!quote) return { ok: false, error: 'Quote not found' }
-  if (admin.role === 'sales_rep') {
-    const me = repForAdmin(admin, await getRepRoster())
-    if (!me?.id || quote.rep_id !== me.id) return { ok: false, error: 'This quote belongs to another rep.' }
+  if (admin.role === 'sales_rep' && !repSeesQuote(quote, repForAdmin(admin, await getRepRoster())?.id ?? null)) {
+    return { ok: false, error: 'This quote belongs to another rep.' }
   }
   return { ok: true, admin, quote }
 }

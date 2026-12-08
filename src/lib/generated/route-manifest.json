@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T02:35:16.392Z",
+  "generatedAt": "2026-12-10T04:47:11.112Z",
   "routes": [
     {
       "path": "/",
@@ -894,6 +894,11 @@
     {
       "path": "/quote/[token]/",
       "dynamic": true,
+      "admin": false
+    },
+    {
+      "path": "/quote/sample/",
+      "dynamic": false,
       "admin": false
     },
     {

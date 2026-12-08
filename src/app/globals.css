@@ -409,6 +409,23 @@ h1, h2, h3 {
   --cs-enter-scale: 0.95;
 }
 
+/* The quote builder's kit: each product line rises in after the one before. */
+.qb-stagger li {
+  animation: cs-line-in 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(0.12s + var(--qb-i, 0) * 0.07s);
+}
+.qb-stagger li:nth-child(2) { --qb-i: 1; }
+.qb-stagger li:nth-child(3) { --qb-i: 2; }
+.qb-stagger li:nth-child(4) { --qb-i: 3; }
+.qb-stagger li:nth-child(5) { --qb-i: 4; }
+.qb-stagger li:nth-child(6) { --qb-i: 5; }
+.qb-stagger li:nth-child(7) { --qb-i: 6; }
+.qb-stagger li:nth-child(n + 8) { --qb-i: 7; }
+@keyframes cs-line-in {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

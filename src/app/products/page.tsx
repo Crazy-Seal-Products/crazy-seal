@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { ArrowUpRight, Package, ShoppingCart, Truck } from 'lucide-react'
+import { ArrowUpRight, Calculator, Headset, Lock, Package, ShoppingCart, Truck } from 'lucide-react'
 import { Container, SectionHeading, LinkButton } from '@/lib/design-system'
 import {
   ContactCta,
@@ -14,7 +14,8 @@ import {
 } from '@/components/system-pages/blocks'
 import { TiltCard } from '@/components/system-pages/motion-blocks'
 import { FREE_SHIPPING_OVER_TEXT } from '@/lib/shipping'
-import { getStoreHref } from '@/lib/pricing/builder-live'
+import { isPublicBuilderLive } from '@/lib/pricing/builder-live'
+import { QUOTE_HREF, storeOrQuoteHref } from '@/lib/store-mode'
 
 export const metadata: Metadata = {
   title: 'Crazy Seal Products',
@@ -107,8 +108,22 @@ const SHELF = [
   { src: `${MEDIA}/2021/12/Crazy-Tape-1395x1395-1-768x768.png`, className: 'h-16 sm:h-24 lg:h-20 xl:h-28', delay: '-5.6s' },
 ]
 
+/** Info pages for the products that have one: once the store is off, the lineup links to these. */
+const INFO_PAGES: Record<string, string> = {
+  'Crazy Clean': '/products/crazy-clean',
+  'Crazy Caulk': '/products/crazy-caulk',
+  'Crazy Patch': '/products/crazy-patch',
+  'Crazy Seal': '/products/crazy-seal-roof-membrane',
+  'Crazy Tape': '/products/crazy-tape',
+}
+
 export default async function ProductsPage() {
-  const shop = await getStoreHref()
+  // Once the public quote builder is live there is no store or checkout: every way to buy is a quote.
+  const quoteMode = await isPublicBuilderLive()
+  const shop = (href: string) => storeOrQuoteHref(href, quoteMode)
+  const kits = quoteMode
+    ? KITS.map((k) => (k.href === '/kit-builder#rep' ? { ...k, title: 'Speak to a Sales Rep', desc: 'A Crazy Seal sales rep sizes your roof, builds the kit with you and emails your quote.', href: `${QUOTE_HREF}#rep` } : k))
+    : KITS
   return (
     <>
       {/* ─── HERO ─── */}
@@ -123,27 +138,58 @@ export default async function ProductsPage() {
                 className="animate-fade-up text-base sm:text-lg text-white/70 max-w-xl mx-auto lg:mx-0 mb-7 leading-relaxed"
                 style={fadeDelay(160)}
               >
-                Every component of the Crazy Seal Roofing System, available individually or in pre-built
-                kits. Free shipping on orders over {FREE_SHIPPING_OVER_TEXT}.
+                {quoteMode ? (
+                  <>
+                    Every component of the Crazy Seal Roofing System. Build your kit and get your quote in about a
+                    minute: your price is locked for 72 hours. Free shipping on orders over {FREE_SHIPPING_OVER_TEXT}.
+                  </>
+                ) : (
+                  <>
+                    Every component of the Crazy Seal Roofing System, available individually or in pre-built
+                    kits. Free shipping on orders over {FREE_SHIPPING_OVER_TEXT}.
+                  </>
+                )}
               </p>
               <div
                 className="animate-fade-up flex flex-wrap items-center justify-center lg:justify-start gap-3"
                 style={fadeDelay(240)}
               >
-                <LinkButton href={shop('/kit-builder')} variant="accent" size="lg">
-                  <ShoppingCart className="w-5 h-5" />
-                  Visit Our Store
-                </LinkButton>
-                <LinkButton href={shop('/kit-builder')} variant="white" size="lg">
-                  Build My Kit
-                </LinkButton>
+                {quoteMode ? (
+                  <>
+                    <LinkButton href={QUOTE_HREF} variant="accent" size="lg">
+                      <Calculator className="w-5 h-5" />
+                      Build My Kit &amp; Get a Quote
+                    </LinkButton>
+                    <LinkButton href={`${QUOTE_HREF}#rep`} variant="white" size="lg">
+                      <Headset className="w-5 h-5" />
+                      Speak to a Sales Rep
+                    </LinkButton>
+                  </>
+                ) : (
+                  <>
+                    <LinkButton href={shop('/kit-builder')} variant="accent" size="lg">
+                      <ShoppingCart className="w-5 h-5" />
+                      Visit Our Store
+                    </LinkButton>
+                    <LinkButton href={shop('/kit-builder')} variant="white" size="lg">
+                      Build My Kit
+                    </LinkButton>
+                  </>
+                )}
               </div>
               <HeroChips
                 className="mt-8 justify-center lg:justify-start"
-                items={[
-                  { icon: Package, label: 'Individually or in kits' },
-                  { icon: Truck, label: `Free shipping over ${FREE_SHIPPING_OVER_TEXT}` },
-                ]}
+                items={
+                  quoteMode
+                    ? [
+                        { icon: Lock, label: 'Quotes locked for 72 hours' },
+                        { icon: Truck, label: `Free shipping over ${FREE_SHIPPING_OVER_TEXT}` },
+                      ]
+                    : [
+                        { icon: Package, label: 'Individually or in kits' },
+                        { icon: Truck, label: `Free shipping over ${FREE_SHIPPING_OVER_TEXT}` },
+                      ]
+                }
               />
             </div>
 
@@ -176,7 +222,7 @@ export default async function ProductsPage() {
             {PRODUCTS.map((product) => (
               <TiltCard key={product.name}>
                 <a
-                  href={shop(product.href)}
+                  href={quoteMode ? (INFO_PAGES[product.name] ?? QUOTE_HREF) : shop(product.href)}
                   className="group flex h-full flex-col overflow-hidden rounded-3xl bg-gradient-to-b from-slate-50 to-white ring-1 ring-primary/[0.08] shadow-sm transition-shadow duration-500 hover:shadow-xl"
                 >
                   <div className="relative grid h-52 place-items-center overflow-hidden bg-gradient-to-br from-slate-100 via-white to-accent/10">
@@ -210,7 +256,9 @@ export default async function ProductsPage() {
                       </span>
                     </div>
                     <p className="mt-2 text-sm text-gray-600 leading-relaxed">{product.description}</p>
-                    <span className="mt-auto pt-4 text-sm font-bold text-accent-dark">See Product Page</span>
+                    <span className="mt-auto pt-4 text-sm font-bold text-accent-dark">
+                      {quoteMode && !INFO_PAGES[product.name] ? 'Get a Quote' : 'See Product Page'}
+                    </span>
                   </div>
                 </a>
               </TiltCard>
@@ -227,11 +275,18 @@ export default async function ProductsPage() {
             heading="Pre-Built Kits Or Custom Solutions To Fit Your Application"
             variant="dark"
           />
-          <KitCardGrid kits={KITS} cta="Learn More" />
+          <KitCardGrid kits={kits} cta={quoteMode ? 'Get a Quote' : 'Learn More'} />
           <div className="flex flex-wrap items-center justify-center gap-3 pt-8">
-            <LinkButton href={shop('/kit-builder#rv-kits')} variant="white" size="md">
-              See All Kits On One Page
-            </LinkButton>
+            {quoteMode ? (
+              <LinkButton href={QUOTE_HREF} variant="white" size="md">
+                <Calculator className="w-4 h-4" />
+                Build My Kit &amp; Get a Quote
+              </LinkButton>
+            ) : (
+              <LinkButton href={shop('/kit-builder#rv-kits')} variant="white" size="md">
+                See All Kits On One Page
+              </LinkButton>
+            )}
           </div>
         </div>
       </Container>
