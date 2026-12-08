@@ -177,13 +177,3 @@ export function navForPersonal(view: PortalView = 'full'): NavGroup[] {
   if (view === 'simple') return [{ label: null, items: SIMPLE_NAV.filter((i) => i.personal) }]
   return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.personal) })).filter((g) => g.items.length)
 }
-
-/**
- * Whether the full portal has pages this person can open that the simple menu
- * doesn't list: when it does, the simple home points to View all for them.
- */
-export function hasMoreThanSimple(who: Grant | null): boolean {
-  const simple = new Set(SIMPLE_NAV.map((i) => i.href))
-  const full = who ? navFor(who, 'full') : navForPersonal('full')
-  return full.some((g) => g.items.some((i) => !simple.has(i.href)))
-}

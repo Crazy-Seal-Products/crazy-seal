@@ -108,8 +108,8 @@ export async function changeTeamRole(proUserId: string, role: string): Promise<P
       entity: 'team',
       entityId: m.target.pro_user_id,
       action: 'update',
-      summary: `${m.viewer.firstName} made ${memberLabel(m.target)} ${ROLE_INFO[role].label}`,
-      changes: { role: [m.target.role, role] },
+      summary: `${m.viewer.firstName} made ${memberLabel(m.target)} ${ROLE_INFO[role].label}${result.access ? ` (${accessSummary(result.access)})` : ''}`,
+      changes: { role: [m.target.role, role], ...(result.access ? { access: [normalizeAccess(m.target.access), result.access] } : {}) },
     })
     revalidatePath(TEAM_PATH)
   }

@@ -117,15 +117,21 @@ test('a Team member with nothing switched on gets only Home, training, resources
   assert.equal(can('member', 'quotes.view'), false)
 })
 
-test('each switch adds exactly its own capabilities, plus what it needs (quotes and orders bring See prices)', () => {
+test('each switch adds exactly its own capabilities, plus what it needs (quotes and orders bring See prices; orders bring quotes)', () => {
   const base = new Set(['dashboard.view', 'training.view', 'resources.view'])
+  const withNeeds = (key, seen = new Set()) => {
+    if (seen.has(key)) return seen
+    seen.add(key)
+    for (const n of ACCESS_INFO[key].needs ?? []) withNeeds(n, seen)
+    return seen
+  }
   for (const key of ACCESS_KEYS) {
     const expected = new Set(base)
-    for (const k of [key, ...(ACCESS_INFO[key].needs ?? [])]) for (const c of ACCESS_INFO[k].grants) expected.add(c)
+    for (const k of withNeeds(key)) for (const c of ACCESS_INFO[k].grants) expected.add(c)
     assert.deepEqual([...capabilitiesOf(member(key))].sort(), [...expected].sort(), key)
   }
   assert.deepEqual(normalizeAccess(['quotes']), ['quotes', 'prices'])
-  assert.deepEqual(normalizeAccess(['orders', 'orders', 'nonsense', 7, null]), ['orders', 'prices'], 'unknown switches and repeats are dropped')
+  assert.deepEqual(normalizeAccess(['orders', 'orders', 'nonsense', 7, null]), ['quotes', 'orders', 'prices'], 'unknown switches and repeats are dropped; ordering brings quotes and prices')
   assert.deepEqual(normalizeAccess(null), [])
   assert.deepEqual(normalizeAccess('quotes'), [], 'only a list counts')
 })
@@ -149,7 +155,7 @@ test('what each switch opens, page by page', () => {
   const quotes = ['/portal/quotes/', '/portal/quotes/[id]/', '/portal/quotes/[id]/edit/', '/portal/quotes/new/']
   assert.deepEqual(opens(member()), plus())
   assert.deepEqual(opens(member('quotes')), plus(...quotes, ...prices))
-  assert.deepEqual(opens(member('orders')), plus('/portal/orders/', '/portal/quotes/[id]/', ...prices), 'ordering opens a quote to order it')
+  assert.deepEqual(opens(member('orders')), plus('/portal/orders/', ...quotes, ...prices), 'ordering starts from a saved quote: My quotes and the builder come with it')
   assert.deepEqual(opens(member('warranties')), plus('/portal/warranties/', '/portal/warranties/new/'))
   assert.deepEqual(opens(member('pipeline')), plus('/portal/jobs/', '/portal/projects/', '/portal/projects/[id]/', '/portal/projects/new/'))
   const roofPages = pages.filter((p) => p.startsWith('/portal/roofs/'))
@@ -192,7 +198,11 @@ test('moving someone to Team member never gives them more than their old role ha
     const after = capabilitiesOf(member(...accessFromRole(role)))
     for (const c of after) assert.ok(CAPABILITIES[role].includes(c), `${role} → Team member gained ${c}`)
   }
-  assert.deepEqual(accessFromRole('operations'), ['orders', 'warranties', 'pipeline', 'prices', 'everyone'], 'operations could look at customers but not change them: Customers starts off')
+  assert.deepEqual(
+    accessFromRole('operations'),
+    ['warranties', 'pipeline', 'prices', 'everyone'],
+    'operations had no quotes, so ordering (which brings quotes) starts off; it could look at customers but not change them, so Customers starts off too',
+  )
   assert.deepEqual(accessFromRole('sales_rep'), ['quotes', 'pipeline', 'customers', 'prices'])
   assert.deepEqual(accessFromRole('sales_manager'), ['quotes', 'pipeline', 'customers', 'prices', 'everyone'])
   assert.deepEqual(accessFromRole('owner'), ['quotes', 'warranties', 'prices'], 'a demoted owner starts from the new-member defaults')
@@ -212,18 +222,22 @@ test('managing: owners anyone but themselves, admins everyone but owners, nobody
 // Menus
 
 test('the simple menu is the meeting\'s short list: build a kit, my quotes, orders, warranties, support', () => {
+  // In this order. Another item may join it (onboarding's Get started), but these stay, and Home comes first.
+  const labels = nav.SIMPLE_NAV.map((i) => i.label)
+  const core = ['Home', 'Build a kit', 'My quotes', 'Orders', 'Warranties', 'Support']
+  assert.deepEqual(labels.filter((l) => core.includes(l)), core)
+  assert.equal(labels[0], 'Home')
+  assert.ok(labels.length <= 8, 'still short')
+  const coreOf = (items) => items.map((i) => i.label).filter((l) => core.includes(l))
   assert.deepEqual(
-    nav.SIMPLE_NAV.map((i) => i.label),
-    ['Home', 'Build a kit', 'My quotes', 'Orders', 'Warranties', 'Support'],
-  )
-  assert.deepEqual(
-    nav.navFor({ role: 'owner' }, 'simple')[0].items.map((i) => i.href),
+    nav.navFor({ role: 'owner' }, 'simple')[0].items.filter((i) => core.includes(i.label)).map((i) => i.href),
     ['/portal/', '/portal/quotes/new/', '/portal/quotes/', '/portal/orders/', '/portal/warranties/', '/portal/support/'],
   )
   // A Team member's simple menu is filtered to their switches.
-  assert.deepEqual(nav.navFor(member('warranties'), 'simple')[0].items.map((i) => i.label), ['Home', 'Warranties', 'Support'])
-  assert.deepEqual(nav.navFor(member('quotes'), 'simple')[0].items.map((i) => i.label), ['Home', 'Build a kit', 'My quotes', 'Support'])
-  assert.deepEqual(nav.navForPersonal('simple')[0].items.map((i) => i.label), ['Home', 'Orders', 'Warranties', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member('warranties'), 'simple')[0].items), ['Home', 'Warranties', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member('quotes'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member('orders'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Orders', 'Support'])
+  assert.deepEqual(coreOf(nav.navForPersonal('simple')[0].items), ['Home', 'Orders', 'Warranties', 'Support'])
 })
 
 test('every menu lists only pages its person can open, for every role and every set of switches, simple and full', () => {

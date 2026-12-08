@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronDown, History, KeyRound, Loader2, Mail, Power, Trash2, UserPlus, XCircle } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { cancelTeamInvite, changeTeamRole, removeTeamMember, resendTeamInvite, setTeamAccess, setTeamMemberSwitches } from '@/lib/contractor/team-actions'
-import { accessSummary, isLegacyRole, normalizeAccess, ROLE_INFO, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
+import { accessFromRole, accessSummary, isLegacyRole, normalizeAccess, ROLE_INFO, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
 import type { FeedItem } from '@/lib/contractor/dashboard'
 import type { TeamMember } from '@/lib/contractor/types'
 import { shortDate, sinceLabel } from '@/lib/contractor/dates'
@@ -255,7 +255,9 @@ function MemberItem({ member: m, isViewer, roles, seesActivity }: { member: Team
                       ? `Make ${name} an owner? Owners can do everything, including changing your team.`
                       : next === 'admin'
                         ? `Make ${name} an admin? Admins can do everything except change owners.`
-                        : undefined
+                        : next === 'member'
+                          ? `Make ${name} a Team member? They’ll start with: ${accessSummary(accessFromRole(m.role))}. You can change that right after.`
+                          : undefined
                   if (warn && !window.confirm(warn)) {
                     e.target.value = m.role
                     return

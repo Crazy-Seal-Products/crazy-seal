@@ -36,8 +36,14 @@ export async function teamMembersReady(): Promise<boolean> {
   return true
 }
 
-/** `changed` is false when they already had that role or access. */
-export type MemberResult = { ok: true; message: string; changed: boolean } | { ok: false; error: string }
+/** `changed` is false when they already had that role or access. `access`: the switches a Team member was left with. */
+export type MemberResult = { ok: true; message: string; changed: boolean; access?: AccessKey[] } | { ok: false; error: string }
+
+/**
+ * Every change is written only while the person still has the role it was decided on, so a change
+ * can't land on someone whose role changed meanwhile (an admin's change on someone just made an owner).
+ */
+const CHANGED_MEANWHILE = 'Their role or access changed meanwhile. Reload and try again.'
 
 /** The member on this contractor's team, or null. */
 export async function findMember(contractorId: string, proUserId: string): Promise<TeamMember | null> {
@@ -79,19 +85,23 @@ export async function changeMemberRole(target: TeamMember, role: ContractorRole,
     }
     if (role === 'member' && !(await teamMembersReady())) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
     const patch: Record<string, unknown> = { role, updated_at: new Date().toISOString() }
-    if (role === 'member') patch.access = access ? normalizeAccess(access) : accessFromRole(target.role)
+    const switches = role === 'member' ? (access ? normalizeAccess(access) : accessFromRole(target.role)) : undefined
+    if (switches) patch.access = switches
     // Clear the switches only where the column exists: owners and admins never read them anyway.
     else if (target.access != null) patch.access = null
-    const { error } = await createAdminClient()
+    const { data, error } = await createAdminClient()
       .from('contractor_members')
       .update(patch)
       .eq('pro_user_id', target.pro_user_id)
       .eq('contractor_id', target.contractor_id)
+      .eq('role', target.role)
+      .select('pro_user_id')
     const refused = lastOwnerRefusal(error, target)
     if (refused) return { ok: false, error: refused }
     if (role === 'member' && teamMembersNotReady(error)) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
     if (error) throw new Error(error.message)
-    return { ok: true, message: `${memberLabel(target)} is now ${ROLE_INFO[role].label}`, changed: true }
+    if (!data?.length) return { ok: false, error: CHANGED_MEANWHILE }
+    return { ok: true, message: `${memberLabel(target)} is now ${ROLE_INFO[role].label}`, changed: true, access: switches }
   } catch (err) {
     console.error('[contractor-members] role', err)
     return { ok: false, error: 'Could not change their role. Try again.' }
@@ -145,7 +155,14 @@ export async function setMemberAccess(target: TeamMember, enabled: boolean): Pro
     let error: { message: string; code?: string } | null = null
     let updated = 0
     if (!enabled) {
-      const r = await db.from('contractor_members').update({ status: 'disabled', updated_at: now }).eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('status', target.status).select('pro_user_id')
+      const r = await db
+        .from('contractor_members')
+        .update({ status: 'disabled', updated_at: now })
+        .eq('pro_user_id', target.pro_user_id)
+        .eq('contractor_id', target.contractor_id)
+        .eq('status', target.status)
+        .eq('role', target.role)
+        .select('pro_user_id')
       error = r.error
       updated = r.data?.length ?? 0
     } else {
@@ -155,20 +172,21 @@ export async function setMemberAccess(target: TeamMember, enabled: boolean): Pro
         .eq('pro_user_id', target.pro_user_id)
         .eq('contractor_id', target.contractor_id)
         .eq('status', 'disabled')
+        .eq('role', target.role)
         .not('accepted_at', 'is', null)
         .select('pro_user_id')
       if (back.error?.code === '42703') {
         // Before migration 050 there's no accepted_at: back on as before, active for anyone who has
         // signed in or set a password, invited otherwise.
         const on = target.last_login_at || target.has_password ? 'active' : 'invited'
-        const old = await db.from('contractor_members').update({ status: on, updated_at: now }).eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('status', 'disabled').select('pro_user_id')
+        const old = await db.from('contractor_members').update({ status: on, updated_at: now }).eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('status', 'disabled').eq('role', target.role).select('pro_user_id')
         error = old.error
         updated = old.data?.length ?? 0
       } else {
         error = back.error
         updated = back.data?.length ?? 0
         if (!error && !updated) {
-          const again = await db.from('contractor_members').update({ status: 'invited', updated_at: now }).eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('status', 'disabled').select('pro_user_id')
+          const again = await db.from('contractor_members').update({ status: 'invited', updated_at: now }).eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('status', 'disabled').eq('role', target.role).select('pro_user_id')
           error = again.error
           updated = again.data?.length ?? 0
         }
@@ -177,7 +195,7 @@ export async function setMemberAccess(target: TeamMember, enabled: boolean): Pro
     const refused = lastOwnerRefusal(error, target)
     if (refused) return { ok: false, error: refused }
     if (error) throw new Error(error.message)
-    if (!updated) return { ok: false, error: 'Their access changed meanwhile. Reload and try again.' }
+    if (!updated) return { ok: false, error: CHANGED_MEANWHILE }
     return { ok: true, message: enabled ? `${memberLabel(target)} can open the portal again` : `${memberLabel(target)} can’t open the portal now`, changed: true }
   } catch (err) {
     console.error('[contractor-members] access', err)
@@ -201,7 +219,7 @@ export async function removeMember(target: TeamMember, opts: { onlyInvited?: boo
     const noted = !noteError
     if (noteError && noteError.code !== '42P01' && noteError.code !== 'PGRST205') throw new Error(`removal note: ${noteError.message}`)
     const unnote = () => (noted ? db.from('contractor_member_removals').delete().eq('contractor_id', target.contractor_id).eq('pro_user_id', target.pro_user_id) : null)
-    let del = db.from('contractor_members').delete().eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id)
+    let del = db.from('contractor_members').delete().eq('pro_user_id', target.pro_user_id).eq('contractor_id', target.contractor_id).eq('role', target.role)
     if (opts.onlyInvited) del = del.eq('status', 'invited')
     const { data: gone, error } = await del.select('pro_user_id')
     // Only a failed delete takes the note back. Nothing deleted means someone else took them off (their note stands) or
@@ -210,7 +228,7 @@ export async function removeMember(target: TeamMember, opts: { onlyInvited?: boo
     const refused = lastOwnerRefusal(error, target)
     if (refused) return { ok: false, error: refused }
     if (error) throw new Error(error.message)
-    if (!gone?.length) return { ok: false, error: opts.onlyInvited ? 'They just joined. Reload, then use Remove if you still want them off the team.' : 'They’re not on the team any more. Reload the page.' }
+    if (!gone?.length) return { ok: false, error: opts.onlyInvited ? 'They just joined, or their role changed. Reload, then use Remove if you still want them off the team.' : 'They’re not on the team any more, or their role just changed. Reload the page.' }
     return { ok: true, message: `${memberLabel(target)} is off the team`, changed: true }
   } catch (err) {
     console.error('[contractor-members] remove', err)

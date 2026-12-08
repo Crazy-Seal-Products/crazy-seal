@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 
 process.env.SUPABASE_SECRET_KEY = 'replay-only-secret'
 
-const { asBrowser, createTeamDb } = await import('./contractor-team.fakes.mjs')
+const { asBrowser, currentBrowser, createTeamDb } = await import('./contractor-team.fakes.mjs')
 const { getViewerState } = await import('@/lib/contractor/viewer')
 const { requirePortal, requireAccount, portalAction, accountAction } = await import('@/lib/contractor/guard')
 const team = await import('@/lib/contractor/team-actions')
@@ -38,7 +38,8 @@ const { createPortalQuote, placePortalOrder, savePortalProposal } = await import
 const { quotableProjects, projectNamesFor, getPortalQuote, proposalPrefill } = await import('@/lib/quotes/portal')
 const { customerOptions, getCustomer } = await import('@/lib/contractor/customers')
 const { getProjectRow } = await import('@/lib/contractor/projects')
-const { projectOptionsFor, withVisibleProjects } = await import('@/lib/contractor/orders')
+const { listCheckoutQuotes, projectOptionsFor, withVisibleProjects } = await import('@/lib/contractor/orders')
+const { getRoofRecord } = await import('@/lib/contractor/roofs')
 const { viewerProject } = await import('@/lib/contractor/warranties')
 const { POST: registerWarranty } = await import('@/app/api/portal/warranty/register/route')
 const { POST: claimWarranty } = await import('@/app/api/portal/warranty/claim/route')
@@ -318,27 +319,28 @@ test('an owner invites a Team member with switches; they accept and get exactly 
   const r = await asBrowser(oli, () => team.inviteTeamMember({ email: 'nia@marshrv.com', name: 'Nia Reyes', role: 'member', access: ['orders', 'bogus'] }))
   assert.equal(r.ok, true, r.error)
   const nia = db.tables.pro_users.find((u) => u.email === 'nia@marshrv.com')
-  assert.deepEqual({ role: seatOf(db, nia.id).role, status: seatOf(db, nia.id).status, access: seatOf(db, nia.id).access }, { role: 'member', status: 'invited', access: ['orders', 'prices'] })
+  assert.deepEqual({ role: seatOf(db, nia.id).role, status: seatOf(db, nia.id).status, access: seatOf(db, nia.id).access }, { role: 'member', status: 'invited', access: ['quotes', 'orders', 'prices'] })
   const mail = globalThis.__ct.mail.at(-1)
   assert.equal(mail.args[0].to, 'nia@marshrv.com')
   assert.match(mail.args[0].html, /Team member/)
-  assert.match(mail.args[0].html, /You can: Order from Crazy Seal, See prices/)
+  assert.match(mail.args[0].html, /You can: Build and save quotes, Order from Crazy Seal, See prices/)
   const logged = db.tables.contractor_activity.at(-1)
-  assert.match(logged.summary, /invited Nia Reyes as Team member \(Order from Crazy Seal, See prices\)/)
-  assert.deepEqual(logged.changes, { access: [null, ['orders', 'prices']] })
+  assert.match(logged.summary, /invited Nia Reyes as Team member \(Build and save quotes, Order from Crazy Seal, See prices\)/)
+  assert.deepEqual(logged.changes, { access: [null, ['quotes', 'orders', 'prices']] })
 
   // Not on the team until they accept: their invite shows what they'll get.
   const niaJar = await signIn(nia.id)
   const pending = await asBrowser(niaJar, () => getViewerState())
   assert.equal(pending.status, 'personal')
-  assert.deepEqual(pending.invitation.access, ['orders', 'prices'])
+  assert.deepEqual(pending.invitation.access, ['quotes', 'orders', 'prices'])
   assert.equal(await opens(niaJar, 'orders.view'), 'redirect /portal/', 'company pages wait for Accept')
   await asBrowser(niaJar, () => acceptInvitation()).catch((e) => assert.equal(e.redirectedTo, '/portal/'))
   const joined = await asBrowser(niaJar, () => getViewerState())
   assert.equal(joined.status, 'ok')
-  assert.deepEqual(joined.viewer.access, ['orders', 'prices'])
+  assert.deepEqual(joined.viewer.access, ['quotes', 'orders', 'prices'])
   assert.equal(await opens(niaJar, 'orders.view', { account: true }), true)
-  assert.equal(await opens(niaJar, 'quotes.view'), 'notFound')
+  assert.equal(await opens(niaJar, 'quotes.view'), true, 'ordering starts from My quotes')
+  assert.equal(await opens(niaJar, 'warranties.view', { account: true }), 'notFound')
 })
 
 test('only Owner, Admin and Team member can be given; admins can\'t make owners; the old roles are refused, by staff too', async () => {
@@ -667,4 +669,88 @@ test('each person\'s activity can be listed on its own, for the Team page\'s "Wh
 test('normalizeAccess is what every write saves, whatever a client sends', () => {
   assert.deepEqual(normalizeAccess(['everyone', 'quotes', 'quotes']), ['quotes', 'prices', 'everyone'])
   assert.equal(can({ role: 'member', access: ['everyone'] }, 'sales.view_all'), true)
+})
+
+// ---------------------------------------------------------------------------------------------
+// The review's findings (2026-12-08)
+
+test('Place order follows the quote page\'s rule: without See everyone\'s work, only your own quotes, even by id', async () => {
+  const db = world()
+  seatOf(db, MAX).access = ['orders']
+  const max = await signIn(MAX)
+  const r = await asBrowser(max, () => placePortalOrder(Q_OLI))
+  assert.equal(r.ok, false)
+  assert.equal(r.error, 'Quote not found.')
+  // With See everyone's work the same quote is his to order: it gets past the lookup to the quote's own checks.
+  seatOf(db, MAX).access = ['orders', 'everyone']
+  const again = await asBrowser(max, () => placePortalOrder(Q_OLI))
+  assert.notEqual(again.error, 'Quote not found.')
+})
+
+test('quotes at checkout on Orders follow the same rule', async () => {
+  const db = world()
+  db.tables.quotes.push({ ...db.tables.quotes[0], id: 'e0000000-0000-4000-8000-000000000009', number: 'Q-1009', status: 'checkout', invoice_url: 'https://pay.example/x', checkout_at: '2026-12-01T00:00:00Z' })
+  assert.deepEqual((await listCheckoutQuotes(M, { createdBy: MAX })).map((q) => q.number), [])
+  assert.deepEqual((await listCheckoutQuotes(M, { createdBy: OLI })).map((q) => q.number), ['Q-1009'])
+  assert.deepEqual((await listCheckoutQuotes(M)).map((q) => q.number), ['Q-1009'])
+})
+
+test('a roof shows no job, and no Crazy Seal price for a linked quote, to someone who can\'t open them', async () => {
+  const db = world()
+  const FAC = 'f0000000-0000-4000-8000-000000000001'
+  const ROOF = 'f0000000-0000-4000-8000-000000000002'
+  db.tables.roof_facilities = [{ id: FAC, contractor_id: M, customer_id: C_OLI, name: 'Smith barn', assigned_to: OLI, created_by: OLI, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
+  db.tables.roof_assets = [{ id: ROOF, contractor_id: M, facility_id: FAC, project_id: P_OLI, name: 'Main roof', assigned_to: OLI, created_by: OLI, warranty_registration_id: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
+  db.tables.roof_estimates = [{ id: 'f0000000-0000-4000-8000-000000000003', contractor_id: M, roof_asset_id: ROOF, quote_id: Q_OLI, scenario: 'restore', amount: 9000, status: 'draft', deficiency_ids: [], created_at: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T00:00:00Z' }]
+  seatOf(db, MIA).access = ['customers', 'everyone'] // roofs, but no Jobs, no Quotes, no prices
+  const mia = await signIn(MIA)
+  const v = (await asBrowser(mia, () => getViewerState())).viewer
+  const record = await asBrowser(mia, () => getRoofRecord(v, ROOF))
+  assert.equal(record.ready, true)
+  assert.equal(record.data.project, null, 'no job name, stage or size')
+  const quote = record.data.workspace.estimates[0].quote
+  assert.deepEqual({ number: quote.number, total: quote.total, visible: quote.visible }, { number: 'Linked quote', total: null, visible: false })
+  // The owner sees both.
+  const oli = await signIn(OLI)
+  const ov = (await asBrowser(oli, () => getViewerState())).viewer
+  const own = await asBrowser(oli, () => getRoofRecord(ov, ROOF))
+  assert.equal(own.data.project.name, 'Smith RV roof')
+  assert.deepEqual({ number: own.data.workspace.estimates[0].quote.number, total: own.data.workspace.estimates[0].quote.total }, { number: 'Q-1001', total: 1200 })
+})
+
+test('a change decided on someone\'s old role never lands after their role changed: an admin can\'t touch someone just made an owner', async () => {
+  for (const change of [(id) => team.changeTeamRole(id, 'member'), (id) => team.setTeamAccess(id, false), (id) => team.removeTeamMember(id)]) {
+    const db = world()
+    const oli = await signIn(OLI)
+    const ada = await signIn(ADA)
+    let release
+    const gate = new Promise((r) => (release = r))
+    let reached
+    const arrived = new Promise((r) => (reached = r))
+    let armed = true
+    db.hooks.before.push(async ({ table, op }) => {
+      if (armed && table === 'contractor_members' && (op === 'update' || op === 'delete') && currentBrowser() === ada) {
+        armed = false
+        reached()
+        await gate
+      }
+    })
+    const byAda = asBrowser(ada, () => change(RAY))
+    await arrived
+    assert.equal((await asBrowser(oli, () => team.changeTeamRole(RAY, 'owner'))).ok, true)
+    release()
+    const r = await byAda
+    assert.equal(r.ok, false)
+    assert.match(r.error, /changed meanwhile|role just changed/)
+    assert.deepEqual({ role: seatOf(db, RAY).role, status: seatOf(db, RAY).status }, { role: 'owner', status: 'active' }, 'Ray is an owner, untouched')
+  }
+})
+
+test('moving someone to Team member logs the switches they start with', async () => {
+  const db = world()
+  const oli = await signIn(OLI)
+  assert.equal((await asBrowser(oli, () => team.changeTeamRole(RAY, 'member'))).ok, true)
+  const line = db.tables.contractor_activity.at(-1)
+  assert.match(line.summary, /made Ray Diaz Team member \(Build and save quotes, Jobs and pipeline, Customers, See prices\)/)
+  assert.deepEqual(line.changes, { role: ['sales_rep', 'member'], access: [[], ['quotes', 'pipeline', 'customers', 'prices']] })
 })

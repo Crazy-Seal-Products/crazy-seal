@@ -2,21 +2,22 @@
 
 import { useId } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { ACCESS_INFO, ACCESS_KEYS, normalizeAccess, type AccessKey } from '@/lib/contractor/roles'
+import { ACCESS_INFO, ACCESS_KEYS, neededBy, normalizeAccess, type AccessKey } from '@/lib/contractor/roles'
 
-/** The switches that are on only because another one needs them (See prices, while quotes or orders are on). */
-function lockedOn(value: readonly AccessKey[]): Set<AccessKey> {
-  const out = new Set<AccessKey>()
-  for (const k of value) for (const need of ACCESS_INFO[k].needs ?? []) out.add(need)
-  return out
+/** "On, because Order from Crazy Seal needs it. Turn that off first." */
+export function lockedReason(by: readonly AccessKey[]): string {
+  const names = by.map((k) => ACCESS_INFO[k].label)
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
+  return `On, because ${list} ${names.length > 1 ? 'need' : 'needs'} it. Turn ${names.length > 1 ? 'those' : 'that'} off first.`
 }
 
 /**
  * A Team member's switches: one row per part of the portal, each with its
  * plain description, for the invite form and each Team member on the Team
- * page. Turning on quotes or orders turns on See prices too (it stays on, and
- * says why, until both are off), exactly as the server saves it
- * (normalizeAccess in src/lib/contractor/roles.ts).
+ * page. A switch another one needs turns on with it and stays on, saying
+ * why (quotes and ordering need See prices; ordering needs Build and save
+ * quotes), exactly as the server saves it (normalizeAccess in
+ * src/lib/contractor/roles.ts).
  */
 export function AccessSwitches({
   value,
@@ -34,14 +35,11 @@ export function AccessSwitches({
 }) {
   const uid = useId()
   const on = new Set(normalizeAccess(value))
-  const locked = lockedOn([...on])
+  const locked = neededBy([...on])
   const flip = (key: AccessKey) => {
     const next = new Set(on)
-    if (next.has(key)) {
-      next.delete(key)
-      // Turning off a switch others need turns those off too (See prices off: no quotes, no orders).
-      for (const k of ACCESS_KEYS) if (ACCESS_INFO[k].needs?.includes(key)) next.delete(k)
-    } else next.add(key)
+    if (next.has(key)) next.delete(key)
+    else next.add(key)
     onChange(normalizeAccess([...next]))
   }
   return (
@@ -85,7 +83,7 @@ export function AccessSwitches({
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-[var(--p-ink)]">{info.label}</span>
                 <span id={`${id}-text`} className="mt-0.5 block text-xs leading-snug text-[var(--p-muted)]">
-                  {isLocked ? 'On, because quotes and ordering show prices. Turn those off first.' : info.summary}
+                  {isLocked ? lockedReason(locked.get(key) ?? []) : info.summary}
                 </span>
               </span>
             </label>

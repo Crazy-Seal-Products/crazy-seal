@@ -169,9 +169,10 @@ export type AccessKey = (typeof ACCESS_KEYS)[number]
 /**
  * Each switch an owner can turn on for a Team member: its name and plain
  * description on the Team page, the capabilities it adds, and the switches it
- * can't work without (quotes and orders are prices, so they bring See prices
- * with them). No switch ever adds team, activity or brand access: managing the
- * company stays with owners and admins.
+ * can't work without: quotes and orders are prices, so they bring See prices;
+ * ordering starts from a saved quote (My quotes, then Place order), so it
+ * brings Build and save quotes. No switch ever adds team, activity or brand
+ * access: managing the company stays with owners and admins.
  */
 export const ACCESS_INFO: Record<AccessKey, { label: string; summary: string; grants: readonly Capability[]; needs?: readonly AccessKey[] }> = {
   quotes: {
@@ -182,9 +183,9 @@ export const ACCESS_INFO: Record<AccessKey, { label: string; summary: string; gr
   },
   orders: {
     label: 'Order from Crazy Seal',
-    summary: 'Order a saved quote, and see and track the company’s orders. To order quotes other people made, also turn on See everyone’s work.',
+    summary: 'Order a saved quote, and see and track the company’s orders. Ordering starts from a saved quote, so this turns on Build and save quotes too. To order other people’s quotes, also turn on See everyone’s work.',
     grants: ['orders.view', 'orders.create'],
-    needs: ['prices'],
+    needs: ['quotes', 'prices'],
   },
   warranties: {
     label: 'Warranties',
@@ -220,15 +221,36 @@ export function isAccessKey(value: unknown): value is AccessKey {
   return typeof value === 'string' && (ACCESS_KEYS as readonly string[]).includes(value)
 }
 
+/** These switches, plus every switch they need, and every switch those need. */
+function withNeeds(keys: Iterable<AccessKey>): Set<AccessKey> {
+  const on = new Set<AccessKey>(keys)
+  const todo = [...on]
+  while (todo.length) {
+    for (const need of ACCESS_INFO[todo.pop()!].needs ?? []) {
+      if (!on.has(need)) {
+        on.add(need)
+        todo.push(need)
+      }
+    }
+  }
+  return on
+}
+
 /**
  * A Team member's switches as stored (contractor_members.access), cleaned up:
  * only switches this code knows (a newer or older version may have written
  * others), each once, in ACCESS_KEYS order, with the switches they need.
  */
 export function normalizeAccess(raw: unknown): AccessKey[] {
-  const on = new Set<AccessKey>(Array.isArray(raw) ? raw.filter(isAccessKey) : [])
-  for (const key of [...on]) for (const need of ACCESS_INFO[key].needs ?? []) on.add(need)
+  const on = withNeeds(Array.isArray(raw) ? raw.filter(isAccessKey) : [])
   return ACCESS_KEYS.filter((k) => on.has(k))
+}
+
+/** The switches that are on only because another one that's on needs them (shown locked on, with why). */
+export function neededBy(access: readonly AccessKey[]): Map<AccessKey, AccessKey[]> {
+  const out = new Map<AccessKey, AccessKey[]>()
+  for (const key of access) for (const need of withNeeds(ACCESS_INFO[key].needs ?? [])) out.set(need, [...(out.get(need) ?? []), key])
+  return out
 }
 
 /**
@@ -240,7 +262,8 @@ export function normalizeAccess(raw: unknown): AccessKey[] {
 export function accessFromRole(role: ContractorRole): AccessKey[] {
   if (role === 'member' || role === 'owner' || role === 'admin') return [...DEFAULT_MEMBER_ACCESS]
   const had = new Set(CAPABILITIES[role])
-  return normalizeAccess(ACCESS_KEYS.filter((k) => ACCESS_INFO[k].grants.every((c) => had.has(c))))
+  // A switch only when it, and everything it brings with it, was fully had.
+  return ACCESS_KEYS.filter((k) => [...withNeeds([k])].every((n) => ACCESS_INFO[n].grants.every((c) => had.has(c))))
 }
 
 // ---- Checking a person ---------------------------------------------------------------------
@@ -274,13 +297,6 @@ export function capabilitiesOf(who: ContractorRole | Grant | null | undefined): 
  */
 export function can(who: ContractorRole | Grant | null | undefined, capability: Capability): boolean {
   return capabilitiesOf(who).has(capability)
-}
-
-/** The switches a person effectively has, for showing them: everything for owners and admins, what each switch fully gives for anyone else. */
-export function effectiveAccess(who: Grant): AccessKey[] {
-  if (who.role === 'member') return normalizeAccess(who.access)
-  const caps = capabilitiesOf(who)
-  return ACCESS_KEYS.filter((k) => ACCESS_INFO[k].grants.every((c) => caps.has(c)))
 }
 
 /** "Build and save quotes, Warranties, See prices", or "Nothing yet". */

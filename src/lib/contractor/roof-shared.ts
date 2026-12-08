@@ -358,9 +358,11 @@ export interface DeficiencyItem {
 /** The Crazy Seal materials quote linked to an estimate. */
 export interface LinkedQuote {
   id: string
+  /** The quote's number, or "Linked quote" for one the viewer can't open. */
   number: string
   status: string
-  total: number
+  /** Crazy Seal's materials total; null for a quote the viewer can't open (no Quotes, or someone else's). */
+  total: number | null
   /** The viewer may open it (a sales rep: only quotes they made). */
   visible: boolean
 }

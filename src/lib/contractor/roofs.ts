@@ -426,7 +426,11 @@ async function childRows<T extends { roof_asset_id: string }>(
   return ((data ?? []) as T[]).filter((row) => roofIds.has(row.roof_asset_id))
 }
 
-/** The Crazy Seal quotes linked to estimates, with whether the viewer may open each. */
+/**
+ * The Crazy Seal quotes linked to estimates, with whether the viewer may open each. One they can't open
+ * (no Quotes, or someone else's without See everyone's work) shows only that a quote is linked: no number,
+ * no Crazy Seal price.
+ */
 async function linkedQuotes(viewer: ContractorViewer, ids: string[]): Promise<Map<string, LinkedQuote>> {
   const unique = [...new Set(ids.filter(isUuid))]
   if (!unique.length) return new Map()
@@ -440,7 +444,9 @@ async function linkedQuotes(viewer: ContractorViewer, ids: string[]): Promise<Ma
   return new Map(
     ((data ?? []) as { id: string; number: string; status: string; total: number | string; created_by_pro_user: string | null }[]).map((q) => [
       q.id,
-      { id: q.id, number: q.number, status: q.status, total: Number(q.total) || 0, visible: mayOpen && seesRecord(viewer, [q.created_by_pro_user]) },
+      mayOpen && seesRecord(viewer, [q.created_by_pro_user])
+        ? { id: q.id, number: q.number, status: q.status, total: Number(q.total) || 0, visible: true }
+        : { id: q.id, number: 'Linked quote', status: q.status, total: null, visible: false },
     ]),
   )
 }
@@ -664,9 +670,11 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
       customer: c
         ? { id: c.id, name: c.name, contact_name: c.contact_name, email: c.email, phone: c.phone, visible: can(viewer, 'customers.view') && viewerSees(viewer, c) }
         : null,
-      project: projectRow
-        ? { id: projectRow.id, name: projectRow.name, stage: projectRow.stage, sqft: projectRow.sqft, visible: can(viewer, 'projects.view') && viewerSees(viewer, projectRow) }
-        : null,
+      // The job only for someone who can open it (Jobs, and theirs unless they see everyone's work).
+      project:
+        projectRow && can(viewer, 'projects.view') && viewerSees(viewer, projectRow)
+          ? { id: projectRow.id, name: projectRow.name, stage: projectRow.stage, sqft: projectRow.sqft, visible: true }
+          : null,
       warranty: w ? { id: w.id, name: w.name || 'Warranty registration', status: w.status ?? 'submitted', created_at: w.created_at } : null,
       projectQuotes,
       activity: feedItems(activity),

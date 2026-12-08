@@ -96,7 +96,10 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       badge: way === null ? null : way ? `${plural(way, 'order')} on the way` : data.orders?.total ? 'All delivered' : 'No orders yet',
       help: {
         what: 'Your orders with Crazy Seal and where each one is.',
-        points: ['Each order shows whether it’s paid and whether it has shipped.', 'To order, open a saved quote in My quotes and tap Place order.'],
+        points: [
+          'Each order shows whether it’s paid and whether it has shipped.',
+          can.quotes ? 'To order, open a saved quote in My quotes and tap Place order.' : 'To order, open the quote from its job and tap Place order.',
+        ],
       },
     })
   }
@@ -223,7 +226,9 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
         <div className="min-w-0 text-sm text-[var(--p-muted)]">
           <p className="font-semibold text-[var(--p-ink)]">Want every page?</p>
           <p className="mt-0.5">
-            View all shows jobs, customers, training and the rest of your portal{teamMember ? ' that your company gave you' : ''}. Simple brings you back here.
+            {teamMember
+              ? 'View all shows every other page your company gave you, plus training and resources. Simple brings you back here.'
+              : 'View all shows jobs, customers, training and the rest of your portal. Simple brings you back here.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

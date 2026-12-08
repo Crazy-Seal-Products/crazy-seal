@@ -11,6 +11,7 @@ import { stripCosts, usd, type Handoff, type RoofInputs, type ShipTo } from '@/l
 import { CLAIM_MS, closeCheckoutFirst, createCheckout } from './checkout'
 import { CheckoutNotClosed, createQuote, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
 import { getQuote } from './data'
+import { getPortalQuote } from './portal'
 import { emailStaff } from './emails'
 import { requestHandoff } from './handoff'
 import { deleteLock, editLock, termsOrderRequested } from './locks'
@@ -345,8 +346,9 @@ export async function placePortalOrder(id: string): Promise<QuoteActionResult> {
   const g = await portalAction('orders.create')
   if (!g.ok) return g
   const viewer = g.viewer
-  const quote = await getQuote(id)
-  if (!quote || quote.contractor_id !== viewer.contractor.id) return { ok: false, error: 'Quote not found.' }
+  // The quote's own page's rule: this contractor's, and the viewer's own unless they see everyone's work.
+  const quote = await getPortalQuote(viewer, id)
+  if (!quote) return { ok: false, error: 'Quote not found.' }
 
   if (viewer.contractor.payment_terms === 'terms') {
     // An order on terms skips Shopify's checkout, so it gets the checks that checkout makes:

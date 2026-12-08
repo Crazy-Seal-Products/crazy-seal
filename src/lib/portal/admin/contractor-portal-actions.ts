@@ -116,8 +116,8 @@ export async function setContractorMemberRole(contractorId: string, proUserId: s
     await logStaff(t.admin, contractorId, {
       entityId: proUserId,
       action: 'update',
-      summary: `${staffFirst(t.admin)} from Crazy Seal made ${memberLabel(t.target)} ${ROLE_INFO[role].label}`,
-      changes: { role: [t.target.role, role] },
+      summary: `${staffFirst(t.admin)} from Crazy Seal made ${memberLabel(t.target)} ${ROLE_INFO[role].label}${result.access ? ` (${accessSummary(result.access)})` : ''}`,
+      changes: { role: [t.target.role, role], ...(result.access ? { access: [normalizeAccess(t.target.access), result.access] } : {}) },
     })
     refresh(contractorId)
   }

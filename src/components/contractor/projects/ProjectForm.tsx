@@ -76,8 +76,9 @@ export function ProjectForm({
 
   const options = currentCustomer && !customers.some((c) => c.id === currentCustomer.id) ? [{ ...currentCustomer, detail: '' }, ...customers] : customers
   const initialCustomer = project?.customer_id ?? (defaultCustomerId && options.some((c) => c.id === defaultCustomerId) ? defaultCustomerId : '')
+  // Someone with no customers to pick (a Team member without Customers) starts on "No customer yet", not an empty list.
   const [customerMode, setCustomerMode] = useState<CustomerMode>(
-    mode === 'edit' ? (project?.customer_id ? 'existing' : 'none') : options.length || !canAddCustomer ? 'existing' : 'new',
+    mode === 'edit' ? (project?.customer_id ? 'existing' : 'none') : options.length ? 'existing' : canAddCustomer ? 'new' : 'none',
   )
   const [customerId, setCustomerId] = useState(initialCustomer)
   const [newName, setNewName] = useState('')
@@ -88,7 +89,7 @@ export function ProjectForm({
   const namePlaceholder = `${customerName || 'Customer'}: ${roofType || 'roof'}`
   const site = project?.site ?? null
   const modes: { key: CustomerMode; label: string }[] = [
-    { key: 'existing', label: 'Existing customer' },
+    ...(options.length ? [{ key: 'existing' as const, label: 'Existing customer' }] : []),
     ...(canAddCustomer ? [{ key: 'new' as const, label: 'New customer' }] : []),
     { key: 'none', label: 'No customer yet' },
   ]
@@ -111,7 +112,9 @@ export function ProjectForm({
         help={
           canAddCustomer
             ? 'Who the job is for. Pick a customer you have, add a new one here, or leave it for later. A new customer is saved to your Customers list too.'
-            : 'Who the job is for. Pick a customer you have, or leave it for later.'
+            : options.length
+              ? 'Who the job is for. Pick a customer you have, or leave it for later.'
+              : 'Who the job is for. Leave it for later: someone at your company who has Customers can add one.'
         }
       >
         {/* A pill row when the form has the room; narrower, equal boxes side by side, so it never wraps into a lumpy pill. */}

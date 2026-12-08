@@ -25,6 +25,11 @@
 \* demotion). A Team member never manages the team (MayManage: owners and admins only). Their switches
 \* change neither role nor status, so they're outside the model; their rules are tested in
 \* tests/security/team-access.test.mjs and docs/statecharts/replay/crazy-seal/team-switches.test.mjs.
+\* Also from that day: an owner or staff can make someone an owner (op "promote"; admins can't), and
+\* every team write (role, access off and on, remove) is filtered on the role its check read, so a
+\* change decided on someone's old role never lands after their role changed (Fixed: the write
+\* checks mem[t].role = pend[a].role). Rule AdminsNeverChangeOwners: an admin's change never lands
+\* on an owner, even one made an owner while the admin's change was on its way.
 \*
 \* Code this model describes (chore/nextjs-security-patch, 2026-12-05):
 \*   src/lib/contractor/viewer.ts      getViewerState, on every portal page load and at the start of
@@ -76,7 +81,7 @@ People == IF Start = "team" THEN {"Oli", "Ann", "Ivy"} ELSE {"Eve", "Ivy"}
 AutoOwner == IF Start = "team" THEN "Ivy" ELSE "Eve"     \* the one automatic company's owner
 OwnEmail == "Eve"                                         \* M's email on record is Eve's
 InviteRole == IF Start = "team" THEN "member" ELSE "owner"   \* a Team member; staff usually add a contractor's owner
-Ops == {"demote", "tomember", "disable", "enable", "remove"}
+Ops == {"demote", "tomember", "promote", "disable", "enable", "remove"}
 
 VARIABLES
     mem,         \* mem[p]: p's contractor_members row: [co: "M", "Auto" or "none", role, st]
@@ -92,13 +97,15 @@ VARIABLES
     everActive,  \* M has had an active owner
     claimedOver, \* an account was linked as M's owner while M already had an owner
     viewShows,   \* what the last View as of M showed: "none", "portal" or "personal"
-    evRemoved    \* Fixed: Eve was taken off M's team (a contractor_member_removals row) and not invited back
+    evRemoved,   \* Fixed: Eve was taken off M's team (a contractor_member_removals row) and not invited back
+    adminOverOwner \* an admin's team change landed on someone who was an owner by then
 
-vars == <<mem, order, signedIn, autoRecords, pend, inv, mv, mk, joinedOk, offFlag, everActive, claimedOver, viewShows, evRemoved>>
+vars == <<mem, order, signedIn, autoRecords, pend, inv, mv, mk, joinedOk, offFlag, everActive, claimedOver, viewShows, evRemoved, adminOverOwner>>
 
 NoRow == [co |-> "none", role |-> "none", st |-> "none"]
 Row(c, r, s) == [co |-> c, role |-> r, st |-> s]
-Idle == [op |-> "none", t |-> "none", on |-> FALSE]
+\* role: the target's role the check read; arole: the actor's own role then ("staff" for staff).
+Idle == [op |-> "none", t |-> "none", on |-> FALSE, role |-> "none", arole |-> "none"]
 MvIdle == [pc |-> "idle", goal |-> "none", vco |-> "none"]
 
 OwnersWith(S) == {p \in People : mem[p].co = "M" /\ mem[p].role = "owner" /\ mem[p].st \in S}
@@ -130,6 +137,7 @@ Init ==
     /\ claimedOver = FALSE
     /\ viewShows = "none"
     /\ evRemoved = FALSE
+    /\ adminOverOwner = FALSE
 
 ----
 \* Team changes: members.ts, called by team-actions.ts (an owner or admin on the Team page) and by
@@ -151,6 +159,8 @@ Allowed(t, op) ==
     CASE op = "demote"  -> mem[t].role = "owner" /\ ~OnlyActiveOwner(t)
       \* changeMemberRole(target, 'member'): from owner (lastOwnerProblem) or admin.
       [] op = "tomember" -> mem[t].role \in {"owner", "admin"} /\ ~OnlyActiveOwner(t)
+      \* changeMemberRole(target, 'owner'): anyone who isn't an owner yet.
+      [] op = "promote"  -> mem[t].role # "owner"
       [] op = "disable" -> mem[t].st # "disabled" /\ ~OnlyActiveOwner(t)
       [] op = "enable"  -> mem[t].st = "disabled"
       [] op = "remove"  -> ~OnlyActiveOwner(t)
@@ -160,8 +170,10 @@ ChecksChange(a, t, op) ==
     /\ mem[t].co = "M"
     /\ MayManage(a, t)
     /\ Allowed(t, op)
+    \* assignableRoles: only an owner (or staff) gives the owner role.
+    /\ (op = "promote" => IF a = "Staff" THEN TRUE ELSE mem[a].role = "owner")
     \* setMemberAccess decides "back on" from the target it read: active if they ever signed in.
-    /\ pend' = [pend EXCEPT ![a] = [op |-> op, t |-> t, on |-> signedIn[t]]]
+    /\ pend' = [pend EXCEPT ![a] = [op |-> op, t |-> t, on |-> signedIn[t], role |-> mem[t].role, arole |-> IF a = "Staff" THEN "staff" ELSE mem[a].role]]
     /\ UNCHANGED <<evRemoved, mem, order, signedIn, autoRecords, inv, mv, mk, joinedOk, offFlag, claimedOver, viewShows>>
 
 WritesChange(a) ==
@@ -169,10 +181,14 @@ WritesChange(a) ==
     /\ LET t == pend[a].t
            op == pend[a].op
            \* Fixed: the database refuses a change that leaves M with no active owner, as it lands.
-           here == mem[t].co = "M" /\ ~(Fixed /\ op \in {"demote", "tomember", "disable", "remove"} /\ OnlyActiveOwner(t))
+           \* Fixed: the write is filtered on the role the check read (2026-12-08).
+           here == /\ mem[t].co = "M"
+                   /\ ~(Fixed /\ op \in {"demote", "tomember", "disable", "remove"} /\ OnlyActiveOwner(t))
+                   /\ (Fixed => mem[t].role = pend[a].role)
        IN /\ mem' = IF ~here THEN mem
                     ELSE CASE op = "demote"  -> [mem EXCEPT ![t].role = "admin"]
                            [] op = "tomember" -> [mem EXCEPT ![t].role = "member"]
+                           [] op = "promote"  -> [mem EXCEPT ![t].role = "owner"]
                            [] op = "disable" -> [mem EXCEPT ![t].st = "disabled"]
                            \* Fixed: active only for someone who had accepted (accepted_at, as it is now).
                            [] op = "enable"  -> [mem EXCEPT ![t].st = IF (IF Fixed THEN joinedOk[t] ELSE pend[a].on) THEN "active" ELSE "invited"]
@@ -405,9 +421,18 @@ Steps ==
     \/ \E p \in People : Accepts(p) \/ Declines(p) \/ SetsPassword(p)
     \/ StaffViewsAs
 
+\* A write by an actor who was an admin when they checked, landing on someone who is an owner now.
+AdminWritesOverOwner ==
+    \E a \in Actors :
+        /\ pend[a] # Idle /\ pend'[a] = Idle
+        /\ pend[a].arole = "admin"
+        /\ mem[pend[a].t].role = "owner"
+        /\ mem' # mem
+
 Next ==
     /\ Steps
     /\ everActive' = (everActive \/ HasActiveOwner')
+    /\ adminOverOwner' = (adminOverOwner \/ AdminWritesOverOwner)
 
 Spec == Init /\ [][Next]_vars
 
@@ -441,4 +466,8 @@ ViewAsOpensThePortal == viewShows # "personal"
 \* View as checks call an owner is what members.ts keeps (an active owner). Fixed, there is one
 \* definition (hasActiveOwner), so this holds by construction.
 OwnerMeansTheSame == HasOwnerForClaims = HasActiveOwner
+
+\* roles.ts canManageMember: "admins manage everyone except owners" — also when someone is made an
+\* owner while an admin's change to them is on its way (members.ts filters each write on the role read).
+AdminsNeverChangeOwners == ~adminOverOwner
 ====

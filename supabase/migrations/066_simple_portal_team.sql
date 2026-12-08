@@ -31,22 +31,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 -- 1. The role check, widened. 027 declared it inline, so Postgres named it
--- contractor_members_role_check; any other check on role (a hand-made one) goes too, so exactly
--- one remains.
-DO $$
-DECLARE
-  c RECORD;
-BEGIN
-  FOR c IN
-    SELECT conname FROM pg_constraint
-     WHERE conrelid = 'public.contractor_members'::regclass
-       AND contype = 'c'
-       AND conname <> 'contractor_members_role_check'
-       AND pg_get_constraintdef(oid) ~ '\mrole\M'
-  LOOP
-    EXECUTE format('ALTER TABLE public.contractor_members DROP CONSTRAINT %I', c.conname);
-  END LOOP;
-END $$;
+-- contractor_members_role_check (production has exactly that one, checked 2026-12-08). Only that
+-- constraint is replaced, so any other check on the table stays as it is.
 ALTER TABLE contractor_members DROP CONSTRAINT IF EXISTS contractor_members_role_check;
 ALTER TABLE contractor_members
   ADD CONSTRAINT contractor_members_role_check

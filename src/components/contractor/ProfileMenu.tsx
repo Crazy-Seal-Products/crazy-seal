@@ -110,7 +110,7 @@ export function ProfileMenu({
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const id = useId()
-  const { pending, switchTo } = useSwitchView(view)
+  const { pending, error, switchTo } = useSwitchView(view)
   const close = () => setOpen(false)
 
   /** Arrow keys, Home and End move between the items; Tab leaves the menu and closes it. */
@@ -166,6 +166,11 @@ export function ProfileMenu({
       >
         {initials(name)}
       </button>
+      {error && !open && (
+        <span role="alert" className="absolute right-0 top-[calc(100%+0.4rem)] z-50 w-56 rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-semibold text-[#fff] shadow-lg">
+          {error}
+        </span>
+      )}
       {open && (
         <CloseMenu.Provider value={close}>
           <div

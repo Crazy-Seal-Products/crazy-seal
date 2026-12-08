@@ -12,7 +12,9 @@ import {
   setContractorMemberRole,
   setContractorMemberSwitches,
 } from '@/lib/portal/admin/contractor-portal-actions'
-import { ACCESS_INFO, ACCESS_KEYS, accessSummary, DEFAULT_MEMBER_ACCESS, isLegacyRole, normalizeAccess, ROLE_INFO, TEAM_ROLES, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
+import { ACCESS_INFO, ACCESS_KEYS, accessSummary, DEFAULT_MEMBER_ACCESS, isLegacyRole, neededBy, normalizeAccess, ROLE_INFO, TEAM_ROLES, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
+import { lockedReason } from '@/components/contractor/team/AccessSwitches'
+import { InfoTip } from '../InfoTip'
 import type { TeamMember } from '@/lib/contractor/types'
 import { shortDate, sinceLabel } from '@/lib/contractor/dates'
 import { MAGIC_LINK_MINUTES } from '@/lib/pro/config'
@@ -233,7 +235,9 @@ function AddPersonForm({
       </span>
       {role === 'member' && (
         <fieldset className="@2xl:col-span-4">
-          <legend className="mb-1 text-[11.5px] font-semibold text-adm-ink">What they can do</legend>
+          <legend className="mb-1 flex items-center gap-1 text-[11.5px] font-semibold text-adm-ink">
+            What they can do <InfoTip label="What they can do" help={SWITCH_HELP} size="xs" />
+          </legend>
           <SwitchList value={access} onChange={setAccess} disabled={pending} />
         </fieldset>
       )}
@@ -248,16 +252,25 @@ function AddPersonForm({
   )
 }
 
+/** What each switch does, for the "?" beside the switches. */
+const SWITCH_HELP = {
+  what: 'What this Team member can see and do in the contractor’s portal. Each change saves right away. Their owner usually sets this on their own Team page.',
+  points: [
+    ...ACCESS_KEYS.map((k) => `${ACCESS_INFO[k].label}: ${ACCESS_INFO[k].summary}`),
+    'Every Team member gets Home, Support, training and their own account. No switch gives the team, the activity log or the brand.',
+  ],
+}
+
 /** A Team member's switches as plain checkboxes (the admin's compact version of the portal's AccessSwitches). */
 function SwitchList({ value, onChange, disabled }: { value: readonly AccessKey[]; onChange: (next: AccessKey[]) => void; disabled?: boolean }) {
   const on = new Set(normalizeAccess(value))
-  const needed = new Set([...on].flatMap((k) => ACCESS_INFO[k].needs ?? []))
+  const needed = neededBy([...on])
   return (
     <span className="grid gap-1 @xl:grid-cols-2">
       {ACCESS_KEYS.map((k) => {
         const locked = on.has(k) && needed.has(k)
         return (
-          <label key={k} className="flex items-start gap-2 text-[11.5px] text-adm-ink" title={locked ? 'On while quotes or ordering is on: they show prices.' : ACCESS_INFO[k].summary}>
+          <label key={k} className="flex items-start gap-2 text-[11.5px] text-adm-ink">
             <input
               type="checkbox"
               className="mt-0.5"
@@ -270,7 +283,10 @@ function SwitchList({ value, onChange, disabled }: { value: readonly AccessKey[]
                 onChange(normalizeAccess([...next]))
               }}
             />
-            <span>{ACCESS_INFO[k].label}</span>
+            <span>
+              {ACCESS_INFO[k].label}
+              {locked && <span className="block text-[10.5px] text-adm-muted">{lockedReason(needed.get(k) ?? [])}</span>}
+            </span>
           </label>
         )
       })}
@@ -289,6 +305,7 @@ function SwitchesEditor({ contractorId, member }: { contractorId: string; member
     <details className="mt-1 max-w-[22rem]">
       <summary className="cursor-pointer text-[11px] text-adm-muted hover:text-adm-ink">What they can do: {accessSummary(saved)}</summary>
       <div className="mt-1.5 space-y-1.5">
+        <InfoTip label="What they can do" help={SWITCH_HELP} size="xs" />
         <SwitchList
           value={value}
           disabled={pending}
