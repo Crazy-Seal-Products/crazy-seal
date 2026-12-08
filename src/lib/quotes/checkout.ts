@@ -380,12 +380,32 @@ async function dropUnsavedDraft(quote: Pick<QuoteRow, 'id' | 'number' | 'revisio
 
 const money = (n: number) => ({ amount: n.toFixed(2), currencyCode: 'USD' })
 
-function draftInput(q: QuoteRow): Record<string, unknown> {
+/**
+ * The tags a staff quote's order carries so it counts the way reps' own Shopify drafts do (the
+ * Sales reps page credits a rep with orders tagged with their name, and reads "Dealer",
+ * "Commercial" and "Residential" as the kind of sale): the rep's name, and the kind. Only quotes
+ * staff made (source 'admin'): a contractor's own portal order or a website quote isn't a rep's sale.
+ */
+export async function staffOrderTags(q: Pick<QuoteRow, 'source' | 'rep_id' | 'audience' | 'inputs'>): Promise<string[]> {
+  if (q.source !== 'admin') return []
+  const tags: string[] = []
+  if (q.rep_id) {
+    const { data } = await createAdminClient().from('sales_reps').select('name').eq('id', q.rep_id).maybeSingle()
+    const name = data?.name ? String(data.name).trim() : ''
+    if (name && !/[,\n]/.test(name)) tags.push(name)
+  }
+  if (q.audience === 'contractor') tags.push('Dealer')
+  else if (q.inputs.application === 'commercial') tags.push('Commercial')
+  else if (q.inputs.application === 'residential') tags.push('Residential')
+  return tags
+}
+
+function draftInput(q: QuoteRow, extraTags: string[] = []): Record<string, unknown> {
   const [firstName, ...rest] = (q.ship_to?.name || q.name).trim().split(/\s+/)
   const input: Record<string, unknown> = {
     email: q.email,
     note: `Crazy Seal quote ${q.number} (revision ${q.revision})`,
-    tags: ['quote', q.number],
+    tags: ['quote', q.number, ...extraTags],
     // cs_quote_rev: which revision's prices this invoice carries, so the order that pays it can be
     // checked against the quote as it stands then (link_quote_order, 043_quote_rules.sql).
     customAttributes: [
@@ -563,7 +583,11 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
   let draft: { id: string; name: string; invoiceUrl: string | null } | null = null
   let failure: string | null = null
   try {
-    const data = await shopifyAdminGraphql<DraftOrderCreateResult>(DRAFT_ORDER_CREATE, { input: draftInput(claimed) })
+    const tags = await staffOrderTags(claimed).catch((err) => {
+      console.error(`[quotes] order tags for ${claimed!.number}`, err)
+      return [] as string[]
+    })
+    const data = await shopifyAdminGraphql<DraftOrderCreateResult>(DRAFT_ORDER_CREATE, { input: draftInput(claimed, tags) })
     const errors = data.draftOrderCreate.userErrors
     if (errors.length) failure = errors.map((e) => e.message).join('; ')
     else draft = data.draftOrderCreate.draftOrder

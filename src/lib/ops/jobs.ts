@@ -2,6 +2,7 @@ import { resendUnsentQuotes } from '@/lib/contractors/quote'
 import { runMaintenance } from '@/lib/ops/maintenance'
 import { deliverDue, type DeliveryRun } from '@/lib/outbox'
 import { refreshFromShopify } from '@/lib/portal/admin/refresh'
+import { confirmQuoteOrders } from '@/lib/quotes/confirmation'
 import { runQuoteFollowups } from '@/lib/quotes/followups'
 import { createAdminClient } from '@/lib/supabase/admin'
 
@@ -86,7 +87,10 @@ async function runShopifySync(): Promise<JobOutcome> {
     console.error('[cron/shopify-sync]', result.error)
     return { ok: false, result: { error: 'Shopify refresh failed', at: result.at } }
   }
-  return { ok: true, result: { orders: result.orders, customers: result.customers, hasMore: result.hasMore, at: result.at } }
+  // Orders this run copied may have paid quotes staff sent (when the webhooks didn't arrive): their
+  // buyers get the order confirmation now.
+  const confirmations = await confirmQuoteOrders()
+  return { ok: true, result: { orders: result.orders, customers: result.customers, hasMore: result.hasMore, at: result.at, ...(confirmations ? { confirmations } : {}) } }
 }
 
 async function runCleanup(): Promise<JobOutcome> {

@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { fetchAndUpsertCustomer, fetchAndUpsertOrder, markShopifyDeleted } from '@/lib/shopify/sync'
 import { gidFromRest } from '@/lib/shopify/commerce-map'
+import { confirmQuoteOrders } from '@/lib/quotes/confirmation'
 import { createAdminClient } from '@/lib/supabase/admin'
 
 export const runtime = 'nodejs'
@@ -79,6 +80,9 @@ export async function POST(request: NextRequest) {
         await markShopifyDeleted('shopify_orders', id)
       } else {
         await fetchAndUpsertOrder(id)
+        // A paid order can turn a quote staff sent into ordered (link_quote_order): its buyer gets
+        // the order confirmation, after Shopify has its answer.
+        after(() => confirmQuoteOrders({ orderIds: [id] }).then(() => undefined))
       }
       return handled({ ok: true })
     }

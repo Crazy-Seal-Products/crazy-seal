@@ -10,9 +10,9 @@ import { loadPricing } from '@/lib/pricing/load'
 import { usd } from '@/lib/pricing/types'
 import { adminQuoteContractorContext, quoteContractorRecord, type AdminQuoteContractorContext } from './admin-builder'
 import { createQuote, QuoteError } from './create'
-import { emailQuoteToBuyer } from './emails'
-import { addQuoteEvent } from './events'
 import { cleanShipTo, quoteLeadRow } from './public'
+import { sendQuoteToBuyer } from './send'
+import { staffPriceFrom, type StaffPriceInput } from './staff-price'
 import type { QuoteRow } from './types'
 
 /**
@@ -22,7 +22,8 @@ import type { QuoteRow } from './types'
  * so Sales reps can quote any customer and any contractor; the quote's rep
  * is the rep who made it (so it shows in their Quotes), else the
  * contractor's rep. A customer quote is also a lead, like the public
- * builder's.
+ * builder's. With `send`, it is sent at once (./send): the pay link and the
+ * 72-hour price lock, by email.
  */
 
 // A 'use server' module exports only async functions (and types).
@@ -61,12 +62,32 @@ export interface AdminQuoteInput {
   company?: string | null
   shipTo?: unknown
   notes?: string | null
-  /** Email the buyer their quote link once it's saved. */
+  /** A staff price (discount, freight and why), within a Sales rep's limit. */
+  staffPrice?: StaffPriceInput | null
+  /** Send it once it's saved: the 72-hour price lock and the pay link, by email (./send). */
+  send?: boolean
+  /** The older name for `send`. */
   emailBuyer?: boolean
 }
 
-/** emailed: whether the buyer's email went (null when it wasn't asked for). */
-export type AdminQuoteResult = { ok: true; id: string; message: string; emailed: boolean | null } | { ok: false; error: string }
+/** What happened when the quote was sent (asked for with `send`). */
+export interface AdminQuoteSent {
+  to: string
+  at: string
+  /** Whether the email went. The pay link, when there is one, can be copied either way. */
+  emailed: boolean
+  payUrl: string | null
+  /** Why no pay link went, for the rep. */
+  noPayLink: string | null
+}
+
+/**
+ * emailed: whether the buyer's email went (null when it wasn't asked for). The quote's number,
+ * page link and offer end come back so the builder can show what was sent without a reload.
+ */
+export type AdminQuoteResult =
+  | { ok: true; id: string; number: string; total: number; token: string; expiresAt: string; message: string; emailed: boolean | null; sent: AdminQuoteSent | null }
+  | { ok: false; error: string }
 
 export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuoteResult> {
   const admin = await requirePortalAdmin('quotes')
@@ -85,6 +106,9 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
   if (phone && phone.replace(/\D/g, '').length < 10) return { ok: false, error: 'Check the phone number.' }
   const shipTo = cleanShipTo(input?.shipTo)
   if (shipTo?.zip && !/^\d{5}(-\d{4})?$/.test(shipTo.zip)) return { ok: false, error: 'The ship-to ZIP needs 5 digits.' }
+  const staffPrice = await staffPriceFrom(admin, input?.staffPrice)
+  if ('error' in staffPrice) return { ok: false, error: staffPrice.error }
+  const override = staffPrice.override
 
   // A rep's quotes are theirs, so they can open this one once it's saved.
   const me = repForAdmin(admin, await getRepRoster())
@@ -118,6 +142,7 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
           repId: myRepId,
           createdByStaff: admin.email,
           notes: notes || null,
+          override,
         },
         actorOf(admin),
       )
@@ -151,6 +176,7 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
           repId: myRepId ?? contractor.rep_id,
           createdByStaff: admin.email,
           notes: notes || null,
+          override,
         },
         actorOf(admin),
       )
@@ -198,15 +224,13 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
 
   let message = `${quote.number} saved`
   let emailed: boolean | null = null
-  if (input?.emailBuyer) {
-    const sent = await emailQuoteToBuyer(quote)
-    emailed = sent
-    if (sent) {
-      await addQuoteEvent(quote.id, 'note', `Quote link emailed to ${quote.email}`, { actor: actorOf(admin) })
-      message = `${quote.number} saved and emailed to ${quote.email}`
-    } else {
-      message = `${quote.number} saved, but the email didn’t send. Use “Email the link again”.`
-    }
+  let sent: AdminQuoteSent | null = null
+  if (input?.send ?? input?.emailBuyer) {
+    const out = await sendQuoteToBuyer(quote, { actor: actorOf(admin) })
+    quote = out.quote
+    emailed = out.emailed
+    sent = { to: quote.email, at: new Date().toISOString(), emailed: out.emailed, payUrl: out.payUrl, noPayLink: out.noPayLink }
+    message = out.emailed ? `${quote.number} saved. ${out.message}` : `${quote.number} saved, but ${out.message.charAt(0).toLowerCase()}${out.message.slice(1)}`
   }
 
   revalidatePath('/portal/admin/quotes')
@@ -217,5 +241,5 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
     revalidatePath('/portal/quotes')
     if (project) revalidatePath(`/portal/projects/${project.id}`)
   }
-  return { ok: true, id: quote.id, message, emailed }
+  return { ok: true, id: quote.id, number: quote.number, total: quote.total, token: quote.token, expiresAt: quote.expires_at, message, emailed, sent }
 }
