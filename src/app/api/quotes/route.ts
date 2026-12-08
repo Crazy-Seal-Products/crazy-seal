@@ -5,7 +5,9 @@ import { isLocalQuotePreview, isPublicBuilderLive } from '@/lib/pricing/builder-
 import { getProUser } from '@/lib/pro/auth'
 import { QuoteError } from '@/lib/quotes/create'
 import { requestHandoff } from '@/lib/quotes/handoff'
+import { newLeadAlertJobs, newLeadAlertRecipients } from '@/lib/leads/alerts'
 import { flush, queue, type OutboxJob } from '@/lib/outbox'
+import { roofSummary } from '@/lib/pricing/engine'
 import { quoteBuyerEmail, quoteStaffEmail } from '@/lib/quotes/emails'
 import { cleanPublicQuote, createPublicQuote, quoteZohoJob } from '@/lib/quotes/public'
 import type { QuoteRow } from '@/lib/quotes/types'
@@ -88,6 +90,23 @@ export async function POST(request: NextRequest) {
     }
     const zoho = preview ? null : quoteZohoJob(quote)
     if (zoho) jobs.push(zoho)
+    // Sales reps' new-lead alert, when an admin has turned it on (Leads > Settings). Not for staff previews.
+    if (!preview && quote.lead_id) {
+      jobs.push(
+        ...newLeadAlertJobs(await newLeadAlertRecipients('quote'), {
+          id: quote.lead_id,
+          name: quote.name,
+          email: quote.email,
+          phone: quote.phone,
+          leadType: 'quote',
+          interest: roofSummary(quote.inputs),
+          source: 'Website quote builder',
+          quoteNumber: quote.number,
+          quoteTotal: quote.total,
+          wantsCall: req.rep === true,
+        }),
+      )
+    }
     const queued = await queue(jobs)
     after(() => flush(queued))
     // ?saved= tells the quote's page to say it was emailed (and that a rep will call).

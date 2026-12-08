@@ -2,32 +2,43 @@ import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAllRows, memo } from './cache'
 import { allCustomers } from './sales'
+import {
+  ageLabel,
+  hotFlags,
+  LEAD_STATUSES,
+  LEAD_STATUS_FILTERS,
+  LEAD_TYPES,
+  leadSource,
+  OPEN_STATUSES,
+  OWNER_SCOPES,
+  statusOptions,
+  type BoardGroup,
+  type HotFlag,
+  type LeadQuote,
+  type LeadSource,
+  type LeadSourceFilter,
+  type LeadStatus,
+  type LeadStatusFilter,
+  type LeadType,
+  type LeadTypeFilter,
+  type OwnerRef,
+  type OwnerScope,
+} from './lead-stages'
+import { ownerMap, salesReps } from './lead-owners'
+import { getLeadSettings, isNotMigrated, type LeadSettings } from './lead-settings'
+
+export * from './lead-stages'
 
 /**
  * Website leads (the `leads` table): purchase quotes, dealer / partner
- * inquiries and general contact messages. Every lead is also pushed to Zoho
- * CRM when it is submitted; the status here is the site's own follow-up flag.
+ * inquiries and general contact messages. Every website lead is also pushed to
+ * Zoho CRM when it is submitted; the status here is the site's own pipeline.
+ *
+ * Since migration 058 a lead can have an owner (the Sales rep working it, see
+ * ./lead-owners), a contractor it was referred to, and a history of who
+ * changed what (lead_events). Until 058 is applied those read as empty and
+ * `ready` is false, so the pages hide what can't be saved yet.
  */
-
-export const LEAD_STATUSES = [
-  { key: 'new', label: 'New' },
-  { key: 'contacted', label: 'Contacted' },
-  { key: 'qualified', label: 'Qualified' },
-  { key: 'closed', label: 'Closed' },
-  { key: 'spam', label: 'Spam' },
-] as const
-export type LeadStatus = (typeof LEAD_STATUSES)[number]['key']
-
-export const LEAD_TYPES = [
-  { key: 'all', label: 'All leads' },
-  { key: 'quote', label: 'Purchase quotes' },
-  { key: 'business', label: 'Dealer / partner' },
-  { key: 'contact', label: 'Contact' },
-] as const
-export type LeadTypeFilter = (typeof LEAD_TYPES)[number]['key']
-
-export const LEAD_STATUS_FILTERS = [{ key: 'open', label: 'Open' }, { key: 'all', label: 'Any status' }, ...LEAD_STATUSES] as const
-export type LeadStatusFilter = (typeof LEAD_STATUS_FILTERS)[number]['key']
 
 export interface LeadRow {
   id: string
@@ -61,12 +72,29 @@ export interface LeadRow {
   zoho_synced_at: string | null
   /** Set for a quote request from a contractor's page (those aren't sent to Zoho). */
   contractor_id: string | null
+  // Migration 058 (null before it):
+  /** The Sales rep working the lead (staff.id). */
+  owner_staff_id: string | null
+  claimed_at: string | null
+  /** Someone else assigned it to its owner, who hasn't opened it yet. */
+  owner_notice_at: string | null
+  /** The contractor staff handed the lead to. */
+  referred_contractor_id: string | null
+  referred_at: string | null
+  status_changed_at: string | null
 }
 
 const LEAD_COLS =
   'id, created_at, name, email, phone, lead_type, status, source_page, location, message, project_type, square_footage, rv_year, rv_make, rv_model, rv_length, business_name, business_type, how_heard, website, photo_urls, first_utm_source, first_utm_medium, first_utm_campaign, first_landing_page, first_referrer, texting_consent, zoho_lead_id, zoho_synced_at, contractor_id'
+const OWNER_COLS = 'owner_staff_id, claimed_at, owner_notice_at, referred_contractor_id, referred_at, status_changed_at'
+const NO_OWNER = { owner_staff_id: null, claimed_at: null, owner_notice_at: null, referred_contractor_id: null, referred_at: null, status_changed_at: null }
 
-export function leadType(r: Pick<LeadRow, 'lead_type'>): 'quote' | 'business' | 'contact' {
+/** A read that names a column 058 adds, before 058 is applied. */
+function missingOwnerColumns(message: string): boolean {
+  return /(owner_staff_id|claimed_at|owner_notice_at|referred_contractor_id|referred_at|status_changed_at)/.test(message) && /does not exist|could not find|schema cache/i.test(message)
+}
+
+export function leadType(r: Pick<LeadRow, 'lead_type'>): LeadType {
   return r.lead_type === 'business' ? 'business' : r.lead_type === 'quote' ? 'quote' : 'contact'
 }
 
@@ -84,41 +112,264 @@ export function leadInterest(r: LeadRow): string {
   return [r.project_type, size].filter(Boolean).join(' · ') || '—'
 }
 
-function allLeads(): Promise<LeadRow[]> {
+export const LEADS_CACHE_KEY = 'leads'
+
+/** Every lead, newest first, and whether 058's columns came with them. */
+function allLeads(): Promise<{ rows: LeadRow[]; ready: boolean }> {
   // Short-lived: new leads from the site show up within 30 seconds.
-  return memo('leads', 30_000, () => {
+  return memo(LEADS_CACHE_KEY, 30_000, async () => {
     const supabase = createAdminClient()
-    return fetchAllRows<LeadRow>((from, to) =>
-      supabase.from('leads').select(LEAD_COLS).order('created_at', { ascending: false }).range(from, to).returns<LeadRow[]>(),
-    )
+    const read = (cols: string) =>
+      fetchAllRows<LeadRow>((from, to) =>
+        supabase.from('leads').select(cols).order('created_at', { ascending: false }).order('id').range(from, to).returns<LeadRow[]>(),
+      )
+    try {
+      return { rows: await read(`${LEAD_COLS}, ${OWNER_COLS}`), ready: true }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      if (!missingOwnerColumns(message)) throw err
+      console.warn('[leads] lead owners need migration 058; showing leads without them')
+      return { rows: (await read(LEAD_COLS)).map((r) => ({ ...r, ...NO_OWNER })), ready: false }
+    }
   })
 }
 
+const ACTIVE_QUOTE = ['open', 'checkout']
+
+/** Each lead's quote: its newest open one, else its newest. */
+function leadQuotes(): Promise<Map<string, LeadQuote>> {
+  return memo('lead-quotes', 30_000, async () => {
+    const supabase = createAdminClient()
+    const rows = await fetchAllRows<LeadQuote & { lead_id: string; created_at: string }>((from, to) =>
+      supabase
+        .from('quotes')
+        .select('id, lead_id, number, total, status, handoff, expires_at, created_at')
+        .not('lead_id', 'is', null)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(from, to)
+        .returns<(LeadQuote & { lead_id: string; created_at: string })[]>(),
+    ).catch((err) => {
+      console.error('[leads] quotes could not be read; leads show without their quote', err)
+      return []
+    })
+    const out = new Map<string, LeadQuote>()
+    for (const q of rows) {
+      const quote = { id: q.id, number: q.number, total: Number(q.total) || 0, status: q.status, handoff: q.handoff ?? null, expires_at: q.expires_at }
+      const had = out.get(q.lead_id)
+      // Newest first: the first quote seen wins, unless a later (older) one is open and it isn't.
+      if (!had || (!ACTIVE_QUOTE.includes(had.status) && ACTIVE_QUOTE.includes(quote.status))) out.set(q.lead_id, quote)
+    }
+    return out
+  })
+}
+
+/** Contractor names for the given ids (company, else the person). */
+async function contractorNames(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const unique = [...new Set(ids)]
+  for (let i = 0; i < unique.length; i += 200) {
+    const { data, error } = await createAdminClient()
+      .from('contractors')
+      .select('id, company, first_name, last_name, email')
+      .in('id', unique.slice(i, i + 200))
+    if (error) {
+      console.error('[leads] contractor names', error.message)
+      break
+    }
+    for (const c of data ?? []) out.set(String(c.id), contractorLabel(c))
+  }
+  return out
+}
+
+export function contractorLabel(c: { company?: string | null; first_name?: string | null; last_name?: string | null; email?: string | null }): string {
+  return c.company?.trim() || [c.first_name, c.last_name].filter(Boolean).join(' ').trim() || c.email || 'Contractor'
+}
+
+/** A lead as the list and the board show it. */
+export interface LeadItem {
+  id: string
+  name: string
+  company: string | null
+  email: string | null
+  phone: string | null
+  location: string | null
+  createdAt: string
+  /** How long ago it came in ("5h", "3d"), worked out on the server so the page and the browser agree. */
+  age: string
+  type: LeadType
+  source: LeadSource
+  /** The page of our site the form was on. */
+  sourcePage: string | null
+  status: LeadStatus
+  interest: string
+  owner: OwnerRef | null
+  claimedAt: string | null
+  quote: LeadQuote | null
+  hot: HotFlag[]
+  referred: { id: string; name: string } | null
+  /** Assigned to the signed-in rep by someone else, not opened yet. */
+  notice: boolean
+  zoho: boolean
+}
+
+export interface BoardColumn {
+  key: string
+  label: string
+  help: string
+  /** Leads in this column (all of them, not only the cards sent). */
+  count: number
+  /** Their quotes added up. */
+  value: number
+  items: LeadItem[]
+  /** A closed stage: moving a card here offers Undo. */
+  closed: boolean
+}
+
+/** Cards per column sent to the board; the rest are a click away in the list. */
+export const BOARD_CAP = 60
+
 const PAGE_SIZE = 50
 
-export async function getLeads(opts: { type: LeadTypeFilter; status: LeadStatusFilter; q?: string; page: number }) {
-  const rows = await allLeads()
+export interface LeadQuery {
+  type: LeadTypeFilter
+  status: LeadStatusFilter
+  source: LeadSourceFilter
+  /** A scope, or one rep's staff id. */
+  owner: OwnerScope | string
+  hot: boolean
+  q?: string
+  page: number
+  /** The board grouped by stage ignores the status filter: the stages are its columns. */
+  board: BoardGroup | null
+  /** The signed-in admin's staff id (for Mine). */
+  me: string | null
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function isOwnerFilter(v: string): boolean {
+  return OWNER_SCOPES.some((s) => s.key === v) || UUID_RE.test(v)
+}
+
+const hotFirst = (a: LeadItem, b: LeadItem) => Number(b.hot.length > 0) - Number(a.hot.length > 0) || (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0)
+
+export async function getLeads(opts: LeadQuery) {
+  const [{ rows, ready }, quotes, settings, owners, reps] = await Promise.all([allLeads(), leadQuotes(), getLeadSettings(), ownerMap().catch(() => new Map<string, OwnerRef>()), salesReps().catch(() => [] as OwnerRef[])])
+  const now = Date.now()
+  const referred = ready ? await contractorNames(rows.flatMap((r) => (r.referred_contractor_id ? [r.referred_contractor_id] : []))) : new Map<string, string>()
+
+  const items = new Map<string, LeadItem>()
+  const toItem = (r: LeadRow): LeadItem => {
+    let item = items.get(r.id)
+    if (item) return item
+    const quote = quotes.get(r.id) ?? null
+    const ownerId = r.owner_staff_id
+    item = {
+      id: r.id,
+      name: r.name || r.email || 'Unnamed',
+      company: r.business_name || null,
+      email: r.email,
+      phone: r.phone,
+      location: r.location,
+      createdAt: r.created_at,
+      age: ageLabel(r.created_at, now),
+      type: leadType(r),
+      source: leadSource(r),
+      sourcePage: r.source_page,
+      status: leadStatus(r),
+      interest: leadInterest(r),
+      owner: ownerId ? (owners.get(ownerId) ?? { id: ownerId, name: 'Former staff', initials: '?', active: false }) : null,
+      claimedAt: r.claimed_at,
+      quote,
+      hot: hotFlags(r, quote, settings, now),
+      referred: r.referred_contractor_id ? { id: r.referred_contractor_id, name: referred.get(r.referred_contractor_id) ?? 'Contractor' } : null,
+      notice: Boolean(opts.me && ownerId === opts.me && r.owner_notice_at),
+      zoho: Boolean(r.zoho_lead_id),
+    }
+    items.set(r.id, item)
+    return item
+  }
+
   const q = opts.q?.toLowerCase()
   const searched = q
     ? rows.filter((r) => [r.name, r.email, r.phone, r.location, r.business_name, r.message, r.rv_make, r.project_type].some((v) => v?.toLowerCase().includes(q)))
     : rows
+
   const byType = (t: LeadTypeFilter) => (r: LeadRow) => t === 'all' || leadType(r) === t
+  const bySource = (s: LeadSourceFilter) => (r: LeadRow) => s === 'all' || leadSource(r) === s
+  const byHot = (r: LeadRow) => !opts.hot || toItem(r).hot.length > 0
   const byStatus = (s: LeadStatusFilter) => (r: LeadRow) =>
-    s === 'all' ? true : s === 'open' ? ['new', 'contacted', 'qualified'].includes(leadStatus(r)) : leadStatus(r) === s
-  const typed = searched.filter(byType(opts.type))
-  const filtered = typed.filter(byStatus(opts.status))
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
+    opts.board === 'status' || s === 'all' ? true : s === 'open' ? OPEN_STATUSES.includes(leadStatus(r)) : leadStatus(r) === s
+  const byOwner = (o: string) => (r: LeadRow) => {
+    if (!ready || o === 'all') return true
+    const owner = r.owner_staff_id
+    const mine = Boolean(opts.me) && owner === opts.me
+    if (o === 'mine') return mine
+    if (o === 'mine_open') return mine || !owner
+    if (o === 'unclaimed') return !owner
+    return owner === o
+  }
+
+  const base = searched.filter(bySource(opts.source)).filter(byHot)
+  const filtered = base.filter(byType(opts.type)).filter(byStatus(opts.status)).filter(byOwner(opts.owner))
+  const since30 = new Date(now - 30 * 86_400_000).toISOString()
+
+  // The board: one column per stage (every status, whatever the status filter) or per owner.
+  let columns: BoardColumn[] = []
+  if (opts.board === 'status') {
+    columns = statusOptions(ready).map((s) => {
+      const inIt = filtered.filter((r) => leadStatus(r) === s.key).map(toItem)
+      return { key: s.key, label: s.label, help: s.help, closed: !s.open, ...columnOf(inIt) }
+    })
+    // "Closed" is only for older leads: no column for it once none are left.
+    columns = columns.filter((c) => c.key !== 'closed' || c.count > 0)
+  } else if (opts.board === 'owner') {
+    const unclaimed = filtered.filter((r) => !r.owner_staff_id).map(toItem)
+    columns.push({ key: 'unclaimed', label: 'Unclaimed', help: 'Nobody is working these yet. A Sales rep can claim one, or an admin can assign it.', closed: false, ...columnOf(unclaimed) })
+    const ids = [...reps.map((r) => r.id), ...new Set(filtered.flatMap((r) => (r.owner_staff_id && !reps.some((x) => x.id === r.owner_staff_id) ? [r.owner_staff_id] : [])))]
+    for (const id of ids) {
+      const ref = owners.get(id) ?? { id, name: 'Former staff', initials: '?', active: false }
+      const inIt = filtered.filter((r) => r.owner_staff_id === id).map(toItem)
+      columns.push({
+        key: id,
+        label: ref.name,
+        help: ref.active ? `Leads ${ref.name} is working.` : `${ref.name} is no longer an active Sales rep. Reassign these leads to someone who is.`,
+        closed: false,
+        ...columnOf(inIt),
+      })
+    }
+  }
 
   return {
-    rows: filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE),
+    ready,
+    settings,
+    reps,
+    rows: filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE).map(toItem),
     total: filtered.length,
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
-    typeCounts: Object.fromEntries(LEAD_TYPES.map((t) => [t.key, searched.filter(byType(t.key)).filter(byStatus(opts.status)).length])) as Record<LeadTypeFilter, number>,
-    statusCounts: Object.fromEntries(LEAD_STATUS_FILTERS.map((s) => [s.key, typed.filter(byStatus(s.key)).length])) as Record<LeadStatusFilter, number>,
+    columns,
+    typeCounts: Object.fromEntries(
+      LEAD_TYPES.map((t) => [t.key, base.filter(byType(t.key)).filter(byStatus(opts.status)).filter(byOwner(opts.owner)).length]),
+    ) as Record<LeadTypeFilter, number>,
+    statusCounts: Object.fromEntries(
+      LEAD_STATUS_FILTERS.map((s) => [
+        s.key,
+        base
+          .filter(byType(opts.type))
+          .filter(byOwner(opts.owner))
+          .filter((r) => (s.key === 'all' ? true : s.key === 'open' ? OPEN_STATUSES.includes(leadStatus(r)) : leadStatus(r) === s.key)).length,
+      ]),
+    ) as Record<LeadStatusFilter, number>,
+    scopeCounts: Object.fromEntries(OWNER_SCOPES.map((s) => [s.key, base.filter(byType(opts.type)).filter(byStatus(opts.status)).filter(byOwner(s.key)).length])) as Record<OwnerScope, number>,
+    /** Leads assigned to the signed-in rep that they haven't opened yet. */
+    notices: ready && opts.me ? rows.filter((r) => r.owner_staff_id === opts.me && r.owner_notice_at).map(toItem) : [],
     summary: {
       total: rows.length,
       last30: rows.filter((r) => r.created_at >= since30).length,
       untouched: rows.filter((r) => leadStatus(r) === 'new').length,
+      unclaimed: ready ? rows.filter((r) => !r.owner_staff_id && OPEN_STATUSES.includes(leadStatus(r))).length : 0,
+      hot: rows.filter((r) => toItem(r).hot.length > 0).length,
       quotes: rows.filter((r) => leadType(r) === 'quote').length,
       business: rows.filter((r) => leadType(r) === 'business').length,
       inZoho: rows.filter((r) => r.zoho_lead_id).length,
@@ -126,12 +377,114 @@ export async function getLeads(opts: { type: LeadTypeFilter; status: LeadStatusF
   }
 }
 
+function columnOf(list: LeadItem[]): Pick<BoardColumn, 'count' | 'value' | 'items'> {
+  return {
+    count: list.length,
+    value: list.reduce((sum, l) => sum + (l.quote?.total ?? 0), 0),
+    items: [...list].sort(hotFirst).slice(0, BOARD_CAP),
+  }
+}
+
+export interface LeadEvent {
+  id: number
+  at: string
+  kind: 'claim' | 'release' | 'assign' | 'reassign' | 'unassign' | 'auto_claim' | 'status' | 'referral' | string
+  actorEmail: string | null
+  actorName: string | null
+  fromName: string | null
+  toName: string | null
+  toStaffId: string | null
+  detail: Record<string, unknown> | null
+}
+
+/** A lead's history (lead_events), newest first. Empty before migration 058. */
+export async function leadEvents(id: string): Promise<LeadEvent[]> {
+  const { data, error } = await createAdminClient()
+    .from('lead_events')
+    .select('id, at, kind, actor_email, actor_name, from_name, to_name, to_staff_id, detail')
+    .eq('lead_id', id)
+    .order('at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(200)
+  if (error) {
+    if (!isNotMigrated(error)) console.error('[leads] history', error.message)
+    return []
+  }
+  return (data ?? []).map((e) => ({
+    id: Number(e.id),
+    at: String(e.at),
+    kind: String(e.kind),
+    actorEmail: (e.actor_email as string | null) ?? null,
+    actorName: (e.actor_name as string | null) ?? null,
+    fromName: (e.from_name as string | null) ?? null,
+    toName: (e.to_name as string | null) ?? null,
+    toStaffId: (e.to_staff_id as string | null) ?? null,
+    detail: (e.detail as Record<string, unknown> | null) ?? null,
+  }))
+}
+
+export interface LeadQuoteRow extends LeadQuote {
+  created_at: string
+  /** Open, with its price lock still running. */
+  locked: boolean
+}
+
 export const getLead = cache(async (id: string) => {
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null
+  if (!UUID_RE.test(id)) return null
   const supabase = createAdminClient()
-  const { data } = await supabase.from('leads').select(LEAD_COLS).eq('id', id).maybeSingle<LeadRow>()
+  let ready = true
+  let { data, error } = await supabase.from('leads').select(`${LEAD_COLS}, ${OWNER_COLS}`).eq('id', id).maybeSingle<LeadRow>()
+  if (error && missingOwnerColumns(error.message)) {
+    ready = false
+    ;({ data, error } = await supabase.from('leads').select(LEAD_COLS).eq('id', id).maybeSingle<LeadRow>())
+    if (data) data = { ...data, ...NO_OWNER }
+  }
+  if (error) throw new Error(`leads: ${error.message}`)
   if (!data) return null
   const email = data.email?.toLowerCase()
-  const customer = email ? (await allCustomers()).find((c) => c.email?.toLowerCase() === email) ?? null : null
-  return { lead: data, customer }
+  const [customer, owners, settings, events, quotesRes, referredName] = await Promise.all([
+    email ? allCustomers().then((all) => all.find((c) => c.email?.toLowerCase() === email) ?? null) : Promise.resolve(null),
+    ownerMap().catch(() => new Map<string, OwnerRef>()),
+    getLeadSettings(),
+    ready ? leadEvents(id) : Promise.resolve([] as LeadEvent[]),
+    supabase.from('quotes').select('id, number, total, status, handoff, expires_at, created_at').eq('lead_id', id).order('created_at', { ascending: false }),
+    data.referred_contractor_id ? contractorNames([data.referred_contractor_id]).then((m) => m.get(data!.referred_contractor_id!) ?? 'Contractor') : Promise.resolve(null),
+  ])
+  const now = Date.now()
+  const quotes: LeadQuoteRow[] = ((quotesRes.data ?? []) as Omit<LeadQuoteRow, 'locked'>[]).map((q) => ({
+    ...q,
+    total: Number(q.total) || 0,
+    locked: ACTIVE_QUOTE.includes(q.status) && Date.parse(q.expires_at) > now,
+  }))
+  const main = quotes.find((q) => ACTIVE_QUOTE.includes(q.status)) ?? quotes[0] ?? null
+  const owner = data.owner_staff_id ? (owners.get(data.owner_staff_id) ?? { id: data.owner_staff_id, name: 'Former staff', initials: '?', active: false }) : null
+  return {
+    lead: data,
+    ready,
+    customer,
+    owner,
+    quotes,
+    hot: hotFlags(data, main, settings, now),
+    settings,
+    events,
+    referred: data.referred_contractor_id ? { id: data.referred_contractor_id, name: referredName ?? 'Contractor' } : null,
+  }
 })
+
+/** How many leads someone else assigned to this rep that they haven't opened (the Leads badge in the sidebar). */
+export function countLeadNotices(staffId: string): Promise<number> {
+  return memo(`lead-notices:${staffId}`, 20_000, async () => {
+    const { count, error } = await createAdminClient()
+      .from('leads')
+      .select('id', { count: 'exact', head: true })
+      .eq('owner_staff_id', staffId)
+      .not('owner_notice_at', 'is', null)
+    if (error) {
+      if (!isNotMigrated(error)) console.error('[leads] notice count', error.message)
+      return 0
+    }
+    return count ?? 0
+  })
+}
+
+export type { LeadSettings }

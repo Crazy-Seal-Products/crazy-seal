@@ -1,0 +1,506 @@
+'use client'
+
+import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { ChevronLeft, ChevronRight, CornerDownRight, DollarSign, Loader2, PhoneCall, Timer, X } from 'lucide-react'
+import { twMerge } from 'tailwind-merge'
+import { assignLead, claimLead, releaseLead, setLeadStatus } from '@/lib/portal/admin/lead-actions'
+import { HOT_LABEL, SOURCE_LABEL, type HotFlag, type OwnerRef } from '@/lib/portal/admin/lead-stages'
+import type { BoardColumn, LeadItem } from '@/lib/portal/admin/leads'
+import { dateTime, money0 } from '@/lib/portal/admin/format'
+import type { ActionResult } from '../controls'
+import { InfoTip } from '../InfoTip'
+import { AdminPortal } from '../modal'
+import { Badge } from '../ui'
+import { LeadOwnerControl, type OwnerPerms } from './LeadOwnerControl'
+import { OwnerInitials } from './OwnerBadge'
+
+/**
+ * The Leads board, in the style of Zoho CRM's Kanban: one column per stage
+ * (or per owner, with "Group by: Owner"), each headed by how many leads are
+ * in it and their quotes added up. Cards show who, what, the quote, the
+ * owner, how old the lead is and why it's hot.
+ *
+ * Moving a card: drag it to another column (on a computer), or pick from
+ * its "Move to…" menu (works with the keyboard and on a phone). A move to a
+ * closed stage (Won, Lost, Spam) and every change of owner can be undone for
+ * a few seconds. The card moves at once; if the server says no (somebody
+ * else got there first, or it isn't yours), it goes back and says why.
+ *
+ * On a phone one column shows at a time, picked from the menu above it; on
+ * a tablet or computer the columns sit side by side and scroll sideways.
+ */
+
+type Group = 'status' | 'owner'
+
+export interface BoardPerms extends OwnerPerms {
+  /** A Sales rep: changes only their own leads and unclaimed ones. */
+  limitedToOwn: boolean
+}
+
+interface Toast {
+  id: number
+  tone: 'ok' | 'error'
+  text: string
+  undo?: () => Promise<ActionResult>
+}
+
+interface Move {
+  id: string
+  to: string
+}
+
+const STAGE_DOT: Record<string, string> = {
+  new: 'bg-adm-blue-bright',
+  contacted: 'bg-sky-400',
+  qualified: 'bg-violet-400',
+  quoted: 'bg-adm-gold',
+  won: 'bg-adm-green',
+  lost: 'bg-adm-red',
+  closed: 'bg-adm-muted',
+  spam: 'bg-adm-faint',
+}
+
+const HOT_ICON: Record<HotFlag, typeof PhoneCall> = { call: PhoneCall, big: DollarSign, expiring: Timer }
+
+const TYPE_BADGE = { quote: { tone: 'good', label: 'Quote' }, business: { tone: 'gold', label: 'Dealer' }, contact: { tone: 'neutral', label: 'Contact' } } as const
+
+export function LeadBoard({
+  group,
+  columns,
+  perms,
+  reps,
+  targets,
+  seeAll,
+  canOpenQuotes,
+}: {
+  group: Group
+  columns: BoardColumn[]
+  perms: BoardPerms
+  reps: OwnerRef[]
+  /** The stages a card can be moved to (status board). */
+  targets: { key: string; label: string }[]
+  /** Per column: the list with only that column's leads, for "See all". */
+  seeAll: Record<string, string>
+  canOpenQuotes: boolean
+}) {
+  const router = useRouter()
+  const [, start] = useTransition()
+  const [moves, addMove] = useOptimistic<Move[], Move>([], (cur, m) => [...cur.filter((x) => x.id !== m.id), m])
+  const [drag, setDrag] = useState<{ id: string; from: string } | null>(null)
+  const [over, setOver] = useState<string | null>(null)
+  const [toast, setToast] = useState<Toast | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [active, setActive] = useState(columns[0]?.key ?? '')
+
+  // The board as it will be once the moves in flight land.
+  const shown = useMemo(() => applyMoves(columns, moves, group, reps), [columns, moves, group, reps])
+  const items = useMemo(() => new Map(shown.flatMap((c) => c.items.map((i) => [i.id, { item: i, col: c.key }] as const))), [shown])
+  const label = (key: string) => columns.find((c) => c.key === key)?.label ?? key
+  const activeKey = shown.some((c) => c.key === active) ? active : (shown[0]?.key ?? '')
+
+  const mayWork = (item: LeadItem) => !perms.limitedToOwn || !item.owner || item.owner.id === perms.myStaffId
+  const repIds = useMemo(() => new Set(reps.filter((r) => r.active).map((r) => r.id)), [reps])
+
+  /** Whether this person can move the card from one column to the other. */
+  const allowed = (item: LeadItem, from: string, to: string): boolean => {
+    if (from === to || !perms.ready && group === 'owner') return false
+    if (group === 'status') return mayWork(item) && targets.some((t) => t.key === to)
+    if (perms.canAssign) return to === 'unclaimed' || repIds.has(to)
+    if (perms.canClaim && perms.myStaffId) return (from === 'unclaimed' && to === perms.myStaffId) || (from === perms.myStaffId && to === 'unclaimed')
+    return false
+  }
+
+  /** The server call for a move, and the one that puts it back. */
+  const calls = (item: LeadItem, from: string, to: string): { go: () => Promise<ActionResult>; back: () => Promise<ActionResult> } => {
+    if (group === 'status') return { go: () => setLeadStatus(item.id, to), back: () => setLeadStatus(item.id, from) }
+    const ownerOf = (key: string) => (key === 'unclaimed' ? null : key)
+    if (perms.canAssign) return { go: () => assignLead(item.id, ownerOf(to), ownerOf(from)), back: () => assignLead(item.id, ownerOf(from), ownerOf(to)) }
+    return to === 'unclaimed' ? { go: () => releaseLead(item.id), back: () => claimLead(item.id) } : { go: () => claimLead(item.id), back: () => releaseLead(item.id) }
+  }
+
+  const toastSeq = useRef(0)
+  const say = (t: Omit<Toast, 'id'>) => setToast({ ...t, id: ++toastSeq.current })
+
+  const move = (id: string, to: string) => {
+    const found = items.get(id)
+    if (!found || !allowed(found.item, found.col, to)) return
+    const { item, col: from } = found
+    const { go, back } = calls(item, from, to)
+    const closing = group === 'status' ? Boolean(columns.find((c) => c.key === to)?.closed) : true
+    setBusy(id)
+    start(async () => {
+      addMove({ id, to })
+      const r = await go()
+      setBusy(null)
+      if (!r.ok) {
+        say({ tone: 'error', text: r.error })
+        router.refresh()
+        return
+      }
+      const where = group === 'status' ? label(to) : to === 'unclaimed' ? 'Unclaimed' : label(to)
+      say({
+        tone: 'ok',
+        text: group === 'status' ? `${item.name} moved to ${where}.` : r.message ? `${item.name}: ${r.message}.` : `${item.name} moved to ${where}.`,
+        undo: closing ? back : undefined,
+      })
+    })
+  }
+
+  const undo = (t: Toast) => {
+    if (!t.undo) return
+    const run = t.undo
+    setToast(null)
+    start(async () => {
+      const r = await run()
+      say(r.ok ? { tone: 'ok', text: 'Undone.' } : { tone: 'error', text: r.error })
+      if (!r.ok) router.refresh()
+    })
+  }
+
+  /** Where a card can go from its "Move to…" menu. */
+  const menuTargets = (item: LeadItem, from: string): { key: string; label: string }[] => {
+    if (group === 'status') return targets.filter((t) => allowed(item, from, t.key))
+    const all = [{ key: 'unclaimed', label: 'Unclaimed' }, ...reps.filter((r) => r.active).map((r) => ({ key: r.id, label: r.id === perms.myStaffId ? `${r.name} (you)` : r.name }))]
+    return all.filter((t) => allowed(item, from, t.key))
+  }
+
+  if (!shown.length) return null
+
+  return (
+    <div>
+      {/* Phones: one column at a time. */}
+      <div className="mb-2 flex items-center gap-1.5 md:hidden">
+        <button
+          type="button"
+          aria-label="Previous column"
+          disabled={shown.findIndex((c) => c.key === activeKey) <= 0}
+          onClick={() => setActive(shown[Math.max(0, shown.findIndex((c) => c.key === activeKey) - 1)].key)}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-adm-line bg-adm-input text-adm-soft disabled:opacity-35"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <label className="min-w-0 flex-1">
+          <span className="sr-only">Column to show</span>
+          <select
+            value={activeKey}
+            onChange={(e) => setActive(e.target.value)}
+            className="h-9 w-full rounded-md border border-adm-line bg-adm-input px-2 text-base font-medium text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25"
+          >
+            {shown.map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label} · {c.count}
+                {c.value ? ` · ${money0(c.value)}` : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          aria-label="Next column"
+          disabled={shown.findIndex((c) => c.key === activeKey) >= shown.length - 1}
+          onClick={() => setActive(shown[Math.min(shown.length - 1, shown.findIndex((c) => c.key === activeKey) + 1)].key)}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-adm-line bg-adm-input text-adm-soft disabled:opacity-35"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="-mx-1 flex gap-2 overflow-x-auto overscroll-x-contain px-1 pb-3 md:snap-x" role="list" aria-label="Lead board">
+        {shown.map((col) => {
+          const dropOk = drag ? (() => {
+            const it = items.get(drag.id)
+            return Boolean(it && allowed(it.item, drag.from, col.key))
+          })() : false
+          return (
+            <section
+              key={col.key}
+              role="listitem"
+              aria-label={`${col.label}: ${col.count} lead${col.count === 1 ? '' : 's'}${col.value ? `, ${money0(col.value)} in quotes` : ''}`}
+              onDragOver={(e) => {
+                if (!dropOk) return
+                e.preventDefault()
+                e.dataTransfer.dropEffect = 'move'
+                if (over !== col.key) setOver(col.key)
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === col.key ? null : o))
+              }}
+              onDrop={(e) => {
+                e.preventDefault()
+                const id = e.dataTransfer.getData('text/plain') || drag?.id
+                setOver(null)
+                setDrag(null)
+                if (id && dropOk) move(id, col.key)
+              }}
+              className={twMerge(
+                'adm-glass flex min-h-[18rem] w-full shrink-0 flex-col rounded-[10px] transition md:w-[17rem] md:snap-start',
+                col.key !== activeKey && 'hidden md:flex',
+                drag && !dropOk && 'opacity-60',
+                over === col.key && 'ring-2 ring-adm-blue-bright/60',
+              )}
+            >
+              <header className="flex items-center gap-1.5 border-b border-adm-line px-2.5 py-2">
+                {group === 'status' ? (
+                  <span aria-hidden="true" className={twMerge('h-2 w-2 shrink-0 rounded-full', STAGE_DOT[col.key] ?? 'bg-adm-muted')} />
+                ) : col.key === 'unclaimed' ? (
+                  <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border border-dashed border-adm-muted" />
+                ) : (
+                  <OwnerInitials owner={reps.find((r) => r.id === col.key) ?? { id: col.key, name: col.label, initials: col.label.slice(0, 2).toUpperCase(), active: false }} className="h-5 w-5 text-[9px]" />
+                )}
+                <h3 className="min-w-0 truncate text-[12.5px] font-semibold text-adm-ink">{col.label}</h3>
+                <InfoTip label={col.label} help={{ what: col.help, points: ['The numbers: how many leads are in this column, and their quotes added up.'] }} size="xs" className="-my-1 -ml-1" />
+                <span className="ml-auto shrink-0 text-right text-[11px] leading-tight tabular-nums text-adm-muted">
+                  <span className="font-semibold text-adm-text">{col.count}</span>
+                  {col.value > 0 && <span className="block">{money0(col.value)}</span>}
+                </span>
+              </header>
+              <ul className="flex flex-1 flex-col gap-1.5 p-1.5">
+                {col.items.map((item) => (
+                  <Card
+                    key={item.id}
+                    item={item}
+                    col={col.key}
+                    group={group}
+                    perms={perms}
+                    reps={reps}
+                    busy={busy === item.id}
+                    draggable={menuTargets(item, col.key).length > 0}
+                    targets={menuTargets(item, col.key)}
+                    canOpenQuotes={canOpenQuotes}
+                    onMove={(to) => move(item.id, to)}
+                    onDragStart={() => setDrag({ id: item.id, from: col.key })}
+                    onDragEnd={() => {
+                      setDrag(null)
+                      setOver(null)
+                    }}
+                  />
+                ))}
+                {col.items.length === 0 && (
+                  <li className="grid flex-1 place-items-center rounded-md border border-dashed border-adm-line px-3 py-6 text-center text-[11.5px] text-adm-faint">
+                    {drag && dropOk ? 'Drop it here' : 'Nothing here'}
+                  </li>
+                )}
+                {col.count > col.items.length && seeAll[col.key] && (
+                  <li className="pt-1 text-center">
+                    <Link href={seeAll[col.key]} className="text-[11.5px] font-medium text-adm-blue-bright hover:underline">
+                      See all {col.count} in the list
+                    </Link>
+                  </li>
+                )}
+              </ul>
+            </section>
+          )
+        })}
+      </div>
+
+      {toast && <BoardToast key={toast.id} toast={toast} onUndo={() => undo(toast)} onClose={() => setToast(null)} />}
+    </div>
+  )
+}
+
+function Card({
+  item,
+  col,
+  group,
+  perms,
+  reps,
+  busy,
+  draggable,
+  targets,
+  canOpenQuotes,
+  onMove,
+  onDragStart,
+  onDragEnd,
+}: {
+  item: LeadItem
+  col: string
+  group: Group
+  perms: BoardPerms
+  reps: OwnerRef[]
+  busy: boolean
+  draggable: boolean
+  targets: { key: string; label: string }[]
+  canOpenQuotes: boolean
+  onMove: (to: string) => void
+  onDragStart: () => void
+  onDragEnd: () => void
+}) {
+  const t = TYPE_BADGE[item.type]
+  const hot = item.hot.length > 0
+  const mine = Boolean(item.owner && item.owner.id === perms.myStaffId)
+  const sub = [item.company, item.interest !== '—' ? item.interest : null].filter(Boolean).join(' · ')
+  return (
+    <li
+      draggable={draggable}
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/plain', item.id)
+        e.dataTransfer.effectAllowed = 'move'
+        onDragStart()
+      }}
+      onDragEnd={onDragEnd}
+      className={twMerge(
+        'relative rounded-lg border border-adm-line bg-adm-input/70 p-2 text-[12px] shadow-sm transition',
+        draggable && 'cursor-grab active:cursor-grabbing',
+        hot && 'border-l-[3px] border-l-adm-gold',
+        busy && 'opacity-70',
+      )}
+    >
+      <div className="flex items-start gap-1.5">
+        <div className="min-w-0 flex-1">
+          <Link href={`/portal/admin/leads/${item.id}/`} draggable={false} className="block truncate text-[12.5px] font-semibold text-adm-ink hover:text-adm-blue-bright hover:underline">
+            {item.name}
+          </Link>
+          {sub && <p className="truncate text-[11.5px] text-adm-muted">{sub}</p>}
+        </div>
+        <span className="shrink-0 text-[10.5px] tabular-nums text-adm-faint" title={`Came in ${dateTime(item.createdAt)}`}>
+          {item.age}
+          <span className="sr-only"> old</span>
+        </span>
+      </div>
+
+      {hot && (
+        <p className="mt-1 flex flex-wrap gap-1">
+          {item.hot.map((f) => {
+            const Icon = HOT_ICON[f]
+            return (
+              <span key={f} className="inline-flex items-center gap-0.5 rounded bg-adm-gold/12 px-1 py-0.5 text-[10px] font-semibold text-adm-gold-text ring-1 ring-inset ring-adm-gold/40">
+                <Icon aria-hidden="true" className="h-3 w-3" />
+                {HOT_LABEL[f]}
+              </span>
+            )
+          })}
+        </p>
+      )}
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+        <Badge tone={t.tone}>{t.label}</Badge>
+        <span className="truncate text-[10.5px] text-adm-faint">{SOURCE_LABEL[item.source]}</span>
+        {item.notice && <Badge tone="info">New for you</Badge>}
+      </div>
+
+      {item.referred && (
+        <p className="mt-1 flex items-center gap-1 truncate text-[11px] text-adm-muted">
+          <CornerDownRight aria-hidden="true" className="h-3 w-3 shrink-0" />
+          <span className="truncate">Referred to {item.referred.name}</span>
+        </p>
+      )}
+
+      <div className="mt-1.5 flex items-center gap-1.5">
+        {item.quote ? (
+          canOpenQuotes ? (
+            <Link href={`/portal/admin/quotes/${item.quote.id}/`} draggable={false} className="text-[12.5px] font-semibold tabular-nums text-adm-ink hover:text-adm-blue-bright hover:underline" title={`Quote ${item.quote.number}`}>
+              {money0(item.quote.total)}
+            </Link>
+          ) : (
+            <span className="text-[12.5px] font-semibold tabular-nums text-adm-ink" title={`Quote ${item.quote.number}`}>
+              {money0(item.quote.total)}
+            </span>
+          )
+        ) : (
+          <span className="text-[11px] text-adm-faint">No quote</span>
+        )}
+        {item.quote?.status === 'ordered' && <Badge tone="good">Ordered</Badge>}
+        {item.quote?.status === 'checkout' && <Badge tone="warn">At checkout</Badge>}
+        <span className="ml-auto">
+          {group === 'status' && perms.canClaim && !item.owner ? (
+            <LeadOwnerControl leadId={item.id} leadName={item.name} owner={null} perms={perms} reps={reps} compact />
+          ) : item.owner ? (
+            <OwnerInitials owner={item.owner} you={mine} />
+          ) : (
+            <span className="text-[10.5px] text-adm-faint">Unclaimed</span>
+          )}
+        </span>
+      </div>
+
+      {targets.length > 0 && (
+        <div className="mt-1.5 flex items-center gap-1.5">
+          <select
+            aria-label={`Move ${item.name} to…`}
+            value=""
+            disabled={busy}
+            onChange={(e) => e.target.value && onMove(e.target.value)}
+            className="h-7 min-w-0 flex-1 rounded-md border border-adm-line bg-adm-input px-1.5 text-[11.5px] text-adm-soft focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60"
+          >
+            <option value="">{group === 'status' ? 'Move to…' : col === 'unclaimed' ? 'Give to…' : 'Move to…'}</option>
+            {targets.map((t) => (
+              <option key={t.key} value={t.key}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          {busy && <Loader2 aria-label="Saving" className="h-3.5 w-3.5 shrink-0 animate-spin text-adm-muted" />}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function BoardToast({ toast, onUndo, onClose }: { toast: Toast; onUndo: () => void; onClose: () => void }) {
+  const close = useRef(onClose)
+  useEffect(() => {
+    close.current = onClose
+  })
+  useEffect(() => {
+    const t = window.setTimeout(() => close.current(), toast.undo ? 9000 : 5000)
+    return () => window.clearTimeout(t)
+  }, [toast])
+  return (
+    <AdminPortal>
+      <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[80] flex justify-center px-4">
+        <div
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          className={twMerge(
+            'adm-glass pointer-events-auto flex max-w-[min(32rem,calc(100vw-6rem))] items-center gap-3 rounded-lg px-3.5 py-2.5 text-[12.5px] shadow-2xl',
+            toast.tone === 'error' ? 'text-adm-red ring-1 ring-red-400/40' : 'text-adm-ink',
+          )}
+        >
+          <span className="min-w-0">{toast.text}</span>
+          {toast.undo && (
+            <button type="button" onClick={onUndo} className="shrink-0 rounded px-1.5 py-0.5 text-[12.5px] font-semibold text-adm-blue-bright underline-offset-2 hover:underline">
+              Undo
+            </button>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close" className="shrink-0 rounded p-0.5 text-adm-muted hover:text-adm-ink">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </AdminPortal>
+  )
+}
+
+/** The columns with the moves in flight applied: each card taken out of its column and put at the top of its new one. */
+function applyMoves(columns: BoardColumn[], moves: Move[], group: Group, reps: OwnerRef[]): BoardColumn[] {
+  if (!moves.length) return columns
+  const moving = new Map(moves.map((m) => [m.id, m.to]))
+  const lifted = new Map<string, LeadItem>()
+  const out = columns.map((c) => {
+    const keep: LeadItem[] = []
+    let count = c.count
+    let value = c.value
+    for (const i of c.items) {
+      const to = moving.get(i.id)
+      if (to && to !== c.key) {
+        lifted.set(i.id, i)
+        count--
+        value -= i.quote?.total ?? 0
+      } else keep.push(i)
+    }
+    return { ...c, items: keep, count, value }
+  })
+  for (const [id, item] of lifted) {
+    const to = moving.get(id)!
+    const target = out.find((c) => c.key === to)
+    if (!target) continue
+    const moved: LeadItem =
+      group === 'status'
+        ? { ...item, status: to as LeadItem['status'] }
+        : { ...item, owner: to === 'unclaimed' ? null : (reps.find((r) => r.id === to) ?? item.owner), notice: false }
+    target.items = [moved, ...target.items]
+    target.count++
+    target.value += item.quote?.total ?? 0
+  }
+  return out
+}

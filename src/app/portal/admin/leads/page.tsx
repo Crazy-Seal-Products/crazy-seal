@@ -1,13 +1,35 @@
 import type { Metadata } from 'next'
-import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { getLeads, LEAD_STATUS_FILTERS, LEAD_STATUSES, LEAD_TYPES, leadInterest, leadStatus, leadType } from '@/lib/portal/admin/leads'
-import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
-import { dateShort, dateTime, num, pct } from '@/lib/portal/admin/format'
+import Link from 'next/link'
+import { DollarSign, Flame, PhoneCall, Settings, Timer } from 'lucide-react'
+import { twMerge } from 'tailwind-merge'
+import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
+import {
+  BOARD_GROUPS,
+  getLeads,
+  HOT_LABEL,
+  isOwnerFilter,
+  LEAD_SOURCES,
+  LEAD_STATUS_FILTERS,
+  LEAD_TYPES,
+  LEAD_VIEWS,
+  OWNER_SCOPES,
+  SOURCE_LABEL,
+  statusOptions,
+  type HotFlag,
+  type OwnerScope,
+} from '@/lib/portal/admin/leads'
+import { claimsLeads, getMyStaffId, leadPermissions, mayWorkLead } from '@/lib/portal/admin/lead-owners'
+import { markAllLeadsSeen, setLeadStatus } from '@/lib/portal/admin/lead-actions'
+import { getLeadViewPref } from '@/lib/portal/admin/lead-view'
+import { dateShort, dateTime, money0, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
 import {
   Badge,
+  BORDER,
   CellLink,
   Empty,
+  hrefWith,
+  InfoTip,
   PageHeader,
   Pagination,
   Panel,
@@ -23,135 +45,369 @@ import {
   Toolbar,
   Tr,
 } from '@/components/portal/admin/ui'
-import { StatusSelect } from '@/components/portal/admin/controls'
+import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
+import { BUTTON } from '@/components/portal/admin/styles'
+import { LeadBoard } from '@/components/portal/admin/leads/LeadBoard'
+import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
+import { LeadViewControls, ParamSelect } from '@/components/portal/admin/leads/LeadViewControls'
 
 export const metadata: Metadata = { title: 'Leads' }
 
 const BASE = '/portal/admin/leads/'
 const TYPE_BADGE = { quote: { tone: 'good', label: 'Quote' }, business: { tone: 'gold', label: 'Dealer' }, contact: { tone: 'neutral', label: 'Contact' } } as const
+const HOT_ICON: Record<HotFlag, typeof PhoneCall> = { call: PhoneCall, big: DollarSign, expiring: Timer }
 
 export default async function AdminLeadsPage({ searchParams }: { searchParams: SearchParams }) {
-  await requirePortalAdmin('leads')
+  const admin = await requirePortalAdmin('leads')
   const sp = await searchParams
+  const isRep = claimsLeads(admin)
+  const [me, pref, canOpenQuotes] = await Promise.all([
+    getMyStaffId().catch(() => null),
+    // A Sales rep starts on the board (Mike and Amber work in Kanban), everyone else on the list.
+    getLeadViewPref(admin, { view: isRep ? 'board' : 'list', group: 'status' }),
+    adminCan('quotes'),
+  ])
+
+  const view = pick(sp.view, LEAD_VIEWS, pref.view)
+  const group = pick(sp.group, BOARD_GROUPS, pref.group)
   const type = pick(sp.type, LEAD_TYPES, 'all')
   const status = pick(sp.status, LEAD_STATUS_FILTERS, 'open')
+  const source = pick(sp.source, LEAD_SOURCES, 'all')
+  // A Sales rep starts on their own leads plus the unclaimed ones.
+  const defaultOwner: OwnerScope = isRep ? 'mine_open' : 'all'
+  const ownerParam = one(sp.owner)
+  const owner = ownerParam && isOwnerFilter(ownerParam) ? ownerParam : defaultOwner
+  const hot = one(sp.hot) === '1'
   const q = one(sp.q)
   const page = pageNum(sp.page)
-  const data = await getLeads({ type, status, q, page })
-  const params = { type: type === 'all' ? undefined : type, status: status === 'open' ? undefined : status, q }
+  const board = view === 'board' ? group : null
+
+  const data = await getLeads({ type, status, source, owner, hot, q, page, board, me })
+  const perms = await leadPermissions(admin, data.ready)
+  const ready = data.ready
+
+  const params = {
+    view,
+    group: view === 'board' ? group : undefined,
+    type: type === 'all' ? undefined : type,
+    status: status === 'open' ? undefined : status,
+    source: source === 'all' ? undefined : source,
+    owner: owner === defaultOwner ? undefined : owner,
+    hot: hot ? '1' : undefined,
+    q,
+  }
+  const link = (patch: Record<string, string | undefined>) => hrefWith(BASE, params, { page: undefined, ...patch })
+  const scopes = OWNER_SCOPES.filter((s) => perms.canClaim || (s.key !== 'mine' && s.key !== 'mine_open'))
+  const scopeParam = (key: string) => (key === defaultOwner ? undefined : key)
+  const oneRep = data.reps.some((r) => r.id === owner) ? owner : ''
+  const options = statusOptions(ready)
+  // A stage a card can be dragged to. "Closed" is only for older leads once Won and Lost exist.
+  const targets = options.filter((s) => !ready || s.key !== 'closed').map(({ key, label }) => ({ key, label }))
 
   return (
     <>
       <PageHeader
         title="Leads"
-        description="Quote requests, dealer inquiries and contact messages from crazyseal.com. Each one is also sent to Zoho CRM when it arrives; the status here is the site's own follow-up flag."
+        description="People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person."
         help={{
-          what: 'People who filled in a form on our website: to get a price, to work with us as a business, or to ask something. Each one is a lead (someone who might buy).',
+          what: 'People who filled in a form on our website, asked for a quote, or were quoted by our team on the phone. Each one is a lead (someone who might buy).',
           points: [
-            'Website leads are also sent to Zoho CRM, where our sales team keeps track of customers.',
-            'Quote requests from a contractor’s own page show here too. They go to that contractor, not to Zoho.',
-            'Change a lead’s Status as you follow up. It is saved here only: Zoho does not change, and nobody gets an email.',
-            '“Open” shows New, Contacted and Qualified leads. Closed and Spam leads are hidden.',
+            'Each lead has an owner: the sales rep working it. Sales reps press Claim to take an unclaimed lead; then everyone sees it’s theirs and nobody else calls.',
+            'Admins can give a lead to a rep, or move it to another rep, with the Owner menu.',
+            'The status is where the lead is in the sales pipeline: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it.',
+            'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon.',
+            'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
           ],
         }}
+        actions={
+          <>
+            <LeadViewControls
+              view={view}
+              group={group}
+              hrefs={{
+                board: link({ view: 'board', group }),
+                list: link({ view: 'list', group: undefined }),
+                status: link({ view: 'board', group: 'status' }),
+                owner: link({ view: 'board', group: 'owner' }),
+              }}
+            />
+            {perms.canEditSettings && (
+              <Link href={`${BASE}settings/`} className={BUTTON.default}>
+                <Settings aria-hidden="true" className="h-3.5 w-3.5" /> Settings
+              </Link>
+            )}
+          </>
+        }
       >
+        {!ready && (
+          <p className="rounded-md bg-amber-400/10 px-3 py-2 text-[12px] text-adm-warn ring-1 ring-inset ring-amber-400/30">
+            Claiming leads, owners, the Quoted, Won and Lost stages and each lead’s history start once the database update for lead owners (058) is applied. Until then the page works as it did.
+          </p>
+        )}
+
         <StatGrid>
+          <Stat hero label="Never followed up" value={num(data.summary.untouched)} sub={`of ${num(data.summary.total)} leads · status New`} help="All leads still marked New: nobody has moved them on yet. It counts every lead, not only the ones showing." />
+          {ready ? (
+            <Stat label="Unclaimed" value={num(data.summary.unclaimed)} sub="open, nobody working them" tone="dealers" help="Open leads (New, Contacted, Qualified or Quoted) that no sales rep has claimed yet. It counts every lead, not only the ones showing." />
+          ) : (
+            <Stat label="Dealer / partner" value={num(data.summary.business)} tone="dealers" help="All leads, of any status, from businesses that want to work with us, such as dealers and contractors." />
+          )}
           <Stat
-            hero
-            label="Never followed up"
-            value={num(data.summary.untouched)}
-            sub={`of ${num(data.summary.total)} leads · status New`}
-            help="All leads still marked New: nobody has changed their status yet. It counts every lead, not only the ones showing."
+            label="Hot leads"
+            value={num(data.summary.hot)}
+            sub="open, worth a call now"
+            tone="dealers"
+            help={{
+              what: 'Open leads that stand out:',
+              points: [
+                data.settings.hotWantsCall ? 'the buyer asked for a sales rep to call;' : 'asking for a call doesn’t count right now;',
+                data.settings.hotQuoteOver > 0 ? `an open quote of ${money0(data.settings.hotQuoteOver)} or more;` : 'big quotes don’t count right now;',
+                data.settings.hotExpiringHours > 0 ? `an open quote whose price lock ends within ${data.settings.hotExpiringHours} hours.` : 'price locks ending soon don’t count right now.',
+                'An admin can change these under Settings.',
+              ],
+            }}
           />
           <Stat label="Last 30 days" value={num(data.summary.last30)} help="How many leads came in over the last 30 days, of any type or status." />
           <Stat label="Purchase quotes" value={num(data.summary.quotes)} tone="info" help="All leads, of any status, from people who want a price or help choosing what to buy." />
-          <Stat
-            label="Dealer / partner"
-            value={num(data.summary.business)}
-            tone="dealers"
-            help="All leads, of any status, from businesses that want to work with us, such as dealers and contractors."
-          />
           <Stat
             label="Sent to Zoho"
             value={num(data.summary.inZoho)}
             sub={pct(data.summary.total ? data.summary.inZoho / data.summary.total : 0)}
             tone="info"
-            help="How many leads reached Zoho CRM, and their share of all leads. Requests from a contractor’s page are never sent, so they lower the %."
+            help="How many leads reached Zoho CRM, and their share of all leads. Requests from a contractor’s page and staff quotes made before Zoho was set up aren’t sent, so they lower the %."
           />
-          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many leads match the tabs and search you picked." />
         </StatGrid>
+
+        {data.notices.length > 0 && (
+          <Panel
+            title="Assigned to you"
+            meta={`${data.notices.length} new`}
+            tone="dealers"
+            help="An admin gave you these leads. Open one and it stops showing here. “Mark all as seen” clears the list without opening them."
+            actions={<ActionButton action={markAllLeadsSeen}>Mark all as seen</ActionButton>}
+          >
+            <ul className="divide-y divide-adm-line-soft text-[12.5px]">
+              {data.notices.slice(0, 8).map((n) => (
+                <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5">
+                  <CellLink href={`${BASE}${n.id}/`}>{n.name}</CellLink>
+                  <span className="min-w-0 flex-1 truncate text-adm-muted">{[n.interest !== '—' ? n.interest : null, n.quote ? money0(n.quote.total) : null].filter(Boolean).join(' · ')}</span>
+                  <span className="text-[11px] text-adm-faint">{n.claimedAt ? `assigned ${dateTime(n.claimedAt)}` : null}</span>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+
         <Toolbar>
+          {ready && (
+            <span className="inline-flex items-center gap-0.5">
+              <nav aria-label="Whose leads" className={twMerge('flex max-w-full flex-wrap gap-y-0.5 rounded-md border bg-adm-input p-0.5', BORDER)}>
+                {scopes.map((s) => {
+                  const on = owner === s.key
+                  return (
+                    <Link
+                      key={s.key}
+                      href={link({ owner: scopeParam(s.key) })}
+                      scroll={false}
+                      aria-current={on ? 'page' : undefined}
+                      className={twMerge(
+                        'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-medium transition',
+                        on ? 'bg-gradient-to-b from-adm-gold-bright to-adm-gold font-semibold text-adm-gold-ink' : 'text-adm-soft hover:text-adm-ink',
+                      )}
+                    >
+                      {s.label}
+                      <span className={twMerge('rounded px-1 text-[10.5px] tabular-nums', on ? 'bg-adm-gold-ink/15 text-adm-gold-ink' : 'bg-adm-ink/[0.06] text-adm-muted')}>
+                        {data.scopeCounts[s.key].toLocaleString()}
+                      </span>
+                    </Link>
+                  )
+                })}
+              </nav>
+              <InfoTip
+                label="Whose leads"
+                help={{
+                  what: 'Which leads to show, by who is working them.',
+                  points: [
+                    ...(perms.canClaim ? ['Mine + unclaimed: yours, and the ones nobody has claimed yet. This is where you start.', 'Mine: only the leads you’ve claimed or been given.'] : []),
+                    'Unclaimed: nobody is working these yet.',
+                    'Everyone: every lead, whoever has it.',
+                    'The numbers count the leads each one would show with the other filters you picked.',
+                  ],
+                }}
+              />
+            </span>
+          )}
           <Segmented options={LEAD_TYPES.map((t) => ({ ...t, count: data.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
-          <Segmented options={LEAD_STATUS_FILTERS.map((s) => ({ ...s, count: data.statusCounts[s.key] }))} value={status} param="status" base={BASE} params={params} />
+          {board !== 'status' && <Segmented options={LEAD_STATUS_FILTERS.filter((s) => s.key === 'open' || s.key === 'all' || options.some((o) => o.key === s.key)).map((s) => ({ ...s, count: data.statusCounts[s.key] }))} value={status} param="status" base={BASE} params={params} />}
+        </Toolbar>
+        <Toolbar>
+          {ready && data.reps.length > 0 && (
+            <span className="inline-flex items-center gap-0.5">
+              <ParamSelect
+                label="Rep"
+                value={oneRep}
+                options={[{ key: '', label: 'Any rep' }, ...data.reps.map((r) => ({ key: r.id, label: r.id === me ? `${r.name} (you)` : r.name }))]}
+                hrefs={Object.fromEntries([['', link({ owner: scopeParam('all') })], ...data.reps.map((r) => [r.id, link({ owner: r.id })])])}
+              />
+              <InfoTip label="Rep" help="Show only the leads one sales rep is working. “Any rep” shows everyone’s." />
+            </span>
+          )}
+          <span className="inline-flex items-center gap-0.5">
+            <ParamSelect label="Source" value={source} options={LEAD_SOURCES} hrefs={Object.fromEntries(LEAD_SOURCES.map((s) => [s.key, link({ source: s.key === 'all' ? undefined : s.key })]))} />
+            <InfoTip
+              label="Source"
+              help={{
+                what: 'Where the lead came from.',
+                points: [
+                  'Website quote builder: they priced their roof on our site.',
+                  'Staff quote (phone): one of us built a quote for them in the admin.',
+                  'Contractor’s page: a quote request from one of our contractors’ own pages.',
+                  'Website form: the contact, dealer and other forms on our site.',
+                ],
+              }}
+            />
+          </span>
+          <span className="inline-flex items-center gap-0.5">
+            <Link
+              href={link({ hot: hot ? undefined : '1' })}
+              scroll={false}
+              aria-pressed={hot}
+              className={twMerge(
+                'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition',
+                hot ? 'border-adm-gold/60 bg-adm-gold/15 text-adm-gold-text' : 'border-adm-line bg-adm-input text-adm-soft hover:text-adm-ink',
+              )}
+            >
+              <Flame aria-hidden="true" className="h-3.5 w-3.5" /> Hot only
+            </Link>
+            <InfoTip label="Hot only" help="Show only hot leads: the buyer asked for a call, the quote is big, or its price lock ends soon. Press again to show all." />
+          </span>
           <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, RV, business…" />
         </Toolbar>
       </PageHeader>
 
-      <Panel>
-        {data.rows.length ? (
-          <Table>
-            <THead>
-              <Th className="hidden @sm:table-cell">Received</Th>
-              <Th>Lead</Th>
-              <Th
-                className="hidden @xl:table-cell"
-                help="Quote (blue): wants a price or help to buy. Dealer (gold): a business that wants to work with us. Contact (grey): any other message."
-              >
-                Type
-              </Th>
-              <Th className="hidden @3xl:table-cell">Interested in</Th>
-              <Th className="hidden @5xl:table-cell">Location</Th>
-              <Th className="hidden @6xl:table-cell" help="The page of our website where they filled in the form.">
-                From page
-              </Th>
-              <Th className="hidden @2xl:table-cell" help="“Synced” means this lead is in Zoho CRM, where our sales team keeps track of customers.">
-                Zoho
-              </Th>
-              <Th help="Where you are with this lead. Pick a new status and it saves right away. It changes nothing in Zoho and emails no one.">Status</Th>
-            </THead>
-            <TBody>
-              {data.rows.map((r) => {
-                const t = leadType(r)
-                return (
-                  <Tr key={r.id}>
-                    <Td muted title={dateTime(r.created_at)} className="hidden @sm:table-cell">
-                      {dateShort(r.created_at)}
-                    </Td>
-                    <Td className="max-w-[9rem] @md:max-w-[16rem]">
-                      <CellLink href={`${BASE}${r.id}/`} className="block truncate">
-                        {r.name || r.email || 'Unnamed'}
-                      </CellLink>
-                      <span className="block truncate text-[11px] text-adm-muted">
-                        <span className="@sm:hidden">{dateShort(r.created_at)} · </span>
-                        {[r.email, r.phone].filter(Boolean).join(' · ')}
-                      </span>
-                    </Td>
-                    <Td className="hidden @xl:table-cell">
-                      <Badge tone={TYPE_BADGE[t].tone}>{TYPE_BADGE[t].label}</Badge>
-                    </Td>
-                    <Td muted className="hidden max-w-[12rem] truncate @3xl:table-cell @6xl:max-w-[16rem]">
-                      {leadInterest(r)}
-                    </Td>
-                    <Td muted className="hidden max-w-[10rem] truncate @5xl:table-cell">
-                      {r.location || '—'}
-                    </Td>
-                    <Td muted className="hidden max-w-[12rem] truncate @6xl:table-cell">
-                      {r.source_page ? `/${r.source_page.replace(/^\//, '')}` : '—'}
-                    </Td>
-                    <Td className="hidden @2xl:table-cell">{r.zoho_lead_id ? <Badge tone="info">Synced</Badge> : <span className="text-adm-faint">—</span>}</Td>
-                    <Td>
-                      <StatusSelect value={leadStatus(r)} options={LEAD_STATUSES} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.name ?? 'lead'}`} />
-                    </Td>
-                  </Tr>
-                )
-              })}
-            </TBody>
-          </Table>
-        ) : (
-          <Empty>No leads match.</Empty>
-        )}
-        <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />
-      </Panel>
+      {board ? (
+        <LeadBoard
+            group={board}
+            columns={data.columns}
+            perms={{ ready, myStaffId: perms.myStaffId, canClaim: perms.canClaim, canAssign: perms.canAssign, limitedToOwn: perms.limitedToOwn }}
+            reps={data.reps}
+            targets={targets}
+            canOpenQuotes={canOpenQuotes}
+            seeAll={Object.fromEntries(
+              data.columns.map((c) => [
+                c.key,
+                board === 'status' ? link({ view: 'list', group: undefined, status: c.key }) : link({ view: 'list', group: undefined, owner: c.key === 'unclaimed' ? 'unclaimed' : c.key }),
+              ]),
+            )}
+          />
+      ) : (
+        <Panel>
+          {data.rows.length ? (
+            <Table>
+              <THead>
+                <Th className="hidden @sm:table-cell">Received</Th>
+                <Th>Lead</Th>
+                {ready && (
+                  <Th help="The sales rep working this lead. Sales reps press Claim to take an unclaimed one; admins pick a rep from the menu.">Owner</Th>
+                )}
+                <Th className="hidden @lg:table-cell" align="right" help="The lead’s quote: its newest open one, or its newest. Gold marks show why a lead is hot.">
+                  Quote
+                </Th>
+                <Th className="hidden @xl:table-cell" help="Quote (blue): wants a price or help to buy. Dealer (gold): a business that wants to work with us. Contact (grey): any other message.">
+                  Type
+                </Th>
+                <Th className="hidden @3xl:table-cell">Interested in</Th>
+                <Th className="hidden @5xl:table-cell">Location</Th>
+                <Th className="hidden @6xl:table-cell" help="Where the lead came from: the quote builder, a staff quote, a contractor’s page, or a form on our website.">
+                  Source
+                </Th>
+                <Th className="hidden @7xl:table-cell" help="“Synced” means this lead is in Zoho CRM, where our sales team keeps track of customers.">
+                  Zoho
+                </Th>
+                <Th help="Where the lead is in the pipeline. Pick a new status and it saves right away. It changes nothing in Zoho and emails no one.">Status</Th>
+              </THead>
+              <TBody>
+                {data.rows.map((r) => {
+                  const t = TYPE_BADGE[r.type]
+                  const canWork = mayWorkLead(perms, r.owner?.id ?? null)
+                  return (
+                    <Tr key={r.id} className={r.hot.length ? 'bg-adm-gold/[0.04]' : undefined}>
+                      <Td muted title={dateTime(r.createdAt)} className="hidden @sm:table-cell">
+                        {dateShort(r.createdAt)}
+                      </Td>
+                      <Td className="max-w-[9rem] @md:max-w-[16rem]">
+                        <span className="flex items-center gap-1">
+                          <CellLink href={`${BASE}${r.id}/`} className="block truncate">
+                            {r.name}
+                          </CellLink>
+                          {r.hot.map((f) => {
+                            const Icon = HOT_ICON[f]
+                            return (
+                              <span key={f} title={HOT_LABEL[f]} className="shrink-0 text-adm-gold-text">
+                                <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                                <span className="sr-only">{HOT_LABEL[f]}</span>
+                              </span>
+                            )
+                          })}
+                          {r.notice && <Badge tone="info">New for you</Badge>}
+                        </span>
+                        <span className="block truncate text-[11px] text-adm-muted">
+                          <span className="@sm:hidden">{dateShort(r.createdAt)} · </span>
+                          {[r.company, r.email, r.phone].filter(Boolean).join(' · ')}
+                        </span>
+                      </Td>
+                      {ready && (
+                        <Td>
+                          <LeadOwnerControl leadId={r.id} leadName={r.name} owner={r.owner} perms={perms} reps={data.reps} compact />
+                        </Td>
+                      )}
+                      <Td align="right" className="hidden @lg:table-cell">
+                        {r.quote ? (
+                          canOpenQuotes ? (
+                            <Link href={`/portal/admin/quotes/${r.quote.id}/`} className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline" title={`Quote ${r.quote.number}`}>
+                              {money0(r.quote.total)}
+                            </Link>
+                          ) : (
+                            <span title={`Quote ${r.quote.number}`}>{money0(r.quote.total)}</span>
+                          )
+                        ) : (
+                          <span className="text-adm-faint">—</span>
+                        )}
+                      </Td>
+                      <Td className="hidden @xl:table-cell">
+                        <Badge tone={t.tone}>{t.label}</Badge>
+                      </Td>
+                      <Td muted className="hidden max-w-[12rem] truncate @3xl:table-cell @6xl:max-w-[16rem]">
+                        {r.interest}
+                      </Td>
+                      <Td muted className="hidden max-w-[10rem] truncate @5xl:table-cell">
+                        {r.location || '—'}
+                      </Td>
+                      <Td muted className="hidden max-w-[12rem] truncate @6xl:table-cell" title={r.sourcePage ?? undefined}>
+                        {SOURCE_LABEL[r.source]}
+                        {r.referred && <span className="block truncate text-[11px] text-adm-faint">Referred to {r.referred.name}</span>}
+                      </Td>
+                      <Td className="hidden @7xl:table-cell">{r.zoho ? <Badge tone="info">Synced</Badge> : <span className="text-adm-faint">—</span>}</Td>
+                      <Td>
+                        {canWork ? (
+                          <StatusSelect value={r.status} options={options} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.name}`} />
+                        ) : (
+                          <span title={`${r.owner?.name ?? 'Another rep'} is working this lead`}>
+                            <Badge tone="neutral">{options.find((o) => o.key === r.status)?.label ?? 'New'}</Badge>
+                          </span>
+                        )}
+                      </Td>
+                    </Tr>
+                  )
+                })}
+              </TBody>
+            </Table>
+          ) : (
+            <Empty>{q || hot || type !== 'all' || source !== 'all' ? 'No leads match these filters.' : owner === 'mine' ? 'You have no leads yet. Claim one from Unclaimed.' : 'No leads match.'}</Empty>
+          )}
+          <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />
+        </Panel>
+      )}
     </>
   )
 }

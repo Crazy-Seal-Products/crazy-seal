@@ -1,13 +1,20 @@
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { getLead, LEAD_STATUSES, leadInterest, leadStatus, leadType } from '@/lib/portal/admin/leads'
+import { DollarSign, PhoneCall, Timer } from 'lucide-react'
+import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
+import { describeLeadEvent, getLead, HOT_LABEL, leadInterest, leadSource, leadStatus, leadType, SOURCE_LABEL, statusLabel, statusOptions, type HotFlag } from '@/lib/portal/admin/leads'
+import { leadPermissions, mayWorkLead, salesReps } from '@/lib/portal/admin/lead-owners'
 import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
 import { sendLeadToZoho } from '@/lib/portal/admin/delivery-actions'
 import { customerName } from '@/lib/portal/admin/sales'
-import { dateTime, money0, num } from '@/lib/portal/admin/format'
+import { ago, dateTime, money0, num } from '@/lib/portal/admin/format'
+import { QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
 import { BackLink, Badge, CellLink, HelpLabel, InfoTip, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
+import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
+import { MarkLeadSeen } from '@/components/portal/admin/leads/MarkLeadSeen'
+import { ReferralPicker } from '@/components/portal/admin/leads/ReferralPicker'
 
 type Params = Promise<{ id: string }>
 
@@ -17,36 +24,69 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 }
 
 const TYPE_LABEL = { quote: 'Purchase quote', business: 'Dealer / partner inquiry', contact: 'Contact message' } as const
+const HOT_ICON: Record<HotFlag, typeof PhoneCall> = { call: PhoneCall, big: DollarSign, expiring: Timer }
+const HOT_WHY: Record<HotFlag, string> = {
+  call: 'They asked for a sales rep to call them.',
+  big: 'Their open quote is a big one.',
+  expiring: 'The price lock on their open quote ends soon.',
+}
 
 export default async function AdminLeadPage({ params }: { params: Params }) {
-  await requirePortalAdmin('leads')
+  const admin = await requirePortalAdmin('leads')
   const found = await getLead((await params).id)
   if (!found) notFound()
-  const { lead: r, customer } = found
+  const { lead: r, customer, ready, owner, quotes, hot, events, referred } = found
   const t = leadType(r)
+  const [perms, reps, canOpenQuotes, canOpenContractors] = await Promise.all([leadPermissions(admin, ready), salesReps().catch(() => []), adminCan('quotes'), adminCan('contractors')])
+  const canWork = mayWorkLead(perms, owner?.id ?? null)
+  const mine = Boolean(owner && owner.id === perms.myStaffId)
+  const lastAssign = events.find((e) => (e.kind === 'assign' || e.kind === 'reassign') && e.toStaffId === owner?.id)
+  const options = statusOptions(ready)
 
   return (
     <>
+      {mine && r.owner_notice_at && <MarkLeadSeen leadId={r.id} />}
       <BackLink href="/portal/admin/leads/">Leads</BackLink>
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-2">
             {r.name || r.email || 'Unnamed lead'}
             <Badge tone={t === 'business' ? 'gold' : t === 'quote' ? 'good' : 'neutral'}>{TYPE_LABEL[t]}</Badge>
+            {hot.map((f) => (
+              <Badge key={f} tone="gold">
+                {HOT_LABEL[f]}
+              </Badge>
+            ))}
           </span>
         }
-        description={`Received ${dateTime(r.created_at)}${r.source_page ? ` from /${r.source_page.replace(/^\//, '')}` : ''}`}
+        description={`Received ${dateTime(r.created_at)} · ${SOURCE_LABEL[leadSource(r)]}${r.source_page ? ` (/${r.source_page.replace(/^\//, '')})` : ''}`}
         helpLabel="this lead"
         help={{
-          what: 'One person who filled in a form on our website, and what they asked for. A lead is someone who might buy.',
+          what: 'One person who asked us about buying or working with us, and what they asked for. A lead is someone who might buy.',
           points: [
-            'The badge says which form they used: a purchase quote, a dealer or partner inquiry, or a contact message.',
+            'The owner is the sales rep working the lead. Sales reps press Claim to take it; admins can give it to any rep.',
             'Change the status at the top right as you follow up. It saves right away and emails no one.',
+            'History, at the bottom right, shows who claimed, assigned or moved this lead, and when.',
             'If a Shopify customer has the same email, you see what they have bought under Shopify customer.',
           ],
         }}
-        actions={<StatusSelect value={leadStatus(r)} options={LEAD_STATUSES} action={setLeadStatus.bind(null, r.id)} label="Lead status" />}
+        actions={
+          canWork ? (
+            <StatusSelect value={leadStatus(r)} options={options} action={setLeadStatus.bind(null, r.id)} label="Lead status" />
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[12px] text-adm-muted">
+              <Badge tone="neutral">{statusLabel(leadStatus(r))}</Badge>
+              <InfoTip label="Status" help={`${owner?.name ?? 'Another rep'} is working this lead, so only they or an admin can change its status.`} size="xs" />
+            </span>
+          )
+        }
       />
+
+      {mine && r.owner_notice_at && (
+        <p role="status" className="mb-2 rounded-md bg-adm-blue-bright/10 px-3 py-2 text-[12.5px] text-adm-ink ring-1 ring-inset ring-adm-blue-bright/30">
+          {lastAssign ? `${lastAssign.actorName || 'An admin'} assigned this lead to you ${ago(lastAssign.at)}.` : 'This lead was assigned to you.'} It’s yours now: nobody else will call them.
+        </p>
+      )}
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="grid min-w-0 content-start gap-2">
@@ -61,6 +101,47 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
               ]}
             />
             {r.message && <p className="whitespace-pre-line border-t border-adm-line-soft px-3 py-2 text-[12.5px] leading-relaxed text-adm-text">{r.message}</p>}
+          </Panel>
+
+          <Panel
+            title="Quotes"
+            meta={quotes.length ? `${quotes.length}` : undefined}
+            tone="sales"
+            help={{
+              what: 'The price quotes saved for this lead, newest first.',
+              points: ['Gold labels at the top say why the lead is hot. An admin sets what counts under Leads › Settings.', ...hot.map((f) => HOT_WHY[f])],
+            }}
+          >
+            {quotes.length ? (
+              <ul className="divide-y divide-adm-line-soft text-[12.5px]">
+                {quotes.map((q) => (
+                  <li key={q.id} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5">
+                    {canOpenQuotes ? <CellLink href={`/portal/admin/quotes/${q.id}/`}>{q.number}</CellLink> : <span className="font-semibold text-adm-ink">{q.number}</span>}
+                    <span className="font-semibold tabular-nums text-adm-ink">{money0(q.total)}</span>
+                    <Badge tone={q.status === 'ordered' ? 'good' : q.status === 'open' || q.status === 'checkout' ? 'info' : 'neutral'}>{QUOTE_STATUS_LABEL[q.status as QuoteStatus] ?? q.status}</Badge>
+                    {q.handoff === 'specialist' && (q.status === 'open' || q.status === 'checkout') && <Badge tone="gold">Wants a call</Badge>}
+                    <span className="ml-auto text-[11px] text-adm-faint">
+                      {q.locked ? `price lock ends ${dateTime(q.expires_at)}` : `saved ${dateTime(q.created_at)}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="px-3 py-2.5 text-[12.5px] text-adm-muted">No quote for this lead yet.</p>
+            )}
+            {hot.length > 0 && (
+              <ul className="flex flex-wrap gap-1.5 border-t border-adm-line-soft px-3 py-2">
+                {hot.map((f) => {
+                  const Icon = HOT_ICON[f]
+                  return (
+                    <li key={f} className="inline-flex items-center gap-1 text-[11.5px] text-adm-gold-text">
+                      <Icon aria-hidden="true" className="h-3.5 w-3.5" />
+                      {HOT_WHY[f]}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </Panel>
 
           {(r.photo_urls?.length ?? 0) > 0 && (
@@ -78,6 +159,44 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
         </div>
 
         <div className="grid content-start gap-2">
+          <Panel
+            title="Owner"
+            tone="dealers"
+            help={{
+              what: 'The sales rep working this lead, so two people don’t call the same person.',
+              points: [
+                'Sales reps: press Claim to make it yours. Release gives it back, so another rep can take it.',
+                'Admins: pick a rep from the menu to give it to them, or Unclaimed to take it off them. They see it in the admin straight away.',
+                'If two reps press Claim at once, the first one gets it and the other is told who has it.',
+              ],
+            }}
+          >
+            {ready ? (
+              <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px]">
+                <LeadOwnerControl leadId={r.id} leadName={r.name || r.email || 'this lead'} owner={owner} perms={perms} reps={reps} />
+                {owner && r.claimed_at && <p className="text-[11.5px] text-adm-muted">{mine ? 'Yours' : `${owner.name}’s`} since {dateTime(r.claimed_at)}</p>}
+                {!owner && !perms.canClaim && !perms.canAssign && <p className="text-[11.5px] text-adm-muted">Nobody is working this lead yet. A sales rep can claim it.</p>}
+              </div>
+            ) : (
+              <p className="px-3 py-2.5 text-[12.5px] text-adm-muted">Owners start once the database update for lead owners (058) is applied.</p>
+            )}
+          </Panel>
+
+          <Panel
+            title="Referred to contractor"
+            tone="dealers"
+            help={{
+              what: 'The contractor we handed this lead to, for example when the buyer wants someone to install it for them.',
+              points: ['Set it when you pass the lead on, so we can follow up with that contractor later.', 'It shows on the lead’s card on the board.'],
+            }}
+          >
+            {ready ? (
+              <ReferralPicker leadId={r.id} referred={referred} canEdit={canWork} canOpenContractors={canOpenContractors} />
+            ) : (
+              <p className="px-3 py-2.5 text-[12.5px] text-adm-muted">This starts once the database update for lead owners (058) is applied.</p>
+            )}
+          </Panel>
+
           <Panel title="Contact" tone="info">
             <KV
               rows={[
@@ -168,8 +287,34 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
               </div>
             )}
           </Panel>
+
+          <Panel
+            title="History"
+            meta={events.length ? `${events.length}` : undefined}
+            help="Every claim, release and assignment of this lead, and every change of status or referral, with who did it and when. Nothing here can be edited."
+          >
+            {events.length ? (
+              <ol className="divide-y divide-adm-line-soft text-[12.5px]">
+                {events.map((e) => (
+                  <li key={e.id} className="px-3 py-1.5">
+                    <p className="text-adm-text">{describeLeadEvent(e)}</p>
+                    <p className="text-[11px] text-adm-faint" title={dateTime(e.at)}>
+                      {dateTime(e.at)} · {ago(e.at)}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="px-3 py-2.5 text-[12.5px] text-adm-muted">{ready ? 'No changes yet.' : 'The history starts once the database update for lead owners (058) is applied.'}</p>
+            )}
+          </Panel>
         </div>
       </div>
+      {canOpenQuotes && t === 'quote' && !quotes.length && (
+        <p className="mt-2 text-[12px] text-adm-muted">
+          Need a price for them? <Link href="/portal/admin/quotes/new/" className="font-medium text-adm-blue-bright hover:underline">Build a quote</Link>.
+        </p>
+      )}
     </>
   )
 }

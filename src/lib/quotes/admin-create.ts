@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logContractorActivity } from '@/lib/contractor/activity'
+import { insertStaffQuoteLead } from '@/lib/leads/staff-quote-lead'
 import { adminCan, requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { parseRoofInputs, roofSummary } from '@/lib/pricing/engine'
@@ -99,12 +100,9 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
   let contractorId: string | null = null
   try {
     if (audience === 'public') {
-      const { data: lead, error } = await db
-        .from('leads')
-        .insert(quoteLeadRow({ inputs, name, email, phone, shipTo, notes }, { sourcePage: SOURCE_PAGE, intro: `Quote by ${admin.name} (Crazy Seal)` }))
-        .select('id')
-        .single<{ id: string }>()
-      if (error) {
+      // A Sales rep's lead is claimed for them (src/lib/leads/staff-quote-lead.ts).
+      const { data: lead, error } = await insertStaffQuoteLead(quoteLeadRow({ inputs, name, email, phone, shipTo, notes }, { sourcePage: SOURCE_PAGE, intro: `Quote by ${admin.name} (Crazy Seal)` }), admin)
+      if (error || !lead) {
         console.error('[admin quotes] lead insert failed', error)
         return { ok: false, error: 'The quote couldn’t be saved. Try again.' }
       }
