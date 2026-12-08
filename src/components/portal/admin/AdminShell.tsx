@@ -110,6 +110,14 @@ const OVERVIEW: Item = {
   help: 'How sales are doing, and the orders that still need shipping.',
 }
 
+const TODAY: Item = {
+  href: '/portal/admin/today/',
+  label: 'Your day',
+  icon: Sun,
+  section: 'today',
+  help: 'Your start page: a new quote, your quotes and your leads.',
+}
+
 const GROUPS: Group[] = [
   {
     id: 'sales',
@@ -224,6 +232,7 @@ function crumbs(pathname: string): [string, string] {
     const item = g.items.find((i) => norm(i.href) === active)
     if (item) return [g.label, item.label]
   }
+  if (pathname.startsWith('/portal/admin/today')) return ['Admin', 'Your day']
   if (pathname.startsWith('/portal/admin/search')) return ['Admin', 'Search']
   if (pathname.startsWith('/portal/admin/no-access')) return ['Admin', 'No access']
   return ['Admin', 'Overview']
@@ -530,6 +539,7 @@ function Sidebar({
 
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
         {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
+        {can('today') && <NavLink item={TODAY} on={pathname === '/portal/admin/today'} collapsed={collapsed} big />}
 
         {groups.map((g, gi) => {
           const links = g.items.map((item) => (

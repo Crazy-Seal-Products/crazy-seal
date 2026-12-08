@@ -17,7 +17,6 @@ import {
   overrideQuotePrice,
   reopenQuote,
   repriceQuoteAsStaff,
-  resendQuoteLink,
 } from '@/lib/quotes/admin-actions'
 import type { PriceOverride, QuoteStatus } from '@/lib/quotes/types'
 
@@ -153,16 +152,14 @@ export function QuoteStaffActions({
           <ActionButton action={repriceQuoteAsStaff.bind(null, id)} confirm="Reprice from today’s price list, costs and discounts? This makes a new revision with a new live offer.">
             Reprice
           </ActionButton>
-          <ActionButton action={resendQuoteLink.bind(null, id)}>Email the link again</ActionButton>
           <InfoTip
             label="these buttons"
             className="self-center"
             help={{
               what: 'What each button does.',
               points: [
-                'Create checkout: makes a Shopify link where the buyer can pay this price. It shows in the Checkout row above. It doesn’t email the buyer.',
+                'Create checkout: makes a Shopify link where the buyer can pay this price. It shows in the Checkout row above. It doesn’t email the buyer: use Send or Resend at the top for that.',
                 'Reprice: prices the quote again with today’s prices and discounts, and starts a new offer time. Any checkout link already sent stops working.',
-                'Email the link again: emails the buyer their quote and a link to their quote page. If a checkout link is open, they can pay from there.',
               ],
             }}
           />

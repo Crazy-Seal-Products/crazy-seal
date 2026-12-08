@@ -1,6 +1,8 @@
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
+import { confirmOrdersSoon } from '@/lib/quotes/confirmation'
+import { quoteSendState } from '@/lib/quotes/send-state'
 import { notFound } from 'next/navigation'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { dateTime, money } from '@/lib/portal/admin/format'
@@ -12,10 +14,11 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getQuote } from '@/lib/quotes/data'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { quoteUrl } from '@/lib/quotes/token'
-import { isExpired, QUOTE_STATUS_LABEL, repSeesQuote, type QuoteStatus } from '@/lib/quotes/types'
+import { isExpired, QUOTE_STATUS_LABEL, repSeesQuote, staffCanEdit, type QuoteStatus } from '@/lib/quotes/types'
 import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { AdminQuoteLines } from '@/components/quotes/admin/AdminQuoteLines'
 import { OverrideForm, QuoteNoteForm, QuoteStaffActions } from '@/components/quotes/admin/QuoteAdminActions'
+import { QuoteSendPanel } from '@/components/quotes/admin/QuoteSendPanel'
 
 type Params = Promise<{ id: string }>
 
@@ -33,19 +36,24 @@ const EVENT_TONE: Record<string, 'good' | 'warn' | 'bad' | 'neutral' | 'info' | 
   lost: 'bad',
   cancelled: 'neutral',
   offer: 'gold',
+  sent: 'info',
+  order_confirmation: 'good',
 }
 
 /**
- * One quote for staff: lines with cost and margin (for roles with Pricing),
- * the buyer and their project, the history, and the controls: price
- * override, checkout for a handoff, resend the link, lost / cancel, link an
- * order by hand, notes.
+ * One quote for staff: where it stands with the customer first (sent,
+ * opened, the price lock, ordered; Send or Resend, Copy link, Edit), then
+ * lines with cost and margin (for roles with Pricing), the buyer and their
+ * project, the history, and the controls: price override, checkout for a
+ * handoff, lost / cancel, link an order by hand, notes.
  */
 export default async function AdminQuotePage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   const admin = await requirePortalAdmin('quotes')
   // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
-  // offers' checkouts after this response, at most once a minute per server.
+  // offers' checkouts after this response, at most once a minute per server; and sends the order
+  // confirmation for any sent quote just paid whose webhook didn't arrive.
   sweepEndedCheckoutsSoon()
+  confirmOrdersSoon()
   const quote = await getQuote((await params).id)
   if (!quote) notFound()
   const roster = await getRepRoster()
@@ -61,10 +69,31 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
     quote.shopify_order_id ? db.from('shopify_orders').select('legacy_resource_id, name, total_price').eq('shopify_id', quote.shopify_order_id).maybeSingle().then((r) => r.data) : null,
   ])
   const rep = quote.rep_id ? roster.reps.find((r) => r.id === quote.rep_id)?.name : null
-  // Just made on New quote (?created=1, or emailed / email_failed when staff asked to email the buyer).
-  const created = one((await searchParams).created)
+  // Just made on New quote (?created=1, or emailed / email_failed when staff asked to email the
+  // buyer), or saved from Edit (?saved=sent, send_failed, saved or unchanged).
+  const sp = await searchParams
+  const created = one(sp.created)
+  const saved = one(sp.saved)
   const active = quote.status === 'open' || quote.status === 'checkout'
-  const expired = isExpired(quote)
+  const now = new Date().getTime()
+  const expired = isExpired(quote, now)
+  const sendState = quoteSendState(quote, events, now)
+  const justSaved: { tone: 'good' | 'warn'; text: string } | null =
+    saved === 'sent'
+      ? { tone: 'good', text: `Saved and sent to ${quote.email}.` }
+      : saved === 'send_failed'
+        ? { tone: 'warn', text: 'Saved, but the email didn’t send. Press Resend.' }
+        : saved === 'saved'
+          ? { tone: 'good', text: 'Saved. Their old pay link no longer works: press Resend to send them the new quote.' }
+          : saved === 'unchanged'
+            ? { tone: 'good', text: 'Nothing changed.' }
+            : created === 'emailed'
+              ? { tone: 'good', text: `Saved and emailed to ${quote.email}.` }
+              : created === 'email_failed'
+                ? { tone: 'warn', text: 'Saved, but the email to the customer didn’t send. Press Resend.' }
+                : created
+                  ? { tone: 'good', text: 'Saved. Send it with “Send to customer”, or copy its link to text it.' }
+                  : null
 
   return (
     <>
@@ -92,22 +121,21 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
         actions={<ExternalButton href={quoteUrl(quote.token)}>Buyer’s page</ExternalButton>}
       />
 
-      {created && (
-        <p
-          role="status"
-          className={
-            created === 'email_failed'
-              ? 'mb-2 rounded-md border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12.5px] text-adm-warn'
-              : 'mb-2 rounded-md border border-adm-line bg-adm-blue-bright/10 px-3 py-2 text-[12.5px] text-adm-ink'
-          }
-        >
-          {created === 'emailed'
-            ? `Saved and emailed to ${quote.email}.`
-            : created === 'email_failed'
-              ? 'Saved, but the email to the buyer didn’t send. Use “Email the link again” under Checkout.'
-              : 'Saved. Send the buyer their link with “Email the link again” under Checkout, or share the buyer’s page.'}
-        </p>
-      )}
+      <div className="mb-2">
+        <QuoteSendPanel
+          id={quote.id}
+          createdAt={quote.created_at}
+          expiresAt={quote.expires_at}
+          now={now}
+          state={sendState}
+          link={quoteUrl(quote.token)}
+          payUrl={active && quote.invoice_url && quote.draft_revision === quote.revision ? quote.invoice_url : null}
+          order={order ? { name: `${order.name}${order.total_price != null ? ` · ${money(Number(order.total_price))}` : ''}`, href: `/portal/admin/orders/${order.legacy_resource_id}/` } : quote.shopify_order_id ? { name: 'Syncing from Shopify', href: null } : null}
+          canEdit={staffCanEdit(quote)}
+          active={active}
+          justSaved={justSaved}
+        />
+      </div>
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="grid min-w-0 content-start gap-2">

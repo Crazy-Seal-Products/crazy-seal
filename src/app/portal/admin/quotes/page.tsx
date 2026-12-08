@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
+import { confirmOrdersSoon } from '@/lib/quotes/confirmation'
 import Link from 'next/link'
 import { Plus } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
@@ -48,6 +49,8 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
   // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
   // offers' checkouts after this response, at most once a minute per server.
   sweepEndedCheckoutsSoon()
+  // And the order confirmation for any sent quote just paid whose webhook didn't arrive.
+  confirmOrdersSoon()
   const sp = await searchParams
   const status = pick(sp.status, ADMIN_STATUS_FILTERS, 'active')
   const audience = pick(sp.audience, ADMIN_AUDIENCE_FILTERS, 'all')

@@ -1,0 +1,95 @@
+// Where a sent quote stands, for the staff quote page and Your day. Plain module: safe in the browser.
+
+import { isActive, isExpired, type QuoteEventRow, type QuoteRow, type QuoteStatus } from './types'
+
+/** An open quote whose price lock ends within this many hours is "expiring soon". */
+export const EXPIRING_SOON_HOURS = 24
+
+export type SendStatus = 'not_sent' | 'sent' | 'opened' | 'expiring' | 'expired' | 'ordered' | 'closed'
+
+export const SEND_STATUS_LABEL: Record<SendStatus, string> = {
+  not_sent: 'Not sent yet',
+  sent: 'Sent',
+  opened: 'Opened',
+  expiring: 'Expiring soon',
+  expired: 'Price lock ended',
+  ordered: 'Ordered',
+  closed: 'Closed',
+}
+
+export const SEND_STATUS_TONE: Record<SendStatus, 'good' | 'warn' | 'bad' | 'neutral' | 'info' | 'gold'> = {
+  not_sent: 'neutral',
+  sent: 'info',
+  opened: 'info',
+  expiring: 'gold',
+  expired: 'bad',
+  ordered: 'good',
+  closed: 'neutral',
+}
+
+export interface SentRecord {
+  at: string
+  to: string
+  /** Whether it carried a pay link (unknown, so false, for sends before 2026-12). */
+  payLink: boolean
+  actor: string | null
+}
+
+export interface QuoteSendState {
+  status: SendStatus
+  lastSent: SentRecord | null
+  sentCount: number
+  /** When the buyer first opened their quote page (staff visits don't count). */
+  openedAt: string | null
+  expiringSoon: boolean
+  expired: boolean
+  orderedAt: string | null
+  /** The order confirmation (warranty and tracking links), once it went. */
+  confirmedAt: string | null
+}
+
+/** A send in the history: the staff send, and the two kinds older code wrote ("Quote link emailed…", Email the link again). */
+function sentRecord(e: Pick<QuoteEventRow, 'kind' | 'at' | 'summary' | 'data' | 'actor'>, fallbackTo: string): SentRecord | null {
+  const data = (e.data ?? {}) as Record<string, unknown>
+  if (e.kind === 'sent') return { at: e.at, to: typeof data.to === 'string' ? data.to : fallbackTo, payLink: data.pay_link === true, actor: e.actor }
+  if (e.kind === 'note' && /^Quote link emailed to /.test(e.summary)) return { at: e.at, to: e.summary.replace(/^Quote link emailed to /, ''), payLink: false, actor: e.actor }
+  if (e.kind === 'reminder' && data.manual === true) return { at: e.at, to: fallbackTo, payLink: false, actor: e.actor }
+  return null
+}
+
+export function quoteSendState(
+  q: Pick<QuoteRow, 'status' | 'expires_at' | 'viewed_at' | 'ordered_at' | 'email'> & { status: QuoteStatus },
+  events: Pick<QuoteEventRow, 'kind' | 'at' | 'summary' | 'data' | 'actor'>[],
+  now = Date.now(),
+): QuoteSendState {
+  const sends = events.map((e) => sentRecord(e, q.email)).filter((x): x is SentRecord => Boolean(x)).sort((a, b) => b.at.localeCompare(a.at))
+  const confirmation = events.filter((e) => e.kind === 'order_confirmation').sort((a, b) => b.at.localeCompare(a.at))[0]
+  const active = isActive(q)
+  const expired = active && isExpired(q, now)
+  const expiringSoon = active && !expired && Date.parse(q.expires_at) - now <= EXPIRING_SOON_HOURS * 3_600_000
+  const lastSent = sends[0] ?? null
+  const status: SendStatus =
+    q.status === 'ordered'
+      ? 'ordered'
+      : !active
+        ? 'closed'
+        : expired
+          ? 'expired'
+          : !lastSent
+            ? 'not_sent'
+            : expiringSoon
+              ? 'expiring'
+              : q.viewed_at
+                ? 'opened'
+                : 'sent'
+  return {
+    status,
+    lastSent,
+    sentCount: sends.length,
+    openedAt: q.viewed_at ?? null,
+    expiringSoon,
+    expired,
+    orderedAt: q.status === 'ordered' ? (q.ordered_at ?? null) : null,
+    confirmedAt: confirmation?.at ?? null,
+  }
+}

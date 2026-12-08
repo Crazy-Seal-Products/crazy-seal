@@ -11,7 +11,7 @@ export const ADMIN_ROLES = [
   { key: 'developer', label: 'Developer', description: 'Everything, including the Site and Support areas, roles and the permission matrix.' },
   { key: 'admin', label: 'Admin', description: 'The sections ticked below, never the Site or Support areas. Can manage Staff and Sales reps.' },
   { key: 'staff', label: 'Staff', description: 'The sections ticked below, never the Site or Support areas. Can’t manage other users.' },
-  { key: 'sales_rep', label: 'Sales rep', description: 'Their own numbers and quotes (and the quote builder), View as of any contractor, plus the sales sections ticked below, which show every rep’s orders and customers. Can’t manage other users.' },
+  { key: 'sales_rep', label: 'Sales rep', description: 'Their day (Your day), their own numbers and quotes (and the quote builder), View as of any contractor, plus the sales sections ticked below, which show every rep’s orders and customers. Can’t manage other users.' },
 ] as const
 
 export type AdminRole = (typeof ADMIN_ROLES)[number]['key']
@@ -66,6 +66,8 @@ export function canEditPermissions(actor: AdminRole): boolean {
 
 export const ADMIN_SECTIONS = [
   { key: 'overview', label: 'Overview', group: 'General', href: '/portal/admin/' },
+  // Right after Overview: a role without Overview (Sales reps) starts here (homeFor).
+  { key: 'today', label: 'Your day', group: 'General', href: '/portal/admin/today/' },
   { key: 'orders', label: 'Orders', group: 'Sales', href: '/portal/admin/orders/' },
   { key: 'customers', label: 'Customers', group: 'Sales', href: '/portal/admin/customers/' },
   { key: 'leads', label: 'Leads', group: 'Sales', href: '/portal/admin/leads/' },
@@ -105,14 +107,18 @@ export function isSection(value: string): value is AdminSection {
 }
 
 /**
- * What a Sales rep starts with: the Sales group less Pricing (costs and
- * markups), plus View as so they can open a contractor's or dealer's portal
- * and work in it to help them (every view is logged).
+ * What a Sales rep starts with: only what a rep's day uses (the 2026-12-08
+ * meeting: "this is what you do"). Your day (their start page), Quotes (and
+ * the builder), Leads, Orders, Customers and Sales reps (their own numbers),
+ * plus View as so they can open a contractor's or dealer's portal and work in
+ * it to help them (every view is logged). Products, Sales history, Discounts
+ * and Abandoned carts are hidden from them by default, not removed: a
+ * Developer can tick any of them back on Users & roles.
  */
-const SALES_SECTIONS: readonly AdminSection[] = [
-  ...ADMIN_SECTIONS.filter((s) => s.group === 'Sales' && s.key !== 'pricing').map((s) => s.key),
-  'view_as',
-]
+const SALES_SECTIONS: readonly AdminSection[] = ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as']
+
+/** Sections only Sales reps (and Developers) start with; other roles get them ticked on Users & roles. */
+const SALES_ONLY: readonly AdminSection[] = ['today']
 
 /** Groups only Developers can open. */
 const DEVELOPER_GROUPS: readonly string[] = ['Site', 'Support']
@@ -136,12 +142,12 @@ export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) 
 /**
  * Out of the box: Developers get every section, always. Admins get every
  * section but the Site and Support areas, Staff everything but Users & roles,
- * Pricing and the Site and Support areas, and Sales reps the Sales group
- * without Pricing.
+ * Pricing and the Site and Support areas (neither starts with Your day), and
+ * Sales reps the sections of their day (SALES_SECTIONS).
  */
 export const DEFAULT_PERMISSIONS: Record<AdminRole, readonly AdminSection[]> = {
   developer: SECTION_KEYS,
-  admin: MATRIX_SECTIONS,
-  staff: MATRIX_SECTIONS.filter((s) => s !== 'users' && s !== 'pricing'),
+  admin: MATRIX_SECTIONS.filter((s) => !SALES_ONLY.includes(s)),
+  staff: MATRIX_SECTIONS.filter((s) => s !== 'users' && s !== 'pricing' && !SALES_ONLY.includes(s)),
   sales_rep: SALES_SECTIONS,
 }
