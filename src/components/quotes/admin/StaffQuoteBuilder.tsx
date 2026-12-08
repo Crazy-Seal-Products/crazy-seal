@@ -385,7 +385,8 @@ export function StaffQuoteBuilder({
     if (pctInvalid) return 'The staff discount is a percent from 0 to 99.'
     if (overLimit) return `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`
     if (reasonNeeded) return 'Say why you set a staff discount (the buyer won’t see it).'
-    if (missing.length) return `${missing.map((m) => MISSING_LABEL[m]).join(' and ')} needed for a quote this size, so they can pay it.`
+    // Missing details don't stop it: it's sent without a pay link (the Send screen says so), so
+    // a caller who won't give an address yet still gets their quote.
     return null
   }
 
@@ -818,7 +819,7 @@ export function StaffQuoteBuilder({
           </section>
 
           {missing.includes('phone') && (
-            <Field label="Phone *" help={`A quote of ${money(settings.capture_phone_at)} or more needs their phone number before they can pay, as on our website.`}>
+            <Field label="Phone *" hint="needed for a pay link" help={`A quote of ${money(settings.capture_phone_at)} or more needs their phone number before they can pay, as on our website. Without it the quote is still sent, with no pay link.`}>
               <input className={BIG_INPUT} type="tel" inputMode="tel" value={buyer.phone} onChange={(e) => setBuyer({ ...buyer, phone: e.target.value })} />
             </Field>
           )}
@@ -829,7 +830,7 @@ export function StaffQuoteBuilder({
                 Ship to{missing.includes('ship_to') ? ' *' : ''}
                 <InfoTip label="Ship to" size="xs" help={`Where the materials go. A quote of ${money(settings.capture_address_at)} or more needs the full address before they can pay, as on our website.`} />
               </span>
-              <span className="text-[10.5px] font-normal text-adm-faint">{missing.includes('ship_to') ? 'needed for a quote this size' : 'optional'}</span>
+              <span className="text-[10.5px] font-normal text-adm-faint">{missing.includes('ship_to') ? 'needed for a pay link at this size' : 'optional'}</span>
             </legend>
             <div className="grid grid-cols-6 gap-2">
               <input className={twMerge(BIG_INPUT, 'col-span-6')} aria-label="Street address" placeholder="Street address" autoComplete="off" value={ship.street ?? ''} onChange={(e) => setShip({ ...ship, street: e.target.value })} />
@@ -882,7 +883,9 @@ export function StaffQuoteBuilder({
         ? 'It ships freight and has no freight price yet.'
         : priced && result!.unavailable.length
           ? `The store has no price for ${result!.unavailable.join(', ')}; add it before they pay.`
-          : null
+          : missing.length
+            ? `a quote this size needs their ${missing.map((m) => MISSING_LABEL[m].toLowerCase()).join(' and ')} first (add it on The kit).`
+            : null
     const busy = saving || Boolean(blocked)
     return (
       <div>
