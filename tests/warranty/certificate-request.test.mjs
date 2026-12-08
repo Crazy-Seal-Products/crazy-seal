@@ -23,10 +23,11 @@ function world() {
   return setup({
     tables: {
       warranty_registrations: [
-        { id: RUTH, name: 'Ruth Carter', email: 'ruth@example.com', order_number: '#5001', gf_entry_id: 17879, created_at: '2021-04-02T00:00:00Z' },
-        { id: RUTH_2, name: 'Ruth Carter', email: 'ruth@example.com', order_number: '#7002', gf_entry_id: null, created_at: '2026-10-05T00:00:00Z' },
-        { id: DANA, name: 'Dana Lopez', email: 'dana@example.com', order_number: '#5002', gf_entry_id: 17880, created_at: '2021-04-03T00:00:00Z' },
-        { id: '44444444-4444-4444-8444-444444444444', name: 'GF Entry #9', email: 'unknown@legacy.import', order_number: null, gf_entry_id: 9, created_at: '2019-01-01T00:00:00Z' },
+        // Approved: registered before the warranty review began (migration 060 counted them approved).
+        { id: RUTH, name: 'Ruth Carter', email: 'ruth@example.com', order_number: '#5001', gf_entry_id: 17879, created_at: '2021-04-02T00:00:00Z', status: 'approved' },
+        { id: RUTH_2, name: 'Ruth Carter', email: 'ruth@example.com', order_number: '#7002', gf_entry_id: null, created_at: '2026-10-05T00:00:00Z', status: 'approved' },
+        { id: DANA, name: 'Dana Lopez', email: 'dana@example.com', order_number: '#5002', gf_entry_id: 17880, created_at: '2021-04-03T00:00:00Z', status: 'approved' },
+        { id: '44444444-4444-4444-8444-444444444444', name: 'GF Entry #9', email: 'unknown@legacy.import', order_number: null, gf_entry_id: 9, created_at: '2019-01-01T00:00:00Z', status: 'approved' },
       ],
       outbox: [],
     },
@@ -147,9 +148,9 @@ test('a repeat request while the email is still waiting to go is answered by tha
 test('every certificate on the address is in the email, and an address saved in capitals still matches (R14)', async () => {
   const db = world()
   for (let i = 0; i < 12; i++) {
-    db.tables.warranty_registrations.push({ id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`, name: 'Mo Many', email: i % 2 ? 'Mo.Many@Example.com' : 'mo.many@example.com', order_number: `#80${i}`, gf_entry_id: null, created_at: `2025-0${(i % 9) + 1}-01T00:00:00Z` })
+    db.tables.warranty_registrations.push({ id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`, name: 'Mo Many', email: i % 2 ? 'Mo.Many@Example.com' : 'mo.many@example.com', order_number: `#80${i}`, gf_entry_id: null, created_at: `2025-0${(i % 9) + 1}-01T00:00:00Z`, status: 'approved' })
   }
-  db.tables.warranty_registrations.push({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001', name: 'Not Mo', email: 'mo.many@example.com.evil', order_number: '#1', created_at: '2025-01-01T00:00:00Z' })
+  db.tables.warranty_registrations.push({ id: 'bbbbbbbb-bbbb-4bbb-8bbb-000000000001', name: 'Not Mo', email: 'mo.many@example.com.evil', order_number: '#1', created_at: '2025-01-01T00:00:00Z', status: 'approved' })
   await ask({ email: 'MO.MANY@example.com' }, { ip: '198.51.100.40' })
   await runAfter()
   assert.equal(mail().length, 1)
@@ -168,4 +169,26 @@ test('the form is limited per IP, needs Turnstile and a single valid email', asy
   world()
   for (let i = 0; i < 5; i++) assert.equal((await ask({ email: `guess${i}@example.com` })).status, 200)
   assert.equal((await ask({ email: 'ruth@example.com' })).status, 429)
+})
+
+test('warranty review: a registration still under review is not in the email; it is sent when it is approved', async () => {
+  const db = world()
+  db.tables.warranty_registrations.push(
+    { id: '55555555-5555-4555-8555-555555555555', name: 'Ruth Carter', email: 'ruth@example.com', order_number: '#9001', gf_entry_id: null, created_at: '2026-12-08T00:00:00Z', status: 'submitted', review_required: true },
+    { id: '66666666-6666-4666-8666-666666666666', name: 'Ruth Carter', email: 'ruth@example.com', order_number: '#9002', gf_entry_id: null, created_at: '2026-12-08T01:00:00Z', status: 'flagged', review_required: true },
+  )
+  await ask({ email: 'ruth@example.com' })
+  await runAfter()
+  const [sent] = mail()
+  const links = linksIn(sent)
+  assert.equal(links.length, 2, 'only the two approved certificates')
+  assert.ok(links.every((l) => l.includes(RUTH) || l.includes(RUTH_2)))
+  assert.ok(!sent.html.includes('#9001') && !sent.html.includes('#9002'))
+
+  // Only registrations under review: nothing is sent, and the page says the same as always.
+  world().tables.warranty_registrations.push({ id: '77777777-7777-4777-8777-777777777777', name: 'New Person', email: 'new@example.com', order_number: '1', gf_entry_id: null, created_at: '2026-12-08T00:00:00Z', status: 'submitted', review_required: true })
+  const res = await ask({ email: 'new@example.com' })
+  assert.equal((await res.json()).message, CERTIFICATE_REQUEST_ANSWER)
+  await runAfter()
+  assert.equal(mail().length, 0)
 })

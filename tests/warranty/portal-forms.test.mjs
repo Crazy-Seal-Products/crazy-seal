@@ -97,15 +97,37 @@ test('the owner registers a warranty for a customer: saved for the company, and 
   assert.equal(row.source, 'portal')
   assert.equal(row.email, 'lee.owner@example.com')
   assert.deepEqual(row.before_photo_urls, [PHOTO(1)])
-  // The certificate link in the answer is this registration's own signed link.
-  assert.match(body.certificate_url, new RegExp(`/print/warranty-certificate/${row.id}/\\?t=[0-9a-f]{32}$`))
+  // Under the warranty review: Needs review, and no certificate until Crazy Seal approves it.
+  assert.equal(row.status, 'submitted')
+  assert.equal(row.review_required, true)
+  assert.equal(body.pending_review, true)
+  assert.equal(body.certificate_url, undefined)
   // Queued before the answer, sent after it.
   assert.equal(mail().length, 0)
   assert.equal(db.tables.outbox.length, 2)
   await runAfter()
   assert.deepEqual(mail().map((m) => m.to).sort(), ['lee.owner@example.com', 'staff@crazyseal.com'])
+  const owner = mail().find((m) => m.to === 'lee.owner@example.com')
+  assert.equal(owner.subject, 'We Received Your Crazy Seal Warranty Registration')
+  assert.ok(!/warranty-certificate/.test(owner.html), 'no certificate link before approval')
   assert.ok(db.tables.outbox.every((r) => r.status === 'sent'))
   assert.equal(db.tables.contractor_activity.length, 1)
+  // The timeline starts with it: filed through the portal, by whom, and the emails it queued.
+  const [first] = db.tables.warranty_review_events
+  assert.equal(first.kind, 'submitted')
+  assert.equal(first.detail.source, 'portal')
+  assert.equal(first.detail.emails.length, 2)
+})
+
+test('before migration 060, a portal registration goes the old way: the owner gets their certificate at once', async () => {
+  const db = await world()
+  delete db.functions.warranty_review_on
+  const res = await post(register, '/api/portal/warranty/register/', { ...FORM, project_id: PROJECT })
+  const body = await res.json()
+  const row = db.tables.warranty_registrations[0]
+  assert.match(body.certificate_url, new RegExp(`/print/warranty-certificate/${row.id}/\\?t=[0-9a-f]{32}$`))
+  await runAfter()
+  assert.ok(mail().some((m) => m.to === 'lee.owner@example.com' && /View Your Warranty Certificate/.test(m.html)))
 })
 
 test('signed out, or from another origin, nothing is saved', async () => {
