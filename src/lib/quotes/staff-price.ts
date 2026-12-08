@@ -33,8 +33,9 @@ export async function staffPriceFrom(admin: Pick<PortalAdmin, 'role' | 'email'>,
   if (Number.isNaN(discountPct)) return { error: 'The staff discount is a percent from 0 to 99.' }
   if (Number.isNaN(freight)) return { error: 'Freight is a dollar amount.' }
   if (discountPct == null && freight == null) return { override: null }
-  const reason = String(input.reason ?? '').trim().slice(0, 500)
-  if (!reason) return { error: 'Say why you set a staff price (the buyer won’t see it).' }
+  // Freight alone needs no reason typed: pricing the freight is the reason.
+  const reason = String(input.reason ?? '').trim().slice(0, 500) || (discountPct == null ? 'Freight quoted by staff' : '')
+  if (!reason) return { error: 'Say why you set a staff discount (the buyer won’t see it).' }
   if (admin.role === 'sales_rep' && discountPct != null) {
     const settings = await getPricingSettings().catch(() => null)
     if (!settings) return { error: 'Could not check the discount limit. Try again.' }

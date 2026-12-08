@@ -13,6 +13,7 @@ import { createQuote, QuoteError } from './create'
 import { cleanShipTo, quoteLeadRow } from './public'
 import { sendQuoteToBuyer } from './send'
 import { staffPriceFrom, type StaffPriceInput } from './staff-price'
+import { quoteUrl } from './token'
 import type { QuoteRow } from './types'
 
 /**
@@ -83,10 +84,11 @@ export interface AdminQuoteSent {
 
 /**
  * emailed: whether the buyer's email went (null when it wasn't asked for). The quote's number,
- * page link and offer end come back so the builder can show what was sent without a reload.
+ * the buyer's link to it (to copy and text) and its offer end come back so the builder can show
+ * what was sent without a reload.
  */
 export type AdminQuoteResult =
-  | { ok: true; id: string; number: string; total: number; token: string; expiresAt: string; message: string; emailed: boolean | null; sent: AdminQuoteSent | null }
+  | { ok: true; id: string; number: string; total: number; link: string; expiresAt: string; message: string; emailed: boolean | null; sent: AdminQuoteSent | null }
   | { ok: false; error: string }
 
 export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuoteResult> {
@@ -241,5 +243,5 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
     revalidatePath('/portal/quotes')
     if (project) revalidatePath(`/portal/projects/${project.id}`)
   }
-  return { ok: true, id: quote.id, number: quote.number, total: quote.total, token: quote.token, expiresAt: quote.expires_at, message, emailed, sent }
+  return { ok: true, id: quote.id, number: quote.number, total: quote.total, link: quoteUrl(quote.token), expiresAt: quote.expires_at, message, emailed, sent }
 }

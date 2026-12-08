@@ -25,7 +25,13 @@ export interface RoofDraft {
 
 export const EMPTY_ROOF: RoofDraft = { application: '', installMethod: '', sqft: '', rvLengthFt: '', seamsFt: '', color: 'White' }
 
-export function usePricePreview(pricing: ClientPricing, draft: RoofDraft, buyer: { phone?: string | null; shipTo?: ShipTo | null } = {}) {
+/** `override`: a staff price the staff builder is trying (a discount that replaces every other, freight), priced as the server will. */
+export function usePricePreview(
+  pricing: ClientPricing,
+  draft: RoofDraft,
+  buyer: { phone?: string | null; shipTo?: ShipTo | null } = {},
+  override: { discountPct?: number | null; freight?: number | null } | null = null,
+) {
   return useMemo((): { inputs: RoofInputs | null; error: string | null; result: PriceResult | null } => {
     if (!draft.application || !draft.installMethod) return { inputs: null, error: null, result: null }
     const parsed = parseRoofInputs(draft)
@@ -42,9 +48,10 @@ export function usePricePreview(pricing: ClientPricing, draft: RoofDraft, buyer:
       orderCount: pricing.orderCount,
       paymentTerms: pricing.paymentTerms,
       buyer,
+      override,
     })
     return { inputs: parsed, error: null, result }
-  }, [pricing, draft, buyer])
+  }, [pricing, draft, buyer, override])
 }
 
 /** light: the public builder; dark: the contractor portal; admin: Crazy Seal Admin (its adm-* tokens, light or dark). */
