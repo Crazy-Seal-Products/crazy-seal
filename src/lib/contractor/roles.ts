@@ -182,7 +182,7 @@ export const ACCESS_INFO: Record<AccessKey, { label: string; summary: string; gr
   },
   orders: {
     label: 'Order from Crazy Seal',
-    summary: 'Order a saved quote, and see and track the company’s orders.',
+    summary: 'Order a saved quote, and see and track the company’s orders. To order quotes other people made, also turn on See everyone’s work.',
     grants: ['orders.view', 'orders.create'],
     needs: ['prices'],
   },

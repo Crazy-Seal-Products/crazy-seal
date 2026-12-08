@@ -21,7 +21,8 @@ export default async function OrdersPage() {
   const canLink = Boolean(viewer && can(viewer, 'projects.view') && (can(viewer, 'orders.create') || can(viewer, 'projects.edit')))
   const [{ orders: allOrders, shopifyError }, allQuotes, visibleProjects] = await Promise.all([
     loadPortalOrders(user, contractor),
-    contractor ? listCheckoutQuotes(contractor.id) : Promise.resolve([]),
+    // Quotes at checkout open on their own page, so only the ones this person may open (My quotes' rule).
+    contractor && viewer ? listCheckoutQuotes(contractor.id, { createdBy: can(viewer, 'sales.view_all') ? null : viewer.proUserId }) : Promise.resolve([]),
     viewer ? projectOptionsFor(viewer) : Promise.resolve([]),
   ])
   // An order (or a quote at checkout) names only the jobs this person can open.

@@ -292,16 +292,17 @@ export async function contractorOwnsOrder(contractor: OrderContractor, shopifyOr
  * the daily run deletes that invoice, and until it does the page must not
  * offer the old price. Off (the default), the link stays, as it always has.
  */
-export async function listCheckoutQuotes(contractorId: string): Promise<CheckoutQuote[]> {
+export async function listCheckoutQuotes(contractorId: string, opts: { createdBy?: string | null } = {}): Promise<CheckoutQuote[]> {
   const db = createAdminClient()
   const closeExpired = await getPricingSettings().then((s) => s.close_expired_checkouts, () => false)
-  const { data, error } = await db
+  let q = db
     .from('quotes')
     .select('id, number, name, total, invoice_url, checkout_at, project_id, expires_at')
     .eq('contractor_id', contractorId)
     .eq('status', 'checkout')
-    .order('checkout_at', { ascending: false, nullsFirst: false })
-    .limit(50)
+  // Only the quotes this person made, for someone who doesn't see everyone's work (as My quotes).
+  if (opts.createdBy) q = q.eq('created_by_pro_user', opts.createdBy)
+  const { data, error } = await q.order('checkout_at', { ascending: false, nullsFirst: false }).limit(50)
   if (error) throw new Error(`quotes: ${error.message}`)
   const rows = (data ?? []) as { id: string; number: string; name: string; total: number | string; invoice_url: string | null; checkout_at: string | null; project_id: string | null; expires_at: string | null }[]
   const projectIds = [...new Set(rows.map((r) => r.project_id).filter((id): id is string => Boolean(id)))]

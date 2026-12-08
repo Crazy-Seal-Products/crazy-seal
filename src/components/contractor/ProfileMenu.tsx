@@ -113,6 +113,22 @@ export function ProfileMenu({
   const { pending, switchTo } = useSwitchView(view)
   const close = () => setOpen(false)
 
+  /** Arrow keys, Home and End move between the items; Tab leaves the menu and closes it. */
+  const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')]
+    if (!items.length) return
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const go = (i: number) => {
+      e.preventDefault()
+      items[(i + items.length) % items.length]?.focus()
+    }
+    if (e.key === 'ArrowDown') go(at + 1)
+    else if (e.key === 'ArrowUp') go(at - 1)
+    else if (e.key === 'Home') go(0)
+    else if (e.key === 'End') go(items.length - 1)
+    else if (e.key === 'Tab') close()
+  }
+
   useEffect(() => {
     if (!open) return
     const onDown = (e: PointerEvent) => {
@@ -156,6 +172,7 @@ export function ProfileMenu({
             id={`${id}-menu`}
             role="menu"
             aria-label="Your account"
+            onKeyDown={onMenuKey}
             className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[min(18rem,calc(100vw-2rem))] rounded-2xl border p-1.5 shadow-[0_24px_60px_-20px_rgba(0,20,40,0.55)]"
             style={{ background: t.raised, borderColor: t.line, color: t.ink }}
           >
