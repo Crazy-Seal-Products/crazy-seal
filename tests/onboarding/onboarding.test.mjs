@@ -1,0 +1,334 @@
+// Contractor onboarding (/portal/get-started/, migration 065): the steps go in order, practice never
+// makes anything real (no quote, Shopify call, warranty, outbox job or email), View as never counts,
+// a role only does what its real screen allows, finishing makes the company Qualified once, staff can
+// mark or take away Qualified, and the discount gate leaves out only what Pricing picked, only until
+// the contractor is Qualified.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { setup, json, mail } from '../helpers.mjs'
+
+process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
+process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
+process.env.SUPABASE_SECRET_KEY = 'test-secret'
+process.env.SHOPIFY_STORE_DOMAIN = 'cs-test.myshopify.com'
+process.env.SHOPIFY_CLIENT_ID = 'id'
+process.env.SHOPIFY_CLIENT_SECRET = 'secret'
+
+const steps = await import('@/lib/onboarding/steps')
+const gate = await import('@/lib/onboarding/gate')
+const content = await import('@/lib/onboarding/content-shared')
+const actions = await import('@/lib/onboarding/actions')
+const admin = await import('@/lib/portal/admin/onboarding-actions')
+const { readOnboarding } = await import('@/lib/onboarding/data')
+const { createQuote } = await import('@/lib/quotes/create')
+const { createSession } = await import('@/lib/pro/auth')
+const { startViewAs } = await import('@/lib/pro/view-as')
+const { getPortalAdmin } = await import('@/lib/portal/admin/auth')
+const { clearAdminCache } = await import('@/lib/portal/admin/cache')
+const { normalizeSettings } = await import('@/lib/pricing/settings')
+
+const US = '11111111-1111-4111-8111-111111111111'
+const TIER = '33333333-3333-4333-8333-333333333333'
+
+// ─── the store, as Shopify's Admin API answers for the quote catalog ───
+
+const variant = (id, title, price, options) => ({ id: `gid://shopify/ProductVariant/${id}`, title, sku: null, price: String(price), compareAtPrice: null, availableForSale: true, image: null, selectedOptions: options, metafield: null })
+const product = (handle, title, variants, options) => ({ id: `gid://shopify/Product/${handle}`, handle, title, description: '', descriptionHtml: '', status: 'ACTIVE', options, featuredMedia: null, media: { nodes: [] }, variants: { nodes: variants } })
+const sized = (size, color) => [{ name: 'Container Size', value: size }, { name: 'Color', value: color }]
+const SIZE_COLOR = [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['White', 'Gray', 'Tan'] }]
+const PRODUCTS = [
+  product('crazy-seal', 'Crazy Seal', [variant(1, '5 Gallon / White', 1125, sized('5 Gallon', 'White')), variant(2, '3 Gallon / White', 675, sized('3 Gallon', 'White')), variant(3, '1 Gallon / White', 225, sized('1 Gallon', 'White'))], SIZE_COLOR),
+  product('crazy-patch', 'Crazy Patch', [variant(4, '1 Gallon / White', 225, sized('1 Gallon', 'White'))], SIZE_COLOR),
+  product('crazy-caulk', 'Crazy Caulk', [variant(5, '1 Tube / White', 25, sized('1 Tube', 'White'))], SIZE_COLOR),
+  product('crazy-clean', 'Crazy Clean', [variant(6, '1 Gallon / Clear', 45, sized('1 Gallon', 'Clear'))], [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['Clear'] }]),
+]
+
+/** Shopify: a token and the product catalog, nothing else. Anything else it's asked is a test failure. */
+const shopify = (url, init) => {
+  if (url.includes('/admin/oauth/access_token')) return json({ access_token: 'shpat_test', expires_in: 86399 })
+  if (url.includes('cs-test.myshopify.com') && String(init?.body ?? '').includes('products(')) return json({ data: { products: { nodes: PRODUCTS, pageInfo: { hasNextPage: false, endCursor: null } } } })
+  throw new Error(`unexpected request: ${url} ${String(init?.body ?? '').slice(0, 80)}`)
+}
+
+/** A company with an owner, a sales rep and an operations member; `as` is who is signed in. */
+async function world({ as = 'pro-owner', tables = {}, settings = {}, video = null } = {}) {
+  clearAdminCache()
+  const db = setup({
+    fetch: shopify,
+    tables: {
+      pro_users: [
+        { id: 'pro-owner', email: 'chase@roadsiderv.com', display_name: 'Chase Stiver', shopify_customer_id: null },
+        { id: 'pro-rep', email: 'rep@roadsiderv.com', display_name: 'Riley Rep', shopify_customer_id: null },
+        { id: 'pro-ops', email: 'ops@roadsiderv.com', display_name: 'Olive Ops', shopify_customer_id: null },
+      ],
+      pro_sessions: [],
+      contractors: [{ id: US, name: 'Roadside RV Repair', company: 'Roadside RV Repair', company_name: 'Roadside RV Repair', email: 'office@roadsiderv.com', phone: '205-555-0101', status: 'active', pricing_tier_id: null, payment_terms: 'card', rep_id: null, shopify_customer_ids: [] }],
+      contractor_members: [
+        { pro_user_id: 'pro-owner', contractor_id: US, role: 'owner', status: 'active' },
+        { pro_user_id: 'pro-rep', contractor_id: US, role: 'sales_rep', status: 'active' },
+        { pro_user_id: 'pro-ops', contractor_id: US, role: 'operations', status: 'active' },
+      ],
+      contractor_onboarding: [],
+      contractor_onboarding_steps: [],
+      contractor_activity: [],
+      accelerator_program: [{ id: 1, name: 'Business Accelerator Program', title: 'Launch', description: '', intro_video: video, onboarding_quiz: null }],
+      accelerator_modules: [{ id: 'm1', slug: 'welcome', position: 0, title: 'Welcome', lessons: [], is_published: true }],
+      pricing_settings: [{ id: true, offer_hours: 72, offer_discount_pct: 10, qualified_discounts: [], ...settings }],
+      pricing_tiers: [{ id: TIER, name: 'Military 20%', audience: 'contractor', active: true, discount_pct: 20, min_subtotal: null, sort: 0 }],
+      pricing_log: [],
+      price_book: [],
+      staff: [],
+      admin_role_permissions: [],
+      admin_view_as_log: [],
+      quotes: [],
+      quote_events: [],
+      shopify_orders: [],
+      shopify_customers: [],
+      warranty_registrations: [],
+      outbox: [],
+      ...tables,
+    },
+  })
+  if (as) globalThis.__cs.cookies.set('cs_pro_session', await createSession(as))
+  return db
+}
+
+/** What practice must never touch. */
+function nothingReal(db) {
+  assert.equal(db.tables.quotes.length, 0, 'no quote')
+  assert.equal(db.tables.quote_events.length, 0, 'no quote history')
+  assert.equal(db.tables.warranty_registrations.length, 0, 'no warranty')
+  assert.equal(db.tables.outbox.length, 0, 'nothing queued to send')
+  assert.equal(mail().length, 0, 'no email')
+  const shopifyWrites = globalThis.__cs.fetched.filter((f) => f.url.includes('myshopify.com') && /mutation|draftOrder|orderCreate/i.test(String(f.init?.body ?? '')))
+  assert.equal(shopifyWrites.length, 0, 'nothing sent to Shopify')
+}
+
+const KIT = { inputs: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 30, seamsFt: 20, color: 'White' }, shipTo: { street: '1 Main St', city: 'Mobile', state: 'AL', zip: '36602' } }
+const WARRANTY = { order_number: 'PRACTICE-1001', name: 'Pat Owner', email: 'pat@example.com', project_type: 'RV Roof', before_photos: 2, after_photos: 1, rating: 5, warranty_consent: true }
+const RIGHT = [1, 1, 0, 2, 0]
+
+// ─── the rules, plain ───
+
+test('the steps go in order; the video counts only once staff added one', () => {
+  assert.deepEqual(steps.requiredSteps(false), ['marketing', 'page', 'quote', 'order', 'warranty', 'quiz'])
+  assert.deepEqual(steps.requiredSteps(true), ['video', 'marketing', 'page', 'quote', 'order', 'warranty', 'quiz'])
+  const now = { at: '2026-12-08', byName: 'Chase' }
+  assert.equal(steps.nextStep({}, false), 'marketing')
+  assert.equal(steps.nextStep({}, true), 'video')
+  assert.equal(steps.stepOpen('quote', { marketing: now }, false), false)
+  assert.equal(steps.stepOpen('quote', { marketing: now, page: now }, false), true)
+  assert.equal(steps.stepOpen('quote', { marketing: now, page: now }, true), false, 'with a video, it comes first')
+  const all = Object.fromEntries(steps.requiredSteps(false).map((s) => [s, now]))
+  assert.equal(steps.allStepsDone(all, false), true)
+  assert.equal(steps.allStepsDone(all, true), false)
+  assert.deepEqual(steps.onboardingProgress({ marketing: now }, false), { done: 1, total: 6, minutesLeft: 11 })
+})
+
+test('the gate leaves out only the picked discounts, only until Qualified', () => {
+  const raw = { contractorTierId: TIER, orderCount: 30 }
+  assert.deepEqual(gate.gateDiscounts(raw, { gated: [], qualified: false }), { ...raw, locked: [] }, 'nothing picked: nothing changes')
+  assert.deepEqual(gate.gateDiscounts(raw, { gated: ['jobs', 'tier'], qualified: true }), { ...raw, locked: [] }, 'Qualified: nothing changes')
+  assert.deepEqual(gate.gateDiscounts(raw, { gated: ['tier'], qualified: false }), { contractorTierId: null, orderCount: 30, locked: ['tier'] })
+  assert.deepEqual(gate.gateDiscounts(raw, { gated: ['jobs'], qualified: false }), { contractorTierId: TIER, orderCount: null, locked: ['jobs'] })
+  assert.deepEqual(gate.gateDiscounts({ contractorTierId: null, orderCount: 3 }, { gated: ['jobs', 'tier'], qualified: false }).locked, ['jobs'], 'no tier, so no tier is locked')
+  assert.deepEqual(gate.normalizeGated(['tier', 'offer', 'jobs', 'tier', 7]), ['jobs', 'tier'], 'only the two contractor discounts, once each')
+  assert.deepEqual(normalizeSettings({ id: true }).qualified_discounts, [], 'before 065: nothing is gated')
+  assert.equal(normalizeSettings({ id: true }).has_onboarding_gate, false)
+  assert.deepEqual(normalizeSettings({ id: true, qualified_discounts: ['tier'] }).qualified_discounts, ['tier'])
+})
+
+test('a welcome video is a YouTube or Vimeo link or a secure video file; anything else is "coming soon"', () => {
+  assert.deepEqual(content.parseVideo('https://www.youtube.com/watch?v=C5FvTulPDaY'), { kind: 'youtube', id: 'C5FvTulPDaY' })
+  assert.deepEqual(content.parseVideo('https://youtu.be/C5FvTulPDaY?t=3'), { kind: 'youtube', id: 'C5FvTulPDaY' })
+  assert.deepEqual(content.parseVideo('https://vimeo.com/937517485'), { kind: 'vimeo', id: '937517485' })
+  assert.deepEqual(content.parseVideo('https://media.crazyseal.com/site-assets/training/intro-video/1-a.mp4'), { kind: 'file', src: 'https://media.crazyseal.com/site-assets/training/intro-video/1-a.mp4' })
+  for (const bad of ['', 'http://youtu.be/C5FvTulPDaY', 'javascript:alert(1)', 'https://example.com/page', 'https://youtube.com/watch?v=<script>']) assert.equal(content.parseVideo(bad), null, bad)
+  assert.equal(content.normalizeIntroVideo({ url: 'https://example.com/page' }), null)
+  assert.equal(content.normalizeIntroVideo({ url: 'https://vimeo.com/937517485' }).title, content.INTRO_VIDEO_TITLE)
+})
+
+test('the quiz is checked against the answers and says why for each wrong one', () => {
+  const quiz = content.defaultQuiz(72)
+  assert.equal(quiz.length, 5)
+  assert.match(quiz[1].options[quiz[1].answer], /72 hours/)
+  assert.deepEqual(content.checkQuiz(quiz, RIGHT), { passed: true, wrong: [] })
+  const wrong = content.checkQuiz(quiz, [1, 0, 0, 2, '0'])
+  assert.equal(wrong.passed, false)
+  assert.deepEqual(wrong.wrong.map((w) => w.index), [1, 4], 'a string "0" is not the number 0')
+  assert.equal(content.checkQuiz(quiz, null).passed, false)
+  assert.equal(content.normalizeQuiz([{ question: 'Q', options: ['a'], answer: 0 }]), null, 'one answer is not a question')
+  assert.equal(content.normalizeQuiz([{ question: 'Q', options: ['a', 'b'], answer: 2 }]), null, 'the right answer must be one of them')
+  assert.deepEqual(content.quizForm(quiz)[0], { question: quiz[0].question, options: quiz[0].options }, 'the browser never gets the answers')
+})
+
+// ─── the practice steps ───
+
+test('the owner works through every step in order and the company becomes Qualified, with nothing real made', async () => {
+  const db = await world()
+  assert.match((await actions.savePracticeKit(KIT)).error ?? '', /in order/i, 'the kit comes after the marketing and page steps')
+  assert.equal((await actions.confirmOnboardingStep('marketing')).ok, true)
+  assert.equal((await actions.confirmOnboardingStep('page')).ok, true)
+  assert.equal((await actions.confirmOnboardingStep('video')).ok, false, 'no video yet, so there is nothing to watch')
+
+  const kit = await actions.savePracticeKit(KIT)
+  assert.equal(kit.ok, true, kit.error)
+  assert.equal(kit.next, '/portal/get-started/order/')
+  const saved = db.tables.contractor_onboarding_steps.find((s) => s.step === 'quote')
+  assert.equal(saved.data.summary.includes('30'), true)
+  assert.ok(saved.data.total > 0, 'priced by the engine')
+  assert.ok(saved.data.lines.every((l) => !('unitCost' in l) && !('unit_cost' in l)), 'no costs kept')
+
+  assert.match((await actions.registerPracticeWarranty(WARRANTY)).error ?? '', /in order/i, 'the warranty comes after the order')
+  assert.equal((await actions.placePracticeOrder()).ok, true)
+  assert.match((await actions.registerPracticeWarranty({ ...WARRANTY, order_number: '4412' })).error, /practice order/)
+  assert.match((await actions.registerPracticeWarranty({ ...WARRANTY, after_photos: 0 })).error, /after photo/)
+  assert.match((await actions.registerPracticeWarranty({ ...WARRANTY, warranty_consent: false })).error, /agreement/)
+  assert.equal((await actions.registerPracticeWarranty(WARRANTY)).ok, true)
+  const warranty = db.tables.contractor_onboarding_steps.find((s) => s.step === 'warranty')
+  assert.deepEqual(warranty.data, { orderNumber: 'PRACTICE-1001', projectType: 'RV Roof', before: 2, after: 1, rating: 5 }, 'the owner’s name and email are not kept')
+
+  const wrong = await actions.submitOnboardingQuiz([1, 1, 0, 2, 1])
+  assert.equal(wrong.passed, false)
+  assert.deepEqual(wrong.wrong.map((w) => w.index), [4])
+  assert.equal(db.tables.contractor_onboarding.length, 0, 'not Qualified on a wrong answer')
+  const passed = await actions.submitOnboardingQuiz(RIGHT)
+  assert.equal(passed.passed, true)
+  assert.equal(passed.qualified, true)
+  const row = db.tables.contractor_onboarding[0]
+  assert.ok(row.qualified_at)
+  assert.equal(row.qualified_by, 'onboarding')
+  assert.equal(db.tables.contractor_onboarding_steps.length, 6)
+  assert.ok(db.tables.contractor_activity.some((a) => /Qualified Crazy Seal contractor/.test(a.summary)), 'the company’s Activity says so')
+
+  // Doing the quiz again changes nothing and qualifies nobody twice.
+  const again = await actions.submitOnboardingQuiz(RIGHT)
+  assert.equal(again.qualified, false)
+  assert.equal(db.tables.contractor_activity.filter((a) => a.entity_id === 'qualified').length, 1)
+  nothingReal(db)
+})
+
+test('a team member does the steps their role allows; a sales rep can’t place the practice order', async () => {
+  const at = '2026-12-08T00:00:00Z'
+  const done = (step, data = {}) => ({ contractor_id: US, step, completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data })
+  const db = await world({ as: 'pro-rep', tables: { contractor_onboarding_steps: [done('marketing'), done('page')] } })
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true, 'a sales rep builds kits')
+  const order = await actions.placePracticeOrder()
+  assert.equal(order.ok, false)
+  assert.match(order.error, /role/)
+  assert.equal(db.tables.contractor_onboarding_steps.some((s) => s.step === 'order'), false)
+
+  // Operations can order and file warranties, and it counts for the whole company.
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-ops'))
+  assert.equal((await actions.placePracticeOrder()).ok, true)
+  assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'order').completed_by_name, 'Olive Ops')
+  nothingReal(db)
+})
+
+test('staff in View as can open practice but nothing they do counts', async () => {
+  const db = await world({ as: null })
+  db.tables.staff.push({ id: 'staff-dev', auth_user_id: 'auth-dev', name: 'Dana Dev', email: 'dana@crazyseal.com', role: 'developer', is_active: true })
+  globalThis.__cs.staffUserId = 'auth-dev'
+  const me = await getPortalAdmin()
+  assert.ok(await startViewAs(me, { contractorId: US }), 'the view starts')
+  for (const [name, run] of [
+    ['marketing', () => actions.confirmOnboardingStep('marketing')],
+    ['kit', () => actions.savePracticeKit(KIT)],
+    ['order', () => actions.placePracticeOrder()],
+    ['warranty', () => actions.registerPracticeWarranty(WARRANTY)],
+    ['quiz', () => actions.submitOnboardingQuiz(RIGHT)],
+  ]) {
+    const r = await run()
+    assert.equal(r.ok, false, name)
+    assert.match(r.error, /viewing as/i, name)
+  }
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
+  assert.equal(db.tables.contractor_onboarding.length, 0)
+  nothingReal(db)
+})
+
+test('with a welcome video, watching it is the first step', async () => {
+  const db = await world({ video: { url: 'https://vimeo.com/937517485', title: 'Welcome' } })
+  assert.match((await actions.confirmOnboardingStep('marketing')).error, /watch the welcome video/i)
+  assert.equal((await actions.confirmOnboardingStep('video')).ok, true)
+  assert.equal((await actions.confirmOnboardingStep('marketing')).ok, true)
+  assert.deepEqual(db.tables.contractor_onboarding_steps.map((s) => s.step), ['video', 'marketing'])
+})
+
+test('before 065 the steps answer “not switched on yet” and write nothing', async () => {
+  const db = await world()
+  db.hooks.before.push(({ table, query }) => {
+    if (table === 'contractor_onboarding' || table === 'contractor_onboarding_steps') query.failWith = { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` }
+  })
+  const r = await actions.confirmOnboardingStep('marketing')
+  assert.equal(r.ok, false)
+  assert.match(r.error, /isn’t switched on yet/)
+  assert.equal((await readOnboarding(US)).available, false)
+  assert.equal(db.tables.contractor_activity.length, 0)
+})
+
+// ─── staff ───
+
+test('staff mark a contractor Qualified and take it away; taking it away restarts the steps', async () => {
+  const db = await world({ as: null, tables: { contractor_onboarding_steps: [{ contractor_id: US, step: 'marketing', completed_at: '2026-12-08T00:00:00Z', completed_by: null, completed_by_name: 'Chase', data: {} }] } })
+  db.tables.staff.push({ id: 'staff-rep', auth_user_id: 'auth-rep', name: 'Amber Zep', email: 'amber@crazyseal.com', role: 'sales_rep', is_active: true })
+  // Sales reps get Contractors (as the role matrix now gives Mike and Amber).
+  db.tables.admin_role_permissions.push({ role: 'sales_rep', section: 'contractors', allowed: true })
+  globalThis.__cs.staffUserId = 'auth-rep'
+
+  assert.deepEqual(await admin.setContractorQualified(US, true, 'First order by phone'), { ok: true, message: 'Marked Qualified' })
+  const row = db.tables.contractor_onboarding[0]
+  assert.equal(row.qualified_by, 'amber@crazyseal.com')
+  assert.equal(row.note, 'First order by phone')
+  assert.ok(db.tables.pricing_log.some((l) => l.subject === 'contractor' && /marked Qualified/.test(l.summary)), 'in the Pricing change log')
+  assert.ok(db.tables.contractor_activity.some((a) => /Amber \(Crazy Seal\) marked Roadside RV Repair Qualified/.test(a.summary)), 'in their Activity')
+
+  assert.deepEqual(await admin.setContractorQualified(US, false), { ok: true, message: 'Qualified taken away' })
+  assert.equal(db.tables.contractor_onboarding[0].qualified_at, null)
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'they start getting started again')
+
+  // With "Admins only" on for tiers and terms, a sales rep can't change Qualified either.
+  db.tables.pricing_settings[0].account_terms_admin_only = true
+  const refused = await admin.setContractorQualified(US, true)
+  assert.equal(refused.ok, false)
+  assert.match(refused.error, /Only an Admin/)
+})
+
+test('Needs Qualified is saved as a clean list and logged; it can’t name the public discounts', async () => {
+  const db = await world({ as: null })
+  db.tables.staff.push({ id: 'staff-admin', auth_user_id: 'auth-admin', name: 'Sam Admin', email: 'sam@crazyseal.com', role: 'admin', is_active: true })
+  globalThis.__cs.staffUserId = 'auth-admin'
+  assert.deepEqual(await admin.saveQualifiedDiscounts(['tier', 'offer']), { ok: true, message: 'Saved' })
+  assert.deepEqual(db.tables.pricing_settings[0].qualified_discounts, ['tier'])
+  assert.ok(db.tables.pricing_log.some((l) => /Needs Qualified: assigned contractor tier/.test(l.summary)))
+  assert.deepEqual(await admin.saveQualifiedDiscounts(['tier']), { ok: true, message: 'No changes' })
+})
+
+// ─── pricing ───
+
+test('a quote leaves out a picked discount until the contractor is Qualified, then includes it', async () => {
+  const db = await world({ as: null, settings: { qualified_discounts: ['tier'] } })
+  db.tables.contractors[0].pricing_tier_id = TIER
+  const contractor = { id: US, pricing_tier_id: TIER, payment_terms: 'card', rep_id: null, shopify_customer_ids: [] }
+  const make = () =>
+    createQuote({ audience: 'contractor', source: 'portal', inputs: KIT.inputs, buyer: { name: 'Chase', email: 'chase@roadsiderv.com', shipTo: KIT.shipTo }, contractor }, 'test')
+
+  const locked = await make()
+  assert.notEqual(locked.tier_name, 'Military 20%', 'the tier waits for Qualified')
+  assert.equal(locked.discount_pct, 10, 'the sale everyone gets still applies')
+  assert.deepEqual(db.tables.quote_events.find((e) => e.quote_id === locked.id && e.kind === 'created').data.locked, ['tier'], 'the quote’s history says what was left out')
+
+  db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: new Date().toISOString(), qualified_by: 'onboarding' })
+  const open = await make()
+  assert.equal(open.tier_name, 'Military 20%')
+  assert.equal(open.discount_pct, 20)
+  assert.ok(open.total < locked.total)
+})
+
+test('with nothing picked, prices are exactly as before for a contractor who isn’t Qualified', async () => {
+  const db = await world({ as: null })
+  const contractor = { id: US, pricing_tier_id: TIER, payment_terms: 'card', rep_id: null, shopify_customer_ids: [] }
+  const q = await createQuote({ audience: 'contractor', source: 'portal', inputs: KIT.inputs, buyer: { name: 'Chase', email: 'chase@roadsiderv.com', shipTo: KIT.shipTo }, contractor }, 'test')
+  assert.equal(q.tier_name, 'Military 20%')
+  assert.equal(db.tables.quote_events.find((e) => e.quote_id === q.id && e.kind === 'created').data.locked, undefined)
+})
