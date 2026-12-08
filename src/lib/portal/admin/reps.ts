@@ -7,7 +7,6 @@ import {
   allLineItems,
   allOrders,
   breakdownBy,
-  bucketFor,
   customerName,
   groupItems,
   inWindow,
@@ -15,16 +14,13 @@ import {
   itemSummary,
   lineUnits,
   orderSales,
-  previousWindow,
   productBreakdown,
   seriesFor,
   UNPAID_FINANCIAL,
-  windowFor,
   type CustomerLite,
   type OrderLite,
-  type PeriodKey,
-  type PeriodPick,
 } from './sales'
+import { bucketForPeriod, comparisonsFor, covers, rangeKeyOf, windowFor, type Period } from './ranges'
 
 /**
  * Sales reps for the Crazy Seal Admin. A rep's sales are the Shopify orders
@@ -111,17 +107,6 @@ export async function staffLogins(): Promise<{ email: string; name: string; role
 
 // ─── Filters ──────────────────────────────────────────────────────────────
 
-export const REP_RANGES = [
-  { key: 'day', label: 'Daily' },
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' },
-  { key: 'mtd', label: 'This month' },
-  { key: '90d', label: '90 days' },
-  { key: 'ytd', label: 'Year to date' },
-  { key: 'all', label: 'All history' },
-  { key: 'custom', label: 'Custom' },
-] as const satisfies readonly { key: PeriodKey; label: string }[]
-
 /** The order tags reps use for the kind of sale. */
 export const ORDER_TYPES = [
   { key: 'all', label: 'All orders' },
@@ -163,7 +148,8 @@ export interface RepStanding {
   dealerSales: number
   /** Sales on orders still waiting for payment. */
   unpaid: number
-  prevSales: number | null
+  /** Their sales in each of the report's comparisons (see `compare`), or null where the history doesn't reach. */
+  compareSales: (number | null)[]
   /** Of the team's sales in the period. */
   share: number
   month: { sales: number; projected: number | null; goal: number | null }
@@ -215,7 +201,7 @@ export interface FollowUp {
   lastOrderAt: string
 }
 
-export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; type: OrderType; rep: string | null; page: number }) {
+export async function getRepReport(opts: { period: Period; type: OrderType; rep: string | null; page: number }) {
   const [orders, items, customers, roster] = await Promise.all([allOrders(), allLineItems(), allCustomers(), getRepRoster()])
   const itemsByOrder = groupItems(items)
   const customerById = new Map(customers.map((c) => [c.shopify_id, c]))
@@ -223,10 +209,12 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
   const repsOf = new Map(orders.map((o) => [o.shopify_id, repsOnTags(o.tags, names)]))
 
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
-  const w = windowFor(opts.range, firstDay, opts.pick)
-  const prevW = previousWindow(opts.range, w)
-  const comparable = opts.range !== 'all' && firstDay != null && firstDay <= prevW.from
-  const monthW = windowFor('mtd', firstDay)
+  const today = dayKey(new Date())
+  const key = rangeKeyOf(opts.period)
+  const w = windowFor(opts.period, { today, firstDay })
+  // The period before and the same days last year; each counts only when the history covers all its days.
+  const compare = comparisonsFor(key, w).map((c) => ({ ...c, covered: covers(firstDay, c.window) }))
+  const monthW = windowFor({ key: 'mtd' }, { today, firstDay })
 
   const live = orders.filter((o) => !o.cancelled_at)
   const typed = live.filter((o) => matchesType(o, opts.type))
@@ -235,9 +223,9 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
     return Boolean(created && inWindow(created, w))
   }
 
-  // One pass for the period, the one before it and the month so far.
+  // One pass for the period, its comparisons and the month so far.
   const now = new Map<string, Tally>()
-  const before = new Map<string, number>()
+  const before = compare.map(() => new Map<string, number>())
   const month = new Map<string, number>()
   let teamSales = 0
   let teamOrders = 0
@@ -247,7 +235,9 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
     const reps = repsOf.get(o.shopify_id)!
     const sale = orderSales(o)
     if (inWindow(o.shopify_created_at, monthW)) for (const r of reps) month.set(r, (month.get(r) ?? 0) + sale)
-    if (comparable && inWindow(o.shopify_created_at, prevW)) for (const r of reps) before.set(r, (before.get(r) ?? 0) + sale)
+    compare.forEach((c, i) => {
+      if (c.covered && inWindow(o.shopify_created_at, c.window)) for (const r of reps) before[i].set(r, (before[i].get(r) ?? 0) + sale)
+    })
     if (!inWindow(o.shopify_created_at, w)) continue
     if (!reps.length) {
       // Draft orders are the ones a rep builds; web orders are customers checking out themselves.
@@ -292,7 +282,7 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
         newAccounts: t.newAccounts.size,
         dealerSales: t.dealerSales,
         unpaid: t.unpaid,
-        prevSales: comparable ? before.get(r.name) ?? 0 : null,
+        compareSales: compare.map((c, i) => (c.covered ? before[i].get(r.name) ?? 0 : null)),
         share: teamSales ? t.sales / teamSales : 0,
         month: { sales: mtd, projected: project(mtd), goal: r.monthlyGoal },
         active: r.active,
@@ -311,9 +301,13 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
 
   const teamOrdersInWindow = typed.filter((o) => inWindow(o.shopify_created_at, w) && repsOf.get(o.shopify_id)!.length)
 
+  const bucket = bucketForPeriod(key, w)
+
   return {
+    key,
     window: w,
-    previousWindow: comparable ? prevW : null,
+    today,
+    compare,
     month: { from: monthW.from, daysInMonth, elapsed, paceShown: elapsed >= PACE_MIN_DAYS },
     firstDay,
     stored: roster.stored,
@@ -323,21 +317,21 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
       sales: teamSales,
       orders: teamOrders,
       aov: teamOrders ? teamSales / teamOrders : 0,
-      prevSales: comparable ? sumPrev(typed, repsOf, prevW) : null,
+      compareSales: compare.map((c) => (c.covered ? sumWindow(typed, repsOf, c.window) : null)),
       month: { sales: teamMonth, projected: project(teamMonth), goal: teamGoal || null },
       untagged: { orders: untaggedOrders, sales: untaggedSales },
-      series: seriesFor(teamOrdersInWindow, w, bucketFor(w.days)),
+      series: seriesFor(teamOrdersInWindow, w, bucket),
       products: productBreakdown(teamOrdersInWindow, itemsByOrder).slice(0, 8),
     },
     typeCounts,
-    bucket: bucketFor(w.days),
+    bucket,
     rep: repName ? repDetail(repName) : null,
   }
 
   function repDetail(name: string) {
     const mine = typed.filter((o) => repsOf.get(o.shopify_id)!.includes(name))
     const current = mine.filter((o) => inWindow(o.shopify_created_at, w))
-    const previous = comparable ? mine.filter((o) => inWindow(o.shopify_created_at, prevW)) : null
+    const earlier = compare.map((c) => (c.covered ? mine.filter((o) => inWindow(o.shopify_created_at, c.window)) : null))
     const standing = standings.find((s) => s.name === name) ?? null
     const i = standing ? standings.indexOf(standing) : -1
 
@@ -388,7 +382,6 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
 
     const page = Math.max(1, opts.page)
     const sum = (list: OrderLite[]) => list.reduce((n, o) => n + orderSales(o), 0)
-    const prevSales = previous ? sum(previous) : null
     const sales = sum(current)
 
     return {
@@ -408,15 +401,13 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
         toShip: current.filter(isOpenOrder).length,
         dealerSales: current.filter((o) => hasTag(o, 'dealer')).reduce((n, o) => n + orderSales(o), 0),
       },
-      previous: previous
-        ? {
-            sales: prevSales!,
-            orders: previous.length,
-            aov: previous.length ? prevSales! / previous.length : 0,
-            accounts: new Set(previous.map(accountKey)).size,
-          }
-        : null,
-      series: seriesFor(current, w, bucketFor(w.days)),
+      /** Their totals in each of the report's comparisons, or null where the history doesn't reach. */
+      compare: earlier.map((list) => {
+        if (!list) return null
+        const total = sum(list)
+        return { sales: total, orders: list.length, aov: list.length ? total / list.length : 0, accounts: new Set(list.map(accountKey)).size }
+      }),
+      series: seriesFor(current, w, bucket),
       products: productBreakdown(current, itemsByOrder).slice(0, 8),
       states: breakdownBy(current, (o) => o.province ?? '—', (k) => k).slice(0, 8),
       accounts: [...accounts.values()].sort((a, b) => b.sales - a.sales),
@@ -435,7 +426,7 @@ export async function getRepReport(opts: { range: PeriodKey; pick?: PeriodPick; 
   }
 }
 
-function sumPrev(orders: OrderLite[], repsOf: Map<string, string[]>, w: { from: string; to: string }) {
+function sumWindow(orders: OrderLite[], repsOf: Map<string, string[]>, w: { from: string; to: string }) {
   return orders.filter((o) => repsOf.get(o.shopify_id)!.length && inWindow(o.shopify_created_at, w)).reduce((n, o) => n + orderSales(o), 0)
 }
 

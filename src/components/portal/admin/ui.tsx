@@ -194,11 +194,21 @@ export function StatGrid({
   return <div className={twMerge('grid gap-2', cols, className)}>{children}</div>
 }
 
+/** One % change on a stat tile, and what it compares with ("vs same days last year"). */
+export interface StatCompare {
+  /** Fractional change, e.g. 0.12 for +12%; null when there's nothing to compare with. */
+  delta: number | null
+  label: string
+  /** The dates compared with, shown on hover and read out with the change: "Nov 1 – Nov 8". */
+  dates?: string
+}
+
 export function Stat({
   label,
   value,
   delta,
   deltaLabel,
+  compare,
   sub,
   tone = 'sales',
   upIsGood = true,
@@ -210,6 +220,8 @@ export function Stat({
   /** fractional change, e.g. 0.12 for +12% */
   delta?: number | null
   deltaLabel?: string
+  /** Several changes, one line each (the period before, then last year). Used instead of `delta`. */
+  compare?: StatCompare[]
   sub?: React.ReactNode
   tone?: 'sales' | 'dealers' | 'info'
   upIsGood?: boolean
@@ -218,9 +230,9 @@ export function Stat({
   /** How this number is worked out, in plain words, behind a "?" after the label. */
   help?: Help
 }) {
-  const hasDelta = delta != null && Number.isFinite(delta)
-  const up = hasDelta && delta! >= 0
-  const good = up === upIsGood
+  const rows = (compare ?? [{ delta: delta ?? null, label: deltaLabel ?? '' }]).filter(
+    (c): c is StatCompare & { delta: number } => c.delta != null && Number.isFinite(c.delta),
+  )
   return (
     <div className={twMerge('adm-glass relative overflow-hidden rounded-[10px] px-3 py-2.5', hero && 'adm-hero')}>
       <span aria-hidden="true" className={twMerge('absolute inset-x-0 top-0 h-px', hero ? TONE_RULE.dealers : TONE_RULE[tone])} />
@@ -233,27 +245,45 @@ export function Stat({
       <p className={twMerge('mt-0.5 truncate text-[20px] font-semibold leading-[1.2] tracking-tight tabular-nums', hero ? 'text-adm-hero-ink' : 'text-adm-ink')}>
         {value}
       </p>
-      <div className="mt-1 flex min-h-[14px] items-center gap-1.5 text-[11px] leading-none">
-        {hasDelta && (
-          <span
-            className={twMerge(
-              'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-semibold',
-              good
-                ? hero
-                  ? 'bg-adm-hero-ink/12 text-adm-hero-ink'
-                  : 'bg-adm-blue-bright/15 text-adm-blue-bright'
-                : 'bg-red-500/15 text-adm-red',
-            )}
-          >
-            {up ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-            {Math.abs(delta! * 100).toFixed(0)}%
-          </span>
-        )}
-        {(deltaLabel || sub) && (
-          <span className={twMerge('line-clamp-2 min-w-0 leading-[1.3]', hero ? 'text-adm-hero-soft' : 'text-adm-muted')}>{hasDelta ? deltaLabel : sub}</span>
-        )}
-      </div>
+      {rows.length ? (
+        <ul className="mt-1 space-y-1">
+          {rows.map((c) => (
+            <DeltaLine key={c.label} c={c} hero={hero} upIsGood={upIsGood} />
+          ))}
+        </ul>
+      ) : (
+        <div className="mt-1 flex min-h-[14px] items-center text-[11px] leading-none">
+          {sub && <span className={twMerge('line-clamp-2 min-w-0 leading-[1.3]', hero ? 'text-adm-hero-soft' : 'text-adm-muted')}>{sub}</span>}
+        </div>
+      )}
     </div>
+  )
+}
+
+function DeltaLine({ c, hero, upIsGood }: { c: StatCompare & { delta: number }; hero: boolean; upIsGood: boolean }) {
+  const up = c.delta >= 0
+  const good = up === upIsGood
+  const amount = `${Math.abs(c.delta * 100).toFixed(0)}%`
+  return (
+    <li className="flex min-h-[14px] items-center gap-1.5 text-[11px] leading-none" title={c.dates ? `${c.label.replace(/^vs /, 'Compared with ')}: ${c.dates}` : undefined}>
+      <span
+        aria-hidden="true"
+        className={twMerge(
+          'inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 font-semibold',
+          good ? (hero ? 'bg-adm-hero-ink/12 text-adm-hero-ink' : 'bg-adm-blue-bright/15 text-adm-blue-bright') : 'bg-red-500/15 text-adm-red',
+        )}
+      >
+        {up ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
+        {amount}
+      </span>
+      <span aria-hidden="true" className={twMerge('line-clamp-2 min-w-0 leading-[1.3]', hero ? 'text-adm-hero-soft' : 'text-adm-muted')}>
+        {c.label}
+      </span>
+      <span className="sr-only">
+        {up ? 'Up' : 'Down'} {amount} {c.label}
+        {c.dates ? ` (${c.dates})` : ''}
+      </span>
+    </li>
   )
 }
 
@@ -456,6 +486,19 @@ export function Toolbar({ children, className }: { children: React.ReactNode; cl
   return <div className={twMerge('flex flex-wrap items-center gap-2', className)}>{children}</div>
 }
 
+/** The rounded strip segmented controls sit in (Segmented, RangeControl). */
+export const SEGMENTS = twMerge('flex max-w-full flex-wrap gap-y-0.5 rounded-md border bg-adm-input p-0.5', BORDER)
+
+/** One segment: gold when it's the one on. */
+export function segmentClass(active: boolean) {
+  return twMerge(
+    'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-medium transition',
+    active
+      ? 'bg-gradient-to-b from-adm-gold-bright to-adm-gold font-semibold text-adm-gold-ink shadow-[0_1px_8px_-2px_rgb(245_197_66/0.5)]'
+      : 'text-adm-soft hover:text-adm-ink',
+  )
+}
+
 /** Segmented links that set one search param, keeping the rest. */
 export function Segmented({
   options,
@@ -474,7 +517,7 @@ export function Segmented({
 }) {
   return (
     // Tabs that don't fit on one row wrap onto a second rather than scrolling out of sight.
-    <nav className={twMerge('flex max-w-full flex-wrap gap-y-0.5 rounded-md border bg-adm-input p-0.5', BORDER, className)}>
+    <nav className={twMerge(SEGMENTS, className)}>
       {options.map((o) => {
         const active = o.key === value
         return (
@@ -483,12 +526,7 @@ export function Segmented({
             href={hrefWith(base, params, { [param]: o.key, page: undefined })}
             scroll={false}
             aria-current={active ? 'page' : undefined}
-            className={twMerge(
-              'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-medium transition',
-              active
-                ? 'bg-gradient-to-b from-adm-gold-bright to-adm-gold font-semibold text-adm-gold-ink shadow-[0_1px_8px_-2px_rgb(245_197_66/0.5)]'
-                : 'text-adm-soft hover:text-adm-ink',
-            )}
+            className={segmentClass(active)}
           >
             {o.label}
             {o.count != null && (

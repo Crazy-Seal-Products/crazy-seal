@@ -1,9 +1,10 @@
 import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { bucketKey, customerName, datesLabel, getCoverage, getCustomerInsights, getHistory, parsePick, shiftDay, windowFor, type HistoryBucket } from '@/lib/portal/admin/sales'
+import { customerName, getCoverage, getCustomerInsights, getHistory, type HistoryBucket } from '@/lib/portal/admin/sales'
+import { bucketKey, datesLabel, parsePeriod, periodLabel, periodParams, shiftDay, windowFor } from '@/lib/portal/admin/ranges'
 import { dateLong, dayKey, dayLabel, legacyId, money0, monthLabel, num, pct, weekdayLabel } from '@/lib/portal/admin/format'
 import { pick, type SearchParams } from '@/lib/portal/admin/params'
-import { RangePicker } from '@/components/portal/admin/RangePicker'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   CellLink,
@@ -34,15 +35,6 @@ const VIEWS = [
   { key: 'month', label: 'Monthly' },
 ] as const
 
-/** The dates the history covers: all of it (the default), a recent span, or Custom dates. */
-const RANGES = [
-  { key: '30d', label: '30 days' },
-  { key: '90d', label: '90 days' },
-  { key: 'ytd', label: 'Year to date' },
-  { key: 'all', label: 'All history' },
-  { key: 'custom', label: 'Custom' },
-] as const
-
 /** With All history, Daily shows this many days; weeks and months go back to the start of the history. */
 const DAILY_DAYS = 90
 /** With picked dates, Daily shows at most this many days (the latest ones). */
@@ -58,17 +50,17 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
   await requirePortalAdmin('history')
   const sp = await searchParams
   const view: HistoryBucket = pick(sp.view, VIEWS, 'month')
-  const range = pick(sp.range, RANGES, 'all')
-  const when = parsePick(sp)
+  const today = dayKey(new Date())
+  // All of the history until dates are picked: this page is for comparing months (and years) with each other.
+  const period = parsePeriod(sp, { today, fallback: 'all', all: true })
   const coverage = await getCoverage()
   const firstDay = coverage.first ? dayKey(coverage.first) : null
-  // Picked dates (anything but All history), never before the history starts.
-  const picked = range === 'all' ? null : windowFor(range, firstDay, { from: when.from, to: when.to })
+  // Picked dates, never before the history starts.
+  const picked = period.key === 'all' ? null : windowFor(period, { today, firstDay })
   const within = picked && firstDay && picked.from < firstDay ? { ...picked, from: firstDay > picked.to ? picked.to : firstDay } : picked
   const [all, insights] = await Promise.all([getHistory(view, within), getCustomerInsights()])
   const dailyDays = within ? MAX_DAILY_DAYS : DAILY_DAYS
   const periods = view === 'day' ? all.slice(-dailyDays) : all
-  const today = dayKey(new Date())
   const keyOf = (day: string) => (view === 'month' ? day.slice(0, 7) : bucketKey(day, view))
   const current = keyOf(today)
   const startDay = within?.from ?? firstDay
@@ -86,10 +78,10 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         : within && endsMidway && key === keyOf(within.to)
           ? `to ${dayLabel(within.to)}`
           : null
-  const dates = within ? datesLabel(within.from, within.to) : null
+  const dates = within ? datesLabel(within.from, within.to, today) : null
   const capped = view === 'day' && all.length > periods.length
   const params = { view: view === 'month' ? undefined : view }
-  const rangeParams = { range: range === 'all' ? undefined : range, from: range === 'custom' ? when.from : undefined, to: range === 'custom' ? when.to : undefined }
+  const rangeParams = picked ? periodParams(period.key, picked) : {}
   const label = (key: string) => (view === 'day' ? weekdayLabel(key) : view === 'week' ? `Week of ${dayLabel(key)}` : monthLabel(key))
   const tick = (key: string) => (view === 'day' ? dayLabel(key) : view === 'week' ? `Wk ${dayLabel(key)}` : monthLabel(key))
   const best = [...all].sort((a, b) => b.sales - a.sales)[0]
@@ -106,14 +98,14 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         title="Sales history"
         description={
           within
-            ? `${dates} · orders by ${noun.one}, plus all-time customer value straight from Shopify (back to 2019).`
+            ? `${period.key === 'custom' ? '' : `${periodLabel(period.key, within, today)} · `}${dates} · orders by ${noun.one}, plus all-time customer value straight from Shopify (back to 2019).`
             : 'Orders by day, week or month from the history kept here, plus all-time customer value straight from Shopify (back to 2019).'
         }
         help={{
           what: 'Our sales over time, by day, week or month, so you can compare one time with another.',
           points: [
             'Pick Daily, Weekly or Monthly at the top right. With All history, Daily shows the last 90 days.',
-            'Pick the dates next to it: 30 days, 90 days, Year to date, All history, or Custom. Custom lets you pick any From and To dates, then press Apply.',
+            'Every date shows until you pick dates next to it: Today, Month to date (from the 1st), Year to date (from January 1), or Custom for any dates you like. “All dates” shows the whole history again.',
             'The dates change the order numbers, the sales chart and the breakdown table. The customer numbers stay all-time.',
             'Sales are order totals after refunds, with tax and shipping. Cancelled and test orders are not counted.',
             `Order numbers come from our order history, which starts on ${since}.`,
@@ -123,15 +115,14 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
         actions={
           <>
             <Segmented options={VIEWS} value={view} param="view" base={BASE} params={rangeParams} />
-            <RangePicker
-              options={RANGES}
-              value={range}
-              day={today}
-              custom={within ?? undefined}
+            <RangeControl
+              value={period.key}
+              window={within ?? picked ?? { from: firstDay ?? today, to: today }}
               today={today}
               min={firstDay}
               base={BASE}
               params={params}
+              clearable
             />
           </>
         }

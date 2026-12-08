@@ -2,9 +2,9 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { adMoney, DAILY_TREND_DAYS, getGoogleReviews, getMarketingReport, getMetaAds } from '@/lib/portal/admin/marketing'
-import { compareLabel, parsePick, parseRange, periodLabel, RANGES } from '@/lib/portal/admin/sales'
+import { comparedWith, datesLabel, parsePeriod, periodLabel } from '@/lib/portal/admin/ranges'
 import { dateLong, dateShort, dayKey, dayLabel, money0, num, pct, STORE_TZ } from '@/lib/portal/admin/format'
-import { RangePicker } from '@/components/portal/admin/RangePicker'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import type { SearchParams } from '@/lib/portal/admin/params'
 import {
   Badge,
@@ -61,12 +61,10 @@ function Stars({ value }: { value: number }) {
 export default async function AdminMarketingPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('marketing')
   const sp = await searchParams
-  const range = parseRange(sp.range)
-  const daily = range === 'day'
-  const custom = range === 'custom'
-  const when = parsePick(sp)
+  const today = dayKey(new Date())
+  const period = parsePeriod(sp, { today })
   const [r, reviews, canWarranties] = await Promise.all([
-    getMarketingReport(range, daily ? { day: when.day } : custom ? { from: when.from, to: when.to } : undefined),
+    getMarketingReport(period),
     getGoogleReviews(),
     adminCan('warranties'),
   ])
@@ -75,16 +73,23 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
   const spend0 = adMoney(ads.status === 'ok' ? ads.account.currency : 'USD', 0)
   const spend2 = adMoney(ads.status === 'ok' ? ads.account.currency : 'USD', 2)
   const t = r.totals
-  const p = r.prev
   const c = r.customers
   const w = r.warranty
-  // The preset's name for the header. A range that started before visits were counted was moved to start on
+  // One day (Today, or one day picked with Custom): its charts show the two weeks up to it.
+  const daily = r.window.days === 1
+  const custom = r.key === 'custom'
+  // The range's name for the header. A range that started before visits were counted was moved to start on
   // that day, so the labels beside the numbers name the real dates instead ("Jul 6 – Dec 7", not "year to date").
-  const presetLabel = periodLabel(range, r.window)
-  const rangeLabel = r.clamped ? periodLabel('custom', r.window) : presetLabel
-  // "Thu, Nov 12" and Custom's "Nov 3 – Dec 2" keep their capitals mid-sentence; "30 days" and "today" don't need them.
-  const rangeLower = (daily && !/^(Today|Yesterday)$/.test(rangeLabel)) || custom || r.clamped ? rangeLabel : rangeLabel.toLowerCase()
-  const vs = p ? compareLabel(range, r.window) : undefined
+  const presetLabel = periodLabel(r.key, r.window, today)
+  const rangeLabel = r.clamped ? periodLabel('custom', r.window, today) : presetLabel
+  // "Thu, Nov 12" and Custom's "Nov 3 – Dec 2" keep their capitals mid-sentence; "today" and "month to date" don't need them.
+  const rangeLower = custom || r.clamped || !/^(Today|Month to date|Year to date)$/.test(rangeLabel) ? rangeLabel : rangeLabel.toLowerCase()
+  // The comparisons visit tracking covers: the period before, then the same days last year.
+  const compared = r.compare.flatMap((x) => (x.totals ? [{ ...x, totals: x.totals }] : []))
+  const noLastYear = r.compare.some((x) => x.kind === 'lastYear' && !x.totals)
+  const vs = (k: 'visits' | 'leads' | 'leadRate') =>
+    compared.map((x) => ({ delta: delta(t[k], x.totals[k]), label: x.label, dates: datesLabel(x.window.from, x.window.to, today) }))
+  const versus = comparedWith(compared, today)
   const tick = (key: string) => (r.bucket === 'day' ? dayLabel(key) : `Wk ${dayLabel(key)}`)
   const per = daily ? `${DAILY_TREND_DAYS} days to ${dayLabel(r.window.to)}` : r.bucket === 'day' ? 'Daily' : 'Weekly'
 
@@ -97,8 +102,8 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           points: [
             'A visit is one trip to our website. It ends after 30 minutes with no activity.',
             'A lead is someone who might buy, from a quote, dealer or contact form. Spam is left out.',
-            'The small % arrows compare with the same number of days just before (the day before, on Daily).',
-            '“Custom” shows any dates you like: pick a From date and a To date, then press Apply.',
+            'The small % arrows compare with the same days before: yesterday for Today, the same days last month for Month to date, the same number of days just before for Custom, and the same days last year. The dates compared are named under the title.',
+            '“Custom” shows any dates you like: click the first and last day on the calendar (or type them), then press Apply.',
             r.trackingSince
               ? `We started counting visits on ${dateLong(r.trackingSince)}. A date range that begins earlier is moved to start on that day, and the labels show the real dates.`
               : 'Visit numbers start once our website has counted its first visit.',
@@ -109,20 +114,13 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             {daily
               ? `${/^(Today|Yesterday)$/.test(rangeLabel) ? `${rangeLabel} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
               : `${custom ? 'Custom' : presetLabel} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`}
+            {versus && ` · ${versus}`}
+            {noLastYear && <span className="text-adm-faint"> · visit tracking doesn’t reach back to last year yet</span>}
             {r.trackingSince && <span className="text-adm-faint"> · site visit tracking since {dateLong(r.trackingSince)}</span>}
           </>
         }
         actions={
-          <RangePicker
-            options={RANGES}
-            value={range}
-            day={r.window.from}
-            custom={r.window}
-            today={dayKey(new Date())}
-            min={r.trackingSince ? dayKey(r.trackingSince) : null}
-            base={BASE}
-            params={{}}
-          />
+          <RangeControl value={r.key} window={r.window} today={today} min={r.trackingSince ? dayKey(r.trackingSince) : null} base={BASE} params={{}} />
         }
       />
 
@@ -132,8 +130,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           hero
           label="Site visits"
           value={num(t.visits)}
-          delta={p ? delta(t.visits, p.visits) : null}
-          deltaLabel={vs}
+          compare={vs('visits')}
           sub={daily ? rangeLabel : `${num(r.window.days)} days`}
           help="Visits to our website in the dates picked. One person can make many visits."
         />
@@ -146,16 +143,14 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
         <Stat
           label="Leads"
           value={num(t.leads)}
-          delta={p ? delta(t.leads, p.leads) : null}
-          deltaLabel={vs}
+          compare={vs('leads')}
           sub={`${num(t.leadsTracked)} with a tracked visit`}
           help="New leads in the dates picked, from quote, dealer and contact forms. Spam is left out. “With a tracked visit”: we know which website visit sent the form."
         />
         <Stat
           label="Lead rate"
           value={pct(t.leadRate, 2)}
-          delta={p ? delta(t.leadRate, p.leadRate) : null}
-          deltaLabel={vs}
+          compare={vs('leadRate')}
           sub="leads per visit"
           help="Leads divided by visits. For example, 2% means 2 leads for every 100 visits."
         />

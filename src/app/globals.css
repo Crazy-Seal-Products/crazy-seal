@@ -757,6 +757,42 @@ h1, h2, h3 {
   border-color: #e3b42a;
 }
 
+/* The Custom dates picker (DateRangePicker.tsx): the popover opens, the phone sheet slides up,
+   months slide the way you moved, and a range button shimmers while its dates load. All of it
+   stays still for anyone who asks their device for less motion. */
+@keyframes adm-pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes adm-sheet-up {
+  from { transform: translateY(100%); }
+  to { transform: none; }
+}
+@keyframes adm-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes adm-month-next {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes adm-month-prev {
+  from { opacity: 0; transform: translateX(-14px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes adm-shimmer {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .adm-pop-in { animation: adm-pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .adm-sheet-up { animation: adm-sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .adm-fade-in { animation: adm-fade-in 200ms ease-out; }
+  .adm-month-next { animation: adm-month-next 200ms ease-out; }
+  .adm-month-prev { animation: adm-month-prev 200ms ease-out; }
+  .adm-shimmer { animation: adm-shimmer 1.1s ease-in-out infinite; }
+}
+
 /* ── Contractor portal: light pages ──
    The light look (src/lib/contractor/theme.ts) keeps the navy sidebar and puts
    the main column on white. The portal's screens are built for a dark ground,

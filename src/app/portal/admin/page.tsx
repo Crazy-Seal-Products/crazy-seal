@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { compareLabel, getSalesOverview, parsePick, parseRange, periodLabel, RANGES, type Totals } from '@/lib/portal/admin/sales'
+import { getSalesOverview, type Totals } from '@/lib/portal/admin/sales'
+import { comparedWith, datesLabel, parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { countNewApplications, getContractorList, getPortalAccounts } from '@/lib/portal/admin/dealers'
 import { bucketLabel, dateLong, dateShort, dayKey, legacyId, money, money0, num, pct, timeOfDay } from '@/lib/portal/admin/format'
 import {
@@ -12,6 +13,7 @@ import {
   Empty,
   FinancialBadge,
   FulfillmentBadge,
+  hrefWith,
   KV,
   PageHeader,
   Panel,
@@ -27,7 +29,7 @@ import {
 import { ColumnChart } from '@/components/portal/admin/charts'
 import { SERIES } from '@/components/portal/admin/series'
 import { BarList } from '@/components/portal/admin/BarList'
-import { RangePicker } from '@/components/portal/admin/RangePicker'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 
 // Same route segment as the admin layout, so its title template doesn't apply here.
 export const metadata: Metadata = { title: { absolute: 'Overview | Crazy Seal Admin' } }
@@ -37,29 +39,27 @@ type SP = Promise<Record<string, string | string[] | undefined>>
 export default async function AdminOverviewPage({ searchParams }: { searchParams: SP }) {
   await requirePortalAdmin('overview')
   const sp = await searchParams
-  const range = parseRange(sp.range)
-  const when = parsePick(sp)
-  const day = range === 'day' ? when.day : undefined
+  const today = dayKey(new Date())
+  const period = parsePeriod(sp, { today })
   const [o, contractors, portal, newApps] = await Promise.all([
-    getSalesOverview(range, range === 'custom' ? { from: when.from, to: when.to } : { day }),
+    getSalesOverview(period),
     getContractorList(),
     getPortalAccounts(),
     countNewApplications(),
   ])
   const t = o.totals
-  const p = o.previous
-  const daily = range === 'day'
-  const custom = range === 'custom'
-  // Daily and Custom list their own orders below; the other ranges the newest ones.
-  const listed = daily || custom
-  const rangeLabel = periodLabel(range, o.window)
-  const vs = p ? compareLabel(range, o.window) : undefined
-  const d = (k: keyof Totals) => (p ? delta(t[k], p[k]) : null)
-  const ordersHref = daily
-    ? `/portal/admin/orders/?range=day${day ? `&day=${day}` : ''}`
-    : custom
-      ? `/portal/admin/orders/?range=custom&from=${o.window.from}&to=${o.window.to}`
-      : '/portal/admin/orders/'
+  // One day (Today, or one day picked with Custom) charts by hour and lists times.
+  const daily = o.window.days === 1
+  const custom = o.key === 'custom'
+  // Today and Custom list their own orders below; month and year to date the newest ones.
+  const listed = o.key === 'today' || custom
+  const rangeLabel = periodLabel(o.key, o.window, today)
+  // The comparisons there's saved history for: the period before, then the same days last year.
+  const compared = o.compare.flatMap((c) => (c.totals ? [{ ...c, totals: c.totals }] : []))
+  const noLastYear = o.compare.some((c) => c.kind === 'lastYear' && !c.totals)
+  const vs = (k: keyof Totals) => compared.map((c) => ({ delta: delta(t[k], c.totals[k]), label: c.label, dates: datesLabel(c.window.from, c.window.to, today) }))
+  const versus = comparedWith(compared, today)
+  const ordersHref = listed ? hrefWith('/portal/admin/orders/', periodParams(o.key, o.window), {}) : '/portal/admin/orders/'
 
   const series = o.series.map((s) => ({
     key: s.key,
@@ -75,13 +75,11 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         help={{
           what: 'A quick look at how sales are going. Pick the dates with the buttons at the top.',
           points: [
-            '“Daily” shows one day, hour by hour. Use the arrows or the date box to pick another day.',
-            '“Custom” shows any dates you like: pick a From date and a To date, then press Apply.',
-            'The numbers come from our saved copy of the orders in Shopify (the system that runs our online store). That copy starts on the date shown under the title.',
+            '“Today” shows today so far, hour by hour. “Month to date” starts on the 1st of this month, and “Year to date” on January 1.',
+            '“Custom” shows any dates you like: click the first and last day on the calendar (or type them), then press Apply.',
+            'The small % numbers compare with the same days before: yesterday for Today, the same days last month for Month to date, and the same days last year. The dates compared are named under the title. Red means it got worse.',
+            'The numbers come from our saved copy of the orders in Shopify (the system that runs our online store). That copy starts on the date shown under the title, so there’s no comparison with days before it.',
             'Cancelled orders and test orders are left out of every number.',
-            daily
-              ? 'The small % shows the change from the day before. Red means it got worse.'
-              : 'The small % shows the change from the same number of days just before. Red means it got worse.',
           ],
         }}
         description={
@@ -89,22 +87,15 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             {daily
               ? `${rangeLabel === 'Today' || rangeLabel === 'Yesterday' ? `${rangeLabel} · ` : ''}${dateLong(`${o.window.from}T12:00:00Z`)} · by hour`
               : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${o.window.from}T12:00:00Z`)} – ${dateLong(`${o.window.to}T12:00:00Z`)}`}
+            {versus && ` · ${versus}`}
+            {noLastYear && <span className="text-adm-faint"> · last year isn’t in the saved order history yet</span>}
             {o.coverage.first && <span className="text-adm-faint"> · order history since {dateLong(o.coverage.first)}</span>}
           </>
         }
         actions={
           // data-tour: the welcome tour's stops on this page (src/components/onboarding/admin-tour.ts).
           <div data-tour="admin-range" className="contents">
-            <RangePicker
-              options={RANGES}
-              value={range}
-              day={o.window.from}
-              custom={o.window}
-              today={dayKey(new Date())}
-              min={o.coverage.first ? dayKey(o.coverage.first) : null}
-              base="/portal/admin/"
-              params={{}}
-            />
+            <RangeControl value={o.key} window={o.window} today={today} min={o.coverage.first ? dayKey(o.coverage.first) : null} base="/portal/admin/" params={{}} />
           </div>
         }
       />
@@ -115,38 +106,33 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           hero
           label="Sales"
           value={money0(t.sales)}
-          delta={d('sales')}
-          deltaLabel={vs}
+          compare={vs('sales')}
           sub={`${num(t.orders)} orders`}
           help="All the money from orders placed in the dates picked, with tax and shipping. Refunds are already taken off."
         />
         <Stat
           label="Orders"
           value={num(t.orders)}
-          delta={d('orders')}
-          deltaLabel={vs}
+          compare={vs('orders')}
           sub={`${num(t.buyers)} customers`}
           help="How many orders were placed in the dates picked. The small number counts the different customers who bought."
         />
         <Stat
           label="Average order"
           value={money0(t.aov)}
-          delta={d('aov')}
-          deltaLabel={vs}
+          compare={vs('aov')}
           help="Sales divided by the number of orders. It is what one order brings in, on average."
         />
         <Stat
           label="Units sold"
           value={num(t.units)}
-          delta={d('units')}
-          deltaLabel={vs}
+          compare={vs('units')}
           help="How many items were bought on those orders, counting each piece. Items that were refunded or taken off an order are not counted."
         />
         <Stat
           label="Discounts given"
           value={money0(t.discounts)}
-          delta={d('discounts')}
-          deltaLabel={vs}
+          compare={vs('discounts')}
           upIsGood={false}
           tone="info"
           help="Money taken off the price of those orders by discounts and discount codes. Here, a rise shows in red."
@@ -154,8 +140,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         <Stat
           label="Refunded"
           value={money0(t.refunds)}
-          delta={d('refunds')}
-          deltaLabel={vs}
+          compare={vs('refunds')}
           upIsGood={false}
           tone="info"
           help="Money we gave back on orders placed in the dates picked. It counts on the day of the order, not the day of the refund."

@@ -81,14 +81,14 @@ export function adminTourSteps({
         target: ['[data-tour="admin-range"]'],
         optional: true,
         title: 'Pick your dates',
-        body: 'Choose which days the numbers cover: one day, 7, 30 or 90 days, this year, or any dates you like with Custom.',
+        body: 'Choose which days the numbers cover: today, this month so far, this year so far, or any dates you like with Custom.',
       },
       {
         id: 'stats',
         target: ['[data-tour="admin-stats"]'],
         optional: true,
         title: 'Your key numbers',
-        body: 'Sales, orders, the average order and more, for the dates you picked. The small % compares them with the time just before. Green is better, red is worse.',
+        body: 'Sales, orders, the average order and more, for the dates you picked. The small % numbers compare them with the same days before (last month, or yesterday) and with the same days last year. Blue is better, red is worse.',
       },
       {
         id: 'charts',

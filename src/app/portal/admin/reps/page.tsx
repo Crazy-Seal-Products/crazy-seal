@@ -9,13 +9,12 @@ import {
   getRepReport,
   getRepRoster,
   ORDER_TYPES,
-  REP_RANGES,
   repForAdmin,
   staffLogins,
   type RepReport,
   type RepStanding,
 } from '@/lib/portal/admin/reps'
-import { compareLabel, parsePick, periodLabel } from '@/lib/portal/admin/sales'
+import { comparedWith, datesLabel, parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { getRepContractors, type RepContractorRow } from '@/lib/portal/admin/dealers'
 import { ago, bucketLabel, dateLong, dateShort, dayKey, legacyId, money, money0, num, pct, shopifyAdminUrl, timeOfDay } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
@@ -34,6 +33,7 @@ import {
   Segmented,
   Stat,
   StatGrid,
+  type StatCompare,
   Table,
   Tag,
   TBody,
@@ -47,7 +47,7 @@ import {
 import { ColumnChart } from '@/components/portal/admin/charts'
 import { BarList } from '@/components/portal/admin/BarList'
 import { SERIES } from '@/components/portal/admin/series'
-import { RangePicker } from '@/components/portal/admin/RangePicker'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import { RepEditor } from '@/components/portal/admin/RepEditor'
 import { OpenPortalButton } from '@/components/portal/admin/contractor-portal/OpenPortalButton'
 import { BUTTON } from '@/components/portal/admin/styles'
@@ -70,11 +70,18 @@ function Out({ href, external, children, className }: { href: string; external: 
   )
 }
 
-/** "vs prior 30 days" → "the 30 days before", for help notes. */
-function before(vs: string) {
-  if (vs === 'vs the day before') return 'the day before'
-  if (vs === 'vs same days last month') return 'the same days last month'
-  return vs.replace(/^vs prior (\d+) days$/, 'the $1 days before')
+/** A report's comparisons with history behind them, each with its place in the report's list. */
+type Compared = { i: number; label: string; short: string; dates: string }
+
+/** "vs same days last month" → "the same days last month", "vs prior 30 days" → "the 30 days before", for help notes. */
+function plain(label: string) {
+  const rest = label.replace(/^vs /, '')
+  return rest.startsWith('same ') ? `the ${rest}` : rest.replace(/^prior (\d+) days$/, 'the $1 days before')
+}
+
+/** % changes for a stat tile: one per comparison there's history for. */
+function changes(list: Compared[], now: number, then: (i: number) => number | null | undefined): StatCompare[] {
+  return list.map((c) => ({ delta: delta(now, then(c.i)), label: c.label, dates: c.dates }))
 }
 
 /** The bars in a sales chart, for its help note. */
@@ -210,13 +217,14 @@ function Standings({
   selected,
   hrefFor,
   showPace,
-  vs,
+  compared,
 }: {
   rows: RepStanding[]
   selected: string | null
   hrefFor: ((name: string) => string) | null
   showPace: boolean
-  vs: string
+  /** One Change column for each. */
+  compared: Compared[]
 }) {
   if (!rows.length) return <Empty>No reps on the roster yet.</Empty>
   const max = Math.max(1, ...rows.map((r) => r.sales))
@@ -226,11 +234,13 @@ function Standings({
         <Th>#</Th>
         <Th>Rep</Th>
         <Th align="right">Sales</Th>
-        <Th align="right" className="hidden @md:table-cell">
-          <HelpLabel label="Change" help={`Their sales compared with ${before(vs)}. “new” means they sold nothing then.`}>
-            <span title={vs}>Change</span>
-          </HelpLabel>
-        </Th>
+        {compared.map((c, n) => (
+          <Th key={c.i} align="right" className={n === 0 ? 'hidden @md:table-cell' : 'hidden @2xl:table-cell'}>
+            <HelpLabel label={`Change vs ${c.short.toLowerCase()}`} help={`Their sales compared with ${plain(c.label)} (${c.dates}). “new” means they sold nothing then.`}>
+              <span title={`${c.label}: ${c.dates}`}>vs {c.short.toLowerCase()}</span>
+            </HelpLabel>
+          </Th>
+        ))}
         <Th align="right" className="hidden @lg:table-cell">Orders</Th>
         <Th align="right" className="hidden @3xl:table-cell">Avg order</Th>
         <Th align="right" className="hidden @2xl:table-cell" help="How many different customers bought from the rep in the dates picked. “new” ones were first added to Shopify in those dates.">
@@ -251,7 +261,6 @@ function Standings({
       <TBody>
         {rows.map((r) => {
           const on = r.name === selected
-          const change = r.prevSales == null ? null : delta(r.sales, r.prevSales)
           return (
             <Tr key={r.name} className={on ? 'bg-adm-gold/[0.07]' : undefined}>
               <Td className="w-8 tabular-nums">
@@ -274,16 +283,22 @@ function Standings({
                   <span className="block h-full rounded-full" style={{ width: `${Math.max(1.5, (r.sales / max) * 100)}%`, background: on ? 'var(--adm-chart-gold)' : 'var(--adm-chart-blue)' }} />
                 </span>
               </Td>
-              <Td align="right" className="hidden @md:table-cell">
-                {change == null ? (
-                  <span className="text-adm-faint">{r.prevSales === 0 && r.sales > 0 ? 'new' : '—'}</span>
-                ) : (
-                  <span className={change >= 0 ? 'text-adm-blue-bright' : 'text-adm-red'}>
-                    {change >= 0 ? '+' : '−'}
-                    {Math.abs(change * 100).toFixed(0)}%
-                  </span>
-                )}
-              </Td>
+              {compared.map((c, n) => {
+                const then = r.compareSales[c.i]
+                const change = then == null ? null : delta(r.sales, then)
+                return (
+                  <Td key={c.i} align="right" className={n === 0 ? 'hidden @md:table-cell' : 'hidden @2xl:table-cell'}>
+                    {change == null ? (
+                      <span className="text-adm-faint">{then === 0 && r.sales > 0 ? 'new' : '—'}</span>
+                    ) : (
+                      <span className={change >= 0 ? 'text-adm-blue-bright' : 'text-adm-red'}>
+                        {change >= 0 ? '+' : '−'}
+                        {Math.abs(change * 100).toFixed(0)}%
+                      </span>
+                    )}
+                  </Td>
+                )
+              })}
               <Td align="right" className="hidden @lg:table-cell">
                 {num(r.orders)}
               </Td>
@@ -376,11 +391,8 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   const locked = admin.role === 'sales_rep'
   const canManage = sections.includes('users')
 
-  const range = pick(sp.range, REP_RANGES, 'mtd')
-  const when = parsePick(sp)
-  const day = range === 'day' ? when.day : undefined
-  const from = range === 'custom' ? when.from : undefined
-  const to = range === 'custom' ? when.to : undefined
+  const today = dayKey(new Date())
+  const period = parsePeriod(sp, { today })
   const type = pick(sp.type, ORDER_TYPES, 'all')
   const repParam = one(sp.rep)
   const asked = repParam && repParam !== 'all' ? roster.reps.find((r) => r.name.toLowerCase() === repParam.toLowerCase())?.name ?? null : null
@@ -389,19 +401,22 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   // The selected rep's contractors (contractors.rep_id): a rep's own, or the one an admin picked.
   const selectedRep = selected ? roster.reps.find((x) => x.name === selected) ?? null : null
   const [r, logins, repContractors] = await Promise.all([
-    getRepReport({ range, pick: { day, from, to }, type, rep: selected, page: pageNum(sp.page) }),
+    getRepReport({ period, type, rep: selected, page: pageNum(sp.page) }),
     canManage && roster.stored ? staffLogins() : Promise.resolve([]),
     selectedRep?.id ? getRepContractors(selectedRep.id) : Promise.resolve(null),
   ])
-  const label = periodLabel(range, r.window)
-  const vs = compareLabel(range, r.window)
-  const daily = range === 'day'
+  const label = periodLabel(r.key, r.window, today)
+  // The comparisons there's saved history for: the period before, then the same days last year.
+  const compared: Compared[] = r.compare.flatMap((c, i) => (c.covered ? [{ i, label: c.label, short: c.short, dates: datesLabel(c.window.from, c.window.to, today) }] : []))
+  const noLastYear = r.compare.some((c) => c.kind === 'lastYear' && !c.covered)
+  const versus = comparedWith(r.compare.filter((c) => c.covered), today)
+  // One day (Today, or one day picked with Custom) lists times instead of dates.
+  const daily = r.window.days === 1
+  const dates = periodParams(r.key, r.window)
   const params = {
     rep: locked ? undefined : selected ?? (me || repParam === 'all' ? 'all' : undefined),
-    range: range === 'mtd' ? undefined : range,
-    day,
-    from,
-    to,
+    // Month to date is the default, so its links leave the range off.
+    ...(r.key === 'mtd' ? {} : dates),
     type: type === 'all' ? undefined : type,
   }
   const hrefFor = locked ? null : (name: string) => hrefWith(BASE, params, { rep: name, page: undefined })
@@ -412,7 +427,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   }
   const span = daily
     ? `${/^(Today|Yesterday)$/.test(label) ? `${label} · ` : ''}${dateLong(`${r.window.from}T12:00:00Z`)}`
-    : `${range === 'custom' ? 'Custom' : label} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`
+    : `${r.key === 'custom' ? 'Custom' : label} · ${dateLong(`${r.window.from}T12:00:00Z`)} – ${dateLong(`${r.window.to}T12:00:00Z`)}`
   const typeLabel = ORDER_TYPES.find((t) => t.key === type)!.label
 
   return (
@@ -422,7 +437,9 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
         description={
           <>
             {span}
+            {versus && ` · ${versus}`}
             {type !== 'all' && ` · ${typeLabel} orders`}
+            {noLastYear && <span className="text-adm-faint"> · last year isn’t in the saved order history yet</span>}
             <span className="text-adm-faint"> · orders tagged with each rep’s name in Shopify</span>
           </>
         }
@@ -432,10 +449,10 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
             : 'How much each sales rep has sold in the dates picked at the top. A rep’s sales are the orders in Shopify (our online store system) tagged with the rep’s name.',
           points: [
             ...(locked ? [] : ['Pick a rep’s name for their own numbers, customers and orders. “All reps” shows the whole team.']),
-            'Pick the dates with the buttons at the top. “Custom” lets you pick any From and To dates, then press Apply.',
+            'Pick the dates with the buttons at the top: Today, Month to date (the default), Year to date, or Custom for any dates you like.',
             'Sales are order totals after refunds, with tax and shipping. Cancelled and test orders are not counted.',
             'Dealer, Commercial, Residential and Warranty show only orders with that tag. The small number is how many orders.',
-            'A % arrow compares with an earlier time of the same length. The words next to it say which.',
+            'A % arrow compares with the same days before: yesterday for Today, the same days last month for Month to date, and the same days last year. The words next to it say which, and the dates are named under the title.',
           ],
         }}
       >
@@ -449,16 +466,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
               params={params}
             />
           )}
-          <RangePicker
-            options={REP_RANGES}
-            value={range}
-            day={r.window.from}
-            custom={r.window}
-            today={dayKey(new Date())}
-            min={r.firstDay}
-            base={BASE}
-            params={{ ...params, day: undefined, from: undefined, to: undefined }}
-          />
+          <RangeControl value={r.key} window={r.window} today={today} min={r.firstDay} base={BASE} params={params} />
           <Segmented options={ORDER_TYPES.map((t) => ({ ...t, count: r.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
         </Toolbar>
       </PageHeader>
@@ -474,7 +482,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
           r={r}
           rep={r.rep}
           links={links}
-          vs={vs}
+          compared={compared}
           daily={daily}
           label={label}
           params={params}
@@ -492,7 +500,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
           }
         />
       ) : (
-        <TeamView r={r} vs={vs} label={label} hrefFor={hrefFor} locked={locked} />
+        <TeamView r={r} compared={compared} label={label} hrefFor={hrefFor} locked={locked} />
       )}
 
       {canManage && (
@@ -525,7 +533,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   )
 }
 
-function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string; label: string; hrefFor: ((name: string) => string) | null; locked: boolean }) {
+function TeamView({ r, compared, label, hrefFor, locked }: { r: RepReport; compared: Compared[]; label: string; hrefFor: ((name: string) => string) | null; locked: boolean }) {
   const t = r.team
   const leader = r.standings[0]
   const series = t.series.map((s) => ({ key: s.key, label: bucketLabel(s.key, r.bucket), value: Math.round(s.sales * 100) / 100, detail: `${s.orders} order${s.orders === 1 ? '' : 's'}` }))
@@ -536,8 +544,7 @@ function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string;
           hero
           label="Rep sales"
           value={money0(t.sales)}
-          delta={t.prevSales != null ? delta(t.sales, t.prevSales) : null}
-          deltaLabel={vs}
+          compare={changes(compared, t.sales, (i) => t.compareSales[i])}
           sub={`${num(t.orders)} order${t.orders === 1 ? '' : 's'}`}
           help="All orders tagged with any rep’s name in the dates picked, added up. An order tagged with two reps counts once here."
         />
@@ -574,10 +581,10 @@ function TeamView({ r, vs, label, hrefFor, locked }: { r: RepReport; vs: string;
         className="mt-2"
         help={`Every rep, ranked by sales in the dates picked. A trophy marks first place.${locked ? '' : ' Click a name to see that rep’s numbers.'}`}
       >
-        <Standings rows={r.standings} selected={null} hrefFor={hrefFor} showPace={r.month.paceShown} vs={vs} />
+        <Standings rows={r.standings} selected={null} hrefFor={hrefFor} showPace={r.month.paceShown} compared={compared} />
         <p className="border-t border-adm-line-soft px-3 py-2 text-[12px] leading-snug text-adm-muted">
           Sales are order totals after refunds, including tax and shipping, for orders tagged with the rep’s name. Estimated month-end carries this
-          month’s daily pace to the last day. Change compares with the {vs.replace(/^vs /, '')}.
+          month’s daily pace to the last day.{compared.length > 0 && ` The % columns compare with ${compared.map((c) => plain(c.label)).join(' and ')}.`}
           {!locked && ' Pick a rep above for their orders, accounts and who to follow up with.'}
         </p>
       </Panel>
@@ -609,7 +616,7 @@ function RepView({
   r,
   rep,
   links,
-  vs,
+  compared,
   daily,
   label,
   params,
@@ -619,7 +626,7 @@ function RepView({
   r: RepReport
   rep: NonNullable<RepReport['rep']>
   links: Links
-  vs: string
+  compared: Compared[]
   daily: boolean
   label: string
   params: Record<string, string | undefined>
@@ -628,7 +635,7 @@ function RepView({
   contractors?: React.ReactNode
 }) {
   const t = rep.totals
-  const p = rep.previous
+  const then = rep.compare
   const s = rep.standing
   const series = rep.series.map((x) => ({ key: x.key, label: bucketLabel(x.key, r.bucket), value: Math.round(x.sales * 100) / 100, detail: `${x.orders} order${x.orders === 1 ? '' : 's'}` }))
   const standingSub = !s
@@ -646,24 +653,21 @@ function RepView({
           hero
           label="Sales"
           value={money0(t.sales)}
-          delta={p ? delta(t.sales, p.sales) : null}
-          deltaLabel={vs}
+          compare={changes(compared, t.sales, (i) => then[i]?.sales)}
           sub={`${num(t.orders)} order${t.orders === 1 ? '' : 's'}`}
           help="All orders tagged with this rep’s name in the dates picked, added up. After refunds, with tax and shipping."
         />
         <Stat
           label="Orders"
           value={num(t.orders)}
-          delta={p ? delta(t.orders, p.orders) : null}
-          deltaLabel={vs}
+          compare={changes(compared, t.orders, (i) => then[i]?.orders)}
           sub={label}
           help="How many orders tagged with this rep’s name were placed in the dates picked."
         />
         <Stat
           label="Average order"
           value={t.orders ? money0(t.aov) : '—'}
-          delta={p && p.orders ? delta(t.aov, p.aov) : null}
-          deltaLabel={vs}
+          compare={changes(compared, t.aov, (i) => (then[i]?.orders ? then[i]!.aov : null))}
           help="This rep’s sales divided by their number of orders."
         />
         <Stat
@@ -713,7 +717,7 @@ function RepView({
           hrefFor ? 'This rep’s row is highlighted. Click another name to see their numbers.' : 'Your row is highlighted.'
         }`}
       >
-        <Standings rows={r.standings} selected={rep.name} hrefFor={hrefFor} showPace={r.month.paceShown} vs={vs} />
+        <Standings rows={r.standings} selected={rep.name} hrefFor={hrefFor} showPace={r.month.paceShown} compared={compared} />
       </Panel>
 
       <div className="mt-2 grid gap-2 xl:grid-cols-3">

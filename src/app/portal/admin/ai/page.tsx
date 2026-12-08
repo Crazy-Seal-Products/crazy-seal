@@ -1,12 +1,12 @@
 import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { ago, dateTime, dayKey, dayStartIso, num, pct } from '@/lib/portal/admin/format'
-import { pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
-import { datesLabel, parsePick, periodLabel, shiftDay, windowFor } from '@/lib/portal/admin/sales'
-import { RangePicker } from '@/components/portal/admin/RangePicker'
+import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { parsePeriod, periodLabel, periodParams, rangeKeyOf, shiftDay, windowFor } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import { ASSISTANT_SWITCHED_ON, assistantSettings } from '@/lib/ai/config'
 import { isAssistantConfigured } from '@/lib/ai/chat'
-import { aiMetrics, causeBreakdown, knowledgeOverview, lastDays, type Span, listEvalCases, listReviewers, openTicketCount, recentConversations } from '@/lib/support/admin'
+import { aiMetrics, causeBreakdown, knowledgeOverview, type Span, listEvalCases, listReviewers, openTicketCount, recentConversations } from '@/lib/support/admin'
 import { addKnowledgeNote, refreshKnowledge, saveEvalCase, setEvalCaseActive, setKnowledgeNoteActive, updateKnowledgeNote } from '@/lib/support/actions'
 import { TICKET_CAUSES } from '@/lib/support/tickets'
 import { ActionButton } from '@/components/portal/admin/controls'
@@ -35,13 +35,8 @@ import {
 export const metadata: Metadata = { title: 'AI review' }
 
 const BASE = '/portal/admin/ai/'
-const PERIODS = [
-  { key: '1', label: 'Daily' },
-  { key: '7', label: '7 days' },
-  { key: '30', label: '30 days' },
-  { key: '90', label: '90 days' },
-  { key: 'custom', label: 'Custom' },
-] as const
+/** This page's old `days` param (1, 7, 30, 90 or custom), as the range keys old links used, so bookmarks still open. */
+const OLD_DAYS: Record<string, string> = { '1': 'day', '7': '7d', '30': '30d', '90': '90d', custom: 'custom' }
 const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'knowledge', label: 'Knowledge' },
@@ -63,18 +58,17 @@ export default async function AiReviewPage({ searchParams }: { searchParams: Sea
   await requirePortalAdmin('ai_review')
   const sp = await searchParams
   const tab = pick(sp.tab, TABS, 'overview')
-  const period = pick(sp.days, PERIODS, '30')
-  const when = parsePick(sp)
-  const day = period === '1' ? when.day ?? dayKey(new Date()) : dayKey(new Date())
-  // Custom: the From and To dates picked (store-time days, both included; the last 30 days until picked).
-  const custom = period === 'custom' ? windowFor('custom', null, { from: when.from, to: when.to }) : null
+  const today = dayKey(new Date())
+  const oldDays = one(sp.days)
+  const period = parsePeriod({ ...sp, range: one(sp.range) ?? (oldDays ? OLD_DAYS[oldDays] : undefined) }, { today })
+  const key = rangeKeyOf(period)
+  // Store-time days, both included.
+  const w = windowFor(period, { today })
   const assistant = pick(sp.assistant, ASSISTANTS, 'all')
   const page = pageNum(sp.page)
   const params = {
     tab: tab === 'overview' ? undefined : tab,
-    days: period === '30' ? undefined : period,
-    from: custom && when.from ? custom.from : undefined,
-    to: custom && when.to ? custom.to : undefined,
+    ...periodParams(key, w),
     assistant: assistant === 'all' ? undefined : assistant,
   }
 
@@ -96,31 +90,15 @@ export default async function AiReviewPage({ searchParams }: { searchParams: Sea
         <Toolbar>
           <Segmented options={TABS} value={tab} param="tab" base={BASE} params={params} />
           {tab === 'overview' && (
-            <RangePicker
-              options={PERIODS}
-              value={period}
-              param="days"
-              dailyKey="1"
-              day={day}
-              custom={custom ?? undefined}
-              today={dayKey(new Date())}
-              base={BASE}
-              params={{ ...params, from: undefined, to: undefined }}
-            />
+            <RangeControl value={key} window={w} today={today} base={BASE} params={params} />
           )}
           {tab === 'chats' && <Segmented options={ASSISTANTS} value={assistant} param="assistant" base={BASE} params={params} />}
         </Toolbar>
       </PageHeader>
       {tab === 'overview' && (
         <Overview
-          span={
-            period === '1'
-              ? { since: dayStartIso(day), until: dayStartIso(shiftDay(day, 1)) }
-              : custom
-                ? { since: dayStartIso(custom.from), until: dayStartIso(shiftDay(custom.to, 1)) }
-                : lastDays(Number(period))
-          }
-          label={period === '1' ? periodLabel('day', { from: day }) : custom ? datesLabel(custom.from, custom.to) : `last ${period} days`}
+          span={{ since: dayStartIso(w.from), until: dayStartIso(shiftDay(w.to, 1)) }}
+          label={key === 'custom' ? periodLabel(key, w, today) : periodLabel(key, w, today).toLowerCase()}
         />
       )}
       {tab === 'knowledge' && <Knowledge />}
