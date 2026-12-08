@@ -12,7 +12,7 @@ import {
   setContractorMemberRole,
   setContractorMemberSwitches,
 } from '@/lib/portal/admin/contractor-portal-actions'
-import { ACCESS_INFO, ACCESS_KEYS, accessSummary, DEFAULT_MEMBER_ACCESS, isLegacyRole, neededBy, normalizeAccess, ROLE_INFO, TEAM_ROLES, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
+import { ACCESS_INFO, ACCESS_KEYS, accessFromRole, accessSummary, DEFAULT_MEMBER_ACCESS, isLegacyRole, neededBy, normalizeAccess, ROLE_INFO, TEAM_ROLES, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
 import { lockedReason } from '@/components/contractor/team/AccessSwitches'
 import { InfoTip } from '../InfoTip'
 import type { TeamMember } from '@/lib/contractor/types'
@@ -119,6 +119,15 @@ export function TeamPanel({
                     label={`Role for ${m.email}`}
                     value={m.role}
                     options={roleOptionsFor(m.role)}
+                    confirm={(next) =>
+                      next === 'owner'
+                        ? `Make ${m.email} an owner of this contractor? Owners can do everything in their portal, including changing their team.`
+                        : next === 'admin'
+                          ? `Make ${m.email} an admin? Admins can do everything except change owners.`
+                          : next === 'member' && m.role !== 'member'
+                            ? `Make ${m.email} a Team member? They’ll start with: ${accessSummary(accessFromRole(m.role))}.`
+                            : null
+                    }
                     action={(role) => setContractorMemberRole(contractorId, m.pro_user_id, role)}
                   />
                   {m.role === 'member' && <SwitchesEditor contractorId={contractorId} member={m} />}

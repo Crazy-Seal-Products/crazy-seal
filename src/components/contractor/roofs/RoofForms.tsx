@@ -375,7 +375,7 @@ export function FacilityForm({
             options={options}
             current={facility?.assigned_to}
             defaultValue={facility ? (facility.assigned_to ?? '') : (options.me ?? '')}
-            help="The person on your team in charge of this building. A sales rep sees a building, and all its roofs, when it’s assigned to them or they added it."
+            help="The person on your team in charge of this building. Someone who doesn’t see everyone’s work sees a building, and all its roofs, when it’s assigned to them or they added it."
           />
         ) : null}
         <Field label="Notes" className="sm:col-span-2">
@@ -490,7 +490,7 @@ export function RoofForm({
             options={options}
             current={roof?.assigned_to}
             defaultValue={roof ? (roof.assigned_to ?? '') : (options.me ?? '')}
-            help="The person on your team in charge of this roof. A sales rep sees a roof when it’s assigned to them, they added it, or its building is theirs."
+            help="The person on your team in charge of this roof. Someone who doesn’t see everyone’s work sees a roof when it’s assigned to them, they added it, or its building is theirs."
           />
         ) : (
           <div className="hidden sm:block" />

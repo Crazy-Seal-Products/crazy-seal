@@ -154,7 +154,7 @@ export function RoofAssetsView({ workspace, options, perms }: { workspace: RoofW
             'Tap a row to open that roof: its inspections, problems, estimates, plan and files.',
             'The title counts the roofs in the list and adds up their size in square feet.',
             ...(perms.edit ? ['Add roof puts a new roof on one of your buildings. Add the building in Portfolio first.'] : []),
-            'A sales rep only sees roofs assigned to them or that they added, and the roofs on their buildings.',
+            'Someone who doesn’t see everyone’s work only sees roofs assigned to them or that they added, and the roofs on their buildings.',
           ],
         }}
       >

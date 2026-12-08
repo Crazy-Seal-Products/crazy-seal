@@ -124,7 +124,7 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
           what: 'One price quote from Crazy Seal for the materials on this roof. The revision number goes up each time it is priced again.',
           points: [
             'The white sheet lists each product, how many you need, and your price.',
-            canOrder ? 'Order the materials from the box on the right.' : 'Your owner, an admin or operations can order from the box on the right.',
+            canOrder ? 'Order the materials from the box on the right.' : 'Your owner, an admin or someone allowed to order can order from the box on the right.',
             ...(seesQuotes ? ['Below it, build the proposal you give your customer, with your markup and labor.'] : []),
             ...(canChange ? ['Edit quote changes the roof or ship-to, and prices it again.'] : []),
           ],

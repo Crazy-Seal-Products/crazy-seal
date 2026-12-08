@@ -3,7 +3,7 @@ import { dayKey } from '@/lib/portal/admin/format'
 import { listActivity } from './activity'
 import { customerOptions, isUuid, viewerSees } from './customers'
 import { feedItems, type FeedItem } from './dashboard'
-import { teamOptions } from './projects'
+import { getProjectRow, teamOptions } from './projects'
 import { can, seesRecord } from './roles'
 import type {
   DeficiencyItem,
@@ -497,7 +497,8 @@ async function build(viewer: ContractorViewer, parts: WorkspaceParts, roofId?: s
     viewer,
     estimates.map((e) => e.quote_id ?? ''),
   )
-  const projectNames = new Map(projects.map((p) => [p.id, p.name]))
+  // A document names its job only for someone who can open that job (Jobs, and theirs unless they see everyone's work).
+  const projectNames = new Map(can(viewer, 'projects.view') ? projects.filter((p) => viewerSees(viewer, p)).map((p) => [p.id, p.name]) : [])
 
   const workspace: RoofWorkspace = {
     today: today(),
@@ -540,6 +541,8 @@ async function documentRows(viewer: ContractorViewer, scope: Scope, roofId?: str
   check(error, 'roof_documents')
   let rows = (data ?? []) as DocumentRow[]
   if (roofId) rows = rows.filter((d) => d.roof_asset_id === roofId || (!d.roof_asset_id && d.facility_id === facilityId))
+  // A document filed only under a job is part of that job: without Jobs, it isn't listed.
+  if (!can(viewer, 'projects.view')) rows = rows.filter((d) => d.roof_asset_id || d.facility_id || !d.project_id)
   if (seesAll(viewer)) return rows
   const roofIds = new Set(scope.roofs.map((r) => r.id))
   const facilityIds = new Set(scope.facilities.map((f) => f.id))
@@ -767,6 +770,8 @@ export async function documentForWrite(viewer: ContractorViewer, id: unknown): P
   check(error, 'roof_documents')
   const row = data as DocumentRow | null
   if (!row) return null
+  // Filed only under a job: that job's document, so it takes Jobs (and the job being theirs to open).
+  if (!row.roof_asset_id && !row.facility_id && row.project_id) return (await getProjectRow(viewer, row.project_id)) ? row : null
   if (seesAll(viewer)) return row
   if (row.roof_asset_id) return (await roofForWrite(viewer, row.roof_asset_id)) ? row : null
   if (row.facility_id) {

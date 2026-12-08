@@ -6,10 +6,13 @@ import { LayoutGrid, Loader2, Sparkles } from 'lucide-react'
 import { SIMPLE_NAV, type PortalView } from '@/lib/contractor/nav'
 import { setPortalView } from '@/lib/contractor/portal-view-actions'
 
-/** Whether this page is one the simple menu lists (a quote, an order and the builder are; Customers isn't). */
+/** Pages the simple portal reaches without its menu: Account (the profile menu) and Training (Learn how on Home). */
+const ALSO_SIMPLE = ['/portal/account/', '/portal/training/']
+
+/** Whether this page is part of the simple portal (a quote, an order, the builder, Account, Training are; Customers isn't). */
 export function inSimpleMenu(pathname: string | null): boolean {
   const path = !pathname ? '/portal/' : pathname.endsWith('/') ? pathname : `${pathname}/`
-  return SIMPLE_NAV.some((i) => (i.href === '/portal/' ? path === '/portal/' : path.startsWith(i.href)))
+  return SIMPLE_NAV.some((i) => (i.href === '/portal/' ? path === '/portal/' : path.startsWith(i.href))) || ALSO_SIMPLE.some((p) => path.startsWith(p))
 }
 
 /**
@@ -46,7 +49,8 @@ export function useSwitchView(view: PortalView) {
 export function ViewSwitch({ view, line, color }: { view: PortalView; line: string; color: string }) {
   const { pending, error, switchTo } = useSwitchView(view)
   const full = view === 'full'
-  const label = full ? 'Switch to the simple portal: just the main things' : 'View all: every page in your portal'
+  // Each name starts with the word on the button, so voice control finds it by what it says.
+  const label = full ? 'Simple: just the main things' : 'View all: every page in your portal'
   const Icon = pending ? Loader2 : full ? Sparkles : LayoutGrid
   return (
     <span className="relative inline-flex">

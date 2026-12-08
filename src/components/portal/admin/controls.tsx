@@ -19,19 +19,21 @@ export function SaveState({ pending, saved, error }: { pending: boolean; saved: 
   return null
 }
 
-/** A select that saves as soon as it changes. */
+/** A select that saves as soon as it changes. `confirm`: a question to ask first for some picks (none: no question). */
 export function StatusSelect({
   value,
   options,
   action,
   label,
   className,
+  confirm,
 }: {
   value: string
   options: readonly { key: string; label: string }[]
   action: (value: string) => Promise<ActionResult>
   label: string
   className?: string
+  confirm?: (next: string) => string | null
 }) {
   const [current, setCurrent] = useState(value)
   const [pending, start] = useTransition()
@@ -47,6 +49,8 @@ export function StatusSelect({
         onChange={(e) => {
           const next = e.target.value
           const prev = current
+          const question = confirm?.(next)
+          if (question && !window.confirm(question)) return
           setCurrent(next)
           setSaved(false)
           setError(null)

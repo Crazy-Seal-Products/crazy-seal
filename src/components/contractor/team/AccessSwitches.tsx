@@ -43,7 +43,8 @@ export function AccessSwitches({
     onChange(normalizeAccess([...next]))
   }
   return (
-    <ul role="group" aria-label={name} className={twMerge('grid gap-2 sm:grid-cols-2', className)}>
+    <div role="group" aria-label={name} className={className}>
+    <ul className="grid gap-2 sm:grid-cols-2">
       {ACCESS_KEYS.map((key) => {
         const info = ACCESS_INFO[key]
         const checked = on.has(key)
@@ -91,5 +92,6 @@ export function AccessSwitches({
         )
       })}
     </ul>
+    </div>
   )
 }

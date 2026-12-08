@@ -163,7 +163,7 @@ async function parseOwner(
 ): Promise<{ id: string | null; create?: () => Promise<{ id: string; name: string }> }> {
   const mode = str(fd, 'customer_mode')
   if (mode === 'new') {
-    if (!can(viewer, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
+    if (!can(viewer, 'customers.edit')) throw new FormError('You don’t have access to add customers. Pick an existing customer instead.')
     const input = parseCustomerInput(fd, 'customer_')
     const withTown = { ...input, type: input.type ?? 'Building owner', city: input.city ?? place.city, state: input.state ?? place.state, zip: input.zip ?? place.zip }
     return {

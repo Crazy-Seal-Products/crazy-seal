@@ -249,7 +249,7 @@ export function ProjectForm({
           </select>
         </Field>
         {canAssign ? (
-          <Field label="Assigned to" help="Who on your team owns this job. Sales reps see only the jobs assigned to them or that they added.">
+          <Field label="Assigned to" help="Who on your team owns this job. Someone who doesn’t see everyone’s work sees only the jobs assigned to them or that they added.">
             <select name="assigned_to" defaultValue={mode === 'edit' ? (project?.assigned_to ?? '') : (me ?? '')} className={portalInput}>
               <option value="" style={OPTION_STYLE}>
                 Unassigned

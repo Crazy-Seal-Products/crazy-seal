@@ -39,7 +39,7 @@ const { quotableProjects, projectNamesFor, getPortalQuote, proposalPrefill } = a
 const { customerOptions, getCustomer } = await import('@/lib/contractor/customers')
 const { getProjectRow } = await import('@/lib/contractor/projects')
 const { listCheckoutQuotes, projectOptionsFor, withVisibleProjects } = await import('@/lib/contractor/orders')
-const { getRoofRecord } = await import('@/lib/contractor/roofs')
+const { documentForWrite, getRoofRecord, loadRoofWorkspace } = await import('@/lib/contractor/roofs')
 const { viewerProject } = await import('@/lib/contractor/warranties')
 const { POST: registerWarranty } = await import('@/app/api/portal/warranty/register/route')
 const { POST: claimWarranty } = await import('@/app/api/portal/warranty/claim/route')
@@ -710,12 +710,21 @@ test('a roof shows no job, and no Crazy Seal price for a linked quote, to someon
   assert.equal(record.data.project, null, 'no job name, stage or size')
   const quote = record.data.workspace.estimates[0].quote
   assert.deepEqual({ number: quote.number, total: quote.total, visible: quote.visible }, { number: 'Linked quote', total: null, visible: false })
+  // Documents: one filed under the roof (it names the job) and one filed only under the job.
+  const doc = (id, extra) => ({ id, contractor_id: M, title: id, kind: 'report', url: 'https://media.crazyseal.com/x.pdf', mime: 'application/pdf', bytes: 1, uploaded_by: OLI, created_by: OLI, assigned_to: OLI, created_at: '2026-11-03T00:00:00Z', roof_asset_id: null, facility_id: null, project_id: null, ...extra })
+  db.tables.roof_documents = [doc('d0000000-0000-4000-8000-0000000000d1', { roof_asset_id: ROOF, project_id: P_OLI }), doc('d0000000-0000-4000-8000-0000000000d2', { project_id: P_OLI })]
+  const docs = await asBrowser(mia, () => loadRoofWorkspace(v, { documents: true }))
+  assert.deepEqual(docs.data.documents.map((d) => [d.id, d.project_name]), [['d0000000-0000-4000-8000-0000000000d1', null]], 'the job-only document is the job\'s; the roof\'s names no job')
+  assert.equal(await asBrowser(mia, () => documentForWrite(v, 'd0000000-0000-4000-8000-0000000000d2')), null, 'nor can it be changed by its id')
   // The owner sees both.
   const oli = await signIn(OLI)
   const ov = (await asBrowser(oli, () => getViewerState())).viewer
   const own = await asBrowser(oli, () => getRoofRecord(ov, ROOF))
   assert.equal(own.data.project.name, 'Smith RV roof')
   assert.deepEqual({ number: own.data.workspace.estimates[0].quote.number, total: own.data.workspace.estimates[0].quote.total }, { number: 'Q-1001', total: 1200 })
+  const ownDocs = await asBrowser(oli, () => loadRoofWorkspace(ov, { documents: true }))
+  assert.deepEqual(ownDocs.data.documents.map((d) => d.project_name).sort(), ['Smith RV roof', 'Smith RV roof'])
+  assert.ok(await asBrowser(oli, () => documentForWrite(ov, 'd0000000-0000-4000-8000-0000000000d2')))
 })
 
 test('a change decided on someone\'s old role never lands after their role changed: an admin can\'t touch someone just made an owner', async () => {

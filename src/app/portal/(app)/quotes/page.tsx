@@ -44,7 +44,7 @@ export default async function PortalQuotesPage() {
         description={
           canOrder
             ? 'Crazy Seal’s price for the materials on each roof, with your discount. Order straight from a quote.'
-            : 'Crazy Seal’s price for the materials on each roof, with your discount. Your owner, an admin or operations can order from a quote.'
+            : 'Crazy Seal’s price for the materials on each roof, with your discount. Your owner, an admin or someone allowed to order can order from a quote.'
         }
         help={{
           what: 'Your price quotes from Crazy Seal for the materials on each roof. The prices are what you pay Crazy Seal, not what your customer pays you.',
@@ -52,7 +52,7 @@ export default async function PortalQuotesPage() {
             ...(canCreate ? ['Tap New quote to price the materials for a roof.'] : []),
             canOrder
               ? 'Tap a quote to see it, order the materials, or make a proposal for your customer.'
-              : 'Tap a quote to see it or make a proposal for your customer. Your owner, an admin or operations places the order.',
+              : 'Tap a quote to see it or make a proposal for your customer. Your owner, an admin or someone allowed to order places the order.',
             'Each price is held for a set time. After that you can refresh it at today’s prices.',
             mine ? 'You see the quotes you made.' : 'You see every quote your company made.',
           ],

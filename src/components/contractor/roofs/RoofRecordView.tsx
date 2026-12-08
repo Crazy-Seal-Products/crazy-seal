@@ -368,7 +368,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                 </Card>
                 <Card
                   title="Responsible"
-                  help="The person on your team in charge of this roof. Owners, admins, sales managers and operations can change it in Edit roof."
+                  help="The person on your team in charge of this roof. Owners, admins and anyone who sees everyone’s work can change it in Edit roof."
                 >
                   <OwnerPill name={roof.owner_name} />
                   <p className="mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Added {dateShort(roof.created_at)} · updated {dateShort(roof.updated_at)}</p>
@@ -766,7 +766,7 @@ function LinksTab({ data, perms, onEdit }: { data: RoofRecordData; perms: RoofPe
               <div>
                 <MiniLabel
                   className="mb-2"
-                  help="Crazy Seal materials quotes on this job, with each one’s total and status. Tap one to open it. A sales rep sees only the quotes they made."
+                  help="Crazy Seal materials quotes on this job, with each one’s total and status. Tap one to open it. Someone who doesn’t see everyone’s work sees only the quotes they made."
                 >
                   Materials quotes
                 </MiniLabel>
@@ -815,7 +815,7 @@ function LinksTab({ data, perms, onEdit }: { data: RoofRecordData; perms: RoofPe
       <Panel delay={0.05}>
         <PanelTitle
           helpLabel="Warranty"
-          help={`The Crazy Seal warranty registration for this roof. Only owners, admins and operations can see warranties.${perms.edit && perms.warranties ? ' To link one, use Edit roof.' : ''}`}
+          help={`The Crazy Seal warranty registration for this roof. Only people who have Warranties can see them.${perms.edit && perms.warranties ? ' To link one, use Edit roof.' : ''}`}
         >
           <span className="inline-flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[var(--p-accent,#F9EA1C)]" /> Warranty

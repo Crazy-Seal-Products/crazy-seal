@@ -117,7 +117,7 @@ async function parseCustomerChoice(
 ): Promise<{ id: string | null; name: string | null; create?: () => Promise<{ id: string; name: string }> }> {
   const mode = fd.get('customer_mode')
   if (mode === 'new') {
-    if (!can(viewer, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
+    if (!can(viewer, 'customers.edit')) throw new FormError('You don’t have access to add customers. Pick an existing customer instead.')
     const input = parseCustomerInput(fd, 'customer_')
     const withTown = { ...input, city: input.city ?? site?.city ?? null, state: input.state ?? site?.state ?? null, zip: input.zip ?? site?.zip ?? null }
     return {

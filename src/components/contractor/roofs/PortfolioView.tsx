@@ -123,7 +123,7 @@ export function PortfolioView({ workspace, options, perms }: { workspace: RoofWo
             'Tap a roof’s name to open it: its inspections, problems, estimates and files.',
             'The ring by each building is its roofs’ average condition score, 0 to 100. Higher is better.',
             ...(perms.edit ? ['Add the building first, then add each roof on it. A big roof can be split into sections.'] : []),
-            'A sales rep only sees buildings and roofs assigned to them or that they added.',
+            'Someone who doesn’t see everyone’s work only sees buildings and roofs assigned to them or that they added.',
           ],
         }}
       >

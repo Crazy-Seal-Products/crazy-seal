@@ -77,7 +77,7 @@ export function CustomerForm({ customer, team, canAssign, me, onDone, onCancel }
         <Field
           label="Account owner"
           className="sm:col-span-2"
-          help="Who on your team looks after this customer. Sales reps see only the customers assigned to them or that they added."
+          help="Who on your team looks after this customer. Someone who doesn’t see everyone’s work sees only the customers assigned to them or that they added."
         >
           <select name="assigned_to" defaultValue={customer ? (customer.assigned_to ?? '') : (me ?? '')} className={portalInput}>
             <option value="" style={OPTION_STYLE}>

@@ -637,7 +637,7 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
                 href="/portal/quotes/"
                 cta="View all"
                 help={{
-                  what: 'Your 5 newest quotes. Tap a quote number to open it. Sales reps see only the quotes they made.',
+                  what: 'Your 5 newest quotes. Tap a quote number to open it. Someone who doesn’t see everyone’s work sees only the quotes they made.',
                   points: [
                     'Total: the Crazy Seal materials price after your discount, plus shipping when it’s known. No tax, and no labor.',
                     'Open: the price is held, so you can order. At checkout: someone tapped Place order, but it isn’t paid yet. Ordered: the materials are bought.',
