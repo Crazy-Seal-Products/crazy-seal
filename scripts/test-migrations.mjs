@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'lead_rep', 'lead_staff_ref', 'lead_set_owner', 'lead_set_status', 'lead_set_referral']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -425,6 +425,76 @@ try { await one(`select pricing_change('quotes', $1, '{"status":"open"}', '{}', 
 ok(/not a logged table/.test(notLogged), 'only the two logged tables can be changed this way')
 const settingsSaved = (await one(`select pricing_change('pricing_settings', 'true', '{"offer_hours":48}', '{}', $1) r`, [log('settings', 'settings')])).r
 ok(settingsSaved === true && (await one(`select offer_hours from pricing_settings`)).offer_hours === 48, 'a settings change is saved with its line')
+
+// Lead owners (058): claims from several sessions at once, assignments, status and referral, each with its history line.
+const staffId = async (name, role, active = true) => (await one(`insert into staff (name, email, role, is_active) values ($1, lower($1) || '@crazyseal.com', $2, $3) returning id`, [name, role, active])).id
+const mike = await staffId('Mike Ward', 'sales_rep'), amber = await staffId('Amber Zep', 'sales_rep'), jordan = await staffId('Jordan', 'admin'), gone = await staffId('Old Rep', 'sales_rep', false)
+const leadId = (await one(`insert into leads (name, email, lead_type) values ('Dana Lopez', 'dana@example.com', 'quote') returning id`)).id
+const actor = (id, name) => JSON.stringify({ email: `${name.toLowerCase().replace(/ /g, '')}@crazyseal.com`, name, staff_id: id })
+const claimAs = async (id, name) => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select lead_set_owner($1, 'claim', $2, null, $3) r`, [leadId, id, actor(id, name)]); await c.end(); return { who: name, ...r.rows[0].r } }
+const race = await Promise.all([0, 1, 2, 3].flatMap(() => [claimAs(mike, 'Mike Ward'), claimAs(amber, 'Amber Zep')]))
+const won = race.filter((r) => r.ok && r.kind === 'claim')
+const winner = won[0]?.who
+const loserAnswers = race.filter((r) => r.who !== winner)
+ok(won.length === 1 && loserAnswers.every((r) => !r.ok && r.reason === 'taken' && r.owner?.name === winner && r.claimed_at), 'eight claims at once from two reps: exactly one wins, every other rep is told who has it', JSON.stringify(race.map((r) => `${r.who}:${r.ok ? r.kind : r.reason}`)))
+ok(race.filter((r) => r.who === winner && !(r.ok && r.kind === 'claim')).every((r) => r.ok && r.kind === 'none'), "the winner's own repeat clicks change nothing")
+ok((await one(`select count(*)::int n from lead_events where lead_id = $1 and kind = 'claim'`, [leadId])).n === 1, 'one claim, one history line')
+const [owner, other] = winner === 'Mike Ward' ? [[mike, 'Mike Ward'], [amber, 'Amber Zep']] : [[amber, 'Amber Zep'], [mike, 'Mike Ward']]
+const notYours = (await one(`select lead_set_owner($1, 'release', null, $2, $3) r`, [leadId, other[0], actor(other[0], other[1])])).r
+ok(!notYours.ok && notYours.reason === 'not_yours' && notYours.owner.name === owner[1], "a rep can't release someone else's lead")
+const released = (await one(`select lead_set_owner($1, 'release', null, $2, $3) r`, [leadId, owner[0], actor(owner[0], owner[1])])).r
+const afterRelease = await one(`select owner_staff_id, claimed_at from leads where id = $1`, [leadId])
+ok(released.ok && released.kind === 'release' && afterRelease.owner_staff_id === null && afterRelease.claimed_at === null, 'the owner releases it: unclaimed again')
+const inactive = (await one(`select lead_set_owner($1, 'claim', $2, null, $3) r`, [leadId, gone, actor(gone, 'Old Rep')])).r
+const adminClaim = (await one(`select lead_set_owner($1, 'claim', $2, null, $3) r`, [leadId, jordan, actor(jordan, 'Jordan')])).r
+ok(inactive.reason === 'not_rep' && adminClaim.reason === 'not_rep', 'only active Sales reps can own a lead (not a turned-off rep, not an admin)')
+let forOther = 'ok'
+try { await one(`select lead_set_owner($1, 'claim', $2, null, $3) r`, [leadId, mike, actor(amber, 'Amber Zep')]) } catch (e) { forOther = e.message }
+ok(/for the person claiming/.test(forOther), 'a claim is only ever for the person claiming')
+const assigned = (await one(`select lead_set_owner($1, 'assign', $2, null, $3) r`, [leadId, amber, actor(jordan, 'Jordan')])).r
+const noticed = await one(`select owner_staff_id, owner_notice_at, claimed_at from leads where id = $1`, [leadId])
+ok(assigned.ok && assigned.kind === 'assign' && noticed.owner_staff_id === amber && noticed.owner_notice_at && noticed.claimed_at, 'an admin assigns it to Amber, who gets the "assigned to you" notice')
+const stalePick = (await one(`select lead_set_owner($1, 'assign', $2, null, $3) r`, [leadId, mike, actor(jordan, 'Jordan')])).r
+ok(!stalePick.ok && stalePick.reason === 'changed' && stalePick.owner.name === 'Amber Zep' && (await one(`select owner_staff_id from leads where id = $1`, [leadId])).owner_staff_id === amber, 'an assignment from a page that still showed it unclaimed changes nothing and says who has it')
+const repClaimTaken = (await one(`select lead_set_owner($1, 'claim', $2, null, $3) r`, [leadId, mike, actor(mike, 'Mike Ward')])).r
+ok(!repClaimTaken.ok && repClaimTaken.reason === 'taken', "a rep can't claim a lead someone else has")
+const moved = (await one(`select lead_set_owner($1, 'assign', $2, $3, $4) r`, [leadId, mike, amber, actor(jordan, 'Jordan')])).r
+const moveLine = await one(`select kind, actor_name, from_name, to_name, from_staff_id, to_staff_id from lead_events where lead_id = $1 order by id desc limit 1`, [leadId])
+ok(moved.ok && moved.kind === 'reassign' && moveLine.kind === 'reassign' && moveLine.actor_name === 'Jordan' && moveLine.from_name === 'Amber Zep' && moveLine.to_name === 'Mike Ward' && moveLine.from_staff_id === amber && moveLine.to_staff_id === mike, 'reassigning logs who did it, from whom and to whom', JSON.stringify(moveLine))
+const toInactive = (await one(`select lead_set_owner($1, 'assign', $2, $3, $4) r`, [leadId, gone, mike, actor(jordan, 'Jordan')])).r
+ok(!toInactive.ok && toInactive.reason === 'not_rep', "a lead can't be assigned to a login that isn't an active Sales rep")
+const unassigned = (await one(`select lead_set_owner($1, 'assign', null, $2, $3) r`, [leadId, mike, actor(jordan, 'Jordan')])).r
+ok(unassigned.ok && unassigned.kind === 'unassign' && (await one(`select owner_staff_id, owner_notice_at from leads where id = $1`, [leadId])).owner_staff_id === null, 'an admin can unassign it')
+await one(`select lead_set_owner($1, 'claim', $2, null, $3) r`, [leadId, mike, actor(mike, 'Mike Ward')])
+const ampOnMike = (await one(`select lead_set_status($1, 'contacted', $2, $3) r`, [leadId, actor(amber, 'Amber Zep'), amber])).r
+ok(!ampOnMike.ok && ampOnMike.reason === 'not_yours' && ampOnMike.owner.name === 'Mike Ward' && (await one(`select status from leads where id = $1`, [leadId])).status === 'new', "a rep can't move another rep's lead")
+const mikeMoves = (await one(`select lead_set_status($1, 'quoted', $2, $3) r`, [leadId, actor(mike, 'Mike Ward'), mike])).r
+const leadSt = await one(`select status, status_changed_at from leads where id = $1`, [leadId])
+const stLine = await one(`select kind, detail from lead_events where lead_id = $1 order by id desc limit 1`, [leadId])
+ok(mikeMoves.ok && leadSt.status === 'quoted' && leadSt.status_changed_at && stLine.kind === 'status' && stLine.detail.from === 'new' && stLine.detail.to === 'quoted', 'the owner moves it to Quoted, with a history line')
+const adminMoves = (await one(`select lead_set_status($1, 'won', $2, null) r`, [leadId, actor(jordan, 'Jordan')])).r
+const same = (await one(`select lead_set_status($1, 'won', $2, null) r`, [leadId, actor(jordan, 'Jordan')])).r
+ok(adminMoves.ok && same.ok && same.unchanged && (await one(`select count(*)::int n from lead_events where lead_id = $1 and kind = 'status'`, [leadId])).n === 2, 'an admin can move any lead; the same status again logs nothing')
+const onlyBiz = (await one(`select lead_set_status($1, 'lost', $2, null, true) r`, [leadId, actor(jordan, 'Jordan')])).r
+ok(!onlyBiz.ok && onlyBiz.reason === 'not_found', 'someone with Applications only can change only dealer leads')
+let badStatus = 'ok'
+try { await one(`select lead_set_status($1, 'maybe', $2, null) r`, [leadId, actor(jordan, 'Jordan')]) } catch (e) { badStatus = e.message }
+ok(/check/i.test(badStatus), 'an unknown status is refused by the CHECK')
+let oldStatuses = 'ok'
+try { for (const s of ['new', 'contacted', 'qualified', 'closed', 'spam', 'quoted', 'won', 'lost']) await db.query(`update leads set status = $1 where id = $2`, [s, leadId]) } catch (e) { oldStatuses = e.message }
+ok(oldStatuses === 'ok', 'every old status and Quoted, Won and Lost are accepted', oldStatuses)
+const ctr = (await one(`insert into contractors (slug, segment, company) values ('referral-test', 'rv', 'Referral Roofing') returning id`)).id
+const amberRef = (await one(`select lead_set_referral($1, $2, $3, $4) r`, [leadId, ctr, actor(amber, 'Amber Zep'), amber])).r
+const refd = (await one(`select lead_set_referral($1, $2, $3, $4) r`, [leadId, ctr, actor(mike, 'Mike Ward'), mike])).r
+const refLine = await one(`select kind, detail from lead_events where lead_id = $1 order by id desc limit 1`, [leadId])
+ok(!amberRef.ok && refd.ok && refd.to_name === 'Referral Roofing' && (await one(`select referred_contractor_id from leads where id = $1`, [leadId])).referred_contractor_id === ctr && refLine.kind === 'referral' && refLine.detail.to_name === 'Referral Roofing', "the owner refers it to a contractor (another rep can't), with a history line")
+const noCtr = (await one(`select lead_set_referral($1, gen_random_uuid(), $2, null) r`, [leadId, actor(jordan, 'Jordan')])).r
+const cleared = (await one(`select lead_set_referral($1, null, $2, null) r`, [leadId, actor(jordan, 'Jordan')])).r
+ok(noCtr.reason === 'no_contractor' && cleared.ok && (await one(`select referred_contractor_id, referred_at from leads where id = $1`, [leadId])).referred_contractor_id === null, 'a contractor that does not exist is refused; clearing works')
+ok((await one(`select contractor_id from leads where id = $1`, [leadId])).contractor_id === null, 'the referral is its own column: contractor_id (the page a request came from) is untouched')
+await db.query(`delete from leads where id = $1`, [leadId])
+ok((await one(`select count(*)::int n from lead_events where lead_id = $1`, [leadId])).n === 0, "a deleted lead's history goes with it")
+ok((await one(`select hot_quote_over::float8 v, hot_expiring_hours h, alerts_on a, assign_email e from lead_settings`)).a === false, 'lead alerts start off')
 
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
 ok(staffCol.n === 1, 'staff has sessions_valid_from')
