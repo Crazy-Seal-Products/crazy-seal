@@ -144,15 +144,21 @@ export function rememberOnDevice(app: HomeScreenApp, answer: DeviceAnswer) {
       // Blocked storage: the cookie below still holds it.
     }
   }
-  const kept = deviceAnswer(app)
-  if (strongerAnswer(kept, answer) === kept) return
-  void fetch('/api/home-screen/', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ app, done: answer }),
-    keepalive: true,
-  }).catch(() => undefined)
+  // One at a time, each checking the cookie just before it goes: a slow earlier reply ("later") can't
+  // land after a stronger one ("declined") and undo it.
+  sending = sending.then(() => {
+    const kept = deviceAnswer(app)
+    if (strongerAnswer(kept, answer) === kept) return
+    return fetch('/api/home-screen/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ app, done: answer }),
+      keepalive: true,
+    }).catch(() => undefined)
+  })
 }
+
+let sending: Promise<unknown> = Promise.resolve()
 
 export function rememberAdded(app: HomeScreenApp) {
   rememberOnDevice(app, 'added')
@@ -174,26 +180,34 @@ export function finishedHere(app: HomeScreenApp): boolean {
 }
 
 /**
- * Which app this home screen window is, from the first page it opened (kept for the window's life):
- * the admin's start page or the staff sign-in it redirects to, or else the contractor portal. So
- * staff browsing the admin inside the portal's app (whose scope is the whole site) don't mark the
- * admin as added. Null in a browser tab.
+ * Which app this home screen window is, from the first page it opened (recorded when this module
+ * first loads in the window, and kept for the window's life): the admin's start page or the staff
+ * sign-in it redirects to, or else the contractor portal. So staff browsing the admin inside the
+ * portal's app (whose scope is the whole site) don't mark the admin as added. Null in a browser tab.
  */
 const LAUNCH_KEY = 'cs_home_screen_launch'
 const ADMIN_PAGES = /^\/portal\/(admin|login|reset-password|set-password)(\/|$)/
+let launchPath: string | null = null
 
-function launchedApp(): HomeScreenApp | null {
-  if (!standalone()) return null
-  let first = window.location.pathname
+function recordLaunch() {
+  if (!standalone()) return
+  launchPath = window.location.pathname
   try {
     const kept = window.sessionStorage.getItem(LAUNCH_KEY)
-    if (kept) first = kept
-    else window.sessionStorage.setItem(LAUNCH_KEY, first)
+    if (kept) launchPath = kept
+    else window.sessionStorage.setItem(LAUNCH_KEY, launchPath)
   } catch {
-    // Blocked storage: this page's own address stands in.
+    // Blocked storage: this load's first page stands in.
   }
-  return ADMIN_PAGES.test(first) ? 'admin' : 'portal'
 }
+
+function launchedApp(): HomeScreenApp | null {
+  if (!standalone() || launchPath === null) return null
+  return ADMIN_PAGES.test(launchPath) ? 'admin' : 'portal'
+}
+
+// The window's first page, before anything else is opened in it (after the constants above exist).
+if (typeof window !== 'undefined') recordLaunch()
 
 /**
  * This browser's way to add `app` to the home screen; null on the server and in the first render

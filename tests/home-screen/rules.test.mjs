@@ -134,6 +134,7 @@ test('quiet pages: getting started (onboarding) and training never get it', () =
   assert.equal(isQuietPage('/portal/customer-view/', '?tab=x&practice=1'), true)
   assert.equal(isQuietPage('/portal/resources/', ''), false)
   assert.equal(isQuietPage('/portal/resources/', '?practice='), false)
+  assert.equal(isQuietPage('/portal/resources/', '?practice=0'), false)
 })
 
 test('Safari wiped the storage: what the device remembers (the server’s cookie) carries on', () => {

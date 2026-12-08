@@ -93,11 +93,11 @@ export function noteAnswer(rec: PopupRecord, answer: PopupAnswer, now: number, s
  * Whether a page is one where the pop-up never appears: getting started and training, or any page
  * opened as an onboarding practice step (?practice=1). `search` is the address's ?… part.
  */
-export function isQuietPage(pathname: string, search = '', paths: readonly string[] = QUIET_PATHS, params: readonly string[] = QUIET_PARAMS): boolean {
+export function isQuietPage(pathname: string, search = '', paths: readonly string[] = QUIET_PATHS, params: Readonly<Record<string, string>> = QUIET_PARAMS): boolean {
   const path = pathname.endsWith('/') ? pathname : `${pathname}/`
   if (paths.some((q) => path.startsWith(q))) return true
   const query = new URLSearchParams(search)
-  return params.some((p) => Boolean(query.get(p)))
+  return Object.entries(params).some(([k, v]) => query.get(k) === v)
 }
 
 /** The record as stored, or null for nothing stored or anything that isn't a record (a fresh start). */

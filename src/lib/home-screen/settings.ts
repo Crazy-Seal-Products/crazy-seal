@@ -6,7 +6,9 @@
  * days after their first visit there, two minutes into that visit, and never while the welcome tour
  * or another pop-up is open. "No thanks" ends it. "Later" brings it back once more, a week or more
  * later; that second time has no Later. Adding Crazy Seal to the home screen ends it, and it never
- * appears inside the home screen app itself. It is remembered per person on each phone or tablet.
+ * appears inside the home screen app itself. Visits are counted per person on each phone or tablet;
+ * Later and No thanks (and having added it) are remembered per phone or tablet, so they hold there for
+ * everyone who uses it (src/lib/home-screen/finished.ts).
  *
  * The "Add to home screen" item in the account menu is always there for anyone who wants it sooner.
  */
@@ -49,4 +51,4 @@ export const QUIET_PATHS: readonly string[] = ['/portal/get-started/', '/portal/
  * Address settings that make any page quiet: onboarding's practice steps open ordinary pages
  * (Resources, Customer view) with ?practice=1.
  */
-export const QUIET_PARAMS: readonly string[] = ['practice']
+export const QUIET_PARAMS: Readonly<Record<string, string>> = { practice: '1' }

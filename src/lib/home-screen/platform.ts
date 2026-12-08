@@ -40,7 +40,7 @@ export interface DeviceFacts {
 }
 
 export interface BrowserFacts extends DeviceFacts {
-  /** Open as the home screen app: display-mode standalone (or fullscreen, minimal-ui), or navigator.standalone on iOS. */
+  /** Open as the home screen app: display-mode standalone, or navigator.standalone on iOS. */
   standalone: boolean
   /** The browser handed us its install prompt (beforeinstallprompt). */
   canPrompt: boolean
