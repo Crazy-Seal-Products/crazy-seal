@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { noteVisit, popupDueAt, noteShown, noteAnswer, isLastChance, isQuietPath, readRecord } = await import('@/lib/home-screen/rules')
+const { noteVisit, popupDueAt, noteShown, noteAnswer, isLastChance, isQuietPage, readRecord, withDeviceAnswer, deviceAnswerFor } = await import('@/lib/home-screen/rules')
 const { HOME_SCREEN_POPUP: S } = await import('@/lib/home-screen/settings')
 
 const MIN = 60_000
@@ -119,16 +119,48 @@ test('a showing nobody answered (tab closed, phone locked) counts as Later', () 
 })
 
 test('quiet pages: getting started (onboarding) and training never get it', () => {
-  assert.equal(isQuietPath('/portal/training/'), true)
-  assert.equal(isQuietPath('/portal/training/estimating-101'), true)
+  assert.equal(isQuietPage('/portal/training/'), true)
+  assert.equal(isQuietPage('/portal/training/estimating-101'), true)
   // Thread 10's onboarding: the steps, the practice quote, order and warranty, and the quiz.
   for (const p of ['/portal/get-started/', '/portal/get-started/quote/', '/portal/get-started/order', '/portal/get-started/warranty/', '/portal/get-started/quiz/']) {
-    assert.equal(isQuietPath(p), true, p)
+    assert.equal(isQuietPage(p), true, p)
   }
-  assert.equal(isQuietPath('/portal/modules/sales/'), true)
-  assert.equal(isQuietPath('/portal/'), false)
-  assert.equal(isQuietPath('/portal/quotes/'), false)
-  assert.equal(isQuietPath('/portal/trainingx/'), false)
+  assert.equal(isQuietPage('/portal/modules/sales/'), true)
+  assert.equal(isQuietPage('/portal/'), false)
+  assert.equal(isQuietPage('/portal/quotes/'), false)
+  assert.equal(isQuietPage('/portal/trainingx/'), false)
+  // Onboarding's practice steps open ordinary pages with ?practice=1.
+  assert.equal(isQuietPage('/portal/resources/', '?practice=1'), true)
+  assert.equal(isQuietPage('/portal/customer-view/', '?tab=x&practice=1'), true)
+  assert.equal(isQuietPage('/portal/resources/', ''), false)
+  assert.equal(isQuietPage('/portal/resources/', '?practice='), false)
+})
+
+test('Safari wiped the storage: what the device remembers (the server’s cookie) carries on', () => {
+  const fresh = visits(T0) // a brand-new record after the wipe
+  // Their first chance was used: the next showing is the last, with no Later.
+  const afterLater = withDeviceAnswer(fresh, 'later')
+  assert.equal(afterLater.times, 1)
+  assert.equal(isLastChance(afterLater), true)
+  // No thanks or added: still the end.
+  assert.equal(popupDueAt(noteVisit(withDeviceAnswer(fresh, 'declined'), T0 + 30 * DAY)), null)
+  assert.equal(withDeviceAnswer(fresh, 'added').done, 'added')
+  // Nothing remembered, or a record that already knows more: unchanged.
+  assert.deepEqual(withDeviceAnswer(fresh, null), fresh)
+  const shownTwice = { ...fresh, times: 2 }
+  assert.deepEqual(withDeviceAnswer(shownTwice, 'later'), shownTwice)
+})
+
+test('what the device should remember for a record (sent again if a send was lost)', () => {
+  const start = T0 + 3 * DAY
+  const rec = visits(T0, T0 + DAY, start)
+  assert.equal(deviceAnswerFor(rec), null)
+  const once = noteShown(rec, start + 2 * MIN)
+  assert.equal(deviceAnswerFor(once), 'later')
+  // The last chance shown and left unanswered ends it.
+  assert.equal(deviceAnswerFor(noteShown(once, start + 9 * DAY)), 'declined')
+  assert.equal(deviceAnswerFor(noteAnswer(once, 'no', start)), 'declined')
+  assert.equal(deviceAnswerFor(noteAnswer(once, 'added', start)), 'added')
 })
 
 test('a stored record that is missing, broken or the wrong shape starts fresh', () => {

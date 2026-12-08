@@ -2,7 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { HomeScreenApp } from '@/lib/home-screen/apps'
-import { finishedFromCookies, type FinishedAs } from '@/lib/home-screen/finished'
+import { answerFromCookies, isFinal, strongerAnswer, type DeviceAnswer } from '@/lib/home-screen/finished'
 import { homeScreenWay, isAppleMobile, isPhoneOrTablet, type HomeScreenWay } from '@/lib/home-screen/platform'
 
 /**
@@ -27,7 +27,9 @@ export interface HomeScreenInfo {
   justAdded: boolean
 }
 
-const DISPLAY_MODES = ['(display-mode: standalone)', '(display-mode: fullscreen)', '(display-mode: minimal-ui)']
+// Only standalone, which both manifests ask for. A browser tab in fullscreen (F11, or a video played
+// full screen) matches display-mode: fullscreen, and must not count as the installed app.
+const DISPLAY_MODES = ['(display-mode: standalone)']
 
 let held: BeforeInstallPromptEvent | null = null
 let addedHere = false
@@ -120,38 +122,45 @@ export async function installNow(): Promise<'accepted' | 'dismissed' | 'unavaila
   }
 }
 
-/* ───────── remembering, on this device, that it's finished (installing is per device, not per person) ───────── */
+/* ───────── remembering on this device (installing is per device, not per person) ───────── */
 
 const addedKey = (app: HomeScreenApp) => `cs_home_screen_v1:${app}:added`
 
+/** What this device remembers for `app` in the server's cookie (src/lib/home-screen/finished.ts). */
+export function deviceAnswer(app: HomeScreenApp): DeviceAnswer | null {
+  return answerFromCookies(document.cookie, app)
+}
+
 /**
- * The final answer, kept two ways: in this browser's storage (at once), and in a cookie the server
- * sets (src/lib/home-screen/finished.ts), which outlasts Safari's seven-day wipe of a site's storage.
+ * Remembers how it went, in the cookie the server sets, which outlasts Safari's seven-day wipe of a
+ * site's storage; "added" also goes in this browser's storage at once. Only ever upgrades (added
+ * over declined over later), and asks the server only when that changes something.
  */
-export function rememberFinished(app: HomeScreenApp, done: FinishedAs) {
-  if (done === 'added') {
+export function rememberOnDevice(app: HomeScreenApp, answer: DeviceAnswer) {
+  if (answer === 'added') {
     try {
       window.localStorage.setItem(addedKey(app), new Date().toISOString())
     } catch {
       // Blocked storage: the cookie below still holds it.
     }
   }
-  if (finishedFromCookies(document.cookie, app) === 'added' || finishedFromCookies(document.cookie, app) === done) return
+  const kept = deviceAnswer(app)
+  if (strongerAnswer(kept, answer) === kept) return
   void fetch('/api/home-screen/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ app, done }),
+    body: JSON.stringify({ app, done: answer }),
     keepalive: true,
   }).catch(() => undefined)
 }
 
 export function rememberAdded(app: HomeScreenApp) {
-  rememberFinished(app, 'added')
+  rememberOnDevice(app, 'added')
 }
 
 /** Added to the home screen from this device (or the app was opened from it). */
 export function wasAdded(app: HomeScreenApp): boolean {
-  if (finishedFromCookies(document.cookie, app) === 'added') return true
+  if (deviceAnswer(app) === 'added') return true
   try {
     return window.localStorage.getItem(addedKey(app)) !== null
   } catch {
@@ -161,7 +170,29 @@ export function wasAdded(app: HomeScreenApp): boolean {
 
 /** The pop-up is finished on this device for good: added, or No thanks. */
 export function finishedHere(app: HomeScreenApp): boolean {
-  return wasAdded(app) || finishedFromCookies(document.cookie, app) === 'declined'
+  return wasAdded(app) || isFinal(deviceAnswer(app))
+}
+
+/**
+ * Which app this home screen window is, from the first page it opened (kept for the window's life):
+ * the admin's start page or the staff sign-in it redirects to, or else the contractor portal. So
+ * staff browsing the admin inside the portal's app (whose scope is the whole site) don't mark the
+ * admin as added. Null in a browser tab.
+ */
+const LAUNCH_KEY = 'cs_home_screen_launch'
+const ADMIN_PAGES = /^\/portal\/(admin|login|reset-password|set-password)(\/|$)/
+
+function launchedApp(): HomeScreenApp | null {
+  if (!standalone()) return null
+  let first = window.location.pathname
+  try {
+    const kept = window.sessionStorage.getItem(LAUNCH_KEY)
+    if (kept) first = kept
+    else window.sessionStorage.setItem(LAUNCH_KEY, first)
+  } catch {
+    // Blocked storage: this page's own address stands in.
+  }
+  return ADMIN_PAGES.test(first) ? 'admin' : 'portal'
 }
 
 /**
@@ -172,10 +203,12 @@ export function finishedHere(app: HomeScreenApp): boolean {
  */
 export function useHomeScreen(app: HomeScreenApp, { remember = true }: { remember?: boolean } = {}): HomeScreenInfo | null {
   const info = useSyncExternalStore(subscribe, snapshot, () => null)
-  const added = remember && info !== null && (info.way.kind === 'installed' || info.justAdded)
+  const installed = info?.way.kind === 'installed'
+  const justAdded = Boolean(info?.justAdded)
   useEffect(() => {
-    if (added && !wasAdded(app)) rememberAdded(app)
-  }, [added, app])
+    if (!remember || wasAdded(app)) return
+    if (justAdded || (installed && launchedApp() === app)) rememberAdded(app)
+  }, [remember, installed, justAdded, app])
   return info
 }
 

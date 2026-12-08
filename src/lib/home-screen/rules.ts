@@ -1,4 +1,5 @@
-import { HOME_SCREEN_POPUP, QUIET_PATHS, type HomeScreenPopupSettings } from './settings'
+import { isFinal, type DeviceAnswer } from './finished'
+import { HOME_SCREEN_POPUP, QUIET_PARAMS, QUIET_PATHS, type HomeScreenPopupSettings } from './settings'
 
 /**
  * The home screen pop-up's memory for one person on one phone or tablet (kept in the browser's
@@ -49,6 +50,24 @@ export function popupDueAt(rec: PopupRecord, s: HomeScreenPopupSettings = HOME_S
   return Math.max(rec.firstVisitAt + s.daysAfterFirstVisit * DAY, rec.visitStartedAt + s.minutesIntoVisit * MINUTE, rec.notBefore ?? 0)
 }
 
+/**
+ * The record with what the device remembers (the server's cookie, finished.ts) laid over it, for
+ * when the browser's storage was wiped (Safari, after a week away): a used first chance makes the
+ * next showing the last; an ending stays an ending.
+ */
+export function withDeviceAnswer(rec: PopupRecord, answer: DeviceAnswer | null): PopupRecord {
+  if (isFinal(answer) && !rec.done) return { ...rec, done: answer === 'added' ? 'added' : 'declined' }
+  if (answer === 'later' && rec.times < 1) return { ...rec, times: 1 }
+  return rec
+}
+
+/** What the device should remember for this record (sent again if an earlier send was lost). */
+export function deviceAnswerFor(rec: PopupRecord, s: HomeScreenPopupSettings = HOME_SCREEN_POPUP): DeviceAnswer | null {
+  if (rec.done) return rec.done
+  if (rec.times >= s.maxTimes) return 'declined'
+  return rec.times >= 1 ? 'later' : null
+}
+
 /** Whether this is the last time it will appear (so it offers no "Later"). */
 export function isLastChance(rec: PopupRecord, s: HomeScreenPopupSettings = HOME_SCREEN_POPUP): boolean {
   return rec.times + 1 >= s.maxTimes
@@ -70,10 +89,15 @@ export function noteAnswer(rec: PopupRecord, answer: PopupAnswer, now: number, s
   return { ...rec, notBefore: now + s.laterDays * DAY }
 }
 
-/** Whether a page is one where the pop-up never appears (onboarding, training). */
-export function isQuietPath(pathname: string, quiet: readonly string[] = QUIET_PATHS): boolean {
+/**
+ * Whether a page is one where the pop-up never appears: getting started and training, or any page
+ * opened as an onboarding practice step (?practice=1). `search` is the address's ?… part.
+ */
+export function isQuietPage(pathname: string, search = '', paths: readonly string[] = QUIET_PATHS, params: readonly string[] = QUIET_PARAMS): boolean {
   const path = pathname.endsWith('/') ? pathname : `${pathname}/`
-  return quiet.some((q) => path.startsWith(q))
+  if (paths.some((q) => path.startsWith(q))) return true
+  const query = new URLSearchParams(search)
+  return params.some((p) => Boolean(query.get(p)))
 }
 
 /** The record as stored, or null for nothing stored or anything that isn't a record (a fresh start). */

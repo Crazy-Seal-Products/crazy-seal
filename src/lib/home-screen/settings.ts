@@ -44,3 +44,9 @@ export const HOME_SCREEN_POPUP: HomeScreenPopupSettings = {
  * the screen; an open pop-up (`aria-modal="true"`) or menu (`role="menu"`) holds it off too.
  */
 export const QUIET_PATHS: readonly string[] = ['/portal/get-started/', '/portal/training/', '/portal/modules/']
+
+/**
+ * Address settings that make any page quiet: onboarding's practice steps open ordinary pages
+ * (Resources, Customer view) with ?practice=1.
+ */
+export const QUIET_PARAMS: readonly string[] = ['practice']

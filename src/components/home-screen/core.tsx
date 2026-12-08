@@ -7,16 +7,29 @@ import type { Help } from '@/components/help/HelpTip'
 import { tourSeen, useTour } from '@/components/onboarding/tour'
 import { HOME_SCREEN_APPS, type HomeScreenApp } from '@/lib/home-screen/apps'
 import { canOffer, needsOtherBrowser, type HomeScreenWay } from '@/lib/home-screen/platform'
-import { isLastChance, isQuietPath, noteAnswer, noteShown, noteVisit, popupDueAt, readRecord, type PopupAnswer, type PopupRecord } from '@/lib/home-screen/rules'
+import {
+  deviceAnswerFor,
+  isLastChance,
+  isQuietPage,
+  noteAnswer,
+  noteShown,
+  noteVisit,
+  popupDueAt,
+  readRecord,
+  withDeviceAnswer,
+  type PopupAnswer,
+  type PopupRecord,
+} from '@/lib/home-screen/rules'
 import { HOME_SCREEN_POPUP } from '@/lib/home-screen/settings'
 import { homeScreenSteps } from '@/lib/home-screen/steps'
 import { StepPicture } from './StepPicture'
 import {
   currentHomeScreenInfo,
+  deviceAnswer,
   finishedHere,
   installNow,
   rememberAdded,
-  rememberFinished,
+  rememberOnDevice,
   requestSteps,
   useHomeScreen,
   type HomeScreenInfo,
@@ -231,19 +244,24 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   const open = state !== null
 
   // Count the visit, and keep it going while the page is open (every page, and every 30 seconds).
+  // What the device remembers (the server's cookie) is laid over the record, so a wiped one starts
+  // where it left off; and anything the device should remember that an earlier send lost is sent again.
   useEffect(() => {
     if (off) return
     const seen = () => {
-      if (document.visibilityState === 'visible') store(key, noteVisit(readStored(key), Date.now()))
+      if (document.visibilityState === 'visible') store(key, withDeviceAnswer(noteVisit(readStored(key), Date.now()), deviceAnswer(app)))
     }
     seen()
+    const rec = readStored(key)
+    const owed = rec && deviceAnswerFor(rec)
+    if (owed) rememberOnDevice(app, owed)
     const t = window.setInterval(seen, 30_000)
     document.addEventListener('visibilitychange', seen)
     return () => {
       window.clearInterval(t)
       document.removeEventListener('visibilitychange', seen)
     }
-  }, [key, off, pathname])
+  }, [key, off, pathname, app])
 
   const s = HOME_SCREEN_POPUP
   const eligible = !off && info !== null && canOffer(info.way) && !needsOtherBrowser(info.way) && (!s.phonesAndTabletsOnly || info.touch)
@@ -255,7 +273,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
     if (finishedHere(app) || (stored && (stored.done || stored.times >= s.maxTimes))) return
     const check = () => {
       if (!tourSeen(app, userKey) || finishedHere(app)) return
-      if (document.visibilityState !== 'visible' || isQuietPath(window.location.pathname) || screenBusy()) return
+      if (document.visibilityState !== 'visible' || isQuietPage(window.location.pathname, window.location.search) || screenBusy()) return
       const rec = readStored(key)
       const due = rec ? popupDueAt(rec) : null
       if (!rec || due === null || Date.now() < due) return
@@ -263,9 +281,10 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       // would otherwise bring it back after every answer.
       if (!store(key, noteShown(rec, Date.now()))) return
       const lastChance = isLastChance(rec)
-      // The last chance ends it whatever happens next (even a closed tab), so say so where Safari
-      // won't wipe it; adding it afterwards still counts.
-      if (lastChance) rememberFinished(app, 'declined')
+      // Showing it uses a chance whatever happens next (even a closed tab): the first leaves one more
+      // ("later"), the last ends it ("declined"; adding it afterwards still wins). Kept where Safari
+      // won't wipe it.
+      rememberOnDevice(app, lastChance ? 'declined' : 'later')
       setState({ info: info!, lastChance, view: 'ask' })
     }
     // A moment after each page settles, then every 15 seconds.
@@ -283,7 +302,10 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       const next = rec ? noteAnswer(rec, a, Date.now()) : null
       if (next) store(key, next)
       if (a === 'added') rememberAdded(app)
-      else if (a === 'no' || next?.done === 'declined') rememberFinished(app, 'declined')
+      else {
+        const kept = next ? deviceAnswerFor(next) : a === 'no' ? 'declined' : null
+        if (kept) rememberOnDevice(app, kept)
+      }
       setState(null)
     },
     [key, app],

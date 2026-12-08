@@ -1,11 +1,11 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { FINISHED_DAYS, finishedCookie, isFinishedAs, isHomeScreenApp } from '@/lib/home-screen/finished'
+import { DEVICE_ANSWER_DAYS, answerCookie, isDeviceAnswer, isHomeScreenApp, strongerAnswer } from '@/lib/home-screen/finished'
 
 /**
- * Remembers on this device that the home screen pop-up is finished for an app (src/lib/home-screen/
- * finished.ts): POST { app: 'portal' | 'admin', done: 'added' | 'declined' }. It only sets a cookie
- * on the browser that asked, so it needs no sign-in; the proxy refuses calls from other sites.
- * "added" wins over "declined", so a later No thanks can't undo it.
+ * Remembers on this device how the home screen pop-up went for an app (src/lib/home-screen/
+ * finished.ts): POST { app: 'portal' | 'admin', done: 'later' | 'declined' | 'added' }. It only sets
+ * a cookie on the browser that asked, so it needs no sign-in; the proxy refuses calls from other
+ * sites. The stronger answer is kept (added over declined over later), so nothing undoes an ending.
  */
 export async function POST(request: NextRequest) {
   let body: unknown
@@ -15,14 +15,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Bad request' }, { status: 400 })
   }
   const { app, done } = (body && typeof body === 'object' ? body : {}) as { app?: unknown; done?: unknown }
-  if (!isHomeScreenApp(app) || !isFinishedAs(done)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
+  if (!isHomeScreenApp(app) || !isDeviceAnswer(done)) return NextResponse.json({ error: 'Bad request' }, { status: 400 })
 
-  const name = finishedCookie(app)
-  const value = request.cookies.get(name)?.value === 'added' ? 'added' : done
+  const name = answerCookie(app)
+  const kept = request.cookies.get(name)?.value
   const res = NextResponse.json({ ok: true })
-  res.cookies.set(name, value, {
+  res.cookies.set(name, strongerAnswer(isDeviceAnswer(kept) ? kept : null, done), {
     path: '/',
-    maxAge: FINISHED_DAYS * 24 * 60 * 60,
+    maxAge: DEVICE_ANSWER_DAYS * 24 * 60 * 60,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     // The page reads it to decide whether to offer the pop-up.

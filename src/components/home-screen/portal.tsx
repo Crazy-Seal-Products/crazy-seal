@@ -14,8 +14,10 @@ import { closeSteps, rememberAdded, useHomeScreen, useStepsRequest, wasAdded } f
 /**
  * "Add to home screen" in the contractor portal (core.tsx has what the admin shares):
  *
- * - PortalHomeScreenItem: the line in the account menu at the top right. Self-contained: give it the
- *   menu's own item component and a way to close the menu, and it hides itself where it isn't offered.
+ * - PortalHomeScreenItem: the line in the account menu at the top right. Self-contained: render it as
+ *   one of the menu's children and give it the menu's own item component and close hook, e.g.
+ *   `<PortalHomeScreenItem viewAs={…} Item={ProfileMenuItem} useCloseMenu={useCloseProfileMenu} />`.
+ *   It hides itself where it isn't offered.
  * - PortalHomeScreen: mounted once in the portal frame. It shows the steps the item asks for (a menu's
  *   items go when it closes) and the timed pop-up (src/lib/home-screen/settings.ts).
  * - PortalAccountMenu: the initials button as a small menu (Your account, Add to home screen), for a
@@ -137,8 +139,12 @@ export type MenuItemComponent = (props: { icon: LucideIcon; onClick?: () => void
  * "Add to home screen" as one line of an account menu, with its "?" beside it. Nothing at all where it
  * isn't offered (inside the home screen app, a browser that can't install, View as). One tap: the
  * browser's own install where it has one, otherwise the steps (shown by PortalHomeScreen).
+ *
+ * `useCloseMenu` is the menu's hook for closing it (the portal menu's useCloseProfileMenu), called here
+ * because this line is inside the menu: called anywhere outside it, such a hook gets nothing to close.
  */
-export function PortalHomeScreenItem({ viewAs, Item, closeMenu }: { viewAs: boolean; Item: MenuItemComponent; closeMenu: () => void }) {
+export function PortalHomeScreenItem({ viewAs, Item, useCloseMenu }: { viewAs: boolean; Item: MenuItemComponent; useCloseMenu: () => () => void }) {
+  const closeMenu = useCloseMenu()
   const item = useHomeScreenItem('portal', { off: viewAs })
   const row = useRef<HTMLDivElement>(null)
   if (!item) return null
@@ -161,6 +167,10 @@ export function PortalHomeScreenItem({ viewAs, Item, closeMenu }: { viewAs: bool
 }
 
 /* ───────────────────────── the account menu (until the frame has its own) ───────────────────────── */
+
+/** Closes the stand-in menu, for its items (the same shape as the portal menu's useCloseProfileMenu). */
+const CloseStandInMenu = createContext<() => void>(() => {})
+const useCloseStandInMenu = () => useContext(CloseStandInMenu)
 
 const MENU_ITEM =
   'flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-3 text-left text-[15px] font-medium transition hover:bg-[color-mix(in_srgb,currentColor_7%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)]'
@@ -283,12 +293,14 @@ function MenuButton({ viewer, initials, avatar }: { viewer: MenuViewer; initials
               {viewer.roleLabel}
             </p>
           </div>
-          <div className="border-t pt-1.5" style={{ borderColor: m.line }}>
-            <MenuItem icon={CircleUserRound} href="/portal/account/" onClick={close}>
-              Your account
-            </MenuItem>
-            <PortalHomeScreenItem viewAs={false} Item={MenuItem} closeMenu={close} />
-          </div>
+          <CloseStandInMenu.Provider value={close}>
+            <div className="border-t pt-1.5" style={{ borderColor: m.line }}>
+              <MenuItem icon={CircleUserRound} href="/portal/account/" onClick={close}>
+                Your account
+              </MenuItem>
+              <PortalHomeScreenItem viewAs={false} Item={MenuItem} useCloseMenu={useCloseStandInMenu} />
+            </div>
+          </CloseStandInMenu.Provider>
         </div>
       )}
     </div>
