@@ -135,16 +135,17 @@ const NOT_ARRIVED = /\b(never (arrived|received)|didn'?t (arrive|receive))\b/i
 function ruleScreen(messages: StoredMessage[]): ScreenResult {
   const reasons = new Set<string>()
   const lookups = messages.filter((m) => m.role === 'assistant' && (m.tool_calls ?? []).some((t) => t.name === 'look_up_order' && t.ok))
-  // Found: the assistant gave the order's page, which only a matched lookup has.
-  const found = lookups.length > 0 && messages.some((m) => m.role === 'assistant' && m.content.includes('/order-status/'))
+  // Found: the assistant gave the order's page, which only a matched lookup has. A customer who
+  // still says it never arrived after that (say, "tracking says delivered but it never came") counts.
+  const foundAt = lookups.length ? messages.findIndex((m) => m.role === 'assistant' && m.content.includes('/order-status/')) : -1
   const customerTurns = messages.filter((m) => m.role === 'user').length
-  const notArrivedCounts = !found && (lookups.length > 0 || customerTurns >= 2)
-  for (const m of messages) {
+  const beforeFound = foundAt < 0 && (lookups.length > 0 || customerTurns >= 2)
+  messages.forEach((m, i) => {
     if (m.role === 'assistant' && m.error) reasons.add(`assistant ${m.error === 'refusal' ? 'declined' : 'failed'}`)
-    if (m.role !== 'user') continue
+    if (m.role !== 'user') return
     for (const [re, reason] of RULES) if (re.test(m.content)) reasons.add(reason)
-    if (notArrivedCounts && NOT_ARRIVED.test(m.content)) reasons.add('order problem')
-  }
+    if ((beforeFound || (foundAt >= 0 && i > foundAt)) && NOT_ARRIVED.test(m.content)) reasons.add('order problem')
+  })
   const first = messages.find((m) => m.role === 'user')?.content.slice(0, 120) ?? 'Customer chat'
   return reasons.size
     ? { kind: 'support_issue', reasons: [...reasons], summary: first, priority: 'normal' }

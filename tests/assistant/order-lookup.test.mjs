@@ -37,7 +37,7 @@ test('with the order number and the email on the order: status, each box with it
   const data = JSON.parse(answer.slice(answer.indexOf('{')))
   assert.equal(data.order, '#7173')
   assert.equal(data.status, 'Partly delivered')
-  assert.equal(data.boxes_shipped, 2)
+  assert.equal(data.boxes, 2)
   assert.deepEqual(data.shipments.map((s) => s.tracking[0].number), ['549519423899', '549519423903'])
   assert.ok(data.shipments.every((s) => s.tracking[0].link.startsWith('https://www.fedex.com/')))
   assert.deepEqual(data.shipments.map((s) => s.status), ['Out for delivery', 'Delivered'])
@@ -122,6 +122,7 @@ test('the chat screen: a "never arrived" chat answered with tracking files no ti
     'a second message and still no lookup': [chat([{ role: 'user', content: 'Part of my order never arrived' }, askAnswer, { role: 'user', content: 'I don’t have the number' }, askAnswer]), true],
     'a damaged box, after tracking': [chat([{ role: 'user', content: 'One box arrived damaged' }, foundAnswer]), true],
     'something missing from a box, after tracking': [chat([{ role: 'user', content: 'The box was missing a can, order #7173' }, foundAnswer]), true],
+    'still never arrived after tracking': [chat([{ role: 'user', content: 'Where is order #7173?' }, foundAnswer, { role: 'user', content: 'Tracking says delivered but it never arrived' }, foundAnswer]), true],
   }
   const chats = Object.values(cases).map(([c]) => c)
   const db = setup({ tables: { ai_conversations: chats.map((c) => c.conversation), ai_messages: chats.flatMap((c) => c.messages), support_tickets: [], support_messages: [], staff: [] } })

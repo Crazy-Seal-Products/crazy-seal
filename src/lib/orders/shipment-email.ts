@@ -125,11 +125,15 @@ export function shipmentEmail(order: ShipmentOrder, shipments: Shipment[]): Emai
   const firstFresh = Math.min(...boxes.map((b) => Date.parse(b.shippedAt ?? '') || Infinity))
   const earlier = all.some((s) => !fresh.has(s.id) && (Date.parse(s.shippedAt ?? '') || 0) < firstFresh)
   const name = order.name
-  const subject = earlier
-    ? `More of your Crazy Seal order ${name} is on its way`
-    : summary.moreToShip
-      ? `Part of your Crazy Seal order ${name} is on its way`
-      : `Your Crazy Seal order ${name} is on its way`
+  const labelOnly = boxes.every((b) => b.stage === 'preparing')
+  const carrier = boxes.find((b) => b.carrier)?.carrier ?? 'the carrier'
+  const subject = labelOnly
+    ? `${earlier ? 'More of your' : summary.moreToShip ? 'Part of your' : 'Your'} Crazy Seal order ${name} is packed and ready to ship`
+    : earlier
+      ? `More of your Crazy Seal order ${name} is on its way`
+      : summary.moreToShip
+        ? `Part of your Crazy Seal order ${name} is on its way`
+        : `Your Crazy Seal order ${name} is on its way`
   const first = firstNameHtml(order.shippingAddress?.firstName || order.billingAddress?.firstName || order.customer?.displayName || '') || 'there'
   const count = boxes.length === 1 ? 'a box' : `${boxes.length} boxes`
   const rows = boxes.map((b) => boxHtml(b, all.findIndex((s) => s.id === b.id) + 1)).join('')
@@ -146,8 +150,8 @@ export function shipmentEmail(order: ShipmentOrder, shipments: Shipment[]): Emai
       <div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6;color:#333;max-width:600px;">
         <p>Hi ${first},</p>
         <p>${
-          boxes.every((b) => b.stage === 'preparing')
-            ? `Good news: ${count} from your Crazy Seal order <strong>${escapeHtml(name)}</strong> ${boxes.length === 1 ? 'is' : 'are'} packed and labeled. The tracking starts moving once FedEx picks ${boxes.length === 1 ? 'it' : 'them'} up.`
+          labelOnly
+            ? `Good news: ${count} from your Crazy Seal order <strong>${escapeHtml(name)}</strong> ${boxes.length === 1 ? 'is' : 'are'} packed and labeled. The tracking starts moving once ${escapeHtml(carrier)} picks ${boxes.length === 1 ? 'it' : 'them'} up.`
             : `Good news: ${count} from your Crazy Seal order <strong>${escapeHtml(name)}</strong> ${boxes.length === 1 ? 'has' : 'have'} shipped.`
         }</p>
         ${separateBoxesNoticeHtml()}

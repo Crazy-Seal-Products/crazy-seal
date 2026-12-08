@@ -189,6 +189,7 @@ test('a box with only a label says it is packed and labeled, not shipped', () =>
   const email = shipmentEmail(node, shipmentsFromFulfillments(node.fulfillments))
   assert.match(email.html, /is packed and labeled\. The tracking starts moving once FedEx picks it up\./)
   assert.ok(!email.html.includes('has shipped'))
+  assert.equal(email.subject, 'Your Crazy Seal order #7173 is packed and ready to ship')
 })
 
 test('before migration 062, a box Shopify split in two is still one email', async () => {

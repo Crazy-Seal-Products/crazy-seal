@@ -48,7 +48,9 @@ const FROM_SHOPIFY: Record<string, ShipmentStage> = {
   CANCELED: 'cancelled',
   CANCELLED: 'cancelled',
   LABEL_VOIDED: 'cancelled',
-  CONFIRMED: 'preparing',
+  // Shopify's word for a fulfillment the carrier confirmed; it can come after FULFILLED, so it is
+  // "Shipped" too (as "Label created" it would look like the box went backwards).
+  CONFIRMED: 'shipped',
   LABEL_PRINTED: 'preparing',
   LABEL_PURCHASED: 'preparing',
   SUBMITTED: 'preparing',
@@ -354,11 +356,13 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
     return { ...base, state: 'preparing', label: 'Getting ready to ship', detail: 'We’re getting your order ready. Tracking numbers show here as soon as it ships.' }
   }
   if (live.every((b) => b.stage === 'preparing')) {
+    const carrier = live.find((b) => b.carrier)?.carrier ?? 'the carrier'
+    const what = moreToShip ? 'Part of your order is' : boxes > 1 ? 'Your boxes are' : 'Your order is'
     return {
       ...base,
       state: 'label_created',
       label: 'Label created',
-      detail: boxes > 1 ? 'Your boxes are packed and labeled. Their tracking starts moving once FedEx picks them up.' : 'Your order is packed and labeled. Its tracking starts moving once FedEx picks it up.',
+      detail: `${what} packed and labeled. ${boxes > 1 ? 'Their' : 'Its'} tracking starts moving once ${carrier} picks ${boxes > 1 ? 'them' : 'it'} up.${moreToShip ? ' The rest ships separately.' : ''}`,
     }
   }
   if (delivered === boxes && !moreToShip) {
