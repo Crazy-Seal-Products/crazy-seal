@@ -612,3 +612,21 @@ test('follow-ups count a send the old code noted ("Quote link emailed to …") a
   assert.equal(run.reminders, 1)
   assert.deepEqual(mail().slice(before).map((m) => m.to), ['old@example.com'])
 })
+
+test('a website quote that already had a rep, paid through the pay link texted when the email failed, gets its confirmation', async () => {
+  setup()
+  const site = await createQuote({ audience: 'public', source: 'builder', inputs: ROOF, buyer: { name: 'Pat', email: 'pat@example.com', phone: '2055550111' } }, 'Pat')
+  Object.assign(db().tables.quotes.find((r) => r.id === site.id), { rep_id: AMBER.id, ship_to: { street: '9 Elm St', city: 'Mobile', state: 'AL', zip: '36602' }, missing: [] })
+  globalThis.__cs.mailDown = true
+  const r = await sendStaffQuote(site.id)
+  globalThis.__cs.mailDown = false
+  assert.equal(r.ok, false)
+  assert.ok(r.payUrl)
+  assert.equal(events('note').filter((e) => e.data?.taken).length, 0, 'already theirs: nothing taken')
+  const failed = events('note').find((e) => e.data?.send_failed)
+  assert.equal(failed.data.pay_link, true)
+  assert.equal(quoteSendState(await getQuote(site.id), db().tables.quote_events.filter((e) => e.quote_id === site.id)).lastSent, null, 'not counted as sent')
+  orderArrives(pay(draftOf(r.payUrl).id))
+  assert.equal(await confirmQuoteOrders(), 1)
+  assert.equal(mail().at(-1).to, 'pat@example.com')
+})

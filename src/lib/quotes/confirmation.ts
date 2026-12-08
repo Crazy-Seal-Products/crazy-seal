@@ -33,13 +33,15 @@ export const CONFIRM_WINDOW_DAYS = 7
 export const TRACKING_WAIT_HOURS = 24
 /**
  * A line that says staff took the quote to the customer in the phone-call flow: they emailed it
- * ('sent'), made it in the staff builder ('created' with flow 'staff_builder': a pay link the rep
- * copied and texted when the email failed, or a saved quote whose checkout staff opened), or a rep
- * took a website quote by sending it (a 'note' with taken). Only code from 2026-12-08 on writes
- * these, so quotes ordered before it never get a confirmation.
+ * ('sent'), made it in the staff builder ('created' with flow 'staff_builder': a saved quote whose
+ * checkout staff opened), a rep took a website quote by sending it (a 'note' with taken), or a send's
+ * email failed with the pay link ready for the rep to text (a 'note' with send_failed and pay_link).
+ * Only code from 2026-12-08 on writes these, so quotes ordered before it never get a confirmation.
  */
 function staffHandled(e: { kind: string; data: Record<string, unknown> | null }): boolean {
-  return e.kind === 'sent' || (e.kind === 'created' && e.data?.flow === 'staff_builder') || (e.kind === 'note' && e.data?.taken === true)
+  if (e.kind === 'sent') return true
+  if (e.kind === 'created') return e.data?.flow === 'staff_builder'
+  return e.kind === 'note' && (e.data?.taken === true || (e.data?.send_failed === true && e.data?.pay_link === true))
 }
 
 /** How many confirmations it queued. Never throws. */

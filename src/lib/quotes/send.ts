@@ -26,7 +26,8 @@ import { isActive, isExpired, type QuoteRow } from './types'
  *   2. The email (quoteSentEmail): the 72-hour price lock, the materials and
  *      the pay link, sent now so the rep sees at once whether it went.
  *   3. A 'sent' line in the quote's history: who it went to, when, and with
- *      or without a pay link. The quote page's Sent card reads it.
+ *      or without a pay link. The quote page's Sent card reads it. When the
+ *      email fails but a pay link was made, a note says the rep has it to text.
  */
 
 export interface SendOutcome {
@@ -119,6 +120,13 @@ export async function sendQuoteToBuyer(input: QuoteRow, opts: { actor: string; r
     await addQuoteEvent(quote.id, 'sent', `Emailed to ${quote.email}${payUrl ? ' with a pay link' : ', no pay link'}: revision ${quote.revision}, ${usd(quote.total)}, price locked until ${until}`, {
       actor: opts.actor,
       data: { to: quote.email, pay_link: Boolean(payUrl), revision: quote.revision, total: quote.total, expires_at: quote.expires_at, ...(noPayLink ? { no_pay_link: noPayLink } : {}) },
+    })
+  }
+  else if (payUrl) {
+    // The rep has the pay link to copy and text: noted, so its order is confirmed (confirmation.ts).
+    await addQuoteEvent(quote.id, 'note', `The email to ${quote.email} didn’t send. The pay link is ready for the rep to copy and text.`, {
+      actor: opts.actor,
+      data: { send_failed: true, pay_link: true, revision: quote.revision },
     })
   }
   const message = emailed
