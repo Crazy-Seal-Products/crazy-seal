@@ -32,6 +32,7 @@ interface Row {
   order_number: string | null
   created_at: string | null
   status?: string | null
+  review_required?: boolean | null
 }
 
 /** One email per address per day at most, however many times the form is sent. */
@@ -92,12 +93,12 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
       // Exact address, any case (older registrations were saved as typed). PostgREST reads * as a
       // wildcard in a pattern, so such an address can't be looked up this way; it has none on file.
       if (address.includes('*')) return []
-      let query = db.from('warranty_registrations').select('id, name, email, order_number, created_at, status').ilike('email', address.replace(/[\\%_]/g, '\\$&'))
+      let query = db.from('warranty_registrations').select(`id, name, email, order_number, created_at, status${reviewOn ? ', review_required' : ''}`).ilike('email', address.replace(/[\\%_]/g, '\\$&'))
       if (entry) query = query.eq('gf_entry_id', entry)
       // Every certificate for the address (the most any inbox has is 11), newest first.
       const { data, error } = await query.order('created_at', { ascending: false }).limit(MAX_CERTIFICATES)
       if (error) throw new Error(error.message)
-      return ((data ?? []) as Row[]).filter((r) => r.email?.trim().toLowerCase() === address && certificateOpens(r.status, reviewOn))
+      return ((data ?? []) as unknown as Row[]).filter((r) => r.email?.trim().toLowerCase() === address && certificateOpens(r.status, reviewOn, r.review_required))
     }
     let rows = entryId ? await registrations(entryId) : []
     if (!rows.length) rows = await registrations(null)

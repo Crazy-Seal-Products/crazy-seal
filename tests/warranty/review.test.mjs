@@ -310,3 +310,67 @@ test('the add-photos link is its own signature, not the certificate’s', () => 
   assert.ok(!verifyMoreInfoToken(id, certificateToken(id)))
   assert.ok(!verifyMoreInfoToken('14141414-1414-4414-8414-141414141414', moreInfoToken(id)))
 })
+
+test('undo is refused once anyone has the certificate: after a resend, after an "email me my certificate", or when the approval email is gone', async () => {
+  const db = await world()
+  // The approval's email dies (a bad address); staff fix it and resend, which goes.
+  let row = await registered(db)
+  assert.equal((await actions.approveRegistration(row.id)).ok, true)
+  globalThis.__cs.after.length = 0
+  for (const r of db.tables.outbox.filter((o) => o.topic.startsWith('warranty.approved'))) r.status = 'dead'
+  assert.equal((await actions.resendCertificate(row.id)).ok, true)
+  await runAfter()
+  assert.ok(mail().some((m) => m.to === 'kelly@example.com' && /Approved/.test(m.subject)))
+  let undo = await actions.undoApproval(row.id)
+  assert.equal(undo.ok, false)
+  assert.match(undo.error, /already gone out/)
+  assert.equal(row.status, 'approved')
+
+  // The approval email waits for a retry, but the customer asked the website for their certificate meanwhile.
+  globalThis.__cs.mail.length = 0
+  row = await registered(db, { email: 'second@example.com' })
+  assert.equal((await actions.approveRegistration(row.id)).ok, true)
+  globalThis.__cs.after.length = 0
+  const { sendCertificateLinks } = await import('@/lib/warranty/certificate-request')
+  assert.equal(await sendCertificateLinks({ email: 'second@example.com' }), 1)
+  assert.ok(mail().some((m) => m.to === 'second@example.com' && m.subject === 'Your Crazy Seal warranty certificate'))
+  undo = await actions.undoApproval(row.id)
+  assert.equal(undo.ok, false)
+  assert.match(undo.error, /already gone out/)
+
+  // An old approval whose email the outbox has since deleted (sent ones go after 30 days).
+  row = await registered(db, { email: 'third@example.com' })
+  assert.equal((await actions.approveRegistration(row.id)).ok, true)
+  globalThis.__cs.after.length = 0
+  const ids = db.tables.warranty_review_events.findLast((e) => e.kind === 'approved' && e.registration_id === row.id).detail.outbox_ids
+  db.tables.outbox = db.tables.outbox.filter((o) => !ids.includes(o.id))
+  assert.equal((await actions.undoApproval(row.id)).ok, false)
+  // The step itself refuses it too, whatever the page thought.
+  const { reviewStep } = await import('@/lib/warranty/review')
+  const step = await reviewStep({ id: row.id, from: ['approved'], patch: { status: 'submitted' }, cancel: ids })
+  assert.deepEqual([step.ok, step.reason], [false, 'sent'])
+  assert.equal(row.status, 'approved')
+})
+
+test('a registration from before the review left at Flagged (an old admin wrote it) still opens its certificate and counts as Approved', async () => {
+  const db = await world()
+  const legacy = db.tables.warranty_registrations.find((r) => r.id === LEGACY)
+  legacy.status = 'flagged'
+  assert.equal((await certificate(LEGACY)).kind, 'certificate')
+  clearAdminCache()
+  const data = await getRegistrations({ queue: 'approved', review: 'all', install: 'all', page: 1 })
+  assert.ok(data.rows.some((r) => r.id === LEGACY))
+  assert.equal(data.queueCounts.info, 0, 'not waiting on the customer')
+})
+
+test('a corrected order number sent from the add-photos page is looked up again', async () => {
+  const db = await world()
+  db.tables.shopify_orders.push({ shopify_id: 'gid://shopify/Order/77', name: '#9777', email: 'kelly@example.com', customer_email: null, test: false, cancelled_at: null, deleted_at: null })
+  const row = await registered(db, { order_number: '1' })
+  assert.equal((await actions.requestMoreInfo(row.id, { items: ['order_number'] })).ok, true)
+  const res = await sendMore({ id: row.id, t: moreInfoToken(row.id), order_number: '9777' })
+  assert.equal(res.status, 200)
+  assert.equal(row.order_number, '9777')
+  assert.equal(row.order_check, 'matched')
+  assert.equal(row.order_shopify_id, 'gid://shopify/Order/77')
+})

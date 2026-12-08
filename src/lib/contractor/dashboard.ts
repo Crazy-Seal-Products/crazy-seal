@@ -115,7 +115,8 @@ async function warrantiesAwaiting(contractorId: string): Promise<number> {
     .from('warranty_registrations')
     .select('id', { count: 'exact', head: true })
     .eq('contractor_id', contractorId)
-    .eq('status', 'submitted')
+    // Waiting on Crazy Seal's review: new, or sent back with what the reviewer asked for (migration 060).
+    .in('status', ['submitted', 'resubmitted'])
   if (error) throw new Error(`warranty_registrations: ${error.message}`)
   return count ?? 0
 }

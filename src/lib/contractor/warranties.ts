@@ -37,10 +37,11 @@ export interface PortalRegistration {
 }
 
 /** A registration's certificate and add-photos links, by where it is in the review. */
-function reviewLinks(id: string, status: string | null, reviewOn: boolean): Pick<PortalRegistration, 'certificateUrl' | 'moreInfoUrl'> {
+function reviewLinks(id: string, status: string | null, reviewOn: boolean, reviewRequired?: boolean | null): Pick<PortalRegistration, 'certificateUrl' | 'moreInfoUrl'> {
+  const opens = certificateOpens(status, reviewOn, reviewRequired)
   return {
-    certificateUrl: certificateOpens(status, reviewOn) ? certificateUrl(id) : null,
-    moreInfoUrl: reviewOn && status === 'flagged' ? moreInfoUrl(id) : null,
+    certificateUrl: opens ? certificateUrl(id) : null,
+    moreInfoUrl: !opens && status === 'flagged' ? moreInfoUrl(id) : null,
   }
 }
 
@@ -82,6 +83,8 @@ interface RegRow {
   project_id: string | null
   filed_by_pro_user_id: string | null
   contractor_id: string | null
+  /** Migration 060's; read only once it is applied. */
+  review_required?: boolean | null
 }
 
 interface ClaimRow {
@@ -156,13 +159,14 @@ export async function listContractorWarranties(
   // were typed to match) would see each other's customers and certificate links.
   const ours = <T extends { contractor_id: string | null }>(rows: T[]) => rows.filter((r) => !r.contractor_id || r.contractor_id === contractorId)
 
+  const regCols = reviewOn ? `${REG_COLS}, review_required` : REG_COLS
   const [regsByContractor, regsByTeam, regsByOrder] = await Promise.all([
-    db.from('warranty_registrations').select(REG_COLS).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
-    rowsWhere<RegRow>('warranty_registrations', REG_COLS, 'filed_by_pro_user_id', teamIds),
-    rowsWhere<RegRow>('warranty_registrations', REG_COLS, 'order_number', numbers),
+    db.from('warranty_registrations').select(regCols).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
+    rowsWhere<RegRow>('warranty_registrations', regCols, 'filed_by_pro_user_id', teamIds),
+    rowsWhere<RegRow>('warranty_registrations', regCols, 'order_number', numbers),
   ])
   if (regsByContractor.error) throw new Error(`warranty_registrations: ${regsByContractor.error.message}`)
-  const regs = merge((regsByContractor.data ?? []) as RegRow[], ours(regsByTeam), ours(regsByOrder))
+  const regs = merge((regsByContractor.data ?? []) as unknown as RegRow[], ours(regsByTeam), ours(regsByOrder))
 
   const [claimsByContractor, claimsByTeam, claimsByOrder, claimsByReg] = await Promise.all([
     db.from('warranty_claims').select(CLAIM_COLS).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
@@ -200,7 +204,7 @@ export async function listContractorWarranties(
       source: r.source,
       project: project(r.project_id),
       filedBy: filedBy(r.filed_by_pro_user_id),
-      ...reviewLinks(r.id, r.status, reviewOn),
+      ...reviewLinks(r.id, r.status, reviewOn, r.review_required),
     })),
     claims: claims.map((c) => ({
       id: c.id,

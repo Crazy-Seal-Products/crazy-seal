@@ -4,14 +4,14 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { getRegistration, needsEditedPhotos, queuePosition, reviewQueueOf } from '@/lib/portal/admin/warranty'
+import { getRegistration, needsEditedPhotos, queuePosition, reviewQueueOf, shownStatus } from '@/lib/portal/admin/warranty'
 import { saveInstaller, saveRegistrationDetails, updateEditedPhotos } from '@/lib/portal/admin/warranty-actions'
 import { EditedPhotos } from '@/components/portal/admin/EditedPhotos'
 import { customerName } from '@/lib/portal/admin/sales'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { hasInstallerRecipient } from '@/lib/email/warranty'
 import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
-import { latestApproval, outboxIdsOf, readInfoRequest, registrationEmails, reviewEvents, reviewIsOn } from '@/lib/warranty/review'
+import { CERTIFICATE_TOPICS, latestApproval, readInfoRequest, registrationEmails, reviewEvents, reviewIsOn, undoBlocker } from '@/lib/warranty/review'
 import { infoItem, REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
 import { pick, type SearchParams } from '@/lib/portal/admin/params'
@@ -54,18 +54,22 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   const nextHref = href(position.nextId)
   const prevHref = href(position.prevId)
 
-  // The approval that could still be taken back: its emails are all still waiting (or failed).
+  const status = shownStatus(r, reviewOn)
+  // The approval, and whether it can still be taken back (only while nobody has the certificate).
   const approval = events ? latestApproval(events) : null
-  const approvalEmails = outboxIdsOf(approval).map((oid) => emails.find((e) => e.id === oid))
-  const customerEmail = approvalEmails.find((e) => e?.topic === 'warranty.approved')
-  const canUndo =
-    reviewOn && !!r.review_required && r.status === 'approved' && !!approval && approvalEmails.every((e) => !!e && (e.status === 'pending' || e.status === 'dead'))
-  const approvedLine = approval
-    ? `Approved ${dateTime(approval.created_at)}${approval.actor_name ? ` by ${approval.actor_name}` : ''}. ${
-        customerEmail?.status === 'sent' ? `Certificate emailed ${dateTime(customerEmail.sentAt)}.` : customerEmail?.status === 'dead' ? 'The certificate email failed: resend it.' : customerEmail ? 'The certificate email is on its way.' : 'Certificate emailed.'
-      }`
-    : r.approved_at
-      ? `Approved ${dateTime(r.approved_at)}${r.reviewed_by_name ? ` by ${r.reviewed_by_name}` : ''}.`
+  const canUndo = reviewOn && !!r.review_required && status === 'approved' && !(await undoBlocker(r, events, emails))
+  // How the customer's certificate is doing: the newest email that carried it to them.
+  const approvedAt = approval ? Date.parse(approval.created_at) : r.approved_at ? Date.parse(r.approved_at) : 0
+  const certificateEmails = emails.filter((e) => CERTIFICATE_TOPICS.has(e.topic) && e.to.toLowerCase().includes(r.email.toLowerCase()) && Date.parse(e.at) >= approvedAt)
+  const lastSent = certificateEmails.filter((e) => e.status === 'sent').at(-1)
+  const anyWaiting = certificateEmails.some((e) => e.status === 'pending' || e.status === 'sending')
+  const allFailed = certificateEmails.length > 0 && certificateEmails.every((e) => e.status === 'dead' || e.status === 'dismissed')
+  const reviewer = approval?.actor_name ?? r.reviewed_by_name
+  const approvedLine =
+    r.review_required && status === 'approved'
+      ? `Approved ${dateTime(approval?.created_at ?? r.approved_at)}${reviewer ? ` by ${reviewer}` : ''}. ${
+          lastSent ? `Certificate emailed ${dateTime(lastSent.sentAt ?? lastSent.at)}.` : anyWaiting ? 'The certificate email is on its way.' : allFailed ? 'The certificate email failed: resend it.' : 'Certificate emailed.'
+        }`
       : null
 
   // The photos the customer added after a request for more, tagged on the page.
@@ -92,7 +96,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
         title={
           <span className="flex flex-wrap items-center gap-2">
             {r.name}
-            <Badge tone={STATUS_TONE[ownQueue] ?? 'neutral'}>{reviewOn ? reviewStatusLabel(r.status) : 'Certificate sent'}</Badge>
+            <Badge tone={STATUS_TONE[ownQueue] ?? 'neutral'}>{reviewOn ? reviewStatusLabel(status) : 'Certificate sent'}</Badge>
             {r.image_type && (
               <Badge tone="neutral" dot={false}>
                 {r.image_type}
@@ -151,7 +155,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
           <Panel
             title="Review"
             tone="dealers"
-            meta={reviewOn ? reviewStatusLabel(r.status) : undefined}
+            meta={reviewOn ? reviewStatusLabel(status) : undefined}
             help={{
               what: 'Your review of this warranty, in the order we do it.',
               points: [
@@ -165,7 +169,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
           >
             <ReviewDesk
               id={r.id}
-              status={r.status}
+              status={status}
               reviewOn={reviewOn}
               reviewRequired={!!r.review_required}
               email={r.email}

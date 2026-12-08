@@ -391,7 +391,7 @@ export function ReviewDesk(props: DeskProps) {
     const pick = REVIEW_CLASSIFICATIONS.find((c) => c.shortcut === e.key)
     if (pick) {
       e.preventDefault()
-      setV((x) => ({ ...x, reviews_for_marketing: pick.value, image_type: x.image_type ?? 'RV' }))
+      setV((x) => ({ ...x, reviews_for_marketing: pick.value }))
     } else if (key === 'a' && reviewable) {
       e.preventDefault()
       setConfirming(true)

@@ -42,9 +42,14 @@ export async function reviewIsOn(): Promise<boolean> {
   return true
 }
 
-/** Does this registration's certificate open (or get linked, or emailed)? */
-export function certificateOpens(status: string | null | undefined, reviewOn: boolean): boolean {
-  return !reviewOn || status === 'approved'
+/**
+ * Does this registration's certificate open (or get linked, or emailed)? Yes before the review is
+ * on, for a registration filed before it began (`reviewRequired` false: its certificate went out
+ * when it came in; 060's trigger also keeps those approved), and once a reviewer approves it.
+ * Callers that didn't read review_required pass nothing and go by the status.
+ */
+export function certificateOpens(status: string | null | undefined, reviewOn: boolean, reviewRequired?: boolean | null): boolean {
+  return !reviewOn || reviewRequired === false || status === 'approved'
 }
 
 // ─── One review step (warranty_review_step in 060) ───
@@ -208,14 +213,54 @@ export const EMAIL_TOPIC_LABEL: Record<string, string> = {
   'warranty.certificate_link': 'Certificate link the customer asked for',
 }
 
-/** The approval this registration could still take back: its latest approval's emails, when that is the last step. */
+/** The registration's latest approval, when nothing has happened to it since (an undo, a request, a resend). */
 export function latestApproval(events: ReviewEvent[]): ReviewEvent | null {
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]
     if (e.kind === 'approved') return e
-    if (e.kind === 'approval_undone' || e.kind === 'info_requested' || e.kind === 'resubmitted') return null
+    if (['approval_undone', 'info_requested', 'resubmitted', 'certificate_resent'].includes(e.kind)) return null
   }
   return null
+}
+
+/** Emails that carry the certificate link (to the customer or the installer). */
+export const CERTIFICATE_TOPICS = new Set(['warranty.approved', 'warranty.approved_installer', 'warranty.confirmation', 'warranty.installer_copy', 'warranty.certificate_link'])
+
+/**
+ * Why an approval can't be undone, or null when it can. It can only while nobody has the
+ * certificate: the approval's own emails are all still there and none has gone (one the outbox no
+ * longer has was sent and deleted after 30 days), nothing has happened since (a resend, say), and no
+ * other email with the certificate link has gone to the registration's addresses since it was
+ * approved (a "email me my certificate" request, for one).
+ */
+export async function undoBlocker(reg: { id: string; email: string; installer_email?: string | null }, events: ReviewEvent[] | null, emails: SentEmail[]): Promise<string | null> {
+  const NONE = 'There’s no approval here that can be undone.'
+  const GONE = 'The certificate has already gone out, so this approval can’t be undone.'
+  let at = -1
+  for (let i = (events?.length ?? 0) - 1; i >= 0 && at < 0; i--) if (events![i].kind === 'approved') at = i
+  if (at < 0) return NONE
+  const approval = events![at]
+  const later = events!.slice(at + 1)
+  if (later.some((e) => ['approval_undone', 'info_requested', 'resubmitted'].includes(e.kind))) return NONE
+  if (later.some((e) => e.kind === 'certificate_resent')) return GONE
+  const ids = outboxIdsOf(approval)
+  if (!ids.length) return GONE
+  const own = ids.map((id) => emails.find((e) => e.id === id))
+  if (own.some((e) => !e || !['pending', 'dead', 'dismissed'].includes(e.status))) return GONE
+  const approvedAt = Date.parse(approval.created_at)
+  const since = (e: SentEmail) => Date.parse(e.at) >= approvedAt && !ids.includes(e.id)
+  if (emails.some((e) => since(e) && CERTIFICATE_TOPICS.has(e.topic) && (e.status === 'sent' || e.status === 'sending'))) return GONE
+  // A certificate request lists every approved certificate for the address, but is filed under one.
+  const to = new Set([reg.email, reg.installer_email].filter((v): v is string => !!v).map((v) => v.trim().toLowerCase()))
+  const { data } = await createAdminClient()
+    .from('outbox')
+    .select('payload, status, created_at')
+    .eq('topic', 'warranty.certificate_link')
+    .gte('created_at', approval.created_at)
+    .in('status', ['sent', 'sending'])
+    .limit(50)
+  const linked = ((data ?? []) as { payload: { to?: string | string[] } | null }[]).some((r) => [r.payload?.to ?? ''].flat().some((a) => to.has(String(a).trim().toLowerCase())))
+  return linked ? GONE : null
 }
 
 export function outboxIdsOf(event: ReviewEvent | null): string[] {

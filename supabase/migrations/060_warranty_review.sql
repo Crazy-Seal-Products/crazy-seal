@@ -35,6 +35,16 @@
 --   of which email or have emailed the certificate) also counts as approved.
 --   The app always writes 'submitted' for a new reviewed registration.
 --
+--   warranty_keep_pre_review_approved (trigger): a registration filed before
+--   the review (review_required false) stays approved, whatever writes its
+--   status. The old admin could still set Flagged from its status menu or its
+--   photo sorter while it runs beside this migration; without the trigger that
+--   customer's certificate link would stop opening.
+--
+--   Order: deploy the code first, then apply this file. The code works the old
+--   way until the file is applied (it asks warranty_review_on()), and switches
+--   to the review on its own within a minute of it.
+--
 -- warranty_review_events: the registration's timeline. Who approved it or
 --   asked for more and what they asked, when the customer added photos, each
 --   email sent (with its outbox ids), undone approvals, re-sent certificates,
@@ -47,8 +57,9 @@
 -- warranty_review_step(id, from, patch, jobs, event, cancel): one review step
 --   in one transaction. It locks the registration, checks its status is one of
 --   `from` (so two staff approving at once send one certificate), takes back
---   the outbox rows in `cancel` only while none of them has been sent (undoing
---   an approval), applies `patch` (only the review's own columns, the marketing
+--   the outbox rows in `cancel` only while every one of them is still there
+--   and none has been sent (undoing an approval; a sent email is deleted after
+--   30 days, so one that is gone counts as sent), applies `patch` (only the review's own columns, the marketing
 --   classification saved with an approval, and the photos and order number a
 --   customer can add), queues `jobs` in the outbox and records `event`. The
 --   status change, its emails and its timeline entry are saved together or not
@@ -82,6 +93,24 @@ UPDATE public.warranty_registrations
 
 -- A row added without the review (an old copy of the app, a legacy import) counts as approved too.
 ALTER TABLE public.warranty_registrations ALTER COLUMN status SET DEFAULT 'approved';
+
+-- And stays approved: its certificate went out when it came in.
+CREATE OR REPLACE FUNCTION public.warranty_keep_pre_review_approved()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $function$
+BEGIN
+  IF NEW.review_required IS NOT TRUE AND NEW.status IS DISTINCT FROM 'approved' THEN
+    NEW.status := 'approved';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+CREATE OR REPLACE TRIGGER warranty_keep_pre_review_approved
+  BEFORE INSERT OR UPDATE OF status, review_required ON public.warranty_registrations
+  FOR EACH ROW EXECUTE FUNCTION public.warranty_keep_pre_review_approved();
 
 -- The review queue and the admin's sidebar count.
 CREATE INDEX IF NOT EXISTS idx_warranty_reg_review_queue
@@ -138,7 +167,7 @@ BEGIN
   FOR k IN SELECT jsonb_object_keys(COALESCE(p_patch, '{}'::jsonb)) LOOP
     IF k NOT IN ('status', 'reviewed_at', 'reviewed_by_email', 'reviewed_by_name', 'approved_at', 'info_requested_at',
                  'info_request', 'resubmitted_at', 'image_type', 'reviews_for_marketing', 'before_photo_urls', 'after_photo_urls',
-                 'photo_urls', 'order_number') THEN
+                 'photo_urls', 'order_number', 'order_check', 'order_checked_at', 'order_shopify_id') THEN
       RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = format('warranty_review_step: %s is not a review column', k);
     END IF;
   END LOOP;
@@ -152,11 +181,15 @@ BEGIN
     RETURN jsonb_build_object('ok', false, 'reason', 'status', 'status', was);
   END IF;
 
-  -- Emails this step takes back (undoing an approval): only while none of them has gone. A row
-  -- being sent right now ('sending') or sent counts as gone.
+  -- Emails this step takes back (undoing an approval): only while every one is still there and none
+  -- has gone. A row being sent right now ('sending') or sent counts as gone, and so does one that
+  -- isn't there any more (sent emails are deleted after 30 days).
   IF p_cancel IS NOT NULL AND cardinality(p_cancel) > 0 THEN
     PERFORM 1 FROM outbox WHERE id = ANY (p_cancel) FOR UPDATE;
-    SELECT count(*) INTO blocked FROM outbox WHERE id = ANY (p_cancel) AND status NOT IN ('pending', 'dead', 'dismissed');
+    SELECT (SELECT count(DISTINCT c) FROM unnest(p_cancel) AS c)
+         - count(*) FILTER (WHERE status IN ('pending', 'dead', 'dismissed'))
+      INTO blocked
+      FROM outbox WHERE id = ANY (p_cancel);
     IF blocked > 0 THEN
       RETURN jsonb_build_object('ok', false, 'reason', 'sent', 'status', was);
     END IF;
@@ -202,6 +235,7 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.warranty_keep_pre_review_approved() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.warranty_review_on() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.warranty_review_step(UUID, TEXT[], JSONB, JSONB, JSONB, UUID[]) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.warranty_review_on() TO service_role;

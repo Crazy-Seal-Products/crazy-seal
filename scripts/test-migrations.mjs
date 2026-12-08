@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'warranty_review_on', 'warranty_review_step']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'warranty_review_on', 'warranty_review_step', 'warranty_keep_pre_review_approved']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -179,6 +179,12 @@ await db.query(`insert into warranty_registrations (id, name, email, status, rev
 await apply(db, '060_warranty_review.sql')
 const after060 = (await db.query(`select name, status from warranty_registrations where id in ('a0000000-0000-4000-8000-000000000005', 'a0000000-0000-4000-8000-000000000006') order by id`)).rows
 ok(after060[0].status === 'approved' && after060[1].status === 'submitted', '060: a row added without the review is approved; a re-run leaves one under review alone', JSON.stringify(after060))
+// An old admin still running beside 060 sets Flagged on a registration from before the review: it stays approved.
+await db.query(`update warranty_registrations set status = 'flagged' where id = 'a0000000-0000-4000-8000-000000000001'`)
+await db.query(`update warranty_registrations set status = 'flagged' where id = 'a0000000-0000-4000-8000-000000000006'`)
+const kept = (await db.query(`select id::text, status from warranty_registrations where id in ('a0000000-0000-4000-8000-000000000001', 'a0000000-0000-4000-8000-000000000006') order by id`)).rows
+ok(kept[0].status === 'approved' && kept[1].status === 'flagged', '060: a registration from before the review stays approved whatever writes its status; one under review moves', JSON.stringify(kept))
+await db.query(`update warranty_registrations set status = 'submitted' where id = 'a0000000-0000-4000-8000-000000000006'`)
 
 // ───────── 4. The functions do what the app relies on ─────────
 console.log('\n4. Functions')
@@ -472,6 +478,10 @@ ok(staffCol.n === 1, 'staff has sessions_valid_from')
   await db.query(`update outbox set status = 'sent', sent_at = now() where id = $1`, [again.outbox_ids[0]])
   const late = await step(['approved'], { status: 'submitted' }, '[]', { kind: 'approval_undone' }, again.outbox_ids)
   ok(late.ok === false && late.reason === 'sent' && (await one(`select status from warranty_registrations where id = $1`, [REG])).status === 'approved', '060 step: once the certificate email has gone, the approval stands', JSON.stringify(late))
+  // A sent email the outbox has since deleted (after 30 days) counts as sent.
+  await db.query(`delete from outbox where id = $1`, [again.outbox_ids[0]])
+  const pruned = await step(['approved'], { status: 'submitted' }, '[]', { kind: 'approval_undone' }, again.outbox_ids)
+  ok(pruned.ok === false && pruned.reason === 'sent', '060 step: an approval whose email is no longer in the outbox can\'t be undone', JSON.stringify(pruned))
   // Two reviewers at once, from Needs review: the second waits for the first's lock, then is refused.
   await db.query(`update warranty_registrations set status = 'submitted' where id = $1`, [REG])
   const r1 = conn('cs_migrations_upgrade'), r2 = conn('cs_migrations_upgrade')

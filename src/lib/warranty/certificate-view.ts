@@ -40,14 +40,16 @@ export async function certificateView(id: string, token: string | undefined | nu
   if (!signed && !(await isStaff())) return { kind: 'not_found' }
 
   const db = createAdminClient()
+  // review_required arrives with migration 060, which is also what turns the review on.
+  const reviewOn = await reviewIsOn()
   const { data } = await db
     .from('warranty_registrations')
-    .select('id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, created_at, status')
+    .select(`id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, created_at, status${reviewOn ? ', review_required' : ''}`)
     .eq('id', id)
-    .maybeSingle<CertificateRegistration>()
+    .maybeSingle<CertificateRegistration & { review_required?: boolean | null }>()
   if (!data) return { kind: 'not_found' }
 
-  if (certificateOpens(data.status, await reviewIsOn())) return { kind: 'certificate', reg: data, staffPreview: false }
+  if (certificateOpens(data.status, reviewOn, data.review_required)) return { kind: 'certificate', reg: data, staffPreview: false }
   // Not approved yet: staff see the certificate marked as a preview; the customer sees where it stands.
   if (await isStaff()) return { kind: 'certificate', reg: data, staffPreview: true }
   let asks: string[] = []

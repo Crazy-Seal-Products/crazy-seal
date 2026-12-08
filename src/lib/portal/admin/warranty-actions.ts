@@ -20,10 +20,12 @@ import {
   mailInputOf,
   outboxIdsOf,
   readInfoRequest,
+  registrationEmails,
   requestAsks,
   reviewEvents,
   reviewIsOn,
   reviewStep,
+  undoBlocker,
   type StepResult,
 } from '@/lib/warranty/review'
 import { INFO_NOTE_MAX, isInfoItem, isReviewStatus, REVIEWABLE, STAFF_NOTE_MAX, type InfoItem } from '@/lib/warranty/review-shared'
@@ -195,7 +197,8 @@ export async function undoApproval(id: string): Promise<ActionResult> {
   if (found.reg.status !== 'approved') return { ok: false, error: 'This warranty isn’t approved.' }
   const events = await reviewEvents(id)
   const approval = events ? latestApproval(events) : null
-  if (!approval) return { ok: false, error: 'There’s no approval here that can be undone.' }
+  const blocked = await undoBlocker(found.reg, events, await registrationEmails(id))
+  if (blocked || !approval) return { ok: false, error: blocked ?? 'There’s no approval here that can be undone.' }
   const from = approval.detail?.from
   const back = isReviewStatus(from) && from !== 'approved' ? from : 'submitted'
   const step = await reviewStep({

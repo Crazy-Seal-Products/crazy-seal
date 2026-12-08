@@ -13,6 +13,7 @@ import {
   queuedAt,
   reviewQueueOf,
   REVIEW_FILTERS,
+  shownStatus,
   TRANSFER_STATUSES,
 } from '@/lib/portal/admin/warranty'
 import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails } from '@/lib/portal/admin/warranty-actions'
@@ -419,7 +420,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                           </span>
                         </Td>
                         <Td>
-                          <Badge tone={QUEUE_TONE[queueKey] ?? 'neutral'}>{data.reviewOn ? reviewStatusLabel(r.status) : 'Certificate sent'}</Badge>
+                          <Badge tone={QUEUE_TONE[queueKey] ?? 'neutral'}>{data.reviewOn ? reviewStatusLabel(shownStatus(r, true)) : 'Certificate sent'}</Badge>
                         </Td>
                       </Tr>
                     )

@@ -7,6 +7,7 @@ import { ipOverLimit, TOO_MANY } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { adminReviewUrl, verifyMoreInfoToken } from '@/lib/warranty/certificate'
 import { updatedJobs } from '@/lib/warranty/notify'
+import { checkWarrantyOrder } from '@/lib/warranty/order-check'
 import { emailsOf, reviewIsOn, reviewStep } from '@/lib/warranty/review'
 import { MAX_FORM_PHOTOS } from '@/lib/storage/photo-types'
 
@@ -82,7 +83,8 @@ export async function POST(request: NextRequest) {
       ...(before.length ? { before_photo_urls: merge(data.before_photo_urls, before) } : {}),
       ...(afterPhotos.length ? { after_photo_urls: merge(data.after_photo_urls, afterPhotos) } : {}),
       ...(before.length || afterPhotos.length || more.length ? { photo_urls: merge(data.photo_urls, [...before, ...afterPhotos, ...more]) } : {}),
-      ...(orderNumber && orderNumber !== data.order_number ? { order_number: orderNumber } : {}),
+      // A new order number is looked up again, as when the registration came in (src/lib/warranty/order-check.ts).
+      ...(orderNumber && orderNumber !== data.order_number ? { order_number: orderNumber, ...(await checkWarrantyOrder(orderNumber, data.email)) } : {}),
     }
     const added = [
       before.length ? plural(before.length, 'before photo') : null,

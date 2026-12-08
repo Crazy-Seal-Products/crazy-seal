@@ -167,13 +167,21 @@ async function withDetails(rows: Registration[]): Promise<Registration[]> {
 
 const PAGE_SIZE = 50
 
-/** Where a registration is in the review. Before migration 060 every registration counts as approved (its certificate went out when it came in). */
-export function reviewQueueOf(r: Pick<Registration, 'status'>, reviewOn: boolean): Exclude<ReviewQueue, 'all'> {
-  return reviewOn ? queueOf(r.status) : 'approved'
+/**
+ * Where a registration is in the review. Before migration 060, and for a registration filed before
+ * the review began, it counts as approved (its certificate went out when it came in).
+ */
+export function reviewQueueOf(r: Pick<Registration, 'status' | 'review_required'>, reviewOn: boolean): Exclude<ReviewQueue, 'all'> {
+  return reviewOn && r.review_required !== false ? queueOf(r.status) : 'approved'
+}
+
+/** The status a registration shows in the admin (one filed before the review shows as Approved). */
+export function shownStatus(r: Pick<Registration, 'status' | 'review_required'>, reviewOn: boolean): string {
+  return reviewQueueOf(r, reviewOn) === 'approved' ? 'approved' : r.status
 }
 
 /** When a registration joined the queue it's in: resubmitted, asked for more, approved, or registered. */
-export function queuedAt(r: Pick<Registration, 'status' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>, reviewOn: boolean): string {
+export function queuedAt(r: Pick<Registration, 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>, reviewOn: boolean): string {
   const q = reviewQueueOf(r, reviewOn)
   if (q === 'resubmitted') return r.resubmitted_at ?? r.created_at
   if (q === 'info') return r.info_requested_at ?? r.created_at
@@ -248,12 +256,12 @@ export async function getRegistrations(opts: { queue: ReviewQueue; review: Revie
 export async function queuePosition(
   id: string,
   queue: ReviewQueue,
-  current?: Pick<Registration, 'id' | 'status' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>,
+  current?: Pick<Registration, 'id' | 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>,
 ): Promise<{ index: number; total: number; prevId: string | null; nextId: string | null }> {
   const [cached, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
   let rows = cached
   if (current) {
-    const fresh = { status: current.status, created_at: current.created_at, resubmitted_at: current.resubmitted_at, info_requested_at: current.info_requested_at, approved_at: current.approved_at }
+    const fresh = { status: current.status, review_required: current.review_required, created_at: current.created_at, resubmitted_at: current.resubmitted_at, info_requested_at: current.info_requested_at, approved_at: current.approved_at }
     rows = cached.some((r) => r.id === current.id) ? cached.map((r) => (r.id === current.id ? { ...r, ...fresh } : r)) : [...cached, { ...(current as Registration), ...fresh }]
   }
   const list = inQueueOrder(rows, queue, reviewOn)
