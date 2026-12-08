@@ -66,7 +66,8 @@ export function DateRangePicker({
   // The last month on screen; a computer shows the month before it too.
   const [view, setView] = useState(() => ({ last: clamp(to).slice(0, 7), dir: null as 'next' | 'prev' | null }))
   const [focusDay, setFocusDay] = useState(() => clamp(to))
-  const [focusAsk, setFocusAsk] = useState(0)
+  // Set only by the arrow keys: the day real focus should move to (a new object each time).
+  const [focusAsk, setFocusAsk] = useState<{ day: string } | null>(null)
 
   const dialog = useRef<HTMLDivElement>(null)
   const ids = useId()
@@ -205,14 +206,14 @@ export function DateRangePicker({
     // While a range is half picked, the keyboard previews it just as the pointer does.
     if (draft.start && !draft.end) setHover(target)
     showMonth(target.slice(0, 7))
-    setFocusAsk((n) => n + 1)
+    setFocusAsk({ day: target })
   }
 
-  // Move real focus to the day keyboard moves picked (after the months it's in render).
+  // Move real focus to the day the arrow keys picked (after the months it's in render). Clicks, typing and the
+  // month buttons leave focus where it is.
   useLayoutEffect(() => {
-    if (!focusAsk) return
-    dialog.current?.querySelector<HTMLElement>(`[data-day="${focusDay}"]`)?.focus()
-  }, [focusAsk, focusDay])
+    if (focusAsk) dialog.current?.querySelector<HTMLElement>(`[data-day="${focusAsk.day}"]`)?.focus()
+  }, [focusAsk])
 
   // On close, focus goes back to the button that opened it.
   useEffect(() => {
@@ -372,7 +373,17 @@ export function DateRangePicker({
         </div>
 
         <div className={twMerge('relative px-3 pb-2 pt-2', wide && 'flex gap-6 px-4')} onPointerLeave={() => setHover(null)}>
-          {months.map((ym, i) => (
+          {/* The month arrows sit over the captions, outside the months, which are replaced (and slide in) as
+              they change: a button inside one would vanish, and take keyboard focus with it, on every press. */}
+          <div className={twMerge('pointer-events-none absolute inset-x-3 top-2 z-10 flex h-9 items-center justify-between', wide && 'inset-x-4')}>
+            <NavButton label="Previous month" disabled={!canPrev} onClick={() => moveMonths(-1)}>
+              <ChevronLeft className="h-4 w-4" />
+            </NavButton>
+            <NavButton label="Next month" disabled={!canNext} onClick={() => moveMonths(1)}>
+              <ChevronRight className="h-4 w-4" />
+            </NavButton>
+          </div>
+          {months.map((ym) => (
             <Month
               key={`${ym}:${view.dir ?? ''}`}
               ym={ym}
@@ -389,20 +400,6 @@ export function DateRangePicker({
               onPick={pick}
               onHover={(d) => draft.start && !draft.end && setHover(d)}
               onKey={onDayKey}
-              prev={
-                i === 0 ? (
-                  <NavButton label="Previous month" disabled={!canPrev} onClick={() => moveMonths(-1)}>
-                    <ChevronLeft className="h-4 w-4" />
-                  </NavButton>
-                ) : null
-              }
-              next={
-                i === months.length - 1 ? (
-                  <NavButton label="Next month" disabled={!canNext} onClick={() => moveMonths(1)}>
-                    <ChevronRight className="h-4 w-4" />
-                  </NavButton>
-                ) : null
-              }
             />
           ))}
         </div>
@@ -521,7 +518,7 @@ function NavButton({ label, disabled, onClick, children }: { label: string; disa
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="grid h-8 w-8 place-items-center rounded-md text-adm-soft transition hover:bg-adm-ink/[0.06] hover:text-adm-ink disabled:pointer-events-none disabled:opacity-30 pointer-coarse:h-10 pointer-coarse:w-10"
+      className="pointer-events-auto grid h-8 w-8 place-items-center rounded-md text-adm-soft transition hover:bg-adm-ink/[0.06] hover:text-adm-ink disabled:pointer-events-none disabled:opacity-30 pointer-coarse:h-10 pointer-coarse:w-10"
     >
       {children}
     </button>
@@ -596,8 +593,6 @@ function Month({
   onPick,
   onHover,
   onKey,
-  prev,
-  next,
 }: {
   ym: string
   dir: 'next' | 'prev' | null
@@ -616,8 +611,6 @@ function Month({
   onPick: (day: string) => void
   onHover: (day: string) => void
   onKey: (e: React.KeyboardEvent, day: string) => void
-  prev: React.ReactNode
-  next: React.ReactNode
 }) {
   const captionId = useId()
   const lead = weekdayOf(`${ym}-01`)
@@ -633,12 +626,10 @@ function Month({
 
   return (
     <div className={twMerge('min-w-0 flex-1', dir === 'next' ? 'adm-month-next' : dir === 'prev' ? 'adm-month-prev' : undefined)}>
-      <div className="mb-1 flex h-9 items-center gap-1">
-        <span className="w-8 shrink-0">{prev}</span>
+      <div className="mb-1 flex h-9 items-center px-10">
         <p id={captionId} aria-live="polite" className="flex-1 text-center text-[13px] font-semibold text-adm-ink">
           {label}
         </p>
-        <span className="flex w-8 shrink-0 justify-end">{next}</span>
       </div>
       <table role="grid" aria-labelledby={captionId} className="w-full border-collapse">
         <thead>
