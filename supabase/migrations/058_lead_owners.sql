@@ -59,12 +59,11 @@ CREATE INDEX IF NOT EXISTS idx_leads_owner ON public.leads (owner_staff_id, crea
 CREATE INDEX IF NOT EXISTS idx_leads_referred_contractor ON public.leads (referred_contractor_id) WHERE referred_contractor_id IS NOT NULL;
 
 -- The statuses as pipeline stages: the five from 009 plus quoted, won and lost. Every existing
--- value is still allowed, so no row is touched; NOT VALID then VALIDATE keeps the lock short.
+-- value is still allowed, so no row is touched (the table is locked only while this file runs).
 ALTER TABLE public.leads DROP CONSTRAINT IF EXISTS leads_status_check;
 ALTER TABLE public.leads
   ADD CONSTRAINT leads_status_check
-  CHECK (status IN ('new', 'contacted', 'qualified', 'quoted', 'won', 'lost', 'closed', 'spam')) NOT VALID;
-ALTER TABLE public.leads VALIDATE CONSTRAINT leads_status_check;
+  CHECK (status IN ('new', 'contacted', 'qualified', 'quoted', 'won', 'lost', 'closed', 'spam'));
 
 -- ─── History ───
 
@@ -72,7 +71,7 @@ CREATE TABLE IF NOT EXISTS public.lead_events (
   id BIGSERIAL PRIMARY KEY,
   lead_id UUID NOT NULL REFERENCES public.leads(id) ON DELETE CASCADE,
   at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  kind TEXT NOT NULL CHECK (kind IN ('claim', 'release', 'assign', 'reassign', 'unassign', 'auto_claim', 'status', 'referral')),
+  kind TEXT NOT NULL CHECK (kind IN ('claim', 'release', 'assign', 'reassign', 'unassign', 'status', 'referral')),
   actor_email TEXT,
   actor_name TEXT,
   -- Owner changes: from whom to whom. Ids without a foreign key, and the names copied, so a line

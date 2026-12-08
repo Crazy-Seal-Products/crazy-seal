@@ -5,6 +5,7 @@ import { allCustomers } from './sales'
 import {
   ageLabel,
   hotFlags,
+  quoteValue,
   LEAD_STATUSES,
   LEAD_STATUS_FILTERS,
   LEAD_TYPES,
@@ -113,11 +114,13 @@ export function leadInterest(r: LeadRow): string {
 }
 
 export const LEADS_CACHE_KEY = 'leads'
+const LEADS_TTL_MS = 5_000
 
 /** Every lead, newest first, and whether 058's columns came with them. */
 function allLeads(): Promise<{ rows: LeadRow[]; ready: boolean }> {
-  // Short-lived: new leads from the site show up within 30 seconds.
-  return memo(LEADS_CACHE_KEY, 30_000, async () => {
+  // A few seconds only: each server keeps its own copy, and who owns a lead must look the same to
+  // every rep (one rep's claim reaches the others' open pages on their next refresh, see LiveRefresh).
+  return memo(LEADS_CACHE_KEY, LEADS_TTL_MS, async () => {
     const supabase = createAdminClient()
     const read = (cols: string) =>
       fetchAllRows<LeadRow>((from, to) =>
@@ -135,10 +138,12 @@ function allLeads(): Promise<{ rows: LeadRow[]; ready: boolean }> {
 }
 
 const ACTIVE_QUOTE = ['open', 'checkout']
+/** Which of a lead's quotes it shows: an open one, else an ordered one, else its newest. */
+const quoteRank = (status: string) => (ACTIVE_QUOTE.includes(status) ? 2 : status === 'ordered' ? 1 : 0)
 
-/** Each lead's quote: its newest open one, else its newest. */
+/** Each lead's quote: its newest open one, else its newest ordered one, else its newest. */
 function leadQuotes(): Promise<Map<string, LeadQuote>> {
-  return memo('lead-quotes', 30_000, async () => {
+  return memo('lead-quotes', LEADS_TTL_MS, async () => {
     const supabase = createAdminClient()
     const rows = await fetchAllRows<LeadQuote & { lead_id: string; created_at: string }>((from, to) =>
       supabase
@@ -157,8 +162,8 @@ function leadQuotes(): Promise<Map<string, LeadQuote>> {
     for (const q of rows) {
       const quote = { id: q.id, number: q.number, total: Number(q.total) || 0, status: q.status, handoff: q.handoff ?? null, expires_at: q.expires_at }
       const had = out.get(q.lead_id)
-      // Newest first: the first quote seen wins, unless a later (older) one is open and it isn't.
-      if (!had || (!ACTIVE_QUOTE.includes(had.status) && ACTIVE_QUOTE.includes(quote.status))) out.set(q.lead_id, quote)
+      // Newest first: an older quote replaces the one kept only when it ranks higher.
+      if (!had || quoteRank(quote.status) > quoteRank(had.status)) out.set(q.lead_id, quote)
     }
     return out
   })
@@ -380,7 +385,7 @@ export async function getLeads(opts: LeadQuery) {
 function columnOf(list: LeadItem[]): Pick<BoardColumn, 'count' | 'value' | 'items'> {
   return {
     count: list.length,
-    value: list.reduce((sum, l) => sum + (l.quote?.total ?? 0), 0),
+    value: list.reduce((sum, l) => sum + quoteValue(l.quote), 0),
     items: [...list].sort(hotFirst).slice(0, BOARD_CAP),
   }
 }
@@ -388,7 +393,7 @@ function columnOf(list: LeadItem[]): Pick<BoardColumn, 'count' | 'value' | 'item
 export interface LeadEvent {
   id: number
   at: string
-  kind: 'claim' | 'release' | 'assign' | 'reassign' | 'unassign' | 'auto_claim' | 'status' | 'referral' | string
+  kind: 'claim' | 'release' | 'assign' | 'reassign' | 'unassign' | 'status' | 'referral' | string
   actorEmail: string | null
   actorName: string | null
   fromName: string | null
@@ -456,7 +461,7 @@ export const getLead = cache(async (id: string) => {
     total: Number(q.total) || 0,
     locked: ACTIVE_QUOTE.includes(q.status) && Date.parse(q.expires_at) > now,
   }))
-  const main = quotes.find((q) => ACTIVE_QUOTE.includes(q.status)) ?? quotes[0] ?? null
+  const main = [...quotes].sort((a, b) => quoteRank(b.status) - quoteRank(a.status))[0] ?? null
   const owner = data.owner_staff_id ? (owners.get(data.owner_staff_id) ?? { id: data.owner_staff_id, name: 'Former staff', initials: '?', active: false }) : null
   return {
     lead: data,
@@ -474,16 +479,19 @@ export const getLead = cache(async (id: string) => {
 /** How many leads someone else assigned to this rep that they haven't opened (the Leads badge in the sidebar). */
 export function countLeadNotices(staffId: string): Promise<number> {
   return memo(`lead-notices:${staffId}`, 20_000, async () => {
-    const { count, error } = await createAdminClient()
+    // The rows, not a HEAD count: a failed HEAD request carries no error code, and before 058
+    // this has to be told apart (a missing column) from a real failure.
+    const { data, error } = await createAdminClient()
       .from('leads')
-      .select('id', { count: 'exact', head: true })
+      .select('id')
       .eq('owner_staff_id', staffId)
       .not('owner_notice_at', 'is', null)
+      .limit(100)
     if (error) {
       if (!isNotMigrated(error)) console.error('[leads] notice count', error.message)
       return 0
     }
-    return count ?? 0
+    return data?.length ?? 0
   })
 }
 

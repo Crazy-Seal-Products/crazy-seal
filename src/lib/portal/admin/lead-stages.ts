@@ -46,6 +46,15 @@ export function statusOptions(ready: boolean): readonly LeadStage[] {
   return ready ? LEAD_STATUSES : LEAD_STATUSES.filter((s) => !('added' in s && s.added))
 }
 
+/**
+ * The statuses Applications (dealer inquiries) offers: the five it always had,
+ * plus the one a lead is in when someone moved it to Quoted, Won or Lost on
+ * Leads, so the menu still shows where it is.
+ */
+export function applicationStatusOptions(current: string): readonly LeadStage[] {
+  return LEAD_STATUSES.filter((s) => !('added' in s && s.added) || s.key === current)
+}
+
 export function statusLabel(status: string | null | undefined): string {
   return LEAD_STATUSES.find((s) => s.key === status)?.label ?? 'New'
 }
@@ -146,12 +155,18 @@ export interface LeadQuote {
 
 const ACTIVE_QUOTE = ['open', 'checkout']
 
+/** What a lead's quote adds to its column's total: live and ordered quotes count, lost and cancelled ones don't. */
+export function quoteValue(quote: LeadQuote | null | undefined): number {
+  return quote && (ACTIVE_QUOTE.includes(quote.status) || quote.status === 'ordered') ? quote.total : 0
+}
+
 /** The line the quote builders add to a lead's message when the buyer asked for a rep to call (src/lib/quotes/public.ts). */
 const WANTS_CALL = /Wants a sales rep to call\./
 
 /**
  * Why a lead stands out, for leads still being worked: the buyer asked for a
- * call, a big open quote, or an open quote whose price lock ends soon.
+ * call (until someone moves the lead on from New, which means they were
+ * contacted), a big open quote, or an open quote whose price lock ends soon.
  */
 export function hotFlags(
   lead: { status: string | null; message: string | null },
@@ -162,7 +177,7 @@ export function hotFlags(
   if (isClosedStatus(lead.status ?? 'new')) return []
   const flags: HotFlag[] = []
   const active = quote && ACTIVE_QUOTE.includes(quote.status) ? quote : null
-  if (settings.hotWantsCall && (active?.handoff === 'specialist' || WANTS_CALL.test(lead.message ?? ''))) flags.push('call')
+  if (settings.hotWantsCall && (lead.status ?? 'new') === 'new' && (active?.handoff === 'specialist' || WANTS_CALL.test(lead.message ?? ''))) flags.push('call')
   if (active && settings.hotQuoteOver > 0 && active.total >= settings.hotQuoteOver) flags.push('big')
   if (active && settings.hotExpiringHours > 0) {
     const left = Date.parse(active.expires_at) - now
@@ -222,8 +237,6 @@ export function describeLeadEvent(e: {
   switch (e.kind) {
     case 'claim':
       return `${who} claimed it`
-    case 'auto_claim':
-      return `${to} got it by building its quote in the staff quote builder`
     case 'release':
       return `${who} released it: it’s unclaimed again`
     case 'assign':

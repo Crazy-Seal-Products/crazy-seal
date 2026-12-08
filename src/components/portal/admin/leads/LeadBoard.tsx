@@ -2,11 +2,10 @@
 
 import { useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, CornerDownRight, DollarSign, Loader2, PhoneCall, Timer, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { assignLead, claimLead, releaseLead, setLeadStatus } from '@/lib/portal/admin/lead-actions'
-import { HOT_LABEL, isClosedStatus, SOURCE_LABEL, type HotFlag, type OwnerRef } from '@/lib/portal/admin/lead-stages'
+import { HOT_LABEL, isClosedStatus, quoteValue, SOURCE_LABEL, type HotFlag, type OwnerRef } from '@/lib/portal/admin/lead-stages'
 import type { BoardColumn, LeadItem } from '@/lib/portal/admin/leads'
 import { dateTime, money0 } from '@/lib/portal/admin/format'
 import type { ActionResult } from '../controls'
@@ -14,6 +13,7 @@ import { InfoTip } from '../InfoTip'
 import { AdminPortal } from '../modal'
 import { Badge } from '../ui'
 import { LeadOwnerControl, type OwnerPerms } from './LeadOwnerControl'
+import { LiveRefresh } from './LiveRefresh'
 import { OwnerInitials } from './OwnerBadge'
 
 /**
@@ -85,7 +85,6 @@ export function LeadBoard({
   seeAll: Record<string, string>
   canOpenQuotes: boolean
 }) {
-  const router = useRouter()
   const [, start] = useTransition()
   const [moves, addMove] = useOptimistic<Move[], Move>([], (cur, m) => [...cur.filter((x) => x.id !== m.id), m])
   const [drag, setDrag] = useState<{ id: string; from: string } | null>(null)
@@ -134,9 +133,9 @@ export function LeadBoard({
       addMove({ id, to })
       const r = await go()
       setBusy(null)
+      // A refusal comes with the board as it is now (the action re-renders it).
       if (!r.ok) {
         say({ tone: 'error', text: r.error })
-        router.refresh()
         return
       }
       const where = group === 'status' ? label(to) : to === 'unclaimed' ? 'Unclaimed' : label(to)
@@ -155,7 +154,6 @@ export function LeadBoard({
     start(async () => {
       const r = await run()
       say(r.ok ? { tone: 'ok', text: 'Undone.' } : { tone: 'error', text: r.error })
-      if (!r.ok) router.refresh()
     })
   }
 
@@ -296,6 +294,7 @@ export function LeadBoard({
       </div>
 
       {toast && <BoardToast key={toast.id} toast={toast} onUndo={() => undo(toast)} onClose={() => setToast(null)} />}
+      <LiveRefresh paused={Boolean(drag) || busy !== null} />
     </div>
   )
 }
@@ -406,7 +405,7 @@ function Card({
         {item.quote?.status === 'ordered' && <Badge tone="good">Ordered</Badge>}
         {item.quote?.status === 'checkout' && <Badge tone="warn">At checkout</Badge>}
         <span className="ml-auto">
-          {group === 'status' && perms.canClaim && !item.owner && !isClosedStatus(item.status) ? (
+          {perms.canClaim && !item.owner && !isClosedStatus(item.status) ? (
             <LeadOwnerControl leadId={item.id} leadName={item.name} owner={null} perms={perms} reps={reps} compact />
           ) : item.owner ? (
             <OwnerInitials owner={item.owner} you={mine} />
@@ -487,7 +486,7 @@ function applyMoves(columns: BoardColumn[], moves: Move[], group: Group, reps: O
       if (to && to !== c.key) {
         lifted.set(i.id, i)
         count--
-        value -= i.quote?.total ?? 0
+        value -= quoteValue(i.quote)
       } else keep.push(i)
     }
     return { ...c, items: keep, count, value }
@@ -502,7 +501,7 @@ function applyMoves(columns: BoardColumn[], moves: Move[], group: Group, reps: O
         : { ...item, owner: to === 'unclaimed' ? null : (reps.find((r) => r.id === to) ?? item.owner), notice: false }
     target.items = [moved, ...target.items]
     target.count++
-    target.value += item.quote?.total ?? 0
+    target.value += quoteValue(item.quote)
   }
   return out
 }

@@ -13,8 +13,8 @@ delete process.env.ZOHO_CLIENT_ID
 
 const actions = await import('@/lib/portal/admin/lead-actions')
 const { getLeads, getLead } = await import('@/lib/portal/admin/leads')
-const { hotFlags, describeLeadEvent, leadSource, ageLabel, initials, statusOptions, isClosedStatus } = await import('@/lib/portal/admin/lead-stages')
-const { insertStaffQuoteLead } = await import('@/lib/leads/staff-quote-lead')
+const { hotFlags, describeLeadEvent, leadSource, ageLabel, initials, statusOptions, isClosedStatus, applicationStatusOptions, quoteValue } = await import('@/lib/portal/admin/lead-stages')
+const { claimStaffQuoteLead } = await import('@/lib/leads/staff-quote-lead')
 const { newLeadAlertRecipients, newLeadAlertJobs } = await import('@/lib/leads/alerts')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
@@ -166,7 +166,7 @@ test('Mike claims a lead; Amber then sees it is his and cannot claim it', async 
   assert.equal(seen.rows[0].owner.initials, 'MW')
   const hers = await actions.claimLead(LEAD)
   assert.equal(hers.ok, false)
-  assert.equal(hers.error, 'Mike Ward claimed this lead just now.')
+  assert.equal(hers.error, 'This lead went to Mike Ward just now.')
   assert.equal(row(db).owner_staff_id, MIKE, 'still Mike’s')
   assert.equal(db.tables.lead_events.length, 1, 'a refused claim writes no history')
 })
@@ -184,7 +184,7 @@ test('Mike’s claim lands between Amber loading the page and pressing Claim: he
   })
   const hers = await actions.claimLead(LEAD)
   assert.equal(hers.ok, false)
-  assert.equal(hers.error, 'Mike Ward claimed this lead just now.')
+  assert.equal(hers.error, 'This lead went to Mike Ward just now.')
   assert.equal(row(db).owner_staff_id, MIKE)
   assert.equal(db.tables.lead_events.filter((e) => e.kind === 'claim').length, 1)
   assert.ok(globalThis.__cs.revalidated?.length, 'her page is refreshed to show it is Mike’s')
@@ -315,33 +315,35 @@ test('the board: a column per stage with counts and quote totals; grouped by own
     leads: [
       lead({ owner_staff_id: MIKE }),
       lead({ id: LEAD2, name: 'Pat Doe', status: 'quoted', source_page: '/portal/admin/quotes/new/' }),
+      lead({ id: '44444444-4444-4444-8444-444444444444', name: 'Lee Call', message: 'Quote builder: 30 ft RV.\n\nWants a sales rep to call.' }),
       lead({ id: '33333333-3333-4333-8333-333333333333', name: 'Spam Bot', status: 'spam', lead_type: 'contact', source_page: '/contact' }),
     ],
     settings: { hot_quote_over: 1000, hot_expiring_hours: 24, hot_wants_call: true },
     quotes: [
       { id: 'q1', lead_id: LEAD, number: 'Q-1', total: 1800, status: 'open', handoff: null, expires_at: new Date(now + 5 * 3_600_000).toISOString(), created_at: new Date(now - 3_600_000).toISOString() },
       { id: 'q2', lead_id: LEAD2, number: 'Q-2', total: 400, status: 'open', handoff: 'specialist', expires_at: new Date(now + 70 * 3_600_000).toISOString(), created_at: new Date(now - 3_600_000).toISOString() },
+      { id: 'q3', lead_id: '44444444-4444-4444-8444-444444444444', number: 'Q-3', total: 9000, status: 'lost', handoff: null, expires_at: new Date(now - 3_600_000).toISOString(), created_at: new Date(now - 7_200_000).toISOString() },
     ],
   })
   const board = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'all', hot: false, page: 1, board: 'status', me: null })
   assert.deepEqual(board.columns.map((c) => c.key), ['new', 'contacted', 'qualified', 'quoted', 'won', 'lost', 'spam'], 'every stage, “Closed” only while old leads are in it')
   const col = Object.fromEntries(board.columns.map((c) => [c.key, c]))
-  assert.equal(col.new.count, 1)
-  assert.equal(col.new.value, 1800)
-  assert.deepEqual(col.new.items[0].hot, ['big', 'expiring'])
-  assert.deepEqual(col.quoted.items[0].hot, ['call'])
+  assert.equal(col.new.count, 2)
+  assert.equal(col.new.value, 1800, 'a lost quote doesn’t count in the column’s total')
+  assert.deepEqual(Object.fromEntries(col.new.items.map((i) => [i.name, i.hot])), { 'Dana Lopez': ['big', 'expiring'], 'Lee Call': ['call'] })
+  assert.deepEqual(col.quoted.items[0].hot, [], 'asking for a call stops being hot once the lead has moved on from New')
   assert.equal(col.quoted.items[0].source, 'staff')
   assert.equal(col.spam.count, 1, 'the stage board shows closed stages too, whatever the status filter')
   assert.ok(col.lost.closed && !col.new.closed)
 
   const byOwner = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'all', hot: false, page: 1, board: 'owner', me: null })
   assert.deepEqual(byOwner.columns.map((c) => c.label), ['Unclaimed', 'Amber Zep', 'Mike Ward'], 'Unclaimed, then each active rep from the staff logins (not hard-coded)')
-  assert.equal(byOwner.columns[0].count, 1, 'open leads only: spam is filtered out here')
+  assert.equal(byOwner.columns[0].count, 2, 'open leads only: spam is filtered out here')
 
   const mine = await getLeads({ type: 'all', status: 'open', source: 'all', owner: 'mine_open', hot: false, page: 1, board: null, me: MIKE })
-  assert.deepEqual(mine.scopeCounts, { mine_open: 2, mine: 1, unclaimed: 1, all: 2 })
-  const hotOnly = await getLeads({ type: 'all', status: 'all', source: 'builder', owner: 'all', hot: true, page: 1, board: null, me: null })
-  assert.deepEqual(hotOnly.rows.map((r) => r.name), ['Dana Lopez'], 'source and hot filters')
+  assert.deepEqual(mine.scopeCounts, { mine_open: 3, mine: 1, unclaimed: 2, all: 3 })
+  const hotOnly = await getLeads({ type: 'all', status: 'all', source: 'builder', owner: 'mine', hot: true, page: 1, board: null, me: MIKE })
+  assert.deepEqual(hotOnly.rows.map((r) => r.name), ['Dana Lopez'], 'source, owner and hot filters')
 })
 
 test('each person’s board-or-list choice is saved with their login', async () => {
@@ -373,30 +375,39 @@ test('settings: only admins change them, and text alerts can’t be picked yet',
 
 // ─── The staff quote builder's lead ───
 
-test('a quote a rep builds in the staff builder claims its lead for them, at Quoted', async () => {
-  const db = world({ leads: [] })
+test('a quote a rep builds in the staff builder claims its lead for them and moves it to Quoted, with history', async () => {
+  const db = world({ leads: [lead({ source_page: '/portal/admin/quotes/new/' }), lead({ id: LEAD2, name: 'Other caller' })] })
   signIn('mike')
-  const admin = { email: 'mike@crazyseal.com', name: 'Mike Ward', role: 'sales_rep', via: 'staff' }
-  const saved = await insertStaffQuoteLead({ name: 'Caller', email: 'caller@example.com', lead_type: 'quote', source_page: '/portal/admin/quotes/new/' }, admin)
-  assert.ok(saved.data?.id)
-  const l = db.tables.leads[0]
-  assert.equal(l.owner_staff_id, MIKE)
-  assert.equal(l.status, 'quoted')
-  assert.deepEqual(db.tables.lead_events.map((e) => [e.kind, e.to_name]), [['auto_claim', 'Mike Ward']])
+  await claimStaffQuoteLead(LEAD, { email: 'mike@crazyseal.com', name: 'Mike Ward', role: 'sales_rep', via: 'staff' })
+  assert.equal(row(db).owner_staff_id, MIKE)
+  assert.equal(row(db).status, 'quoted')
+  assert.deepEqual(db.tables.lead_events.map((e) => describeLeadEvent({ kind: e.kind, actorName: e.actor_name, actorEmail: e.actor_email, fromName: e.from_name ?? null, toName: e.to_name ?? null, detail: e.detail ?? null })), [
+    'Mike Ward claimed it',
+    'Mike Ward moved it from New to Quoted',
+  ])
 
   signIn('jordan')
-  await insertStaffQuoteLead({ name: 'Other caller', email: 'other@example.com', lead_type: 'quote' }, { email: 'jordan@crazyseal.com', name: 'Jordan', role: 'admin', via: 'staff' })
-  assert.equal(db.tables.leads[1].owner_staff_id, undefined, 'an admin’s quote isn’t claimed for them (only reps own leads)')
-  assert.equal(db.tables.leads[1].status, 'quoted')
+  await claimStaffQuoteLead(LEAD2, { email: 'jordan@crazyseal.com', name: 'Jordan', role: 'admin', via: 'staff' })
+  assert.equal(row(db, LEAD2).owner_staff_id, null, 'an admin’s quote isn’t claimed for them (only reps own leads)')
+  assert.equal(row(db, LEAD2).status, 'quoted')
 })
 
-test('before migration 058: the staff quote lead saves as before, claiming says it is waiting, status still saves', async () => {
-  const db = world({ migrated: false })
-  db.missingColumns = { leads: ['owner_staff_id', 'claimed_at', 'status_changed_at'] }
+test('the staff builder’s claim never fails the quote: another rep’s lead stays theirs, and before 058 nothing happens', async () => {
+  let db = world({ leads: [lead({ owner_staff_id: AMBER })] })
   signIn('mike')
-  const saved = await insertStaffQuoteLead({ name: 'Caller', email: 'caller@example.com', lead_type: 'quote' }, { email: 'mike@crazyseal.com', name: 'Mike Ward', role: 'sales_rep', via: 'staff' })
-  assert.ok(saved.data?.id, 'the quote can still be saved')
-  assert.equal(saved.error, null)
+  await claimStaffQuoteLead(LEAD, { email: 'mike@crazyseal.com', name: 'Mike Ward', role: 'sales_rep', via: 'staff' })
+  assert.equal(row(db).owner_staff_id, AMBER)
+
+  db = world({ migrated: false })
+  signIn('mike')
+  await assert.doesNotReject(claimStaffQuoteLead(LEAD, { email: 'mike@crazyseal.com', name: 'Mike Ward', role: 'sales_rep', via: 'staff' }))
+  assert.equal(row(db).status, 'new')
+  assert.equal(db.tables.lead_events.length, 0)
+})
+
+test('before migration 058: claiming says it is waiting, and status still saves the old way', async () => {
+  const db = world({ migrated: false })
+  signIn('mike')
   assert.match((await actions.claimLead(LEAD)).error, /hasn’t been applied yet/)
   assert.equal((await actions.setLeadStatus(LEAD, 'contacted')).ok, true, 'the old plain update')
   assert.equal(row(db).status, 'contacted')
@@ -445,6 +456,7 @@ test('hot flags, sources, ages, initials and history lines', () => {
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ total: 2500 }), settings, now), ['big'])
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ handoff: 'specialist' }), settings, now), ['call'])
   assert.deepEqual(hotFlags({ status: 'new', message: 'Wants a sales rep to call.' }, null, settings, now), ['call'])
+  assert.deepEqual(hotFlags({ status: 'contacted', message: 'Wants a sales rep to call.' }, q({ handoff: 'specialist' }), settings, now), [], 'once contacted, the call was made')
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-09T06:00:00Z' }), settings, now), ['expiring'])
   assert.deepEqual(hotFlags({ status: 'new', message: null }, q({ expires_at: '2026-12-08T06:00:00Z' }), settings, now), [], 'an expired lock isn’t "ending soon"')
   assert.deepEqual(hotFlags({ status: 'won', message: null }, q({ total: 9000 }), settings, now), [], 'closed leads are never hot')
@@ -460,6 +472,10 @@ test('hot flags, sources, ages, initials and history lines', () => {
   assert.equal(initials('amber'), 'AM')
   assert.deepEqual(statusOptions(false).map((s) => s.key), ['new', 'contacted', 'qualified', 'closed', 'spam'])
   assert.ok(isClosedStatus('won') && isClosedStatus('spam') && !isClosedStatus('quoted'))
+  assert.deepEqual(applicationStatusOptions('new').map((s) => s.key), ['new', 'contacted', 'qualified', 'closed', 'spam'], 'Applications keeps its five statuses')
+  assert.deepEqual(applicationStatusOptions('won').map((s) => s.key), ['new', 'contacted', 'qualified', 'won', 'closed', 'spam'], 'plus the one a lead is in')
+  assert.equal(quoteValue(q({ total: 500, status: 'ordered' })), 500)
+  assert.equal(quoteValue(q({ total: 500, status: 'cancelled' })), 0)
   assert.equal(describeLeadEvent({ kind: 'reassign', actorName: 'Jordan', actorEmail: null, fromName: 'Mike Ward', toName: 'Amber Zep', detail: null }), 'Jordan moved it from Mike Ward to Amber Zep')
   assert.equal(describeLeadEvent({ kind: 'status', actorName: 'Mike Ward', actorEmail: null, fromName: null, toName: null, detail: { from: 'quoted', to: 'won' } }), 'Mike Ward moved it from Quoted to Won')
 })

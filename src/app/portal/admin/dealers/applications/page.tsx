@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getApplications } from '@/lib/portal/admin/dealers'
 import { dateShort, num } from '@/lib/portal/admin/format'
-import { LEAD_STATUSES, leadStatus } from '@/lib/portal/admin/leads'
+import { applicationStatusOptions, leadStatus } from '@/lib/portal/admin/leads'
 import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
 import { CellLink, Empty, PageHeader, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 import { BarList } from '@/components/portal/admin/BarList'
@@ -91,7 +91,7 @@ export default async function AdminApplicationsPage() {
                       {r.message ?? '—'}
                     </Td>
                     <Td>
-                      <StatusSelect value={leadStatus(r)} options={LEAD_STATUSES} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.business_name || r.name || 'applicant'}`} />
+                      <StatusSelect value={leadStatus(r)} options={applicationStatusOptions(leadStatus(r))} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.business_name || r.name || 'applicant'}`} />
                     </Td>
                     <Td muted className="hidden @md:table-cell">
                       {dateShort(r.created_at)}

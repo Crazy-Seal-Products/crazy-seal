@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useTransition } from 'react'
-import { useRouter } from 'next/navigation'
 import { Hand, Loader2, Undo2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { assignLead, claimLead, releaseLead } from '@/lib/portal/admin/lead-actions'
@@ -48,7 +47,6 @@ export function LeadOwnerControl({
   closed?: boolean
   className?: string
 }) {
-  const router = useRouter()
   const [pending, start] = useTransition()
   const [result, setResult] = useState<ActionResult | null>(null)
   const mine = Boolean(owner && owner.id === perms.myStaffId)
@@ -56,10 +54,9 @@ export function LeadOwnerControl({
   const run = (action: () => Promise<ActionResult>) => {
     setResult(null)
     start(async () => {
-      const r = await action()
-      setResult(r)
-      // Somebody else moved first: show the lead as it is now.
-      if (!r.ok) router.refresh()
+      // When somebody else moved first, the answer comes with the page as it is now (the
+      // action re-renders it), so the new owner shows straight away.
+      setResult(await action())
     })
   }
 

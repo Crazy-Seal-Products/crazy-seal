@@ -1,9 +1,8 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { DollarSign, PhoneCall, Timer } from 'lucide-react'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { describeLeadEvent, getLead, HOT_LABEL, leadInterest, leadSource, leadStatus, leadType, SOURCE_LABEL, statusLabel, statusOptions, type HotFlag } from '@/lib/portal/admin/leads'
+import { describeLeadEvent, getLead, HOT_LABEL, isClosedStatus, leadInterest, leadSource, leadStatus, leadType, SOURCE_LABEL, statusLabel, statusOptions, type HotFlag } from '@/lib/portal/admin/leads'
 import { leadPermissions, mayWorkLead, salesReps } from '@/lib/portal/admin/lead-owners'
 import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
 import { sendLeadToZoho } from '@/lib/portal/admin/delivery-actions'
@@ -14,6 +13,7 @@ import { BackLink, Badge, CellLink, HelpLabel, InfoTip, KV, PageHeader, Panel } 
 import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
 import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
 import { AssignedNote } from '@/components/portal/admin/leads/AssignedNote'
+import { LiveRefresh } from '@/components/portal/admin/leads/LiveRefresh'
 import { ReferralPicker } from '@/components/portal/admin/leads/ReferralPicker'
 
 type Params = Promise<{ id: string }>
@@ -71,7 +71,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
         }}
         actions={
           canWork ? (
-            <StatusSelect value={leadStatus(r)} options={options} action={setLeadStatus.bind(null, r.id)} label="Lead status" />
+            <StatusSelect key={leadStatus(r)} value={leadStatus(r)} options={options} action={setLeadStatus.bind(null, r.id)} label="Lead status" />
           ) : (
             <span className="inline-flex items-center gap-1 text-[12px] text-adm-muted">
               <Badge tone="neutral">{statusLabel(leadStatus(r))}</Badge>
@@ -175,7 +175,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
           >
             {ready ? (
               <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px]">
-                <LeadOwnerControl leadId={r.id} leadName={r.name || r.email || 'this lead'} owner={owner} perms={perms} reps={reps} />
+                <LeadOwnerControl leadId={r.id} leadName={r.name || r.email || 'this lead'} owner={owner} perms={perms} reps={reps} closed={isClosedStatus(leadStatus(r))} />
                 {owner && r.claimed_at && <p className="text-[11.5px] text-adm-muted">{mine ? 'Yours' : `${owner.name}’s`} since {dateTime(r.claimed_at)}</p>}
                 {!owner && !perms.canClaim && !perms.canAssign && <p className="text-[11.5px] text-adm-muted">Nobody is working this lead yet. A sales rep can claim it.</p>}
               </div>
@@ -312,11 +312,8 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
           </Panel>
         </div>
       </div>
-      {canOpenQuotes && t === 'quote' && !quotes.length && (
-        <p className="mt-2 text-[12px] text-adm-muted">
-          Need a price for them? <Link href="/portal/admin/quotes/new/" className="font-medium text-adm-blue-bright hover:underline">Build a quote</Link>.
-        </p>
-      )}
+      {/* Changes others make (a new owner, a new status) show up here within a minute. */}
+      <LiveRefresh />
     </>
   )
 }

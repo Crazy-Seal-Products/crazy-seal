@@ -49,10 +49,10 @@ function changed(staffIds: (string | null | undefined)[] = []) {
   revalidatePath('/portal/admin', 'layout')
 }
 
-/** "Mike Ward claimed it just now." */
+/** "This lead went to Mike Ward just now." Neutral: they claimed it, or an admin gave it to them. */
 function takenMessage(owner: OwnerJson, at: string | null | undefined): string {
   if (!owner) return 'Someone else changed this lead a moment ago. Look again.'
-  return `${owner.name} claimed this lead ${at ? ago(at) : 'a moment ago'}.`
+  return `This lead went to ${owner.name} ${at ? ago(at) : 'a moment ago'}.`
 }
 
 function notYours(owner: OwnerJson): string {
@@ -88,7 +88,11 @@ export async function setLeadStatus(id: string, status: string): Promise<ActionR
     return { ok: false, error: 'Could not save' }
   }
   const answer = data as OwnerAnswer | null
-  if (!answer?.ok) return { ok: false, error: answer?.reason === 'not_yours' ? notYours(answer.owner ?? null) : 'That lead isn’t one you can change.' }
+  if (!answer?.ok) {
+    // Show the lead as it is now (someone else has it), in this same response.
+    changed()
+    return { ok: false, error: answer?.reason === 'not_yours' ? notYours(answer.owner ?? null) : 'That lead isn’t one you can change.' }
+  }
   // The "new applications" badge counts business leads with status new.
   clearAdminCache()
   changed()
@@ -229,6 +233,7 @@ export async function setLeadReferral(id: string, contractorId: string | null): 
   }
   const a = data as (OwnerAnswer & { to_name?: string | null }) | null
   if (!a?.ok) {
+    changed()
     if (a?.reason === 'not_yours') return { ok: false, error: notYours(a.owner ?? null) }
     if (a?.reason === 'no_contractor') return { ok: false, error: 'That contractor no longer exists.' }
     return { ok: false, error: 'That lead is gone.' }

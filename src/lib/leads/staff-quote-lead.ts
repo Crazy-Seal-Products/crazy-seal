@@ -4,39 +4,39 @@ import { claimsLeads, getMyStaffId } from '@/lib/portal/admin/lead-owners'
 import { isNotMigrated } from '@/lib/portal/admin/lead-settings'
 
 /**
- * The lead for a quote staff build in the admin quote builder
- * (src/lib/quotes/admin-create.ts). The rep is on the phone with the buyer
- * and has just priced it, so the lead starts at Quoted, and a Sales rep's
- * lead is theirs (claimed for them, with a history line), so nobody else
- * calls the same person.
+ * The lead of a quote staff just built in the admin quote builder
+ * (src/lib/quotes/admin-create.ts), once the quote is saved. The person was
+ * on the phone with the buyer and has priced it, so:
+ *   - a Sales rep's lead becomes theirs (claimed for them), so nobody else
+ *     calls the same person;
+ *   - the lead moves from New to Quoted.
+ * Each is the same database call as pressing Claim or moving the card
+ * (migration 058's lead_set_owner and lead_set_status), so it is saved with
+ * its line in the lead's history, or not at all. When the quote couldn't be
+ * saved this never runs, and the lead is left as it always was (New, nobody's).
  *
- * Before migration 058 (no owner columns, no Quoted status) it is saved as
- * it always was: unclaimed and New. Same answer as the insert it replaces.
+ * Never throws: the quote is saved whatever happens here. Before 058 it does
+ * nothing (and says so in the log).
  */
-export async function insertStaffQuoteLead(row: Record<string, unknown>, admin: PortalAdmin): Promise<{ data: { id: string } | null; error: { code?: string; message: string } | null }> {
-  const db = createAdminClient()
-  const me = claimsLeads(admin) ? await getMyStaffId().catch(() => null) : null
-  const now = new Date().toISOString()
-  const owned = { ...row, status: 'quoted', status_changed_at: now, ...(me ? { owner_staff_id: me, claimed_at: now } : {}) }
-
-  const saved = await db.from('leads').insert(owned).select('id').single<{ id: string }>()
-  if (!saved.error) {
-    if (me) {
-      const { error } = await db.from('lead_events').insert({
-        lead_id: saved.data.id,
-        kind: 'auto_claim',
-        actor_email: admin.email,
-        actor_name: admin.name,
-        to_staff_id: me,
-        to_name: admin.name,
-        detail: { why: 'Built the quote in the staff quote builder' },
-      })
-      if (error) console.error('[quotes] the lead is claimed, but its history line was not saved', error.message)
+export async function claimStaffQuoteLead(leadId: string, admin: PortalAdmin): Promise<void> {
+  try {
+    const db = createAdminClient()
+    const me = await getMyStaffId().catch(() => null)
+    const actor = { email: admin.email, name: admin.name, staff_id: me }
+    if (claimsLeads(admin) && me) {
+      const { data, error } = await db.rpc('lead_set_owner', { p_lead: leadId, p_action: 'claim', p_to: me, p_expect: null, p_actor: actor })
+      if (error) {
+        if (isNotMigrated(error)) {
+          console.warn('[quotes] lead owners need migration 058: this staff quote’s lead stays unclaimed and New')
+          return
+        }
+        throw new Error(error.message)
+      }
+      if (!(data as { ok?: boolean } | null)?.ok) console.error('[quotes] the staff quote’s lead could not be claimed for its rep', data)
     }
-    return saved
+    const { error } = await db.rpc('lead_set_status', { p_lead: leadId, p_status: 'quoted', p_actor: actor, p_rep: null, p_only_business: false })
+    if (error && !isNotMigrated(error)) throw new Error(error.message)
+  } catch (err) {
+    console.error('[quotes] the staff quote is saved, but its lead was not claimed or moved to Quoted', err)
   }
-  // Anything but "058 isn't applied yet" (a missing column, or the CHECK without Quoted) is a real failure.
-  if (!isNotMigrated(saved.error) && saved.error.code !== '23514') return saved
-  console.warn('[quotes] lead owners need migration 058: this staff quote’s lead is saved unclaimed, as New')
-  return db.from('leads').insert(row).select('id').single<{ id: string }>()
 }

@@ -50,6 +50,7 @@ import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { LeadBoard } from '@/components/portal/admin/leads/LeadBoard'
 import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
+import { LiveRefresh } from '@/components/portal/admin/leads/LiveRefresh'
 import { LeadViewControls, ParamSelect } from '@/components/portal/admin/leads/LeadViewControls'
 
 export const metadata: Metadata = { title: 'Leads' }
@@ -398,7 +399,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                       <Td className="hidden @7xl:table-cell">{r.zoho ? <Badge tone="info">Synced</Badge> : <span className="text-adm-faint">—</span>}</Td>
                       <Td>
                         {canWork ? (
-                          <StatusSelect value={r.status} options={options} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.name}`} />
+                          <StatusSelect key={r.status} value={r.status} options={options} action={setLeadStatus.bind(null, r.id)} label={`Status for ${r.name}`} />
                         ) : (
                           <span title={`${r.owner?.name ?? 'Another rep'} is working this lead`}>
                             <Badge tone="neutral">{options.find((o) => o.key === r.status)?.label ?? 'New'}</Badge>
@@ -414,6 +415,8 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             <Empty>{q || hot || type !== 'all' || source !== 'all' ? 'No leads match these filters.' : owner === 'mine' ? 'You have no leads yet. Claim one from Unclaimed.' : 'No leads match.'}</Empty>
           )}
           <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />
+          {/* Owners and statuses others change show up here within a minute (the board has its own). */}
+          <LiveRefresh />
         </Panel>
       )}
     </>
