@@ -39,7 +39,20 @@ const initials = (name: string) =>
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('') || '?'
 
-export function CustomerFinder({ onPick, onNew, canSearchCustomers, loadingKey }: { onPick: (hit: QuoteCustomerHit) => void; onNew: (seed: NewCustomerSeed) => void; canSearchCustomers: boolean; loadingKey: string | null }) {
+export function CustomerFinder({
+  onPick,
+  onNew,
+  canSearchCustomers,
+  loadingKey,
+  localHits = null,
+}: {
+  onPick: (hit: QuoteCustomerHit) => void
+  onNew: (seed: NewCustomerSeed) => void
+  canSearchCustomers: boolean
+  loadingKey: string | null
+  /** The developer preview's made-up people, searched here instead of asking the server. */
+  localHits?: QuoteCustomerHit[] | null
+}) {
   const [q, setQ] = useState('')
   // The last answer, for the term it was for: results stay on screen while the next search runs.
   const [found, setFound] = useState<{ term: string; hits: QuoteCustomerHit[]; error: string | null }>({ term: '', hits: [], error: null })
@@ -53,6 +66,13 @@ export function CustomerFinder({ onPick, onNew, canSearchCustomers, loadingKey }
     if (!typed) return
     const ctl = new AbortController()
     const t = window.setTimeout(async () => {
+      if (localHits) {
+        const words = term.toLowerCase().split(/\s+/)
+        const hits = localHits.filter((h) => words.every((w) => [h.name, h.company, h.email, h.phone].join(' ').toLowerCase().includes(w)))
+        setFound({ term, hits, error: null })
+        setActive(0)
+        return
+      }
       try {
         const res = await fetch(`/api/admin/quotes/customers/?q=${encodeURIComponent(term)}`, { signal: ctl.signal, cache: 'no-store' })
         const json = (await res.json().catch(() => ({}))) as { hits?: QuoteCustomerHit[]; error?: string }
@@ -68,7 +88,7 @@ export function CustomerFinder({ onPick, onNew, canSearchCustomers, loadingKey }
       ctl.abort()
       window.clearTimeout(t)
     }
-  }, [term, typed])
+  }, [term, typed, localHits])
 
   const hits = typed ? found.hits : []
   const searching = typed && found.term !== term
@@ -88,7 +108,8 @@ export function CustomerFinder({ onPick, onNew, canSearchCustomers, loadingKey }
         <input
           // The first thing a rep does on a call: type who it is.
           autoFocus
-          type="search"
+          type="text"
+          enterKeyHint="search"
           role="combobox"
           aria-expanded="true"
           aria-controls={listId}

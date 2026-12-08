@@ -230,7 +230,9 @@ export function Heading({ focus, className, children }: { focus: boolean; classN
     if (focus) ref.current?.focus({ preventScroll: true })
   }, [focus])
   return (
-    <h2 ref={ref} tabIndex={-1} className={twMerge(S[skin].heading, className)}>
+    // The site's *:focus-visible outline is outside Tailwind's layers, so outline-none alone can't
+    // hide it on a title the screen focuses for screen readers; the admin skin says so inline.
+    <h2 ref={ref} tabIndex={-1} className={twMerge(S[skin].heading, className)} style={skin === 'admin' ? { outline: 'none' } : undefined}>
       {children}
     </h2>
   )

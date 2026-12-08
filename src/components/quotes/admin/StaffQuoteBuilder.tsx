@@ -7,7 +7,7 @@ import { motion, useReducedMotion } from 'framer-motion'
 import { ArrowLeft, ArrowRight, BadgePercent, Check, ExternalLink, Info, Loader2, Mail, PackageX, PenLine, Plus, Save, Send, Truck, Wallet } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { dateTime, money } from '@/lib/portal/admin/format'
-import { roofSummary } from '@/lib/pricing/engine'
+import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { discountLabel, MISSING_LABEL, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import type { AdminQuoteContractorContext } from '@/lib/quotes/admin-builder'
@@ -81,6 +81,17 @@ const STEP_LABEL: Record<Exclude<Step, 'sent'>, string> = {
   send: 'Send',
 }
 
+/**
+ * The developer preview (/print/staff-quote-preview/, `next dev` with QUOTE_MODE_PREVIEW=1 only):
+ * made-up people to find, a made-up contractor to price, and a Send that saves and sends nothing.
+ */
+export interface StaffQuotePreview {
+  hits: QuoteCustomerHit[]
+  contractor: AdminQuoteContractorContext | null
+  /** Where "Open" goes after the pretend send. */
+  quoteHref: string
+}
+
 /** A saved quote, opened to change it before checkout. */
 export interface StaffQuoteEditing {
   id: string
@@ -116,10 +127,9 @@ function overrideFrom(p: StaffPrice): { discountPct: number | null; freight: num
   return discountPct == null && freight == null ? null : { discountPct, freight }
 }
 
-/** "Thursday, Dec 10 at 9:41 PM": when a price locked now ends, in the rep's own time. */
+/** When a price locked now ends, in the admin's store time like every other date here (dateTime). */
 function lockedUntil(hours: number, from = Date.now()): string {
-  const end = new Date(from + hours * 3_600_000)
-  return `${end.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })} at ${end.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`
+  return dateTime(new Date(from + hours * 3_600_000).toISOString())
 }
 
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || 'them'
@@ -160,6 +170,7 @@ export function StaffQuoteBuilder({
   repMaxDiscountPct,
   initial,
   editing = null,
+  demo = null,
 }: {
   publicPricing: ClientPricing
   showCost: boolean
@@ -175,6 +186,8 @@ export function StaffQuoteBuilder({
   /** The contractor from ?contractor= (or the edited quote's), already loaded. */
   initial: AdminQuoteContractorContext | null
   editing?: StaffQuoteEditing | null
+  /** The developer preview: nothing is read from or written to the server (see StaffQuotePreview). */
+  demo?: StaffQuotePreview | null
 }) {
   const router = useRouter()
   const reduce = useReducedMotion()
@@ -188,6 +201,9 @@ export function StaffQuoteBuilder({
   const [projectId, setProjectId] = useState('')
   const [draft, setDraft] = useState<RoofDraft>(() => (editing ? draftFromInputs(editing.inputs) : EMPTY_ROOF))
   const [colorChosen, setColorChosen] = useState(isEdit)
+  // The roof questions the rep has been shown: a new quote asks each one once (even one with a
+  // default, like seams), then Continue skips what's answered. A saved quote has seen them all.
+  const [seen, setSeen] = useState<ReadonlySet<Step>>(() => new Set<Step>(isEdit ? ORDER : []))
   const [ship, setShip] = useState<ShipTo>(editing?.shipTo ? { ...EMPTY_SHIP, ...editing.shipTo } : EMPTY_SHIP)
   const [notes, setNotes] = useState(editing?.notes ?? '')
   const [staffPrice, setStaffPrice] = useState<StaffPrice>(editing?.staffPrice ?? NO_PRICE)
@@ -222,7 +238,7 @@ export function StaffQuoteBuilder({
   const reasonNeeded = discountTyped != null && !staffPrice.reason.trim()
 
   const customerReady = who === 'details' && Boolean(buyer.name.trim()) && EMAIL_RE.test(buyer.email.trim()) && (isCustomer || Boolean(picked))
-  const answered = (s: RoofStepKey, d = draft, chosen = colorChosen) => roofStepAnswered(s, d, chosen)
+  const answered = (s: RoofStepKey, d = draft, chosen = colorChosen) => seen.has(s) && roofStepAnswered(s, d, chosen)
   const roofReady = ROOF_STEPS.every((s) => answered(s))
   const pricingLabel = isCustomer ? 'Customer price · our website’s' : c ? `Contractor · ${c.priceLabel}` : 'Contractor price'
 
@@ -240,6 +256,7 @@ export function StaffQuoteBuilder({
     window.clearTimeout(timer.current)
     setStepError(null)
     setError(null)
+    setSeen((prev) => (prev.has(target) ? prev : new Set([...prev, target])))
     setNav((prev) => ({ step: target, dir: ORDER.indexOf(target) >= ORDER.indexOf(prev.step) || target === 'sent' ? 1 : -1, moved: true }))
   }
 
@@ -289,7 +306,7 @@ export function StaffQuoteBuilder({
     if (hit.contractor) {
       setLoadingKey(hit.key)
       startLoading(async () => {
-        const r = await loadAdminQuoteContractor(hit.contractor!.id)
+        const r = demo ? (demo.contractor ? { ok: true as const, data: demo.contractor } : { ok: false as const, error: 'No contractor in the preview.' }) : await loadAdminQuoteContractor(hit.contractor!.id)
         setLoadingKey(null)
         if (!r.ok) return setError(r.error)
         const own = buyerFrom(r.data)
@@ -367,6 +384,26 @@ export function StaffQuoteBuilder({
     setSavingAs(send ? 'send' : 'save')
     const hasShip = Boolean(ship.street || ship.city || ship.state || ship.zip)
     const priceInput = overrideFrom(staffPrice) ? staffPrice : null
+    if (demo) {
+      // The developer preview: what a send shows, with nothing saved, emailed or made in Shopify.
+      const noPay = onTerms ? 'They’re on payment terms, so Crazy Seal invoices them. No pay link is sent.' : freightNeeded ? 'It ships freight: add the freight amount (Staff price) to send a pay link.' : null
+      setSavingAs(null)
+      if (!send) return setError('Preview: “Save without sending” would open the saved quote’s page.')
+      setSent({
+        to: buyer.email.trim(),
+        at: new Date().toISOString(),
+        emailed: true,
+        payUrl: noPay ? null : 'https://crazy-seal.myshopify.com/00000/invoices/preview',
+        noPayLink: noPay,
+        id: 'preview',
+        number: editing?.number ?? 'Q-1042',
+        total: result?.total ?? 0,
+        link: '/quote/sample/?state=open',
+        expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString(),
+      })
+      go('sent')
+      return
+    }
     startSaving(async () => {
       if (editing) {
         const r = await updateStaffQuote(editing.id, {
@@ -416,6 +453,7 @@ export function StaffQuoteBuilder({
   function resend() {
     if (!sent) return
     setError(null)
+    if (demo) return setSent({ ...sent, emailed: true, at: new Date().toISOString() })
     startSaving(async () => {
       const r = await resendQuoteLink(sent.id)
       if (!r.ok) return setError(r.error)
@@ -437,6 +475,7 @@ export function StaffQuoteBuilder({
     setNotes('')
     setStaffPrice(NO_PRICE)
     setPriceOpen(false)
+    setSeen(new Set<Step>())
     go('customer')
   }
 
@@ -473,7 +512,7 @@ export function StaffQuoteBuilder({
     if (who === 'search') {
       return (
         <Ask eyebrow="Step 1 · The customer" title="Who’s calling?" sub="Find them, or add someone new. Their details fill in for you." focusTitle={false}>
-          <CustomerFinder onPick={pickHit} onNew={addNew} canSearchCustomers={canSearchCustomers} loadingKey={loadingKey} />
+          <CustomerFinder onPick={pickHit} onNew={addNew} canSearchCustomers={canSearchCustomers} loadingKey={loadingKey} localHits={demo?.hits ?? null} />
           {error && (
             <p role="alert" className="mt-3 text-[12.5px] font-medium text-adm-red">
               {error}
@@ -647,7 +686,48 @@ export function StaffQuoteBuilder({
           </p>
         </div>
 
-        <div className="mt-5 overflow-hidden rounded-xl border border-adm-line">
+        {/* Phones: one line per material; wider screens: the admin's table (with cost and margin for Pricing roles). */}
+        <div className="mt-5 rounded-xl border border-adm-line sm:hidden">
+          <ul className="divide-y divide-adm-line-soft">
+            {result.lines.map((l, i) => (
+              <li key={`${l.variant_id}-${i}`} className="flex items-start gap-3 px-3 py-2.5 text-left">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[13.5px] font-semibold text-adm-ink">{l.product_title}</span>
+                  <span className="block text-[11.5px] leading-snug text-adm-muted">
+                    {l.variant_title} · {l.detail}
+                  </span>
+                </span>
+                <span className="shrink-0 text-right tabular-nums">
+                  <span className="block text-[13.5px] font-semibold text-adm-ink">{money(l.line_total)}</span>
+                  <span className="block text-[11.5px] text-adm-muted">
+                    {l.quantity} × {money(l.unit_price)}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <dl className="grid gap-1 border-t border-adm-line px-3 py-2.5 text-[12.5px] tabular-nums">
+            <div className="flex justify-between gap-3">
+              <dt className="text-adm-muted">Full price</dt>
+              <dd className="text-adm-ink">{money(result.subtotal_full)}</dd>
+            </div>
+            {result.discount_total > 0 && (
+              <div className="flex justify-between gap-3">
+                <dt className="text-adm-green">{discountLabel(result.tier_name, result.discount_pct)}</dt>
+                <dd className="text-adm-green">−{money(result.discount_total)}</dd>
+              </div>
+            )}
+            <div className="flex justify-between gap-3">
+              <dt className="text-adm-muted">Shipping</dt>
+              <dd className="text-right text-adm-ink">{result.shipping_total != null && result.shipping_total > 0 ? money(result.shipping_total) : shippingCopy(result)}</dd>
+            </div>
+            <div className="flex justify-between gap-3 pt-1 text-[14px] font-extrabold">
+              <dt className="text-adm-ink">Total</dt>
+              <dd className="text-adm-ink">{money(result.total)}</dd>
+            </div>
+          </dl>
+        </div>
+        <div className="mt-5 hidden overflow-x-auto rounded-xl border border-adm-line sm:block">
           <AdminQuoteLines lines={result.lines} totals={result} showCost={showCost} />
         </div>
 
@@ -892,7 +972,7 @@ export function StaffQuoteBuilder({
           </button>
         )}
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2 border-t border-adm-line-soft pt-5">
-          <Link href={`/portal/admin/quotes/${sent.id}/`} className={twMerge(BUTTON.default, 'h-10 px-4 text-[13px]')}>
+          <Link href={demo ? demo.quoteHref : `/portal/admin/quotes/${sent.id}/`} className={twMerge(BUTTON.default, 'h-10 px-4 text-[13px]')}>
             Open {sent.number}
           </Link>
           <button type="button" onClick={startOver} className={twMerge(BUTTON.default, 'h-10 px-4 text-[13px]')}>
@@ -947,6 +1027,7 @@ export function StaffQuoteBuilder({
     onJump: jump,
   }
   const stepLabel = step === 'sent' ? 'Done' : `Step ${stepNo} of ${ORDER.length} · ${STEP_LABEL[step]}`
+  const shortLabel = step === 'sent' ? 'Done' : `${stepNo}/${ORDER.length} · ${STEP_LABEL[step]}`
   const showBack = step !== 'sent' && !(step === 'customer' && (who === 'search' || isEdit))
 
   return (
@@ -1000,14 +1081,17 @@ export function StaffQuoteBuilder({
                   <ArrowLeft className="h-4 w-4" /> Back
                 </button>
                 <span className="truncate text-[11px] font-extrabold uppercase tracking-[0.16em] text-adm-faint" aria-live="polite">
-                  {stepLabel}
+                  <span className="sm:hidden" aria-hidden="true">
+                    {shortLabel}
+                  </span>
+                  <span className="max-sm:sr-only">{stepLabel}</span>
                 </span>
                 {isEdit ? (
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-adm-gold/15 px-2 py-0.5 text-[11px] font-semibold text-adm-gold-text">
                     <PenLine className="h-3 w-3" /> Editing
                   </span>
                 ) : (
-                  <span className="w-[4.5rem] shrink-0" aria-hidden="true" />
+                  <span className="w-8 shrink-0 sm:w-[4.5rem]" aria-hidden="true" />
                 )}
               </div>
               <FlowProgress progress={progress} className="mt-3" />

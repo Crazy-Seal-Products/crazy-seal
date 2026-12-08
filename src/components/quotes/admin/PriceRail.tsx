@@ -219,7 +219,7 @@ function MobileBar(props: RailProps) {
   const result = props.result
   const priced = Boolean(result?.lines.length)
   return (
-    <div className={twMerge('fixed inset-x-0 bottom-0 z-40 lg:hidden', AVOID_FEEDBACK)}>
+    <div className={twMerge('fixed inset-x-0 bottom-0 z-[45] lg:hidden', AVOID_FEEDBACK)}>
       <AnimatePresence>
         {open && (
           <motion.button
