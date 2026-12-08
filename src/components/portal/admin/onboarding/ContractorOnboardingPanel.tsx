@@ -1,0 +1,99 @@
+import Link from 'next/link'
+import { adminCan } from '@/lib/portal/admin/auth'
+import { dateShort } from '@/lib/portal/admin/format'
+import { getOnboardingContent } from '@/lib/onboarding/content'
+import { getOnboarding, QUALIFIED_BY_ONBOARDING, stepsDone } from '@/lib/onboarding/data'
+import { GATED_DISCOUNT_INFO } from '@/lib/onboarding/gate'
+import { onboardingProgress, requiredSteps, STEP_INFO } from '@/lib/onboarding/steps'
+import { getPricingSettings } from '@/lib/pricing/settings'
+import { Badge, Empty, Panel } from '../ui'
+import { QualifiedControls } from './QualifiedControls'
+
+/**
+ * Getting started on a contractor's admin page: Qualified (when, and whether
+ * they finished it or staff marked it), each step with who did it and when,
+ * which discounts wait for Qualified, and Mark Qualified / Take away
+ * Qualified. Loads its own data so the page only has to place it.
+ */
+export async function ContractorOnboardingPanel({ contractorId, name }: { contractorId: string; name: string }) {
+  const [record, content, settings, canPricing] = await Promise.all([
+    getOnboarding(contractorId),
+    getOnboardingContent(),
+    getPricingSettings().catch(() => null),
+    adminCan('pricing'),
+  ])
+  const help = {
+    what: `The short getting-started steps ${name} takes in their portal. Finishing them makes them Qualified.`,
+    points: [
+      'The steps are practice: a sample kit, a pretend order and a sample warranty. Nothing real is made.',
+      'Steps count only when someone on their team does them. Doing them in View as doesn’t count.',
+      'Mark Qualified: their discounts that need Qualified apply from their next quote, for example after a first order by phone.',
+      'Take away Qualified: those discounts stop, and they start the steps again.',
+      'Which discounts need Qualified is set on the Pricing page.',
+    ],
+  }
+  if (!record.available) {
+    return (
+      <Panel title="Getting started" meta="not switched on yet" tone="dealers" className="mb-2" help={help}>
+        <Empty>Getting started needs a database update first (migration 065). Ask a developer.</Empty>
+      </Panel>
+    )
+  }
+
+  const hasVideo = Boolean(content.video)
+  const done = stepsDone(record)
+  const progress = onboardingProgress(done, hasVideo)
+  const gated = settings?.qualified_discounts ?? []
+  const qualified = Boolean(record.qualifiedAt)
+  const meta = qualified
+    ? `Qualified ${dateShort(record.qualifiedAt!)} · ${record.qualifiedBy === QUALIFIED_BY_ONBOARDING ? 'finished getting started' : `marked by ${record.qualifiedBy ?? 'staff'}`}`
+    : progress.done
+      ? `${progress.done} of ${progress.total} steps done`
+      : 'not started'
+
+  return (
+    <Panel
+      title="Getting started"
+      meta={meta}
+      tone="dealers"
+      className="mb-2"
+      help={help}
+      actions={qualified ? <Badge tone="good">Qualified</Badge> : <Badge tone={progress.done ? 'warn' : 'neutral'}>{progress.done ? 'In progress' : 'Not started'}</Badge>}
+    >
+      <ol className="divide-y divide-adm-line-soft">
+        {requiredSteps(hasVideo).map((step, i) => {
+          const row = record.steps[step]
+          return (
+            <li key={step} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-[12.5px]">
+              <span className="w-5 shrink-0 text-right tabular-nums text-adm-muted">{i + 1}.</span>
+              <span className="min-w-0 flex-1 text-adm-ink">{STEP_INFO[step].title}</span>
+              {row ? (
+                <span className="text-adm-muted">
+                  {dateShort(row.at)}
+                  {row.byName ? ` · ${row.byName}` : ''}
+                </span>
+              ) : (
+                <span className="text-adm-faint">not yet</span>
+              )}
+            </li>
+          )
+        })}
+      </ol>
+      <div className="space-y-2 border-t border-adm-line px-3 py-2.5">
+        <p className="text-[12px] text-adm-muted">
+          Needs Qualified: {gated.length ? gated.map((d) => GATED_DISCOUNT_INFO[d].label.toLowerCase()).join(' and ') : 'no discounts yet'}
+          {canPricing && (
+            <>
+              {' · '}
+              <Link href="/portal/admin/pricing/" className="text-adm-blue-bright hover:underline">
+                change on Pricing
+              </Link>
+            </>
+          )}
+          {record.note ? ` · Last note: ${record.note}` : ''}
+        </p>
+        <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
+      </div>
+    </Panel>
+  )
+}

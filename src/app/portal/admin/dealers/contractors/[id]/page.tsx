@@ -18,6 +18,7 @@ import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { OpenPortalButton, openPortalHelp } from '@/components/portal/admin/contractor-portal/OpenPortalButton'
 import { ContractorPortalPanels } from '@/components/portal/admin/contractor-portal/ContractorPortalPanels'
+import { ContractorOnboardingPanel } from '@/components/portal/admin/onboarding/ContractorOnboardingPanel'
 import { BackLink, Badge, CellLink, Empty, InfoTip, PageHeader, Panel, Stat, StatGrid, Table, Tag, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Contractor' }
@@ -142,6 +143,7 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
       )}
 
       <ContractorPortalPanels contractorId={c.id} name={c.name} />
+      <ContractorOnboardingPanel contractorId={c.id} name={c.name} />
 
       <Panel
         title="Shopify customers"

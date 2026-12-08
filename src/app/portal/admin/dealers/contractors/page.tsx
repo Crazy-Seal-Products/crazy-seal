@@ -10,7 +10,8 @@ import { dateShort, money0, num, pct } from '@/lib/portal/admin/format'
 import { one, pick, type SearchParams } from '@/lib/portal/admin/params'
 import { ActionButton } from '@/components/portal/admin/controls'
 import { BarList } from '@/components/portal/admin/BarList'
-import { ContractorsBoard } from '@/components/portal/admin/ContractorsBoard'
+import { ContractorsBoard, type OnboardingBadge } from '@/components/portal/admin/ContractorsBoard'
+import { onboardingSummaries } from '@/lib/onboarding/data'
 import { SERIES } from '@/components/portal/admin/series'
 import { BUTTON } from '@/components/portal/admin/styles'
 import {
@@ -45,6 +46,8 @@ const FILTERS = [
   { key: 'nomatch', label: 'No Shopify match' },
   { key: 'hidden', label: 'Hidden' },
   { key: 'unmapped', label: 'Not on the map' },
+  { key: 'qualified', label: 'Qualified' },
+  { key: 'unqualified', label: 'Not qualified' },
 ] as const
 
 const TYPES = [
@@ -105,6 +108,14 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
   const type = pick(sp.type, TYPES, 'all')
   const sort = pick(sp.sort, SORTS, 'lifetime')
   const [{ contractors, summary: s, reps, pending, recentDays }, coverage, roster] = await Promise.all([getContractorList(), getCoverage(), getRepRoster()])
+  // Getting started (065): Qualified, or steps done. Empty before 065 is applied, or if it can't be read.
+  const onboarding = await onboardingSummaries(contractors.map((d) => d.id)).catch((err) => {
+    console.error('[contractors] onboarding', err)
+    return { available: false, byId: new Map<string, { qualifiedAt: string | null; steps: number }>() }
+  })
+  const isQualified = (id: string) => Boolean(onboarding.byId.get(id)?.qualifiedAt)
+  const badges: Record<string, OnboardingBadge> = {}
+  for (const [id, o] of onboarding.byId) if (o.qualifiedAt || o.steps) badges[id] = { qualified: Boolean(o.qualifiedAt), steps: o.steps }
   const since = coverage.first ? dateShort(coverage.first) : 'the start of the history'
 
   // A login linked to a sales rep opens on their own contractors; others see everyone.
@@ -118,7 +129,9 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
       (!q || [d.name, d.contact, d.email, d.city, d.state, d.zip, d.slug, d.repName, ...d.reps].some((v) => v?.toLowerCase().includes(q))),
   )
   // Names are already in order; the spending sorts keep that order for ties.
-  const rows = searched.filter((d) => test(filter, d)).sort((a, b) => SORT[sort](a, b) || a.name.localeCompare(b.name))
+  const rows = searched
+    .filter((d) => (filter === 'qualified' ? isQualified(d.id) : filter === 'unqualified' ? !isQualified(d.id) : test(filter, d)))
+    .sort((a, b) => SORT[sort](a, b) || a.name.localeCompare(b.name))
   const params = {
     q: one(sp.q),
     scope: myRepId && scope === 'all' ? 'all' : undefined,
@@ -333,7 +346,16 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
           />
         )}
         <div className="flex min-w-0 max-w-full items-center gap-0.5">
-          <Segmented options={FILTERS.map((f) => ({ ...f, count: searched.filter((d) => test(f.key, d)).length }))} value={filter} param="filter" base={BASE} params={params} />
+          <Segmented
+            options={FILTERS.filter((f) => onboarding.available || (f.key !== 'qualified' && f.key !== 'unqualified')).map((f) => ({
+              ...f,
+              count: searched.filter((d) => (f.key === 'qualified' ? isQualified(d.id) : f.key === 'unqualified' ? !isQualified(d.id) : test(f.key, d))).length,
+            }))}
+            value={filter}
+            param="filter"
+            base={BASE}
+            params={params}
+          />
           <InfoTip
             label="Filter tabs"
             help={{
@@ -343,6 +365,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
                 `“Ordered in 90 days” and “No recent orders” look at orders from the last ${recentDays} days.`,
                 '“From Shopify”: added from Shopify’s dealer list. “No Shopify match”: no Shopify customer is linked, so we can’t see their spending.',
                 '“Hidden”: not shown to the public. “Not on the map”: their ZIP is missing, or we don’t know it.',
+                '“Qualified”: they finished getting started in their portal, or someone marked them Qualified. “Not qualified”: everyone else.',
               ],
             }}
           />
@@ -363,6 +386,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
         key={`${scope}:${filter}:${type}:${sort}:${q ?? ''}`}
         rows={rows}
         since={since}
+        onboarding={badges}
         empty={scope === 'mine' && !scoped.length ? 'No contractors are assigned to you yet. A contractor’s rep is set on their page, under Pricing & account.' : undefined}
       />
     </>

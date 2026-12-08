@@ -165,3 +165,14 @@ export async function onboardingSummaries(contractorIds: readonly string[]): Pro
   }
   return { available: true, byId }
 }
+
+/** How many contractors are Qualified, for Admin > Pricing. Null before 065 or when it can't be read. */
+export async function qualifiedCount(): Promise<number | null> {
+  const { count, error } = await createAdminClient().from('contractor_onboarding').select('contractor_id', { count: 'exact', head: true }).not('qualified_at', 'is', null)
+  if (missingTable(error)) return null
+  if (error) {
+    console.error('[onboarding] qualified count', error.message)
+    return null
+  }
+  return count ?? 0
+}

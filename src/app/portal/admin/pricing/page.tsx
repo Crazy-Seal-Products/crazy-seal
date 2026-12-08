@@ -11,6 +11,8 @@ import { PriceBookEditor } from '@/components/portal/admin/pricing/PriceBookEdit
 import { PriceListEditor } from '@/components/portal/admin/pricing/PriceListEditor'
 import { SettingsForm } from '@/components/portal/admin/pricing/SettingsForm'
 import { TiersEditor } from '@/components/portal/admin/pricing/TiersEditor'
+import { QualifiedDiscountsForm } from '@/components/portal/admin/onboarding/QualifiedDiscountsForm'
+import { qualifiedCount } from '@/lib/onboarding/data'
 
 export const metadata: Metadata = { title: 'Pricing' }
 
@@ -30,7 +32,7 @@ function changeText(changes: Record<string, [unknown, unknown]>): string {
  */
 export default async function PricingPage() {
   await requirePortalAdmin('pricing')
-  const [settings, tiers, book, log, usageRows] = await Promise.all([
+  const [settings, tiers, book, log, usageRows, qualified] = await Promise.all([
     getPricingSettings(),
     listTiers(),
     getPriceBook(),
@@ -40,6 +42,7 @@ export default async function PricingPage() {
       .select('pricing_tier_id')
       .not('pricing_tier_id', 'is', null)
       .then((r) => r.data ?? []),
+    qualifiedCount(),
   ])
   const catalog = await getQuoteCatalog().catch((err) => {
     console.error('[pricing] catalog load failed', err)
@@ -149,6 +152,22 @@ export default async function PricingPage() {
 
         <div className="grid content-start gap-2">
           <Panel
+            title="Needs Qualified"
+            meta={qualified == null ? 'contractor discounts that wait for getting started' : `${num(qualified)} contractor${qualified === 1 ? ' is' : 's are'} Qualified`}
+            tone="dealers"
+            help={{
+              what: 'Contractor discounts that a contractor gets only once they’re Qualified: they finished the short getting-started steps in their portal, or staff marked them Qualified on their page.',
+              points: [
+                'Nothing ticked: no discount waits for Qualified. This is how it starts.',
+                'Ticked: a contractor who isn’t Qualified doesn’t get that discount on new quotes or reprices. Quotes already priced keep their price.',
+                'It applies to every contractor, old and new. Mark someone Qualified on their page to unlock it for them now.',
+                'The sale everyone gets, public tiers and a staff price still apply as usual.',
+              ],
+            }}
+          >
+            <QualifiedDiscountsForm initial={settings.qualified_discounts} available={settings.has_onboarding_gate} />
+          </Panel>
+          <Panel
             title="Tiers"
             tone="dealers"
             help={{
@@ -169,7 +188,7 @@ export default async function PricingPage() {
               what: 'Every change to prices, costs, tiers and settings, newest first, with who made it and when.',
               points: [
                 'cost: a product size in the Price book. tier: a tier. settings: the settings or the Price list.',
-                'contractor: one contractor’s tier, payment terms or sales rep.',
+                'contractor: one contractor’s tier, payment terms, sales rep or Qualified.',
               ],
             }}
           >

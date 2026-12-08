@@ -18,13 +18,20 @@ const faint = <span className="font-normal text-adm-faint">—</span>
 /** "1 order", "3 orders". */
 const orderCount = (n: number) => `${num(n)} ${n === 1 ? 'order' : 'orders'}`
 
+/** Getting started, for the list: Qualified, or how many steps they've done. */
+export interface OnboardingBadge {
+  qualified: boolean
+  steps: number
+}
+
 /**
  * Contractors: the map and the list in sync. The map has every
  * listed contractor's pin; the list shows 25 at a time with each contractor's
  * spending. Pointing at a
- * row lights up its pin; clicking a pin opens their page in a new tab.
+ * row lights up its pin; clicking a pin opens their page in a new tab. Under
+ * each name, "Qualified" or "Getting started" when they have either.
  */
-export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListRow[]; since: string; empty?: string }) {
+export function ContractorsBoard({ rows, since, empty, onboarding = {} }: { rows: ContractorListRow[]; since: string; empty?: string; onboarding?: Record<string, OnboardingBadge> }) {
   const [hover, setHover] = useState<string | null>(null)
   const [limit, setLimit] = useState(PAGE)
   const shown = rows.slice(0, limit)
@@ -145,6 +152,11 @@ export function ContractorsBoard({ rows, since, empty }: { rows: ContractorListR
                         </Badge>
                       )}
                     </span>
+                    {onboarding[c.id] && (
+                      <span className="mt-0.5 flex" title={onboarding[c.id].qualified ? 'Finished getting started, or marked Qualified' : `${onboarding[c.id].steps} getting-started steps done`}>
+                        {onboarding[c.id].qualified ? <Badge tone="good">Qualified</Badge> : <Badge tone="warn">Getting started</Badge>}
+                      </span>
+                    )}
                   </Td>
                   <Td className="hidden @xl:table-cell">
                     <Badge tone={c.segment === 'rv' ? 'good' : 'gold'} dot={false}>

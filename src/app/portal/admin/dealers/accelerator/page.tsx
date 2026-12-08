@@ -12,6 +12,9 @@ import { AddModuleButton } from '@/components/portal/admin/accelerator/AddModule
 import { ModuleRowControls } from '@/components/portal/admin/accelerator/ModuleRowControls'
 import { ProgramForm } from '@/components/portal/admin/accelerator/ProgramForm'
 import { MODULE_ICON_META } from '@/components/portal/admin/accelerator/icons'
+import { IntroVideoForm } from '@/components/portal/admin/onboarding/IntroVideoForm'
+import { QuizEditor } from '@/components/portal/admin/onboarding/QuizEditor'
+import { getOnboardingContent, onboardingQuiz } from '@/lib/onboarding/content'
 
 export const metadata: Metadata = { title: 'Training' }
 
@@ -19,7 +22,8 @@ const BASE = '/portal/admin/dealers/accelerator/'
 
 export default async function AdminAcceleratorPage() {
   await requirePortalAdmin('accelerator')
-  const { program, modules } = await getAcceleratorAdmin()
+  const [{ program, modules }, onboarding] = await Promise.all([getAcceleratorAdmin(), getOnboardingContent()])
+  const quiz = await onboardingQuiz(onboarding)
 
   let number = 0
   const rows = modules.map((row) => {
@@ -153,6 +157,45 @@ export default async function AdminAcceleratorPage() {
               {program.updated_by && ` by ${program.updated_by}`}
             </p>
           )}
+        </Panel>
+      </div>
+
+      <div className="mt-2 grid items-start gap-2 xl:grid-cols-[340px_minmax(0,1fr)]">
+        <Panel
+          title="Welcome video"
+          meta={onboarding.video ? 'live in the portal' : 'contractors see “coming soon”'}
+          tone="dealers"
+          help={{
+            what: 'The “Welcome to the Crazy Seal dealer portal” video. Contractors see it first when they get started, and at the top of Training.',
+            points: [
+              'Paste a YouTube or Vimeo link, or upload a video file, then press Save. It shows at once.',
+              'Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, and watching it isn’t one of their steps.',
+              'Once it’s added, watching it becomes the first getting-started step for anyone who hasn’t finished yet.',
+            ],
+          }}
+        >
+          <IntroVideoForm initial={onboarding.video} available={onboarding.available} />
+          {onboarding.video?.updatedAt && (
+            <p className="border-t border-adm-line px-3 py-1.5 text-[11px] text-adm-faint">
+              Saved {ago(onboarding.video.updatedAt)}
+              {onboarding.video.updatedBy && ` by ${onboarding.video.updatedBy}`}
+            </p>
+          )}
+        </Panel>
+        <Panel
+          title="Getting-started quiz"
+          meta={`${quiz.length} question${quiz.length === 1 ? '' : 's'} · the last step before Qualified`}
+          tone="dealers"
+          help={{
+            what: 'The quick quiz at the end of getting started in the contractor portal. Getting every answer right is the last step to Qualified.',
+            points: [
+              'Contractors can try again as often as they like. A wrong answer shows your “Why it’s right” line.',
+              'The right answers are never sent to their browser: we check them here.',
+              'Changes show in the portal at once. Contractors who already passed stay passed.',
+            ],
+          }}
+        >
+          <QuizEditor key={onboarding.quiz ? 'custom' : 'built-in'} initial={quiz} custom={Boolean(onboarding.quiz)} available={onboarding.available} />
         </Panel>
       </div>
     </>
