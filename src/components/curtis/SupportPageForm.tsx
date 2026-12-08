@@ -35,7 +35,7 @@ export function AskCurtisCard({ available, reason }: { available: boolean; reaso
 
 /** The same tray as Curtis's panel (held by the admin shell), so a screen recording started here survives a move to another page. */
 export function SupportPageForm({ pageLabel }: { pageLabel: string }) {
-  const { attachments } = useCurtisTray()
+  const { attachments, draftStore } = useCurtisTray()
   const router = useRouter()
-  return <TicketForm attachments={attachments} pageLabel={pageLabel} className="p-3" onFiled={() => router.refresh()} />
+  return <TicketForm attachments={attachments} draftStore={draftStore} pageLabel={pageLabel} className="p-3" onFiled={() => router.refresh()} />
 }

@@ -31,6 +31,15 @@ export function filedFrom(pageLabel: string) {
   }
 }
 
+/** What has been typed and picked on the form, before it's filed. */
+export interface TicketDraft {
+  type: StaffTicketType | null
+  urgency: Urgency | null
+  details: string
+}
+
+export const EMPTY_DRAFT: TicketDraft = { type: null, urgency: null, details: '' }
+
 export function TicketForm({
   attachments,
   pageLabel,
@@ -38,6 +47,7 @@ export function TicketForm({
   onFiled,
   className,
   initialDetails = '',
+  draftStore,
 }: {
   attachments: Attachments
   pageLabel: string
@@ -47,10 +57,15 @@ export function TicketForm({
   notice?: string | null
   onFiled?: (ticket: { id: string; number: number }) => void
   className?: string
+  /** Keep the draft somewhere that outlives this form (the Support page's, held by the shell). */
+  draftStore?: { draft: TicketDraft; setDraft: (update: (d: TicketDraft) => TicketDraft) => void }
 }) {
-  const [type, setType] = useState<StaffTicketType | null>(null)
-  const [urgency, setUrgency] = useState<Urgency | null>(null)
-  const [details, setDetails] = useState(initialDetails)
+  const local = useState<TicketDraft>({ ...EMPTY_DRAFT, details: initialDetails })
+  const [draft, setDraft] = draftStore ? [draftStore.draft, draftStore.setDraft] : local
+  const { type, urgency, details } = draft
+  const setType = (t: StaffTicketType | null) => setDraft((d) => ({ ...d, type: t }))
+  const setUrgency = (u: Urgency | null) => setDraft((d) => ({ ...d, urgency: u }))
+  const setDetails = (text: string) => setDraft((d) => ({ ...d, details: text }))
   const [error, setError] = useState<string | null>(null)
   const [filed, setFiled] = useState<{ id: string; number: number } | null>(null)
   const [pending, start] = useTransition()
@@ -62,17 +77,17 @@ export function TicketForm({
     if (!details.trim()) return setError('Say what happened or what you need first.')
     if (attachments.uploading) return setError('Wait for the pictures and videos to finish uploading.')
     setError(null)
+    // Only what was sent is taken off the tray afterwards: a picture added while it sends stays.
+    const sent = attachments.handles
     start(async () => {
-      const result = await fileStaffTicket({ type, urgency, details, from: filedFrom(pageLabel), attachments: attachments.handles }).catch(() => ({
+      const result = await fileStaffTicket({ type, urgency, details, from: filedFrom(pageLabel), attachments: sent }).catch(() => ({
         ok: false as const,
         error: 'The ticket didn’t send. Check your connection and try again.',
       }))
       if (!result.ok) return setError(result.error)
       setFiled({ id: result.id, number: result.number })
-      setDetails('')
-      setType(null)
-      setUrgency(null)
-      attachments.clear()
+      setDraft(() => EMPTY_DRAFT)
+      attachments.clearFiled(sent)
       onFiled?.({ id: result.id, number: result.number })
     })
   }

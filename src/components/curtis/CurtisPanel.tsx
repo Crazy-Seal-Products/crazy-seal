@@ -104,8 +104,8 @@ export function CurtisLauncher({
     setFallback(status.available ? null : status.message)
     if (!status.available) setView('ticket')
   }
-  const [formSeed, setFormSeed] = useState({ key: 0, text: '' })
-  const { attachments } = useCurtisTray()
+  const { attachments, draftStore } = useCurtisTray()
+  const { setDraft } = draftStore
   const capture = useCapture()
   const reduce = useReducedMotion() ?? false
 
@@ -136,19 +136,26 @@ export function CurtisLauncher({
   }, [fallback])
 
   // Escape closes the panel, but not while a picture or video dialog is open over it, and not
-  // while the screen is being captured or recorded: the panel is only hidden then, and closing
-  // it would stop the recording (the person may press Escape on the page they are showing).
-  // Listened for in the capture phase, so it runs before a dialog's own Escape handler (useEscape)
-  // has closed the dialog, whichever was set up first; otherwise it could find no dialog and close
-  // the panel too.
+  // while the screen is being captured or recorded: the panel is only hidden then, and the person
+  // may press Escape on the page they are showing (closing it would lose what they typed).
+  // Whether a dialog was open is read in the capture phase, before any dialog's own Escape handler
+  // (useEscape) can close it, whichever was set up first. The panel closes in the bubble phase, so
+  // an Escape something else handled and stopped (a "?" help note) doesn't reach it.
   useEffect(() => {
     if (!open || capture !== 'idle') return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('[data-adm-portal] [role="dialog"][aria-modal="true"]')) return
-      setOpen(false)
+    let dialogWasOpen = false
+    const before = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dialogWasOpen = Boolean(document.querySelector('[data-adm-portal] [role="dialog"][aria-modal="true"]'))
     }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !dialogWasOpen) setOpen(false)
+    }
+    window.addEventListener('keydown', before, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', before, true)
+      window.removeEventListener('keydown', onKey)
+    }
   }, [open, capture])
 
   // Closing the panel puts the keyboard focus back on the seal button, unless the person has
@@ -165,9 +172,10 @@ export function CurtisLauncher({
 
   const toForm = useCallback((message: string, typed = '') => {
     setFallback(message)
-    setFormSeed((s) => ({ key: s.key + 1, text: typed }))
+    // What they typed to Curtis carries over to the form (shared with the Support page's).
+    if (typed.trim()) setDraft((d) => ({ ...d, details: typed }))
     setView('ticket')
-  }, [])
+  }, [setDraft])
 
   const hiddenForCapture = capture !== 'idle'
 
@@ -271,7 +279,7 @@ export function CurtisLauncher({
               />
             </div>
             <div className={twMerge('min-h-0 flex-1 overflow-y-auto pb-[env(safe-area-inset-bottom)]', view !== 'ticket' && 'hidden')}>
-              <TicketForm key={formSeed.key} attachments={attachments} pageLabel={pageLabel} notice={fallback} initialDetails={formSeed.text} className="p-3" />
+              <TicketForm attachments={attachments} draftStore={draftStore} pageLabel={pageLabel} notice={fallback} className="p-3" />
             </div>
           </motion.section>
         )}
@@ -323,6 +331,8 @@ function CurtisChat({
   onNavigate: () => void
 }) {
   const router = useRouter()
+  // The tray's handles a ticket card's Confirm sent, to take just those off the tray once it's filed.
+  const sentWithCard = useRef<string[]>([])
   const [items, setItems] = useState<Item[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -532,13 +542,17 @@ function CurtisChat({
             <ProposalCard
               key={item.id}
               card={item.card}
-              extraBody={() => (item.card.tool === 'file_ticket' ? { attachments: attachments.handles, removedAttachments: attachments.removed } : {})}
+              extraBody={() => {
+                if (item.card.tool !== 'file_ticket') return {}
+                sentWithCard.current = attachments.handles
+                return { attachments: attachments.handles, removedAttachments: attachments.removed }
+              }}
               hold={item.card.tool === 'file_ticket' && attachments.uploading ? 'Wait for the upload to finish. Then file it.' : null}
               warning={item.card.tool === 'file_ticket' && attachments.failed ? 'A picture or video didn’t upload, so it won’t be attached. Retry or remove it below first.' : null}
               onDecided={(card, message) => {
                 setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, card } : i)))
                 if (card.status === 'done' && card.tool === 'file_ticket') {
-                  attachments.clear()
+                  attachments.clearFiled(sentWithCard.current)
                   router.refresh()
                 }
                 if (message && card.status === 'done') setStatus(null)

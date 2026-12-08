@@ -32,6 +32,10 @@ export function useRecorder() {
   const timer = useRef<number | null>(null)
   const url = useRef<string | null>(null)
   const stopReason = useRef<'person' | 'time' | 'size'>('person')
+  // Bumped by every start, by reset and by unmount. A camera or screen the browser hands over after
+  // that (the person closed the dialog while it was starting, or during the permission prompt) is
+  // stopped at once instead of being left on with nothing showing.
+  const generation = useRef(0)
 
   const release = useCallback(() => {
     if (timer.current) window.clearTimeout(timer.current)
@@ -45,9 +49,11 @@ export function useRecorder() {
     url.current = null
   }, [])
 
-  // Leaving the page or closing the panel stops the camera and screen sharing.
+  // Closing the Record a video dialog stops the camera and screen sharing. (The dialog is held by
+  // the admin shell, so moving to another admin page doesn't close it: see tray-context.)
   useEffect(
     () => () => {
+      generation.current++
       try {
         recorder.current?.stop()
       } catch {
@@ -121,6 +127,7 @@ export function useRecorder() {
   /** Screen recording. Call straight from a click: browsers only allow it then. */
   const startScreen = useCallback(
     async (withMic: boolean) => {
+      const gen = ++generation.current
       setState({ phase: 'starting', source: 'screen' })
       let display: MediaStream
       try {
@@ -132,21 +139,24 @@ export function useRecorder() {
           surfaceSwitching: 'include',
         } as DisplayMediaStreamOptions)
       } catch (err) {
-        setState({ phase: 'error', source: 'screen', message: captureError(err, 'screen', policyAllows(document, 'display-capture')) })
+        if (gen === generation.current) setState({ phase: 'error', source: 'screen', message: captureError(err, 'screen', policyAllows(document, 'display-capture')) })
         return
       }
+      if (gen !== generation.current) return stopTracks(display)
       streams.current.push(display)
       let warning: string | null = null
       const tracks = [...display.getVideoTracks()]
       if (withMic) {
         try {
           const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false })
+          if (gen !== generation.current) return stopTracks(mic)
           streams.current.push(mic)
           tracks.push(...mic.getAudioTracks())
         } catch (err) {
           warning = captureError(err, 'mic', policyAllows(document, 'microphone'))
         }
       }
+      if (gen !== generation.current) return
       record('screen', new MediaStream(tracks), warning)
     },
     [record],
@@ -155,6 +165,7 @@ export function useRecorder() {
   /** The camera's live picture, before recording. Call from a click. */
   const openCamera = useCallback(
     async (facing: 'user' | 'environment', withMic: boolean) => {
+      const gen = ++generation.current
       setState({ phase: 'starting', source: 'camera' })
       release()
       try {
@@ -162,6 +173,7 @@ export function useRecorder() {
           video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: withMic ? { echoCancellation: true, noiseSuppression: true } : false,
         })
+        if (gen !== generation.current) return stopTracks(stream)
         streams.current.push(stream)
         setState({ phase: 'preview', source: 'camera', stream, facing })
       } catch (err) {
@@ -169,6 +181,7 @@ export function useRecorder() {
         if (withMic) {
           try {
             const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false })
+            if (gen !== generation.current) return stopTracks(stream)
             streams.current.push(stream)
             setState({ phase: 'preview', source: 'camera', stream, facing })
             return
@@ -176,7 +189,7 @@ export function useRecorder() {
             // Fall through to the camera's own error.
           }
         }
-        setState({ phase: 'error', source: 'camera', message: captureError(err, 'camera', policyAllows(document, 'camera')) })
+        if (gen === generation.current) setState({ phase: 'error', source: 'camera', message: captureError(err, 'camera', policyAllows(document, 'camera')) })
       }
     },
     [release],
@@ -201,6 +214,7 @@ export function useRecorder() {
 
   /** Back to the start, dropping any recording. */
   const reset = useCallback(() => {
+    generation.current++
     try {
       if (recorder.current?.state === 'recording') {
         recorder.current.onstop = null

@@ -203,6 +203,8 @@ async function runAnthropic(opts: RunChatOptions): Promise<RunChatResult> {
     messages.push({ role: 'assistant', content: message.content })
     const results: BetaToolResultBlockParam[] = []
     for (const use of uses) {
+      // Out of time: no further lookups in this round (each one runs to its own limit).
+      opts.signal?.throwIfAborted()
       const input = (use.input && typeof use.input === 'object' ? use.input : {}) as Record<string, unknown>
       opts.onTool?.(use.name)
       const r = await runTool(tools, use.name, input)
@@ -285,6 +287,8 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
 
     const outputs: ResponseInput = []
     for (const call of calls) {
+      // Out of time: no further lookups in this round (each one runs to its own limit).
+      opts.signal?.throwIfAborted()
       let parsed: Record<string, unknown> = {}
       try {
         parsed = JSON.parse(call.arguments || '{}') as Record<string, unknown>

@@ -180,6 +180,7 @@ Developers see every one of these, today's usage per person and overall, and the
   - Phones and tablets record with the camera (`getUserMedia`), or pick a video, such as an iPhone screen recording from Control Center (`<input accept="video/*">`).
   - MP4 is used where the browser can record it, otherwise WebM.
   - Uploads show progress and retry. Videos play back in the ticket.
+  - Curtis's panel and the Support page's form share one tray, one draft and one recorder, held by the admin shell (`src/components/curtis/tray-context.tsx`). A screen recording keeps going when the person moves to another page to show the problem, and nothing typed is lost.
 - **Just file a ticket.** A plain form is always one tap away, and it takes over by itself when the AI is off, down or over a limit. It needs nothing from the AI or the decisions layer.
 - **My tickets.** Everyone sees their own tickets: number, type, urgency, status and last update, with replies and comments. Developers keep the full Support inbox. A status change or a developer reply puts a dot on Support and on Curtis's button. Email to the person who filed it is off unless `SUPPORT_STAFF_EMAILS=on`.
 

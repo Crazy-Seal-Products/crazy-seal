@@ -86,9 +86,15 @@ export function RecordDialog({ onAttach, onClose }: { onAttach: (video: Recorded
     onClose()
   }
   const close = () => {
-    if (asking) return setAsking(false)
+    if (asking && losing) return keep()
     if (losing) return setAsking(true)
     discard()
+  }
+  // "Keep it" (or asking again): the question goes, and the keyboard focus stays in the dialog.
+  const body = useRef<HTMLDivElement>(null)
+  const keep = () => {
+    setAsking(false)
+    requestAnimationFrame(() => body.current?.focus())
   }
 
   const attach = (video: RecordedVideo) => {
@@ -151,13 +157,13 @@ export function RecordDialog({ onAttach, onClose }: { onAttach: (video: Recorded
 
   return (
     <Modal title="Record a video" icon={<Video className="h-4 w-4 text-adm-gold" />} onClose={close} className="max-w-lg">
-      <div className="grid gap-3 p-3 sm:p-4" data-curtis-ui="">
+      <div ref={body} tabIndex={-1} className="grid gap-3 p-3 outline-none sm:p-4" data-curtis-ui="">
         <input ref={file} type="file" accept="video/*,.mov,.mp4,.webm" className="hidden" onChange={pick} />
 
         {asking && losing && (
           <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-adm-gold/50 bg-adm-gold/10 p-2.5 text-[12.5px] text-adm-gold-text">
             <span className="min-w-0 flex-1">{state.phase === 'recording' ? 'Stop and throw away this recording?' : 'Throw away this video? It isn’t attached yet.'}</span>
-            <button type="button" autoFocus onClick={() => setAsking(false)} className={BUTTON.default}>
+            <button type="button" autoFocus onClick={keep} className={BUTTON.default}>
               Keep it
             </button>
             <button type="button" onClick={discard} className={BUTTON.danger}>

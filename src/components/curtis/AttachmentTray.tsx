@@ -20,7 +20,7 @@ export function AttachmentTray({ attachments, pageLabel, className, dense }: { a
   const [snap, setSnap] = useState<Snap | null>(null)
   const [snapping, setSnapping] = useState(false)
   // The recorder lives in the admin shell (see tray-context), so a screen recording carries on across pages.
-  const { openRecorder } = useCurtisTray()
+  const { openRecorder, recorderOpen } = useCurtisTray()
   const [error, setError] = useState<string | null>(null)
   const [browserFallback, setBrowserFallback] = useState(false)
   const picture = useRef<HTMLInputElement>(null)
@@ -64,7 +64,13 @@ export function AttachmentTray({ attachments, pageLabel, className, dense }: { a
           {snapping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Camera className="h-3.5 w-3.5" />}
           {snapping ? 'Snapping…' : 'Snap this page'}
         </button>
-        <button type="button" onClick={openRecorder} disabled={full} className={button}>
+        <button
+          type="button"
+          // Where it was asked for: from the Support page's form, a video finished on another page opens Curtis's form to show it.
+          onClick={(e) => openRecorder(e.currentTarget.closest('[data-curtis-ui]') ? 'panel' : 'page')}
+          disabled={full || recorderOpen}
+          className={button}
+        >
           <Video className="h-3.5 w-3.5" /> Record a video
         </button>
         <button type="button" onClick={() => picture.current?.click()} disabled={full} className={button}>

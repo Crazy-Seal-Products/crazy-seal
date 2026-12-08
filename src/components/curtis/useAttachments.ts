@@ -145,11 +145,26 @@ export function useAttachments() {
     })
   }, [])
 
+  /** Takes what a ticket just took off the tray (those files are on it); anything added while it was sending stays. */
+  const clearFiled = useCallback(
+    (filed: string[]) => {
+      const gone = new Set(filed)
+      for (const i of items) {
+        if (i.handle && gone.has(i.handle)) {
+          URL.revokeObjectURL(i.previewUrl)
+          entries.current.delete(i.id)
+        }
+      }
+      setItems((prev) => prev.filter((i) => !(i.handle && gone.has(i.handle))))
+    },
+    [items],
+  )
+
   const handles = items.filter((i) => i.status === 'done' && i.handle).map((i) => i.handle!)
   const uploading = items.some((i) => i.status === 'uploading')
   const failed = items.some((i) => i.status === 'error')
 
-  return { items, add, retry, remove, clear, handles, removed, uploading, failed }
+  return { items, add, retry, remove, clear, clearFiled, handles, removed, uploading, failed }
 }
 
 export type Attachments = ReturnType<typeof useAttachments>
