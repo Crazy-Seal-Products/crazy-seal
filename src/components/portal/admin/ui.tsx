@@ -194,11 +194,14 @@ export function StatGrid({
   return <div className={twMerge('grid gap-2', cols, className)}>{children}</div>
 }
 
-/** One % change on a stat tile, and what it compares with ("vs same days last year"). */
+/** One % change on a stat tile, and what it compares with. */
 export interface StatCompare {
   /** Fractional change, e.g. 0.12 for +12%; null when there's nothing to compare with. */
   delta: number | null
+  /** Shown beside the change: "vs last month". */
   label: string
+  /** The whole of it, shown on hover and read out with the change: "vs same days last month". */
+  full?: string
   /** The dates compared with, shown on hover and read out with the change: "Nov 1 – Nov 8". */
   dates?: string
 }
@@ -265,7 +268,7 @@ function DeltaLine({ c, hero, upIsGood }: { c: StatCompare & { delta: number }; 
   const good = up === upIsGood
   const amount = `${Math.abs(c.delta * 100).toFixed(0)}%`
   return (
-    <li className="flex min-h-[14px] items-center gap-1.5 text-[11px] leading-none" title={c.dates ? `${c.label.replace(/^vs /, 'Compared with ')}: ${c.dates}` : undefined}>
+    <li className="flex min-h-[14px] items-center gap-1.5 text-[11px] leading-none" title={c.dates ? `${(c.full ?? c.label).replace(/^vs /, 'Compared with ')}: ${c.dates}` : undefined}>
       <span
         aria-hidden="true"
         className={twMerge(
@@ -280,7 +283,7 @@ function DeltaLine({ c, hero, upIsGood }: { c: StatCompare & { delta: number }; 
         {c.label}
       </span>
       <span className="sr-only">
-        {up ? 'Up' : 'Down'} {amount} {c.label}
+        {up ? 'Up' : 'Down'} {amount} {c.full ?? c.label}
         {c.dates ? ` (${c.dates})` : ''}
       </span>
     </li>

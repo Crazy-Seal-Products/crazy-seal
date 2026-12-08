@@ -57,7 +57,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
   // The comparisons there's saved history for: the period before, then the same days last year.
   const compared = o.compare.flatMap((c) => (c.totals ? [{ ...c, totals: c.totals }] : []))
   const noLastYear = o.compare.some((c) => c.kind === 'lastYear' && !c.totals)
-  const vs = (k: keyof Totals) => compared.map((c) => ({ delta: delta(t[k], c.totals[k]), label: c.label, dates: datesLabel(c.window.from, c.window.to, today) }))
+  const vs = (k: keyof Totals) => compared.map((c) => ({ delta: delta(t[k], c.totals[k]), label: c.brief, full: c.label, dates: datesLabel(c.window.from, c.window.to, today) }))
   const versus = comparedWith(compared, today)
   const ordersHref = listed ? hrefWith('/portal/admin/orders/', periodParams(o.key, o.window), {}) : '/portal/admin/orders/'
 

@@ -266,7 +266,8 @@ export function DateRangePicker({
       const vw = document.documentElement.clientWidth
       const vh = window.innerHeight
       const { offsetWidth: w, offsetHeight: h } = d
-      const left = Math.min(Math.max(EDGE, r.right - w), vw - EDGE - w)
+      // Lined up with the button's right edge, or with its left edge when there isn't room to the left.
+      const left = Math.max(EDGE, Math.min(r.right - w >= EDGE ? r.right - w : r.left, vw - EDGE - w))
       const below = r.bottom + GAP
       const above = r.top - GAP - h
       const top = below + h <= vh - EDGE ? below : above >= EDGE ? above : Math.max(EDGE, vh - EDGE - h)
@@ -283,12 +284,10 @@ export function DateRangePicker({
 
   // Once it's on screen (the popover is hidden until placed), focus the day Tab lands on: the last day
   // picked, so the arrow keys work straight away.
+  // (Safe to run twice: React's development mode does, after the cleanup above has focused the button.)
   const shown = !wide || pos != null
-  const focused = useRef(false)
   useEffect(() => {
-    if (!shown || focused.current) return
-    focused.current = true
-    dialog.current?.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus({ preventScroll: true })
+    if (shown) dialog.current?.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus({ preventScroll: true })
   }, [shown])
 
   // The range to draw: the picked one, or while half picked, from the first day to the one under the pointer.

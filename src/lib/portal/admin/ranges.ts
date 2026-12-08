@@ -191,8 +191,10 @@ export interface Comparison {
   /** `previous`: the time just before (or the same days last month); `lastYear`: the same dates a year earlier. */
   kind: 'previous' | 'lastYear'
   window: Window
-  /** Beside a % change: "vs same days last month". */
+  /** What it is, in full: "vs same days last month". */
   label: string
+  /** Beside a % change on a small tile, where the dates are named elsewhere: "vs last month". */
+  brief: string
   /** A column heading: "Last month". */
   short: string
 }
@@ -227,14 +229,22 @@ export function comparisonsFor(key: RangeKey, w: Window): Comparison[] {
   const prev = previousWindow(key, w)
   if (prev) {
     const one = w.days === 1
+    const short = key === 'today' ? 'Yesterday' : key === 'mtd' ? 'Last month' : one ? 'Day before' : `Prior ${w.days} days`
     out.push({
       kind: 'previous',
       window: prev,
       label: key === 'today' ? 'vs yesterday' : key === 'mtd' ? 'vs same days last month' : one ? 'vs the day before' : `vs prior ${w.days} days`,
-      short: key === 'today' ? 'Yesterday' : key === 'mtd' ? 'Last month' : one ? 'Day before' : `Prior ${w.days} days`,
+      brief: `vs ${short.toLowerCase()}`,
+      short,
     })
   }
-  out.push({ kind: 'lastYear', window: lastYearWindow(w), label: w.days === 1 ? 'vs same day last year' : 'vs same days last year', short: 'Last year' })
+  out.push({
+    kind: 'lastYear',
+    window: lastYearWindow(w),
+    label: w.days === 1 ? 'vs same day last year' : 'vs same days last year',
+    brief: 'vs last year',
+    short: 'Last year',
+  })
   return out
 }
 

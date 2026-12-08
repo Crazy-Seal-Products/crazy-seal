@@ -10,6 +10,9 @@ import { DateRangePicker } from './DateRangePicker'
 import { InfoTip, type Help } from './InfoTip'
 import { BORDER, hrefWith, SEGMENTS, segmentClass } from './ui'
 
+/** A little less padding on a phone, so all four buttons and the "?" fit on one row. */
+const TIGHT = 'relative overflow-hidden gap-1 px-1.5 sm:gap-1.5 sm:px-2.5'
+
 /** What the "?" beside the dates says, unless a page has its own words. */
 const DEFAULT_HELP: Help = {
   what: 'Pick which days the numbers cover.',
@@ -90,7 +93,7 @@ export function RangeControl({
             scroll={false}
             aria-current={active === r.key ? 'page' : undefined}
             onClick={() => setChosen({ at: now, key: r.key })}
-            className={twMerge(segmentClass(active === r.key), 'relative overflow-hidden')}
+            className={twMerge(segmentClass(active === r.key), TIGHT)}
           >
             {r.label}
             <LinkPending />
@@ -103,9 +106,9 @@ export function RangeControl({
           aria-expanded={open}
           aria-label={customDates ? `Custom dates: ${shortDatesLabel(customDates.from, customDates.to, today)}. Change` : 'Custom dates'}
           onClick={() => setOpen((o) => !o)}
-          className={twMerge(segmentClass(active === 'custom'), 'relative overflow-hidden', open && active !== 'custom' && 'bg-adm-ink/[0.06] text-adm-ink')}
+          className={twMerge(segmentClass(active === 'custom'), TIGHT, open && active !== 'custom' && 'bg-adm-ink/[0.06] text-adm-ink')}
         >
-          <CalendarDays aria-hidden="true" className="h-3.5 w-3.5 shrink-0 opacity-80" />
+          <CalendarDays aria-hidden="true" className={twMerge('h-3.5 w-3.5 shrink-0 opacity-80', customDates && 'hidden sm:block')} />
           {customDates ? shortDatesLabel(customDates.from, customDates.to, today) : 'Custom'}
           <Shimmer on={pending} />
         </button>

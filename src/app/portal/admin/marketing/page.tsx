@@ -88,7 +88,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
   const compared = r.compare.flatMap((x) => (x.totals ? [{ ...x, totals: x.totals }] : []))
   const noLastYear = r.compare.some((x) => x.kind === 'lastYear' && !x.totals)
   const vs = (k: 'visits' | 'leads' | 'leadRate') =>
-    compared.map((x) => ({ delta: delta(t[k], x.totals[k]), label: x.label, dates: datesLabel(x.window.from, x.window.to, today) }))
+    compared.map((x) => ({ delta: delta(t[k], x.totals[k]), label: x.brief, full: x.label, dates: datesLabel(x.window.from, x.window.to, today) }))
   const versus = comparedWith(compared, today)
   const tick = (key: string) => (r.bucket === 'day' ? dayLabel(key) : `Wk ${dayLabel(key)}`)
   const per = daily ? `${DAILY_TREND_DAYS} days to ${dayLabel(r.window.to)}` : r.bucket === 'day' ? 'Daily' : 'Weekly'

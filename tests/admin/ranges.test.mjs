@@ -164,6 +164,15 @@ test('each range lists its comparisons, with labels that say which days', () => 
     ['lastYear', 'vs same days last year', '2025-11-03', '2025-12-02'],
   ])
   assert.deepEqual(list('custom', win('2026-12-03', '2026-12-03'))[0].slice(0, 2), ['previous', 'vs the day before'])
+  // Tiles show a short label; the dates compared are named under the page title.
+  assert.deepEqual(
+    comparisonsFor('mtd', win('2026-12-01', '2026-12-08')).map((c) => c.brief),
+    ['vs last month', 'vs last year'],
+  )
+  assert.deepEqual(
+    comparisonsFor('custom', win('2026-11-03', '2026-12-02')).map((c) => c.brief),
+    ['vs prior 30 days', 'vs last year'],
+  )
 })
 
 test('a comparison only counts when the data reaches back to its first day', () => {

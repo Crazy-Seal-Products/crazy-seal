@@ -71,7 +71,7 @@ function Out({ href, external, children, className }: { href: string; external: 
 }
 
 /** A report's comparisons with history behind them, each with its place in the report's list. */
-type Compared = { i: number; label: string; short: string; dates: string }
+type Compared = { i: number; label: string; brief: string; short: string; dates: string }
 
 /** "vs same days last month" → "the same days last month", "vs prior 30 days" → "the 30 days before", for help notes. */
 function plain(label: string) {
@@ -81,7 +81,7 @@ function plain(label: string) {
 
 /** % changes for a stat tile: one per comparison there's history for. */
 function changes(list: Compared[], now: number, then: (i: number) => number | null | undefined): StatCompare[] {
-  return list.map((c) => ({ delta: delta(now, then(c.i)), label: c.label, dates: c.dates }))
+  return list.map((c) => ({ delta: delta(now, then(c.i)), label: c.brief, full: c.label, dates: c.dates }))
 }
 
 /** The bars in a sales chart, for its help note. */
@@ -407,7 +407,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   ])
   const label = periodLabel(r.key, r.window, today)
   // The comparisons there's saved history for: the period before, then the same days last year.
-  const compared: Compared[] = r.compare.flatMap((c, i) => (c.covered ? [{ i, label: c.label, short: c.short, dates: datesLabel(c.window.from, c.window.to, today) }] : []))
+  const compared: Compared[] = r.compare.flatMap((c, i) => (c.covered ? [{ i, label: c.label, brief: c.brief, short: c.short, dates: datesLabel(c.window.from, c.window.to, today) }] : []))
   const noLastYear = r.compare.some((c) => c.kind === 'lastYear' && !c.covered)
   const versus = comparedWith(r.compare.filter((c) => c.covered), today)
   // One day (Today, or one day picked with Custom) lists times instead of dates.
