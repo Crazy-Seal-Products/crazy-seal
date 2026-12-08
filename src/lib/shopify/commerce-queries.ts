@@ -1,6 +1,13 @@
 /**
  * Admin GraphQL selections for a local copy of Shopify customers and orders.
  * API version: 2026-07 (see src/lib/shopify/admin.ts).
+ *
+ * Each order's fulfillments (one per box Thermo ships, each with its FedEx
+ * tracking number) carry the items in that box and the carrier's latest scan
+ * events, for the shipment lists in the admin and the portal and the
+ * customer's order page (src/lib/orders/shipments.ts). They are stored as they
+ * come, in shopify_orders.fulfillments. Shopify's requested cost for a page
+ * of 25 orders with these was 488 of the 1,000 allowed (checked 2026-12-08).
  */
 
 export const MAILING_ADDRESS_FIELDS = `
@@ -164,13 +171,21 @@ export const ORDER_NODE_FIELDS = `
   }
   fulfillments(first: 20) {
     id
+    name
     status
     displayStatus
     createdAt
     updatedAt
+    inTransitAt
     deliveredAt
     estimatedDeliveryAt
     trackingInfo { company number url }
+    fulfillmentLineItems(first: 20) {
+      nodes { id quantity lineItem { id title variantTitle sku } }
+    }
+    events(first: 10, sortKey: HAPPENED_AT, reverse: true) {
+      nodes { id status happenedAt message city province country estimatedDeliveryAt }
+    }
   }
   refunds(first: 20) {
     id

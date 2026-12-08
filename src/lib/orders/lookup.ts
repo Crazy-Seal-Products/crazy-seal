@@ -1,0 +1,119 @@
+import { overLimit, type RateRule } from '@/lib/security/rate-limit'
+import { createAdminClient } from '@/lib/supabase/admin'
+
+/**
+ * Finding a customer's order from what they know: its order number plus the
+ * email (or phone) on the order. Used by "Track your order" on the website
+ * (/track-order/) and the website assistant's order lookup.
+ *
+ * The order number alone proves nothing (they run 7001, 7002…), so an order
+ * is only found when the number and the contact detail both match it. The
+ * answer is the same "no match" whether the order doesn't exist or the email
+ * is wrong, so nobody can use it to learn which order numbers exist or whose
+ * they are. Tries are counted per caller, per order number and per contact
+ * detail (whether or not anything matched), so guessing is slow from one
+ * place and from many.
+ */
+
+export interface OrderContact {
+  email?: string | null
+  phone?: string | null
+}
+
+export interface FoundOrder {
+  shopifyId: string
+  /** Shopify's number for the order, the id in its order page address. */
+  legacyId: string
+  name: string
+}
+
+/** The number in what a customer typed: "#7173", "7173", "Order 7173", "order #7173". Null otherwise. */
+export function parseOrderNumber(input: unknown): number | null {
+  if (typeof input !== 'string' && typeof input !== 'number') return null
+  const cleaned = String(input)
+    .trim()
+    .replace(/^order\s*/i, '')
+    .replace(/^(no\.?|number)\s*/i, '')
+    .replace(/^#\s*/, '')
+  if (!/^\d{1,9}$/.test(cleaned)) return null
+  const n = Number(cleaned)
+  return n > 0 ? n : null
+}
+
+/** The last ten digits of a phone number, or null when it has fewer than ten. */
+export function phoneKey(value: unknown): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null
+  const digits = String(value).replace(/\D/g, '')
+  return digits.length >= 10 && digits.length <= 15 ? digits.slice(-10) : null
+}
+
+const lower = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+
+interface OrderRow {
+  shopify_id: string
+  legacy_resource_id: string | null
+  name: string
+  email: string | null
+  customer_email: string | null
+  phone: string | null
+  shipping_address: { phone?: string | null } | null
+  billing_address: { phone?: string | null } | null
+}
+
+/** True when the email or phone given is one on the order. */
+export function contactMatches(order: Pick<OrderRow, 'email' | 'customer_email' | 'phone' | 'shipping_address' | 'billing_address'>, contact: OrderContact): boolean {
+  const email = lower(contact.email)
+  if (email && [order.email, order.customer_email].some((e) => lower(e) === email)) return true
+  const phone = phoneKey(contact.phone)
+  if (phone && [order.phone, order.shipping_address?.phone, order.billing_address?.phone].some((p) => phoneKey(p) === phone)) return true
+  return false
+}
+
+/**
+ * The order with this number, when the email or phone given is on it; null
+ * otherwise (no such order, a deleted one, or the wrong contact detail: the
+ * caller can't tell which). Throws only when the database can't be read.
+ */
+export async function findOrderForCustomer(orderNumber: number, contact: OrderContact): Promise<FoundOrder | null> {
+  const { data, error } = await createAdminClient()
+    .from('shopify_orders')
+    .select('shopify_id, legacy_resource_id, name, email, customer_email, phone, shipping_address, billing_address')
+    .eq('number', orderNumber)
+    .is('deleted_at', null)
+    .limit(3)
+  if (error) throw new Error(`shopify_orders: ${error.message}`)
+  const match = ((data ?? []) as OrderRow[]).find((o) => contactMatches(o, contact))
+  if (!match?.legacy_resource_id) return null
+  return { shopifyId: match.shopify_id, legacyId: match.legacy_resource_id, name: match.name }
+}
+
+/**
+ * How many lookups are allowed. Per caller (an IP, or a chat): enough for a
+ * few typos. Per order number and per contact detail: enough for a family
+ * sharing a computer, and few enough that spreading guesses over many IPs
+ * doesn't help.
+ */
+export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact', RateRule> = {
+  caller: { max: 8, windowSeconds: 15 * 60 },
+  order: { max: 10, windowSeconds: 60 * 60 },
+  contact: { max: 10, windowSeconds: 60 * 60 },
+}
+
+/**
+ * Counts one lookup against the caller, the order number and the contact
+ * detail, and says whether any of them is over its limit. Every try counts,
+ * found or not, so the limit itself says nothing about what exists.
+ */
+export async function lookupOverLimit(caller: string, orderNumber: number | null, contact: OrderContact): Promise<boolean> {
+  const checks = [overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller)]
+  if (orderNumber) checks.push(overLimit('order-lookup', `order:${orderNumber}`, LOOKUP_LIMITS.order))
+  const email = lower(contact.email)
+  const phone = phoneKey(contact.phone)
+  if (email) checks.push(overLimit('order-lookup', `email:${email}`, LOOKUP_LIMITS.contact))
+  if (phone) checks.push(overLimit('order-lookup', `phone:${phone}`, LOOKUP_LIMITS.contact))
+  return (await Promise.all(checks)).some(Boolean)
+}
+
+/** What "no match" says, every time, whatever the reason. */
+export const NO_MATCH_ANSWER =
+  'We couldn’t find an order with that order number and email. Check both (use the email you checked out with) and try again, or call us at (800) 963-0131.'

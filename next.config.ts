@@ -34,11 +34,12 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
       // Pages whose address is a key (a warranty certificate's ?t=, a
-      // set-password link's ?token=, a quote's /quote/<token>/): nothing a
+      // set-password link's ?token=, a quote's /quote/<token>/, an order
+      // page's /order-status/<id>/?t=): nothing a
       // visitor clicks or loads from them is told the address, and search
       // engines are told not to list them. Listed after the rule above so
       // this Referrer-Policy wins.
-      ...["/print/:path*", "/pro/reset/:path*", "/portal/set-password/:path*", "/portal/reset-password/:path*", "/quote/:token/:path*"].map((source) => ({
+      ...["/print/:path*", "/pro/reset/:path*", "/portal/set-password/:path*", "/portal/reset-password/:path*", "/quote/:token/:path*", "/order-status/:path*"].map((source) => ({
         source,
         headers: [
           { key: "Referrer-Policy", value: "no-referrer" },

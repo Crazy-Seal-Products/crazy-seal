@@ -7,7 +7,8 @@
  * (?token=…) and a quote link (/quote/<token>/) work for whoever holds them.
  * The site's analytics used to store those full addresses, and the tag
  * scripts sent them to third parties: 294 page-view rows held a working
- * certificate or reset link. The admin was already left out.
+ * certificate or reset link. The admin was already left out. A customer's
+ * order page (/order-status/<id>/?t=…) works the same way.
  *
  * Shared by the browser (the tracking hook and the tag components) and the
  * server (the tracking routes refuse these paths even if a browser sends one).
@@ -20,6 +21,7 @@ const PRIVATE_PREFIXES = [
   '/portal/set-password', // staff set-password links
   '/portal/reset-password', // staff recovery links (tokens in the hash and query)
   '/quote/', // a buyer's quote: /quote/<token>/
+  '/order-status/', // a customer's order page: /order-status/<order id>/?t=<signature>
   '/api/',
 ]
 

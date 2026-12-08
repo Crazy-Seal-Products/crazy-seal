@@ -1,0 +1,224 @@
+import { createAdminClient } from '@/lib/supabase/admin'
+import { fetchAndUpsertOrder } from '@/lib/shopify/sync'
+import { orderPageUrl } from './links'
+import { separateBoxesNoticeText } from './notice'
+import { deliverySummary, isDone, lastExpectedDelivery, liveShipments, shipmentsFromFulfillments, type DeliverySummary, type Shipment } from './shipments'
+
+/**
+ * One order as its customer sees it: on their order page (/order-status/<id>/),
+ * and, in short, in the website assistant's answers. Read from the local copy
+ * of Shopify; nothing here shows the customer's email, phone or full address.
+ */
+
+export interface CustomerOrderItem {
+  title: string
+  variant: string | null
+  quantity: number
+  total: number | null
+  /** Units not shipped yet. */
+  unshipped: number
+}
+
+export interface CustomerOrderView {
+  shopifyId: string
+  legacyId: string
+  name: string
+  placedAt: string | null
+  cancelled: boolean
+  payment: { status: string | null; label: string; balanceDue: number | null }
+  currency: string
+  totals: { subtotal: number | null; discounts: number | null; shipping: number | null; tax: number | null; total: number | null; refunded: number | null }
+  items: CustomerOrderItem[]
+  /** Not cancelled ones, oldest first. */
+  shipments: Shipment[]
+  summary: DeliverySummary
+  /** Just enough to recognise the delivery: the name and the town. */
+  shipTo: { name: string | null; place: string | null } | null
+  syncedAt: string | null
+}
+
+const PAYMENT_LABEL: Record<string, string> = {
+  PAID: 'Paid',
+  PARTIALLY_PAID: 'Partly paid',
+  PENDING: 'Payment pending',
+  AUTHORIZED: 'Payment approved',
+  PARTIALLY_REFUNDED: 'Paid, partly refunded',
+  REFUNDED: 'Refunded',
+  VOIDED: 'Payment cancelled',
+  EXPIRED: 'Payment expired',
+}
+
+export function paymentLabel(status: string | null | undefined): string {
+  if (!status) return 'Not recorded'
+  return PAYMENT_LABEL[status.toUpperCase()] ?? status.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())
+}
+
+const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number.isFinite(Number(v)) ? Number(v) : null)
+
+interface Row {
+  shopify_id: string
+  legacy_resource_id: string
+  name: string
+  shopify_created_at: string | null
+  processed_at: string | null
+  cancelled_at: string | null
+  financial_status: string | null
+  fulfillment_status: string | null
+  currency: string | null
+  subtotal_price: number | string | null
+  total_discounts: number | string | null
+  total_shipping: number | string | null
+  total_tax: number | string | null
+  total_price: number | string | null
+  current_total_price: number | string | null
+  total_refunded: number | string | null
+  total_outstanding: number | string | null
+  shipping_address: { name?: string | null; firstName?: string | null; city?: string | null; provinceCode?: string | null; province?: string | null } | null
+  fulfillments: unknown
+  synced_at: string | null
+}
+
+const COLS =
+  'shopify_id, legacy_resource_id, name, shopify_created_at, processed_at, cancelled_at, financial_status, fulfillment_status, currency, subtotal_price, total_discounts, total_shipping, total_tax, total_price, current_total_price, total_refunded, total_outstanding, shipping_address, fulfillments, synced_at'
+
+async function readOrder(legacyId: string): Promise<Row | null> {
+  const { data, error } = await createAdminClient().from('shopify_orders').select(COLS).eq('legacy_resource_id', legacyId).is('deleted_at', null).maybeSingle()
+  if (error) throw new Error(`shopify_orders: ${error.message}`)
+  return (data as Row | null) ?? null
+}
+
+/** How old the copy may be before the order page asks Shopify again. */
+const LIVE_AFTER_MS = 10 * 60_000
+/** How long the page waits for Shopify before showing the copy as it is. */
+const LIVE_WAIT_MS = 4_000
+/** Orders older than this aren't refreshed: they've long since arrived. */
+const LIVE_MAX_AGE_MS = 120 * 86_400_000
+
+/**
+ * True when the page should ask Shopify for this order's latest before
+ * showing it: something is still on its way, and the copy is more than ten
+ * minutes old. Only where the site is deployed: a local run of the site reads
+ * the production database, and a page view there shouldn't write to it.
+ */
+function wantsLiveRefresh(row: Row, now: number): boolean {
+  if (!process.env.VERCEL) return false
+  if (row.cancelled_at) return false
+  const placed = Date.parse(row.shopify_created_at ?? '')
+  if (Number.isFinite(placed) && now - placed > LIVE_MAX_AGE_MS) return false
+  const synced = Date.parse(row.synced_at ?? '')
+  if (Number.isFinite(synced) && now - synced < LIVE_AFTER_MS) return false
+  const shipments = liveShipments(shipmentsFromFulfillments(row.fulfillments))
+  const settled = (row.fulfillment_status ?? '').toUpperCase() === 'FULFILLED' && shipments.length > 0 && shipments.every((s) => isDone(s.stage))
+  return !settled
+}
+
+async function refreshed(row: Row): Promise<Row> {
+  try {
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), LIVE_WAIT_MS))
+    const fetched = await Promise.race([fetchAndUpsertOrder(row.shopify_id).catch((err) => {
+      console.error('[order-page] live refresh failed', err instanceof Error ? err.message : err)
+      return null
+    }), timeout])
+    if (!fetched) return row
+    return (await readOrder(row.legacy_resource_id)) ?? row
+  } catch {
+    return row
+  }
+}
+
+/**
+ * The customer's view of an order by Shopify's number for it (the id in the
+ * order page's address), or null when there's no such order. With `live`, an
+ * order that's still on its way is first refreshed from Shopify when the copy
+ * is more than ten minutes old (at most a few seconds' wait).
+ */
+export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean } = {}): Promise<CustomerOrderView | null> {
+  if (!/^\d{1,20}$/.test(legacyId)) return null
+  let row = await readOrder(legacyId)
+  if (!row) return null
+  if (opts.live && wantsLiveRefresh(row, Date.now())) row = await refreshed(row)
+
+  const { data: lines, error } = await createAdminClient()
+    .from('shopify_order_line_items')
+    .select('title, variant_title, quantity, current_quantity, unfulfilled_quantity, discounted_total')
+    .eq('order_shopify_id', row.shopify_id)
+    .order('id')
+  if (error) throw new Error(`shopify_order_line_items: ${error.message}`)
+
+  const items: CustomerOrderItem[] = ((lines ?? []) as { title: string | null; variant_title: string | null; quantity: number | null; current_quantity: number | null; unfulfilled_quantity: number | null; discounted_total: number | string | null }[])
+    .map((li) => ({
+      title: li.title || 'Item',
+      variant: li.variant_title && li.variant_title !== 'Default Title' ? li.variant_title : null,
+      quantity: Number(li.current_quantity ?? li.quantity ?? 0),
+      total: num(li.discounted_total),
+      unshipped: Math.max(0, Number(li.unfulfilled_quantity ?? 0)),
+    }))
+    .filter((li) => li.quantity > 0)
+
+  const cancelled = Boolean(row.cancelled_at)
+  const shipments = liveShipments(shipmentsFromFulfillments(row.fulfillments))
+  const unshipped = items.reduce((n, li) => n + li.unshipped, 0)
+  const a = row.shipping_address
+  const place = a ? [a.city, a.provinceCode || a.province].filter(Boolean).join(', ') || null : null
+  const outstanding = num(row.total_outstanding)
+
+  return {
+    shopifyId: row.shopify_id,
+    legacyId: row.legacy_resource_id,
+    name: row.name,
+    placedAt: row.processed_at ?? row.shopify_created_at,
+    cancelled,
+    payment: { status: row.financial_status, label: paymentLabel(row.financial_status), balanceDue: outstanding && outstanding > 0 ? outstanding : null },
+    currency: row.currency ?? 'USD',
+    totals: {
+      subtotal: num(row.subtotal_price),
+      discounts: num(row.total_discounts),
+      shipping: num(row.total_shipping),
+      tax: num(row.total_tax),
+      total: cancelled ? num(row.total_price) : (num(row.current_total_price) ?? num(row.total_price)),
+      refunded: num(row.total_refunded),
+    },
+    items,
+    shipments,
+    summary: deliverySummary({ fulfillmentStatus: row.fulfillment_status, cancelled, unshipped }, shipments),
+    shipTo: a ? { name: a.name || a.firstName || null, place } : null,
+    syncedAt: row.synced_at,
+  }
+}
+
+const day = (value: string | null) =>
+  value ? new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' }) : null
+
+/**
+ * The order in short, for the website assistant to answer from: status,
+ * each box with its tracking link, and the order page link. No prices,
+ * addresses, emails or phone numbers.
+ */
+export function orderStatusForAssistant(view: CustomerOrderView): Record<string, unknown> {
+  const summary = view.summary
+  return {
+    order: view.name,
+    placed: day(view.placedAt),
+    status: summary.label,
+    status_detail: summary.detail,
+    payment: view.payment.label,
+    boxes_shipped: summary.boxes,
+    boxes_delivered: summary.delivered,
+    more_to_ship: summary.moreToShip,
+    expected_by: day(lastExpectedDelivery(view.shipments)),
+    shipments: view.shipments.map((s, i) => ({
+      box: i + 1,
+      status: s.label,
+      carrier: s.carrier,
+      tracking: s.packages.map((p) => ({ number: p.number, link: p.url })),
+      shipped: day(s.shippedAt),
+      expected: day(s.estimatedDeliveryAt),
+      delivered: day(s.deliveredAt),
+      latest_scan: s.events[0] ? [s.events[0].message ?? s.events[0].label, s.events[0].location].filter(Boolean).join(' · ') : null,
+      items: s.items.map((i) => `${i.quantity} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`),
+    })),
+    still_to_ship: view.items.filter((i) => i.unshipped > 0).map((i) => `${i.unshipped} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`),
+    order_page: orderPageUrl(view.legacyId),
+    ...(summary.multipleBoxes ? { separate_boxes_notice: separateBoxesNoticeText() } : {}),
+  }
+}

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T12:42:10.394Z",
+  "generatedAt": "2026-12-08T21:03:41.884Z",
   "routes": [
     {
       "path": "/",
@@ -269,6 +269,11 @@
     {
       "path": "/metal-buildings/",
       "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/order-status/[id]/",
+      "dynamic": true,
       "admin": false
     },
     {
@@ -1018,6 +1023,11 @@
     },
     {
       "path": "/tiny-homes/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/track-order/",
       "dynamic": false,
       "admin": false
     },

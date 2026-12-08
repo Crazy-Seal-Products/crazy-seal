@@ -1,0 +1,60 @@
+import type { Metadata } from 'next'
+import Link from 'next/link'
+import { Link2Off } from 'lucide-react'
+import { Container } from '@/lib/design-system'
+import { OrderStatusView } from '@/components/orders/OrderStatusView'
+import { loadCustomerOrder } from '@/lib/orders/customer-order'
+import { verifyOrderPageToken } from '@/lib/orders/links'
+import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
+
+export const dynamic = 'force-dynamic'
+
+/** A customer's private order link: never indexed. */
+export const metadata: Metadata = {
+  title: 'Your order',
+  robots: { index: false, follow: false, nocache: true },
+}
+
+/**
+ * The customer's order page: /order-status/<Shopify's order number>/?t=<signature>.
+ *
+ * No login: the signature (src/lib/orders/links.ts) is the key, so the link
+ * works from an email or a text and can't be made by counting up order ids.
+ * A wrong or missing signature and an order that doesn't exist get the same
+ * page, which says nothing about whether the order exists. The address is a
+ * private path, so analytics and the tag scripts never see it
+ * (src/lib/tracking/private-paths.ts).
+ */
+export default async function OrderStatusPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string | string[] }> }) {
+  const { id } = await params
+  const { t } = await searchParams
+  const token = typeof t === 'string' ? t : null
+  const order = verifyOrderPageToken(id, token) ? await loadCustomerOrder(id, { live: true }) : null
+  if (!order) return <LinkNotValid />
+
+  return <OrderStatusView order={order} now={Date.now()} warrantyUrl="/warranty/#warranty-form" trackUrl="/track-order/" />
+}
+
+function LinkNotValid() {
+  return (
+    <Container size="md" className="py-10 sm:py-16">
+      <div className="mx-auto max-w-lg rounded-3xl bg-white p-6 text-center ring-1 ring-black/[0.07] sm:p-8">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-primary/10 text-primary">
+          <Link2Off className="h-6 w-6" aria-hidden="true" />
+        </span>
+        <h1 className="mt-4 text-2xl font-extrabold text-primary">This order link doesn’t work</h1>
+        <p className="mt-2 text-sm text-gray-700">
+          It may have been cut short when it was copied. Look up your order with its number and the email you used, or call us and we’ll help.
+        </p>
+        <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <Link href="/track-order/" className="inline-flex min-h-11 items-center rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white hover:bg-primary-dark">
+            Track my order
+          </Link>
+          <a href={`tel:+1${SUPPORT_PHONE_TEL}`} className="inline-flex min-h-11 items-center rounded-xl px-5 py-2.5 text-sm font-bold text-primary ring-1 ring-primary/20 hover:bg-primary/5">
+            Call {SUPPORT_PHONE}
+          </a>
+        </div>
+      </div>
+    </Container>
+  )
+}

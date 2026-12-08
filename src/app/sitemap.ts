@@ -92,6 +92,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: '/marketing/ai-prompts/', changeFrequency: 'monthly' as const, priority: 0.4 },
     // Misc
     { url: '/shipping/', changeFrequency: 'yearly' as const, priority: 0.4 },
+    { url: '/track-order/', changeFrequency: 'yearly' as const, priority: 0.4 },
     { url: '/affiliates/', changeFrequency: 'monthly' as const, priority: 0.4 },
   ]
 
