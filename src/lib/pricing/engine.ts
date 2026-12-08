@@ -551,9 +551,12 @@ export function priceQuote(req: PriceRequest): PriceResult {
   }
 }
 
-/** "Shipping calculated at checkout" and friends, for any quote-like record. */
-export function shippingCopy(q: { shipping: 'free' | 'freight'; shipping_total: number | null }): string {
+/**
+ * "Shipping calculated at checkout" and friends, for any quote-like record. A public quote has no
+ * checkout on the site (buyers order through a sales rep), so `noCheckout` says when it's added.
+ */
+export function shippingCopy(q: { shipping: 'free' | 'freight'; shipping_total: number | null }, opts: { noCheckout?: boolean } = {}): string {
   if (q.shipping === 'freight') return q.shipping_total != null ? 'Freight' : 'Freight: Crazy Seal will quote it'
   if (q.shipping_total === 0) return 'Free shipping'
-  return 'Shipping calculated at checkout'
+  return opts.noCheckout ? 'Added when you order' : 'Shipping calculated at checkout'
 }

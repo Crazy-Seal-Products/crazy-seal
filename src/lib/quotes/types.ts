@@ -138,6 +138,17 @@ export function isActive(q: Pick<QuoteRow, 'status'>): boolean {
   return q.status === 'open' || q.status === 'checkout'
 }
 
+/**
+ * Whether a Sales rep (their roster id, or null with no roster row) can open
+ * a quote in the admin: their own, and every public quote no rep has yet
+ * (the website's builder saves them with no rep, emailed-only or not, and
+ * the reps work them).
+ */
+export function repSeesQuote(q: Pick<QuoteRow, 'rep_id' | 'audience'>, repId: string | null): boolean {
+  if (q.rep_id) return q.rep_id === repId
+  return q.audience === 'public'
+}
+
 export const BUYER_ROLES = ['Homeowner', 'RV owner', 'Business owner', 'Property manager', 'Contractor', 'Other'] as const
 
 export const TIMELINES = ['As soon as possible', 'Within a month', '1 to 3 months', 'Just pricing it out'] as const
