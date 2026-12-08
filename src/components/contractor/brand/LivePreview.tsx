@@ -56,7 +56,7 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
               {brand.name}
             </span>
             <span className="block text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: soft }}>
-              Certified Crazy Seal installer
+              {brand.badge}
             </span>
           </span>
         </div>

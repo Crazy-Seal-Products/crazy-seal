@@ -98,7 +98,11 @@ export function BrandStudio({
   const publish = useCallback(
     () =>
       start(async () => {
-        const r = await saveBrand(draft)
+        // A save that can't reach the server says so here, rather than taking the page down.
+        const r = await saveBrand(draft).catch((err: unknown) => {
+          console.error('[brand-studio] publish', err)
+          return { ok: false as const, error: 'Couldn’t reach Crazy Seal to publish. Check your connection and try again.' }
+        })
         setResult(r.ok ? { ok: true, message: r.message ?? 'Brand published.' } : r)
         if (r.ok && r.saved) {
           const saved = { ...r.saved, website: r.saved.website ?? '' } as BrandDraft
@@ -115,14 +119,31 @@ export function BrandStudio({
     setResult({ ok: true, message: 'Changes discarded.' })
   }
 
-  // Leaving with unpublished changes asks first (the browser's own question).
+  // Leaving with unpublished changes asks first: the browser's own question for a reload or a
+  // closed tab, and a plain one for a link to another portal page (the menu's links don't reload).
   useEffect(() => {
     if (!dirty) return
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault()
     }
+    const leave = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+      const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href]') : null
+      if (!link || link.target === '_blank' || link.hasAttribute('download')) return
+      const to = new URL(link.href, window.location.href)
+      if (to.origin !== window.location.origin || to.pathname === window.location.pathname) return
+      if (!window.confirm('You have changes you haven’t published. Leave this page without publishing them?')) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+    }
     window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
+    // Capture, so it's asked before the link's own handler moves the page.
+    document.addEventListener('click', leave, true)
+    return () => {
+      window.removeEventListener('beforeunload', warn)
+      document.removeEventListener('click', leave, true)
+    }
   }, [dirty])
 
   const switchTab = (next: StudioTab) => {
@@ -251,7 +272,16 @@ export function BrandStudio({
         </div>
       )}
 
-      <AssetDialog asset={open} brand={brand} dirty={dirty} canManage={canManage} onPublish={publish} publishing={pending} onClose={() => setOpen(null)} />
+      <AssetDialog
+        asset={open}
+        brand={brand}
+        dirty={dirty}
+        canManage={canManage}
+        onPublish={publish}
+        publishing={pending}
+        publishError={result && !result.ok ? result.error : null}
+        onClose={() => setOpen(null)}
+      />
     </>
   )
 }

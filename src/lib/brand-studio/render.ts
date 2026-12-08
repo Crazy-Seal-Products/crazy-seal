@@ -87,11 +87,45 @@ async function fetchBytes(raw: string, max: number, timeoutMs: number, types: Se
     const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
     if (types && !types.has(type)) return null
     const length = Number(res.headers.get('content-length') ?? 0)
-    if (length > max) return null
-    const bytes = new Uint8Array(await res.arrayBuffer())
-    if (bytes.byteLength > max) return null
+    if (length > max || !res.body) return null
+    // Read up to the cap and no further, whatever the server says the length is.
+    const reader = res.body.getReader()
+    const chunks: Uint8Array[] = []
+    let total = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      total += value.byteLength
+      if (total > max) {
+        await reader.cancel().catch(() => {})
+        return null
+      }
+      chunks.push(value)
+    }
+    const bytes = new Uint8Array(total)
+    let at = 0
+    for (const c of chunks) {
+      bytes.set(c, at)
+      at += c.byteLength
+    }
     return { bytes, type }
   } catch {
+    return null
+  }
+}
+
+/**
+ * Satori draws PNG and JPEG; it takes WebP and GIF but leaves them blank, so those (a logo
+ * uploaded as WebP, an old GIF) are turned into a PNG first. Null when they can't be.
+ */
+export async function drawablePicture(bytes: Uint8Array, type: string): Promise<{ bytes: Uint8Array; type: string } | null> {
+  if (type === 'image/png' || type === 'image/jpeg') return { bytes, type }
+  try {
+    const { default: sharp } = await import('sharp')
+    const png = await sharp(bytes, { animated: false, limitInputPixels: 40_000_000 }).png().toBuffer()
+    return { bytes: new Uint8Array(png), type: 'image/png' }
+  } catch (err) {
+    console.error(`[brand-studio] couldn't turn a ${type} picture into a PNG`, err)
     return null
   }
 }
@@ -135,27 +169,33 @@ export function pictureSize(b: Uint8Array): { width: number; height: number } | 
 }
 
 // Crazy Seal's photos never change at an address, and a logo's address changes with each upload,
-// so pictures are kept by address for the life of the server instance (a few dozen at most).
-const pictures = new Map<string, Promise<Picture | null>>()
+// so pictures are kept by address for the life of the server instance (a few dozen at most). One
+// that couldn't be fetched is remembered for a minute, so a dead logo address isn't asked for again
+// on every download.
+const pictures = new Map<string, { value: Promise<Picture | null>; failedAt: number | null }>()
 const MAX_KEPT = 48
+const RETRY_AFTER_MS = 60_000
 
 /** A picture as a data URL with its size, or null when it can't be fetched (logged). */
 export function fetchPicture(url: string): Promise<Picture | null> {
   const kept = pictures.get(url)
-  if (kept) return kept
-  const loading = (async () => {
+  if (kept && (kept.failedAt === null || Date.now() - kept.failedAt < RETRY_AFTER_MS)) return kept.value
+  const entry: { value: Promise<Picture | null>; failedAt: number | null } = { value: Promise.resolve(null), failedAt: null }
+  entry.value = (async () => {
     const got = await fetchBytes(url, MAX_PICTURE_BYTES, 8000, PICTURE_TYPES)
-    const size = got ? pictureSize(got.bytes) : null
-    if (!got || !size) {
+    const drawable = got ? await drawablePicture(got.bytes, got.type) : null
+    const size = drawable ? pictureSize(drawable.bytes) : null
+    if (!drawable || !size) {
       console.warn(`[brand-studio] picture unavailable: ${url}`)
-      pictures.delete(url) // try again next time
+      entry.failedAt = Date.now()
       return null
     }
-    return { dataUrl: `data:${got.type};base64,${Buffer.from(got.bytes).toString('base64')}`, ...size }
+    return { dataUrl: `data:${drawable.type};base64,${Buffer.from(drawable.bytes).toString('base64')}`, ...size }
   })()
-  pictures.set(url, loading)
+  pictures.delete(url)
+  pictures.set(url, entry)
   if (pictures.size > MAX_KEPT) pictures.delete(pictures.keys().next().value as string)
-  return loading
+  return entry.value
 }
 
 async function rendererFor(urls: string[], brand: StudioBrand): Promise<Renderer> {

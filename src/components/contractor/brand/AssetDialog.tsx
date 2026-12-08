@@ -29,6 +29,7 @@ export function AssetDialog({
   canManage,
   onPublish,
   publishing,
+  publishError,
   onClose,
 }: {
   asset: StudioAsset | null
@@ -38,16 +39,36 @@ export function AssetDialog({
   canManage: boolean
   onPublish: () => void
   publishing: boolean
+  /** Why the last Publish didn't go through, shown beside the dialog's own Publish button. */
+  publishError: string | null
   onClose: () => void
 }) {
   return (
     <Modal title={asset?.title ?? ''} open={Boolean(asset)} onClose={onClose} wide>
-      {asset && <DialogBody key={asset.id} asset={asset} brand={brand} dirty={dirty} canManage={canManage} onPublish={onPublish} publishing={publishing} />}
+      {asset && <DialogBody key={asset.id} asset={asset} brand={brand} dirty={dirty} canManage={canManage} onPublish={onPublish} publishing={publishing} publishError={publishError} />}
     </Modal>
   )
 }
 
-function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: { asset: StudioAsset; brand: StudioBrand; dirty: boolean; canManage: boolean; onPublish: () => void; publishing: boolean }) {
+const SHARE_FAILED = 'Sharing didn’t work here. Download the picture instead, then post it from your phone’s photos.'
+
+function DialogBody({
+  asset,
+  brand,
+  dirty,
+  canManage,
+  onPublish,
+  publishing,
+  publishError,
+}: {
+  asset: StudioAsset
+  brand: StudioBrand
+  dirty: boolean
+  canManage: boolean
+  onPublish: () => void
+  publishing: boolean
+  publishError: string | null
+}) {
   const [busy, setBusy] = useState<Busy>(null)
   const [error, setError] = useState<string | null>(null)
   const [platform, setPlatform] = useState<Platform>(DEFAULT_PLATFORM[asset.kind])
@@ -64,14 +85,15 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
   // The file is kept with the brand it was made for: after Publish it's fetched again, and until
   // then Share fetches the new one itself rather than hand over the old.
   const brandKey = JSON.stringify(brand)
-  const [prepared, setPrepared] = useState<{ key: string; file: File } | null>(null)
-  const ready = prepared?.key === brandKey ? prepared.file : null
+  const [prepared, setPrepared] = useState<{ key: string; file: File | null; error: string | null } | null>(null)
+  const current = prepared?.key === brandKey ? prepared : null
+  const ready = current?.file ?? null
   useEffect(() => {
     if (!sharable || dirty || asset.kind === 'video') return
     let live = true
     fetchAssetFile(asset.id, asset.kind === 'brochure')
-      .then((file) => live && setPrepared({ key: brandKey, file }))
-      .catch(() => {})
+      .then((file) => live && setPrepared({ key: brandKey, file, error: null }))
+      .catch((err) => live && setPrepared({ key: brandKey, file: null, error: err instanceof Error ? err.message : SHARE_FAILED }))
     return () => {
       live = false
     }
@@ -84,7 +106,8 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
       await work()
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return // they closed the share menu
-      setError(err instanceof Error ? err.message : 'Something went wrong. Try again.')
+      // A download's errors are the server's plain words; the browser's own share errors aren't.
+      setError(kind === 'share' ? SHARE_FAILED : err instanceof Error ? err.message : 'Something went wrong. Try again.')
     } finally {
       setBusy(null)
     }
@@ -92,11 +115,12 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
 
   const download = (pdf: boolean, id = asset.id) => run(id === END_CARD.id ? 'endcard' : pdf ? 'pdf' : 'png', async () => saveFile(await fetchAssetFile(id, pdf)))
 
+  // Only offered once the file is here: the share menu has to open straight from the tap.
   const share = () =>
     run('share', async () => {
-      const file = ready ?? (await fetchAssetFile(asset.id, asset.kind === 'brochure'))
+      if (!ready) throw new Error('not ready')
       if (asset.kind !== 'brochure') await copyText(text) // most apps drop shared text; it's on the clipboard to paste
-      await navigator.share({ files: [file], title: `${asset.title} - ${brand.name}`, ...(asset.kind === 'brochure' ? {} : { text }) })
+      await navigator.share({ files: [ready], title: `${asset.title} - ${brand.name}`, ...(asset.kind === 'brochure' ? {} : { text }) })
     })
 
   const copy = async (what: 'caption' | 'link', value: string) => {
@@ -153,6 +177,11 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
               Publish brand
             </button>
           )}
+          {publishError && !publishing && (
+            <p role="alert" className="flex basis-full items-start gap-2 text-sm text-[#FF9C8F]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {publishError}
+            </p>
+          )}
         </div>
       )}
 
@@ -173,8 +202,9 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
           <>
             {sharable && (
               <>
-                <button type="button" disabled={locked || busy !== null} onClick={share} className={portalButton}>
-                  {busy === 'share' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />} Share
+                <button type="button" disabled={locked || busy !== null || !ready} onClick={share} className={portalButton}>
+                  {busy === 'share' || (!ready && !locked && !current?.error) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                  {!ready && !locked && !current?.error ? 'Getting it ready…' : 'Share'}
                 </button>
                 <Tip label="Share" help={HELP.share} />
               </>
@@ -211,6 +241,11 @@ function DialogBody({ asset, brand, dirty, canManage, onPublish, publishing }: {
         )}
       </div>
       {busy === 'pdf' && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This takes a few seconds.</p>}
+      {!error && !locked && current?.error && (
+        <p role="alert" className="-mt-2 flex items-start gap-2 text-sm text-[#FF9C8F]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {current.error}
+        </p>
+      )}
       {error && (
         <p role="alert" className="-mt-2 flex items-start gap-2 text-sm text-[#FF9C8F]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {error}

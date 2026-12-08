@@ -12,6 +12,13 @@ import type { ContractorRow, Segment } from '@/lib/contractors/types'
 /** Printed materials always point at the real site, wherever the portal runs. */
 export const PUBLIC_SITE = 'https://crazyseal.com'
 
+/**
+ * What the kit calls the contractor. "Certified" only for a contractor Crazy Seal lists (its page
+ * is on the finder, as the public page says); a Pro account's own company and a contractor not
+ * listed yet get the plain line.
+ */
+export const BADGE = { certified: 'Certified Crazy Seal installer', plain: 'Crazy Seal installer' } as const
+
 export interface StudioBrand {
   /** Their company, or their name when they have none (the public page's name). */
   name: string
@@ -33,6 +40,8 @@ export interface StudioBrand {
   pageLabel: string | null
   /** "Tampa, FL" */
   place: string
+  /** "Certified Crazy Seal installer" when Crazy Seal lists them, else "Crazy Seal installer" (BADGE). */
+  badge: string
 }
 
 export interface StudioBrandInput {
@@ -83,6 +92,7 @@ export function studioBrand(input: StudioBrandInput): StudioBrand {
     pageUrl,
     pageLabel: pageUrl ? pageUrl.replace(/^https:\/\//, '').replace(/\/$/, '') : null,
     place: [input.city, input.state].filter(Boolean).join(', '),
+    badge: input.listed ? BADGE.certified : BADGE.plain,
   }
 }
 

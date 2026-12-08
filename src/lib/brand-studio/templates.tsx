@@ -130,8 +130,8 @@ function LogoChip({ brand, h, ren, radius, shadow = true }: { brand: StudioBrand
   )
 }
 
-/** Crazy Seal's logo with "Certified Crazy Seal installer". */
-function CertifiedMark({ h, color, ren, fontSize, label = 'Certified Crazy Seal installer' }: { h: number; color: string; ren: Renderer; fontSize: number; label?: string }) {
+/** Crazy Seal's logo with what the kit calls the contractor (the brand's badge). */
+function CertifiedMark({ h, color, ren, fontSize, label }: { h: number; color: string; ren: Renderer; fontSize: number; label: string }) {
   const src = ren.src(CRAZY_SEAL_LOGO)
   return (
     <div style={flex({ alignItems: 'center', gap: h * 0.25 })}>
@@ -194,7 +194,7 @@ function ContactBand({ brand, ren, k, height, padX, logo, name, sub, pill, web }
       <LogoChip brand={brand} h={logo * k} ren={ren} />
       <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
         <div style={flex({ fontSize: fit(brand.name, name * k, brand.phone ? 22 : 30), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
-        <div style={flex({ fontSize: sub * k, fontWeight: 700, color: soft, marginTop: 6 * k })}>Certified Crazy Seal installer</div>
+        <div style={flex({ fontSize: sub * k, fontWeight: 700, color: soft, marginTop: 6 * k })}>{brand.badge}</div>
         {!brand.phone && site ? <div style={flex({ fontSize: fit(site, web * k, 40), fontWeight: 700, color: brand.accent, marginTop: 8 * k })}>{site}</div> : null}
       </div>
       {brand.phone ? (
@@ -290,7 +290,7 @@ function Hero({ asset, brand, ren, k }: Props) {
         })}
       />
       <div style={flex({ position: 'absolute', left: 48 * k, top: 48 * k, backgroundColor: '#ffffff', borderRadius: 9999, padding: `${10 * k}px ${22 * k}px ${10 * k}px ${14 * k}px` })}>
-        <CertifiedMark h={44 * k} color={INK} ren={ren} fontSize={21 * k} />
+        <CertifiedMark h={44 * k} color={INK} ren={ren} fontSize={21 * k} label={brand.badge} />
       </div>
       <div style={flex({ position: 'absolute', left: 64 * k, right: 64 * k, bottom: 60 * k, flexDirection: 'column' })}>
         <Headline asset={asset} brand={brand} k={k} kicker={28} size={74} />
@@ -356,7 +356,7 @@ function Wide({ asset, brand, ren, k }: Props) {
             <div style={flex({ flexDirection: 'column', flexShrink: 1, minWidth: 0 })}>
               <div style={flex({ fontSize: fit(brand.name, 30 * k, 20), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
               <div style={flex({ fontSize: 16 * k, fontWeight: 700, color: rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72), marginTop: 4 * k })}>
-                Certified Crazy Seal installer
+                {brand.badge}
               </div>
             </div>
           </div>
@@ -398,7 +398,7 @@ function Story({ asset, brand, ren, k }: Props) {
           <div style={flex({ flexDirection: 'column', flexShrink: 1, minWidth: 0 })}>
             <div style={flex({ fontSize: fit(brand.name, 48 * k, 22), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
             <div style={flex({ fontSize: 24 * k, fontWeight: 700, color: rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72), marginTop: 6 * k })}>
-              Certified Crazy Seal installer
+              {brand.badge}
             </div>
           </div>
         </div>
@@ -429,7 +429,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
         <LogoChip brand={brand} h={136 * k} ren={ren} />
         <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
           <div style={flex({ fontSize: fit(brand.name, 52 * k, 24), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.08 })}>{brand.name}</div>
-          <div style={flex({ fontSize: 25 * k, fontWeight: 600, color: onP, marginTop: 8 * k })}>{brand.tagline ?? 'Certified Crazy Seal installer'}</div>
+          <div style={flex({ fontSize: 25 * k, fontWeight: 600, color: onP, marginTop: 8 * k })}>{brand.tagline ?? brand.badge}</div>
         </div>
         <div style={flex({ flexDirection: 'column', alignItems: 'flex-end', flexShrink: 0 })}>
           {brand.phone ? <div style={flex({ fontSize: 44 * k, fontWeight: 800, color: brand.accent })}>{brand.phone}</div> : null}
@@ -492,7 +492,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
           {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={38 * k} padX={30 * k} padY={14 * k} /> : null}
         </div>
         <div style={flex({ alignItems: 'center', marginTop: 24 * k, paddingTop: 18 * k, borderTop: `${1.5 * k}px solid ${rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.22)}` })}>
-          <CertifiedMark h={46 * k} color={onP} ren={ren} fontSize={19 * k} label="Certified Crazy Seal installer  ·  The Crazy Seal Roofing System" />
+          <CertifiedMark h={46 * k} color={onP} ren={ren} fontSize={19 * k} label={`${brand.badge}  ·  The Crazy Seal Roofing System`} />
         </div>
       </div>
     </Root>
@@ -508,7 +508,7 @@ function EndCard({ brand, ren, k }: Props) {
       <div style={flex({ position: 'absolute', left: 0, top: 0, width: 1920 * k, height: 1080 * k, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' })}>
         <LogoChip brand={brand} h={230 * k} ren={ren} />
         <div style={flex({ fontSize: fit(brand.name, 92 * k, 26), fontWeight: 800, color: brand.onPrimary, marginTop: 46 * k })}>{brand.name}</div>
-        <div style={flex({ fontSize: 38 * k, fontWeight: 700, color: brand.accent, marginTop: 10 * k })}>Certified Crazy Seal installer</div>
+        <div style={flex({ fontSize: 38 * k, fontWeight: 700, color: brand.accent, marginTop: 10 * k })}>{brand.badge}</div>
         {brand.phone ? (
           <div style={flex({ marginTop: 50 * k })}>
             <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={74 * k} padX={64 * k} padY={22 * k} />

@@ -242,3 +242,66 @@ test('a brochure is Crazy Seal’s PDF with the contractor’s details laid over
   cdn({ pdf: null })
   await assert.rejects(brochurePdf(BROCHURES[1], studioBrand(brandInput())), BrochureUnavailable)
 })
+
+const sharp = (await import('sharp')).default
+const { fetchPicture } = await import('@/lib/brand-studio/render')
+const { BADGE } = await import('@/lib/brand-studio/brand')
+
+/** Pure red pixels in a PNG (the end card's colors are navy and yellow, so only a red logo makes them). */
+async function redPixels(png) {
+  const { data, info } = await sharp(Buffer.from(png)).raw().toBuffer({ resolveWithObject: true })
+  let n = 0
+  for (let i = 0; i < data.length; i += info.channels) if (data[i] > 200 && data[i + 1] < 60 && data[i + 2] < 60) n++
+  return n
+}
+
+test('a logo is drawn whether it was uploaded as PNG, JPEG, WebP or GIF', async () => {
+  const red = sharp({ create: { width: 120, height: 60, channels: 3, background: '#ff0000' } })
+  const files = {
+    'image/png': await red.clone().png().toBuffer(),
+    'image/jpeg': await red.clone().jpeg().toBuffer(),
+    'image/webp': await red.clone().webp().toBuffer(),
+    'image/gif': await red.clone().gif().toBuffer(),
+  }
+  for (const [type, logo] of Object.entries(files)) {
+    cdn({ logo, logoType: type })
+    const png = await designPng(END_CARD, studioBrand(brandInput({ logoUrl: `https://media.crazyseal.com/site-assets/contractors/c1/logo.${type.split('/')[1]}` })))
+    assert.ok((await redPixels(png)) > 20_000, `${type}: the logo's pixels are on the card`)
+  }
+  // And with no logo at all, none (the initials are in the accent color).
+  cdn({ logo: null })
+  assert.equal(await redPixels(await designPng(END_CARD, studioBrand(brandInput()))), 0)
+})
+
+test('only a contractor Crazy Seal lists is called certified', () => {
+  assert.equal(studioBrand(brandInput()).badge, BADGE.certified)
+  assert.equal(studioBrand(brandInput({ listed: false })).badge, BADGE.plain)
+  assert.equal(BADGE.plain, 'Crazy Seal installer')
+})
+
+test('a picture is read only up to its cap, and one that failed isn’t asked for again straight away', async () => {
+  let calls = 0
+  forgetFetched()
+  setup({
+    fetch: (url) => {
+      calls++
+      if (url.endsWith('/huge.png')) {
+        // 7 MB with no length given: the reader stops at 6 MB.
+        const chunk = new Uint8Array(1024 * 1024)
+        let sent = 0
+        return new Response(new ReadableStream({ pull: (c) => (sent++ < 7 ? c.enqueue(chunk) : c.close()) }), { headers: { 'content-type': 'image/png' } })
+      }
+      return new Response('nope', { status: 500 })
+    },
+  })
+  const warn = console.warn
+  console.warn = () => {}
+  try {
+    assert.equal(await fetchPicture('https://media.crazyseal.com/huge.png'), null)
+    assert.equal(await fetchPicture('https://media.crazyseal.com/down.png'), null)
+    assert.equal(await fetchPicture('https://media.crazyseal.com/down.png'), null)
+  } finally {
+    console.warn = warn
+  }
+  assert.equal(calls, 2, 'the failed address was remembered, not fetched again')
+})

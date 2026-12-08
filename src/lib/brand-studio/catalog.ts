@@ -22,7 +22,7 @@ import { VIDEO_PACKAGES, type VideoPackage } from '@/lib/marketing/video-package
 
 const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
 
-/** Crazy Seal's logo, for the "Certified Crazy Seal installer" mark on every piece. */
+/** Crazy Seal's logo, for the installer mark on the pieces that carry it (templates.tsx's CertifiedMark). */
 export const CRAZY_SEAL_LOGO = `${MEDIA}/2019/03/CRAZY-SEAL-LOGO-1000x800.png`
 
 export type AssetKind = 'post' | 'wide' | 'story' | 'flyer' | 'brochure' | 'video' | 'endcard'
@@ -337,7 +337,7 @@ export const END_CARD: DesignAsset = {
   title: 'Video end card',
   description: 'Your logo, name and phone, to show at the end of a video.',
   segments: ['rv', 'commercial'],
-  kicker: 'Certified Crazy Seal installer',
+  kicker: 'Crazy Seal installer',
   headline: ['Call for a quote', ''],
   photos: [],
   points: [],
