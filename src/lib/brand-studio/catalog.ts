@@ -405,10 +405,21 @@ export function findAsset(id: string): StudioAsset | DesignAsset | null {
   return ASSETS.find((a) => a.id === id) ?? null
 }
 
-/** The contractor's own kind of roof first, then the rest, each group in catalog order. */
+const KIND_ORDER: AssetKind[] = ['post', 'wide', 'story', 'flyer', 'brochure', 'video', 'endcard']
+
+/**
+ * The contractor's own kind of roofs first, then the rest. Within each kind, pieces made only for
+ * their roofs come before ones for any roof (a commercial contractor's commercial video ads before
+ * the general ones); otherwise catalog order.
+ */
 export function assetsFor(segment: Segment): StudioAsset[] {
-  const mine = ASSETS.filter((a) => a.segments.includes(segment))
-  return [...mine, ...ASSETS.filter((a) => !a.segments.includes(segment))]
+  const rank = (a: StudioAsset) => KIND_ORDER.indexOf(a.kind) * 2 + (a.segments.length === 1 ? 0 : 1)
+  const sorted = (list: StudioAsset[]) =>
+    list
+      .map((a, i) => ({ a, i }))
+      .sort((x, y) => rank(x.a) - rank(y.a) || x.i - y.i)
+      .map((x) => x.a)
+  return [...sorted(ASSETS.filter((a) => a.segments.includes(segment))), ...sorted(ASSETS.filter((a) => !a.segments.includes(segment)))]
 }
 
 /** Every remote picture a design draws (photos and Crazy Seal's logo), for the server to fetch first. */

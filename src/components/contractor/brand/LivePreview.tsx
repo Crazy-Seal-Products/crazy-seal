@@ -21,7 +21,7 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
   const aspect = useLogoAspect(brand.logoUrl)
   const soft = rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72)
   const tile = rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.08)
-  const address = brand.pageLabel ?? `${host}/contractor/…`
+  const address = brand.pageLabel ?? `${host.replace(/^www\./, '')}/contractor/… (not public yet)`
   return (
     <motion.div
       className="portal-own-colors overflow-hidden rounded-xl border border-black/10 shadow-2xl"

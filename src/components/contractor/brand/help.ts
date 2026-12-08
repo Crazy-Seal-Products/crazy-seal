@@ -49,7 +49,7 @@ export const HELP = {
       'Your own kind of roofs come first.',
     ],
   },
-  filter: 'Show one kind only. Square posts, wide posts and stories are for social media; flyers and brochures are to print or send; videos are video ads.',
+  filter: 'Show one kind only. Social: square posts, wide posts and stories for Facebook, Instagram and the like. Print: flyers and brochures to print or send. Videos: video ads.',
   download: 'Saves the file to your phone or computer, with your brand on it. On a phone, look in your Photos or Files.',
   downloadPdf: 'Saves a PDF, ready to print on letter paper or to email.',
   share: 'Opens your phone’s share menu, so you can post the picture straight to Facebook, Instagram, Messages or email. The caption is copied for you to paste.',

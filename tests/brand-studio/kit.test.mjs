@@ -1,0 +1,244 @@
+// The brand studio's marketing kit (src/lib/brand-studio): the catalog uses Crazy Seal's own
+// material and wording, captions carry the contractor's details, the brand falls back sensibly,
+// and the server draws real files: a PNG at each format's size, the flyer as a one-page letter
+// PDF, and Crazy Seal's brochure with the contractor's details over its "contact your dealer" box.
+// Pictures come from a fetch the test controls; nothing reaches the CDN.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { PDFDocument } from 'pdf-lib'
+import { setup } from '../helpers.mjs'
+
+const root = path.resolve(import.meta.dirname, '../..')
+// The designs' font files are read from the project root, as on the server.
+process.chdir(root)
+
+const { ASSETS, BROCHURES, DESIGNS, END_CARD, FORMATS, VIDEOS, assetsFor, designImages, findAsset } = await import('@/lib/brand-studio/catalog')
+const { captionFor, PLATFORMS } = await import('@/lib/brand-studio/captions')
+const { brandOfRow, downloadName, studioBrand, webLine, websiteLabel } = await import('@/lib/brand-studio/brand')
+const { headlineText, onDark, renderDesign } = await import('@/lib/brand-studio/templates')
+const { BrochureUnavailable, brochurePdf, designPng, fetchableUrl, flyerPdf, forgetFetched, pictureSize } = await import('@/lib/brand-studio/render')
+const { VIDEO_PACKAGES, vimeoEmbedCode } = await import('@/lib/marketing/video-packages')
+const { normalizeWebsite, missingWebsiteColumn } = await import('@/lib/contractor/brand-fields')
+
+const PNG_1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+const GIF_1x1 = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
+const WEBP_1x1 = Buffer.from('UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAwA0JaQAA3AA/vuUAAA=', 'base64')
+// A JPEG's start, an APP0 segment, then the frame header: 512 high, 768 wide.
+const JPEG_HEAD = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, ...Buffer.alloc(14), 0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x00, 0x03, 0x00, ...Buffer.alloc(12)])
+
+const brandInput = (over = {}) => ({
+  name: 'Summit RV Roofing',
+  segment: 'rv',
+  theme: 'seal',
+  primary: null,
+  accent: null,
+  logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-1.png',
+  tagline: 'RV roofs, sealed for good.',
+  phone: '(303) 555-0101',
+  email: 'office@summitrv.com',
+  website: 'https://summitrvroofing.com',
+  slug: 'summit-rv-roofing',
+  listed: true,
+  city: 'Denver',
+  state: 'CO',
+  ...over,
+})
+
+/** Serves a picture for any image address on Crazy Seal's CDN, and counts what was asked. */
+function cdn({ logo = PNG_1x1, logoType = 'image/png', pdf = null } = {}) {
+  const asked = []
+  forgetFetched()
+  setup({
+    fetch: (url) => {
+      asked.push(url)
+      if (url.endsWith('.pdf')) return pdf ? new Response(pdf, { headers: { 'content-type': 'application/pdf' } }) : new Response('gone', { status: 404 })
+      if (url.includes('/contractors/')) return logo ? new Response(logo, { headers: { 'content-type': logoType } }) : new Response('gone', { status: 404 })
+      if (url.startsWith('https://media.crazyseal.com/')) return new Response(PNG_1x1, { headers: { 'content-type': 'image/png' } })
+      return null
+    },
+  })
+  return asked
+}
+
+const pngSize = (bytes) => {
+  const b = Buffer.from(bytes)
+  assert.equal(b.subarray(1, 4).toString(), 'PNG', 'a PNG file')
+  return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) }
+}
+
+test('the catalog is Crazy Seal’s own material: unique ids, CDN photos, real brochures and the library’s 21 video ads', () => {
+  const ids = ASSETS.map((a) => a.id)
+  assert.equal(new Set(ids).size, ids.length, 'ids are unique')
+  assert.ok(!ids.includes(END_CARD.id), 'the end card goes with each video, not in the gallery')
+  for (const d of DESIGNS) {
+    assert.ok(FORMATS[d.format], `${d.id}: a known format`)
+    assert.ok(d.photos.length, `${d.id}: has a photo`)
+    for (const p of d.photos) assert.match(p.src, /^https:\/\/media\.crazyseal\.com\/site-assets\/wp-media\//, `${d.id}: photos from the marketing library`)
+    assert.ok(d.headline[0] && d.kicker && d.application, `${d.id}: has its words`)
+    assert.ok(designImages(d).every((u) => u.startsWith('https://media.crazyseal.com/')))
+  }
+  for (const b of BROCHURES) {
+    assert.match(b.pdf, /^https:\/\/media\.crazyseal\.com\/.+\.pdf$/)
+    for (const side of b.sides) assert.ok(existsSync(path.join(root, 'public', side)), `${side} is in public/`)
+    const { x, y, w, h, page } = b.stamp
+    assert.ok(x >= 0 && y >= 0 && x + w <= b.page.width && y + h <= b.page.height && page < b.sides.length, `${b.id}: the box is on the page`)
+  }
+  assert.equal(VIDEOS.length, 21)
+  assert.deepEqual(VIDEOS.map((v) => v.video.vimeoId), VIDEO_PACKAGES.map((p) => p.vimeoId))
+  assert.equal(findAsset('rv-flyer')?.kind, 'flyer')
+  assert.equal(findAsset(END_CARD.id), END_CARD)
+  assert.equal(findAsset('../etc/passwd'), null)
+})
+
+test('the library’s video pages keep their embed code (package 2 never had one)', () => {
+  assert.equal(vimeoEmbedCode(VIDEO_PACKAGES[1]), null)
+  assert.match(vimeoEmbedCode(VIDEO_PACKAGES[0]), /player\.vimeo\.com\/video\/934344415\?.*title="Video Asset 1"/)
+})
+
+test('a contractor sees their own kind of roofs first, pieces only for them before ones for any roof', () => {
+  const rv = assetsFor('rv')
+  const firstOther = rv.findIndex((a) => !a.segments.includes('rv'))
+  assert.ok(firstOther > 0 && rv.slice(firstOther).every((a) => !a.segments.includes('rv')))
+  assert.equal(rv.length, ASSETS.length, 'nothing is left out')
+  const commercialVideos = assetsFor('commercial').filter((a) => a.kind === 'video')
+  assert.deepEqual(commercialVideos.slice(0, 9).map((v) => v.video.number), [13, 14, 15, 16, 17, 18, 19, 20, 21], 'commercial ads, then the general ones')
+})
+
+test('captions are Crazy Seal’s ad copy with the contractor’s name, phone, roof and web address filled in', () => {
+  const brand = studioBrand(brandInput())
+  for (const { key } of PLATFORMS) {
+    const text = captionFor(key, brand, 'RV roof')
+    assert.ok(!text.includes('['), `${key}: no placeholder left`)
+    assert.match(text, /Summit RV Roofing/)
+    assert.match(text, /\(303\) 555-0101/)
+    assert.match(text, /summitrvroofing\.com$/, `${key}: their own website last`)
+  }
+  assert.match(captionFor('facebook', brand, 'RV roof'), /for your RV roof!/)
+  // No phone: "Call us today at [Phone Number] to learn more" reads "Call us today to learn more".
+  const noPhone = studioBrand(brandInput({ phone: null, website: null }))
+  const text = captionFor('facebook', noPhone, 'RV roof')
+  assert.match(text, /Call us today to learn more/)
+  assert.match(text, /crazyseal\.com\/contractor\/summit-rv-roofing$/, 'their Crazy Seal page when they have no website')
+})
+
+test('the brand falls back sensibly: palette colors, initials, the page only when it’s public, a clean website', () => {
+  const b = studioBrand(brandInput({ theme: 'ember', logoUrl: '  ', tagline: '', website: 'https://www.example.com/' }))
+  assert.equal(b.primary, '#7a1f2b')
+  assert.equal(b.onPrimary, '#ffffff')
+  assert.equal(b.logoUrl, null)
+  assert.equal(b.initials, 'SR')
+  assert.equal(b.tagline, null)
+  assert.equal(b.website, 'www.example.com')
+  assert.equal(b.pageUrl, 'https://crazyseal.com/contractor/summit-rv-roofing/')
+  assert.equal(b.place, 'Denver, CO')
+  const unlisted = studioBrand(brandInput({ listed: false, website: null }))
+  assert.equal(unlisted.pageUrl, null)
+  assert.equal(webLine(unlisted), null)
+  assert.equal(websiteLabel('http://foo.com'), 'foo.com')
+  assert.equal(downloadName({ name: 'Joe’s Roofing & Co. LLC' }, 'rv-flyer', 'pdf'), 'joe-s-roofing-co-llc-rv-flyer.pdf')
+  assert.equal(downloadName({ name: '!!!' }, 'x', 'png'), 'crazy-seal-x.png')
+  // A row from before 067 has no website.
+  const row = { slug: 's', segment: 'commercial', theme: 'seal', color_primary: '#112233', color_accent: null, logo_url: null, tagline: null, phone: null, email: null, is_listed: false, city: null, state: null }
+  assert.equal(brandOfRow(row, 'Acme').website, null)
+  assert.equal(brandOfRow(row, 'Acme').primary, '#112233')
+})
+
+test('headlines drop their closing full stop, and the flyer’s headline color reads on a dark photo', () => {
+  assert.equal(headlineText('sealed for good.'), 'sealed for good')
+  assert.equal(headlineText('Every seam,'), 'Every seam,')
+  assert.equal(onDark({ primary: '#003365', accent: '#f9ea1c' }), '#f9ea1c')
+  assert.equal(onDark({ primary: '#f9ea1c', accent: '#003365' }), '#f9ea1c', 'a dark accent falls back to a light main color')
+  assert.equal(onDark({ primary: '#003365', accent: '#1d4433' }), '#ffffff')
+})
+
+test('a website is kept only when it’s a web address', () => {
+  assert.equal(normalizeWebsite(''), null)
+  assert.equal(normalizeWebsite('  '), null)
+  assert.equal(normalizeWebsite('yourcompany.com'), 'https://yourcompany.com')
+  assert.equal(normalizeWebsite('http://Example.com/'), 'http://example.com')
+  assert.equal(normalizeWebsite('https://shop.example.com/roofs?x=1'), 'https://shop.example.com/roofs?x=1')
+  for (const bad of ['javascript:alert(1)', 'not a website', 'mailto:me@example.com', 'localhost', 'https://user:pw@example.com', 'ftp://example.com', 'x'.repeat(201)]) {
+    assert.equal(normalizeWebsite(bad), undefined, bad)
+  }
+  assert.equal(missingWebsiteColumn({ code: '42703', message: 'column contractors.website does not exist' }), true)
+  assert.equal(missingWebsiteColumn({ code: 'PGRST204', message: "Could not find the 'website' column of 'contractors' in the schema cache" }), true)
+  assert.equal(missingWebsiteColumn({ code: '42703', message: 'column contractors.tagline does not exist' }), false)
+  assert.equal(missingWebsiteColumn(null), false)
+})
+
+test('only https addresses on a named public host are fetched', () => {
+  assert.ok(fetchableUrl('https://media.crazyseal.com/a.png'))
+  assert.ok(fetchableUrl('https://cdn.example.co.uk/logo.webp'))
+  for (const bad of ['http://media.crazyseal.com/a.png', 'https://169.254.169.254/latest', 'https://localhost/a.png', 'https://[::1]/a.png', 'https://intranet/a.png', 'https://a.internal/x', 'https://u:p@example.com/a.png', 'https://example.com:8443/a.png', 'not a url']) {
+    assert.equal(fetchableUrl(bad), null, bad)
+  }
+})
+
+test('picture sizes are read from PNG, GIF, WebP and JPEG headers', () => {
+  assert.deepEqual(pictureSize(PNG_1x1), { width: 1, height: 1 })
+  assert.deepEqual(pictureSize(GIF_1x1), { width: 1, height: 1 })
+  assert.deepEqual(pictureSize(WEBP_1x1), { width: 1, height: 1 })
+  assert.deepEqual(pictureSize(JPEG_HEAD), { width: 768, height: 512 })
+  assert.equal(pictureSize(Buffer.from('<svg></svg>')), null)
+})
+
+test('the browser preview and the download are the same element', () => {
+  const brand = studioBrand(brandInput())
+  const ren = { font: 'x', src: (u) => u, logoAspect: 2 }
+  for (const d of [...DESIGNS, END_CARD]) {
+    const el = renderDesign(d, brand, ren)
+    assert.equal(el.props.asset, d)
+    assert.equal(el.props.k, 1)
+  }
+})
+
+test('every design draws as a PNG at its format’s size, with the contractor’s logo or their initials', async () => {
+  const asked = cdn()
+  const brand = studioBrand(brandInput())
+  for (const d of [...DESIGNS, END_CARD]) {
+    const size = pngSize(await designPng(d, brand))
+    assert.deepEqual(size, { width: FORMATS[d.format].width, height: FORMATS[d.format].height }, d.id)
+  }
+  assert.ok(asked.some((u) => u.includes('/contractors/c1/logo-1.png')), 'their logo was drawn')
+  // A logo that won't load leaves their initials; the file is still made.
+  cdn({ logo: null })
+  assert.deepEqual(pngSize(await designPng(DESIGNS[0], brand)), { width: 1080, height: 1080 })
+  // An SVG logo (never uploaded, but an admin could type one) is refused, not fetched into the file.
+  cdn({ logo: Buffer.from('<svg/>'), logoType: 'image/svg+xml' })
+  assert.deepEqual(pngSize(await designPng(DESIGNS[1], studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-2.svg' })))), { width: 1080, height: 1080 })
+})
+
+test('the flyer comes as a one-page letter PDF', async () => {
+  cdn()
+  const flyer = DESIGNS.find((d) => d.kind === 'flyer')
+  const doc = await PDFDocument.load(await flyerPdf(flyer, studioBrand(brandInput())))
+  assert.equal(doc.getPageCount(), 1)
+  assert.deepEqual(doc.getPage(0).getSize(), { width: 612, height: 792 })
+  assert.equal(doc.getTitle(), 'RV roof flyer - Summit RV Roofing')
+})
+
+test('a brochure is Crazy Seal’s PDF with the contractor’s details laid over its box; a changed layout isn’t stamped blind', async () => {
+  const source = await PDFDocument.create()
+  source.addPage([792, 612])
+  source.addPage([792, 612])
+  const bytes = await source.save()
+  for (const b of BROCHURES) {
+    cdn({ pdf: bytes })
+    const out = await PDFDocument.load(await brochurePdf(b, studioBrand(brandInput())))
+    assert.equal(out.getPageCount(), 2, `${b.id}: both sides`)
+    const xobjects = out.getPage(b.stamp.page).node.normalizedEntries().XObject
+    assert.equal(xobjects?.keys().length, 1, `${b.id}: one picture on the side with the box`)
+    assert.equal(out.getPage(b.stamp.page === 0 ? 1 : 0).node.normalizedEntries().XObject?.keys().length ?? 0, 0, `${b.id}: the other side untouched`)
+  }
+  // A brochure that was redone at another size.
+  const other = await PDFDocument.create()
+  other.addPage([612, 792])
+  other.addPage([612, 792])
+  cdn({ pdf: await other.save() })
+  await assert.rejects(brochurePdf(BROCHURES[0], studioBrand(brandInput())), BrochureUnavailable)
+  // The CDN is down.
+  cdn({ pdf: null })
+  await assert.rejects(brochurePdf(BROCHURES[1], studioBrand(brandInput())), BrochureUnavailable)
+})

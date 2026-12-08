@@ -69,7 +69,7 @@ export function BrandForm({
           Palette
           <InfoTip label="Palette" help={HELP.palette} size="xs" className="-my-1.5" />
         </span>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-2 min-[1600px]:grid-cols-4">
           {THEME_KEYS.map((key) => {
             const t = THEMES[key]
             const on = draft.theme === key && !draft.primary && !draft.accent
@@ -212,8 +212,8 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--p-line,rgba(255,255,255,0.14))] p-4">
         <span className="portal-own-colors grid h-14 w-32 shrink-0 place-items-center rounded-lg p-1.5" style={{ background: surface }}>
           {value ? (
-            <span className="grid h-full w-full place-items-center rounded-md bg-[#fff] p-1">
-              <img src={value} alt="Your logo" className="max-h-full max-w-full object-contain" />
+            <span className="block h-full w-full overflow-hidden rounded-md bg-[#fff] p-1">
+              <img src={value} alt="Your logo" className="h-full w-full object-contain" />
             </span>
           ) : (
             <span className="text-[11px] font-semibold" style={{ color: readableOn(surface) }}>

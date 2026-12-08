@@ -48,12 +48,6 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
   const inFilter = all.filter((a) => FILTER_KINDS[filter].includes(a.kind))
   const mine = inFilter.filter((a) => a.segments.includes(segment))
   const others = inFilter.filter((a) => !a.segments.includes(segment))
-  const counts = {
-    all: all.length,
-    social: all.filter((a) => FILTER_KINDS.social.includes(a.kind)).length,
-    print: all.filter((a) => FILTER_KINDS.print.includes(a.kind)).length,
-    video: all.filter((a) => a.kind === 'video').length,
-  }
   const otherSegment: Segment = segment === 'rv' ? 'commercial' : 'rv'
 
   // "All" keeps the videos to a taste; the Videos tab has every one.
@@ -98,10 +92,10 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
               setShowOthers(false)
             }}
             options={[
-              { key: 'all', label: 'All', count: counts.all },
-              { key: 'social', label: 'Social posts', count: counts.social },
-              { key: 'print', label: 'Print', count: counts.print },
-              { key: 'video', label: 'Videos', count: counts.video },
+              { key: 'all', label: 'All' },
+              { key: 'social', label: 'Social' },
+              { key: 'print', label: 'Print' },
+              { key: 'video', label: 'Videos' },
             ]}
           />
           <InfoTip label="Kinds of marketing" help={HELP.filter} size="xs" />

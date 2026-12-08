@@ -219,6 +219,12 @@ async function brochureSource(url: string): Promise<Uint8Array | null> {
   return loading
 }
 
+/** For tests: forget the pictures and brochures this instance has fetched. */
+export function forgetFetched() {
+  pictures.clear()
+  pdfs.clear()
+}
+
 /** The stamp alone, as a PNG (8 pixels to the point), for the preview tests and the PDF. */
 export async function stampPng(brochure: BrochureAsset, brand: StudioBrand, k = 8): Promise<Uint8Array> {
   const ren = await rendererFor(stampImages(brand), brand)

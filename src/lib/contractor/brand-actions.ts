@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isHex, isThemeKey } from '@/lib/contractors/theme'
 import { diff, logActivity } from './activity'
+import { missingWebsiteColumn, normalizeWebsite } from './brand-fields'
 import { portalAction, type PortalResult } from './guard'
 
 /**
@@ -54,26 +55,6 @@ function phone(v: unknown): string | null {
   return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : raw
 }
 
-/**
- * Their own website as stored: an http(s) address, https:// added when they typed just the
- * domain. Undefined when it isn't a web address (a typo, an email, a script).
- */
-export function normalizeWebsite(v: unknown): string | null | undefined {
-  const raw = String(v ?? '').trim()
-  if (!raw) return null
-  if (raw.length > 200 || /\s/.test(raw)) return undefined
-  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`
-  try {
-    const url = new URL(withScheme)
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined
-    if (url.username || url.password || !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(url.hostname)) return undefined
-    // Just the domain stays as typed (no trailing slash added).
-    return url.pathname === '/' && !url.search && !url.hash ? `${url.protocol}//${url.host}` : url.toString()
-  } catch {
-    return undefined
-  }
-}
-
 function httpsUrl(v: string | null): boolean {
   if (!v) return true
   try {
@@ -108,12 +89,6 @@ interface BrandRow {
 }
 
 const BRAND_COLUMNS = 'slug, theme, color_primary, color_accent, logo_url, tagline, phone, edited_fields'
-
-/** A read or write PostgREST refused because contractors.website isn't there yet (067 not applied). */
-export function missingWebsiteColumn(error: { code?: string; message?: string } | null | undefined): boolean {
-  if (!error) return false
-  return (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message ?? '')) && /website/.test(error.message ?? '')
-}
 
 /** On success, `saved` is the page as stored (the phone formatted, blanks cleared). */
 export type BrandResult = PortalResult & { saved?: BrandInput }
