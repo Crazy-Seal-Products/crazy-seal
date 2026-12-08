@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import { ChevronLeft, ChevronRight, CornerDownRight, DollarSign, Loader2, PhoneCall, Timer, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { assignLead, claimLead, releaseLead, setLeadStatus } from '@/lib/portal/admin/lead-actions'
-import { HOT_LABEL, SOURCE_LABEL, type HotFlag, type OwnerRef } from '@/lib/portal/admin/lead-stages'
+import { HOT_LABEL, isClosedStatus, SOURCE_LABEL, type HotFlag, type OwnerRef } from '@/lib/portal/admin/lead-stages'
 import type { BoardColumn, LeadItem } from '@/lib/portal/admin/leads'
 import { dateTime, money0 } from '@/lib/portal/admin/format'
 import type { ActionResult } from '../controls'
@@ -330,7 +330,9 @@ function Card({
   const t = TYPE_BADGE[item.type]
   const hot = item.hot.length > 0
   const mine = Boolean(item.owner && item.owner.id === perms.myStaffId)
-  const sub = [item.company, item.interest !== '—' ? item.interest : null].filter(Boolean).join(' · ')
+  // A dealer lead's interest already starts with the business name.
+  const interest = item.interest !== '—' ? item.interest : null
+  const sub = [item.company && !interest?.includes(item.company) ? item.company : null, interest].filter(Boolean).join(' · ')
   return (
     <li
       draggable={draggable}
@@ -404,7 +406,7 @@ function Card({
         {item.quote?.status === 'ordered' && <Badge tone="good">Ordered</Badge>}
         {item.quote?.status === 'checkout' && <Badge tone="warn">At checkout</Badge>}
         <span className="ml-auto">
-          {group === 'status' && perms.canClaim && !item.owner ? (
+          {group === 'status' && perms.canClaim && !item.owner && !isClosedStatus(item.status) ? (
             <LeadOwnerControl leadId={item.id} leadName={item.name} owner={null} perms={perms} reps={reps} compact />
           ) : item.owner ? (
             <OwnerInitials owner={item.owner} you={mine} />

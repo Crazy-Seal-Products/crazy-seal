@@ -28,10 +28,13 @@ const segItem = (on: boolean) =>
 export function LeadViewControls({
   view,
   group,
+  grouping = true,
   hrefs,
 }: {
   view: 'board' | 'list'
   group: 'status' | 'owner'
+  /** Offer Group by (not before migration 058, when leads have no owners). */
+  grouping?: boolean
   hrefs: { board: string; list: string; status: string; owner: string }
 }) {
   const router = useRouter()
@@ -68,7 +71,7 @@ export function LeadViewControls({
           }}
         />
       </span>
-      {shown.view === 'board' && (
+      {shown.view === 'board' && grouping && (
         <span className="inline-flex items-center gap-1">
           <span className="text-[11.5px] font-medium text-adm-muted">Group by</span>
           <nav aria-label="Group the board by" className={SEG}>

@@ -34,6 +34,7 @@ export function LeadOwnerControl({
   perms,
   reps,
   compact = false,
+  closed = false,
   className,
 }: {
   leadId: string
@@ -43,6 +44,8 @@ export function LeadOwnerControl({
   reps: OwnerRef[]
   /** Tighter, for table rows and cards. */
   compact?: boolean
+  /** The lead is Won, Lost, Closed or Spam: nothing to claim. */
+  closed?: boolean
   className?: string
 }) {
   const router = useRouter()
@@ -103,7 +106,7 @@ export function LeadOwnerControl({
     )
   }
 
-  if (perms.canClaim && !owner) {
+  if (perms.canClaim && !owner && !closed) {
     return (
       <span className={twMerge('inline-flex flex-wrap items-center gap-1.5', className)}>
         <button type="button" disabled={pending} onClick={() => run(() => claimLead(leadId))} className={twMerge(BUTTON.gold, compact && 'h-7 px-2.5')} aria-label={`Claim ${leadName}`}>
@@ -118,7 +121,7 @@ export function LeadOwnerControl({
   if (perms.canClaim && mine) {
     return (
       <span className={twMerge('inline-flex flex-wrap items-center gap-1.5', className)}>
-        <OwnerBadge owner={owner} you compact={compact} />
+        <OwnerBadge owner={owner} you />
         <button
           type="button"
           disabled={pending}
@@ -139,7 +142,7 @@ export function LeadOwnerControl({
 
   return (
     <span className={twMerge('inline-flex flex-wrap items-center gap-1.5', className)}>
-      <OwnerBadge owner={owner} you={mine} compact={compact && Boolean(owner)} />
+      <OwnerBadge owner={owner} you={mine} />
       {feedback}
     </span>
   )

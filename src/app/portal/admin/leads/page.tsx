@@ -7,6 +7,7 @@ import {
   BOARD_GROUPS,
   getLeads,
   HOT_LABEL,
+  isClosedStatus,
   isOwnerFilter,
   LEAD_SOURCES,
   LEAD_STATUS_FILTERS,
@@ -69,7 +70,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   ])
 
   const view = pick(sp.view, LEAD_VIEWS, pref.view)
-  const group = pick(sp.group, BOARD_GROUPS, pref.group)
+  let group = pick(sp.group, BOARD_GROUPS, pref.group)
   const type = pick(sp.type, LEAD_TYPES, 'all')
   const status = pick(sp.status, LEAD_STATUS_FILTERS, 'open')
   const source = pick(sp.source, LEAD_SOURCES, 'all')
@@ -80,9 +81,15 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   const hot = one(sp.hot) === '1'
   const q = one(sp.q)
   const page = pageNum(sp.page)
-  const board = view === 'board' ? group : null
+  let board = view === 'board' ? group : null
 
-  const data = await getLeads({ type, status, source, owner, hot, q, page, board, me })
+  let data = await getLeads({ type, status, source, owner, hot, q, page, board, me })
+  // Before migration 058 there are no owners to group by: the board shows the stages.
+  if (!data.ready && board === 'owner') {
+    group = 'status'
+    board = 'status'
+    data = await getLeads({ type, status, source, owner, hot, q, page, board, me })
+  }
   const perms = await leadPermissions(admin, data.ready)
   const ready = data.ready
 
@@ -124,6 +131,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             <LeadViewControls
               view={view}
               group={group}
+              grouping={data.ready}
               hrefs={{
                 board: link({ view: 'board', group }),
                 list: link({ view: 'list', group: undefined }),
@@ -358,7 +366,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                       </Td>
                       {ready && (
                         <Td>
-                          <LeadOwnerControl leadId={r.id} leadName={r.name} owner={r.owner} perms={perms} reps={data.reps} compact />
+                          <LeadOwnerControl leadId={r.id} leadName={r.name} owner={r.owner} perms={perms} reps={data.reps} compact closed={isClosedStatus(r.status)} />
                         </Td>
                       )}
                       <Td align="right" className="hidden @lg:table-cell">

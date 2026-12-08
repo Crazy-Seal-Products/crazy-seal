@@ -13,7 +13,7 @@ import { QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
 import { BackLink, Badge, CellLink, HelpLabel, InfoTip, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { ActionButton, StatusSelect } from '@/components/portal/admin/controls'
 import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerControl'
-import { MarkLeadSeen } from '@/components/portal/admin/leads/MarkLeadSeen'
+import { AssignedNote } from '@/components/portal/admin/leads/AssignedNote'
 import { ReferralPicker } from '@/components/portal/admin/leads/ReferralPicker'
 
 type Params = Promise<{ id: string }>
@@ -45,7 +45,6 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
 
   return (
     <>
-      {mine && r.owner_notice_at && <MarkLeadSeen leadId={r.id} />}
       <BackLink href="/portal/admin/leads/">Leads</BackLink>
       <PageHeader
         title={
@@ -82,10 +81,13 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
         }
       />
 
-      {mine && r.owner_notice_at && (
-        <p role="status" className="mb-2 rounded-md bg-adm-blue-bright/10 px-3 py-2 text-[12.5px] text-adm-ink ring-1 ring-inset ring-adm-blue-bright/30">
-          {lastAssign ? `${lastAssign.actorName || 'An admin'} assigned this lead to you ${ago(lastAssign.at)}.` : 'This lead was assigned to you.'} It’s yours now: nobody else will call them.
-        </p>
+      {/* Stays mounted while the lead is yours, so the note outlives the reload that clearing the notice causes. */}
+      {mine && (
+        <AssignedNote
+          leadId={r.id}
+          notice={Boolean(r.owner_notice_at)}
+          text={`${lastAssign ? `${lastAssign.actorName || 'An admin'} assigned this lead to you ${ago(lastAssign.at)}.` : 'This lead was assigned to you.'} It’s yours now, so nobody else will call them.`}
+        />
       )}
 
       <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">

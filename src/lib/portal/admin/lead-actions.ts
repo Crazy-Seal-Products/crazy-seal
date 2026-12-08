@@ -52,7 +52,7 @@ function changed(staffIds: (string | null | undefined)[] = []) {
 /** "Mike Ward claimed it just now." */
 function takenMessage(owner: OwnerJson, at: string | null | undefined): string {
   if (!owner) return 'Someone else changed this lead a moment ago. Look again.'
-  return `${owner.name} claimed this lead ${at ? ago(at) : 'a moment ago'}, so it’s theirs now.`
+  return `${owner.name} claimed this lead ${at ? ago(at) : 'a moment ago'}.`
 }
 
 function notYours(owner: OwnerJson): string {
