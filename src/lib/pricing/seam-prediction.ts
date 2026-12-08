@@ -244,6 +244,8 @@ export function classifyRoofType(roofType: string | null | undefined): FlatRoofK
 const NO_WOOD_DECK = /fiberglass|fibreglass|composite|azdel|alumin|metal|steel|\btin\b|galvan/
 /** RV roofs that are their own seams: aluminum or steel panels riveted or fastened together, not a one-piece membrane. */
 const METAL_RV_ROOF = /alumin|metal|steel|\btin\b|galvan/
+/** RV roof types that name a membrane, where the caps-only rule is on firm ground. */
+const MEMBRANE_RV_ROOF = /\btpo\b|\bpvc\b|epdm|\brubber\b|vinyl|membrane/
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -345,7 +347,11 @@ function predictRv(inputs: SeamPredictionInputs): SeamPrediction {
         ? [`“${inputs.roofType}” is panels riveted or fastened together, so its own seams aren’t counted here.`, widthNote]
         : [
             'The old membrane stays, so its own joints stay sealed underneath.',
-            ...((inputs.roofType ?? '').trim() ? [] : ['No roof type was given, so this assumes a membrane roof; an aluminum or metal roof has seams of its own.']),
+            ...(!(inputs.roofType ?? '').trim()
+              ? ['No roof type was given, so this assumes a membrane roof; an aluminum or metal roof has seams of its own.']
+              : MEMBRANE_RV_ROOF.test((inputs.roofType ?? '').toLowerCase())
+                ? []
+                : [`“${inputs.roofType}” doesn’t name a membrane, so this assumes the roof is one piece with only the caps as seams; an aluminum or metal roof has seams of its own.`]),
             widthNote,
           ],
     }
@@ -446,7 +452,9 @@ function deckRule(inputs: SeamPredictionInputs, kind: FlatRoofKind | null): { wo
   const deck = (inputs.deck ?? '').toLowerCase().trim()
   if (/concrete/.test(deck)) return { wood: false, known: true, confidence: 'none', note: 'A concrete deck’s joints depend on the slab.' }
   if (/steel|metal|gypsum/.test(deck)) return { wood: false, known: true, confidence: 'none', note: 'A steel, metal or gypsum deck has no 4 by 8 ft sheet pattern to count.' }
-  if (/plank|board/.test(deck)) return { wood: true, known: false, confidence: 'low', note: 'A plank or board deck has far more joints than 4 by 8 ft sheets; this estimate assumes sheets.' }
+  if (/plank/.test(deck) || (/board/.test(deck) && !/osb|plywood/.test(deck))) {
+    return { wood: false, known: true, confidence: 'none', note: 'A plank or board deck has a joint at every board, far more than 4 by 8 ft sheets, and boards come in many widths.' }
+  }
   if (/wood|plywood|osb/.test(deck)) return { wood: true, known: true, confidence: 'medium', note: 'Wood deck of 4 by 8 ft sheets.' }
   if (kind === 'concrete') return { wood: false, known: true, confidence: 'none', note: 'A concrete roof’s joints depend on the slab.' }
   if (kind && METAL_KINDS.includes(kind)) return { wood: false, known: true, confidence: 'none', note: 'A metal roof usually sits on purlins or a steel deck, with no 4 by 8 ft sheets to count.' }
@@ -520,7 +528,7 @@ function predictFlat(inputs: SeamPredictionInputs): SeamPrediction {
       confidence,
       suggestion: suggestionFor(confidence, 'flat-hybrid', linearFt),
       rule: 'flat-hybrid',
-      explanation: `About ${ft(linearFt)} of seams: ${keptPart}the wood joints on the ${sqftText(stripped)} going direct to deck, and the line where they meet.`,
+      explanation: `About ${ft(linearFt)} of seams if every one is patched: ${keptPart}the wood joints on the ${sqftText(stripped)} going direct to deck, and the line where they meet.`,
       assumptions: [ruleNote(typeRule), deck.note, 'The stripped part is taken as a square patch; along an edge, its line to the old roof is shorter.'],
     }
   }

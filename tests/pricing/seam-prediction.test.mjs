@@ -403,14 +403,17 @@ test('rubberized asphalt isn’t read as EPDM rubber', () => {
 
 test('the last review’s edge cases: plank decks, metal words, no RV roof type, and "if every one is patched"', () => {
   const planks = predictSeams({ application: 'residential', installMethod: 'direct-to-deck', sqft: 1_600, deck: 'Wood planks' })
-  assert.equal(planks.confidence, 'low')
+  assert.equal(planks.linearFt, null, 'a known plank deck gets no sheet-based number')
   assert.equal(planks.suggestion, 'ask')
-  assert.match(planks.explanation, /^If the deck is 4 by 8 ft wood sheets/)
+  assert.ok(planks.assumptions.some((a) => /joint at every board/.test(a)))
+  for (const deck of ['OSB board', 'Plywood board']) assert.equal(predictSeams({ application: 'residential', installMethod: 'direct-to-deck', sqft: 1_600, deck }).confidence, 'medium', deck)
+  assert.match(flat(2_000, 'Modified bitumen', 'hybrid', { directToDeckSqft: 400, deck: 'Wood' }).explanation, /of seams if every one is patched: /)
   for (const roofType of ['Galvanized', 'Steel']) {
     assert.equal(rv(30, 'over-existing', { roofType }).suggestion, 'ask', roofType)
     assert.equal(rv(30, 'direct-to-deck', { roofType }).confidence, 'low', roofType)
   }
   assert.ok(rv(30, 'over-existing').assumptions.some((a) => /No roof type was given, so this assumes a membrane roof/.test(a)))
-  assert.ok(!rv(30, 'over-existing', { roofType: 'TPO' }).assumptions.some((a) => /No roof type was given/.test(a)))
+  assert.ok(!rv(30, 'over-existing', { roofType: 'TPO' }).assumptions.some((a) => /No roof type was given|doesn’t name a membrane/.test(a)))
+  for (const roofType of ['RV roof', 'Other', 'Fiberglass']) assert.ok(rv(30, 'over-existing', { roofType }).assumptions.some((a) => /doesn’t name a membrane/.test(a)), roofType)
   assert.match(flat(10_000, 'Modified bitumen').explanation, /about 3,650 ft of seams if every one is patched: /)
 })
