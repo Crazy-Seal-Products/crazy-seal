@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useRef, useState, useTransition } from 'react'
+import React, { useEffect, useRef, useState, useTransition } from 'react'
 import Link, { useLinkStatus } from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { CalendarDays, X } from 'lucide-react'
@@ -76,6 +76,22 @@ export function RangeControl({
     setSeen(now)
     setChosen(null)
   }
+  // A link elsewhere (the sidebar, say) or Back can overtake the click and land on this same address, which
+  // wouldn't change `now`: drop the remembered click as soon as either happens.
+  useEffect(() => {
+    if (!chosen) return
+    const drop = (e: Event) => {
+      const t = e.target instanceof Element ? e.target : null
+      if (e.type === 'click' && (!t?.closest('a[href]') || t.closest('[data-range-control]'))) return
+      setChosen(null)
+    }
+    document.addEventListener('click', drop, true)
+    window.addEventListener('popstate', drop)
+    return () => {
+      document.removeEventListener('click', drop, true)
+      window.removeEventListener('popstate', drop)
+    }
+  }, [chosen])
   const live = chosen && chosen.at === now ? chosen : null
   const active = live?.key ?? value
   const customDates = live?.key === 'custom' ? { from: live.from!, to: live.to! } : value === 'custom' ? shown : null
@@ -91,7 +107,7 @@ export function RangeControl({
   }
 
   return (
-    <div className={twMerge('flex max-w-full items-center gap-1', className)}>
+    <div data-range-control="" className={twMerge('flex max-w-full items-center gap-1', className)}>
       <nav aria-label="Dates" className={SEGMENTS}>
         {RANGES.filter((r) => r.key !== 'custom').map((r) => (
           <Link

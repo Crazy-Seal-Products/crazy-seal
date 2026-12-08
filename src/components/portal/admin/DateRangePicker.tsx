@@ -268,14 +268,19 @@ export function DateRangePicker({
       const below = r.bottom + GAP
       const above = r.top - GAP - h
       const top = below + h <= vh - EDGE ? below : above >= EDGE ? above : Math.max(EDGE, vh - EDGE - h)
-      setPos({ top, left })
+      // Unchanged (the calendar scrolling inside, say): no re-render.
+      setPos((p) => (p && p.top === top && p.left === left ? p : { top, left }))
     }
     place()
     window.addEventListener('scroll', place, true)
     window.addEventListener('resize', place)
+    // Placed again when it changes size, e.g. an error line appears under a date box.
+    const grows = new ResizeObserver(place)
+    if (dialog.current) grows.observe(dialog.current)
     return () => {
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
+      grows.disconnect()
     }
   }, [anchor, wide])
 
@@ -284,7 +289,17 @@ export function DateRangePicker({
   // (Safe to run twice: React's development mode does, after the cleanup above has focused the button.)
   const shown = !wide || pos != null
   useEffect(() => {
-    if (shown) dialog.current?.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus({ preventScroll: true })
+    if (!shown) return
+    const day = dialog.current?.querySelector<HTMLElement>('[data-day][tabindex="0"]')
+    day?.focus({ preventScroll: true })
+    // On a short screen the calendar scrolls: bring the day into view inside it (not the page behind).
+    const box = day?.closest<HTMLElement>('[data-calendar-scroll]')
+    if (day && box) {
+      const d = day.getBoundingClientRect()
+      const b = box.getBoundingClientRect()
+      if (d.bottom > b.bottom) box.scrollTop += d.bottom - b.bottom + 8
+      else if (d.top < b.top) box.scrollTop -= b.top - d.top + 8
+    }
   }, [shown])
 
   // The range to draw: the picked one, or while half picked, from the first day to the one under the pointer.
@@ -342,7 +357,7 @@ export function DateRangePicker({
         )}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div data-calendar-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="grid grid-cols-2 gap-2 px-4 pt-3">
           <DateBox
             label="Start"
