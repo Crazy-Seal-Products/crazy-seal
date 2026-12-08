@@ -1,18 +1,25 @@
 import type { ReactNode } from 'react'
 import type { Metadata } from 'next'
+import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Star } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { getRegistration, needsEditedPhotos, REGISTRATION_STATUSES } from '@/lib/portal/admin/warranty'
-import { resendWarrantyEmails, saveInstaller, saveRegistrationDetails, updateEditedPhotos } from '@/lib/portal/admin/warranty-actions'
+import { getRegistration, needsEditedPhotos, queuePosition, reviewQueueOf } from '@/lib/portal/admin/warranty'
+import { saveInstaller, saveRegistrationDetails, updateEditedPhotos } from '@/lib/portal/admin/warranty-actions'
 import { EditedPhotos } from '@/components/portal/admin/EditedPhotos'
 import { customerName } from '@/lib/portal/admin/sales'
 import { certificateUrl } from '@/lib/warranty/certificate'
+import { hasInstallerRecipient } from '@/lib/email/warranty'
 import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
+import { latestApproval, outboxIdsOf, readInfoRequest, registrationEmails, reviewEvents, reviewIsOn } from '@/lib/warranty/review'
+import { infoItem, REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
+import { pick, type SearchParams } from '@/lib/portal/admin/params'
 import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
-import { ActionButton } from '@/components/portal/admin/controls'
-import { ClassifyForm, DetailsForm, InstallerForm, ReviewLauncher } from '@/components/portal/admin/warranty-client'
+import { BUTTON } from '@/components/portal/admin/styles'
+import { DetailsForm, InstallerForm, ReviewLauncher } from '@/components/portal/admin/warranty-client'
+import { NoteBox, ReviewDesk, ReviewPhotos } from '@/components/portal/admin/warranty-review'
+import { buildTimeline, Timeline } from '@/components/portal/admin/warranty-timeline'
 
 type Params = Promise<{ id: string }>
 
@@ -21,115 +28,192 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: found ? `Warranty · ${found.reg.name}` : 'Warranty' }
 }
 
-function Photos({ title, urls, favorites }: { title: string; urls: string[] | null; favorites: Set<string> }) {
-  if (!urls?.length) return null
-  return (
-    <div className="px-3 py-2">
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-adm-muted">
-        {title} · {urls.length}
-      </p>
-      <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5 lg:grid-cols-6">
-        {urls.map((src) => (
-          <a key={src} href={src} target="_blank" rel="noopener noreferrer" className="relative block">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt="" loading="lazy" className="aspect-square w-full rounded-md border border-adm-line object-cover" />
-            {favorites.has(src) && (
-              <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-adm-gold text-adm-gold-ink" title="Favorite">
-                <Star className="h-3 w-3 fill-current" />
-              </span>
-            )}
-          </a>
-        ))}
-      </div>
-    </div>
-  )
-}
+const STATUS_TONE: Record<string, 'warn' | 'bad' | 'gold' | 'good'> = { review: 'warn', info: 'bad', resubmitted: 'gold', approved: 'good' }
 
-export default async function AdminWarrantyPage({ params }: { params: Params }) {
+/**
+ * One warranty registration, laid out for reviewing it (the 2026-12-08 meeting): the before and
+ * after photos large, what the customer said and the job's order, the classification, then Approve
+ * (which emails the certificate) or Ask for more. The arrows and "Next in queue" walk the queue it
+ * was opened from, oldest first; the timeline shows everything that has happened to it.
+ */
+export default async function AdminWarrantyPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
   await requirePortalAdmin('warranties')
-  const found = await getRegistration((await params).id)
+  const id = (await params).id
+  const found = await getRegistration(id)
   if (!found) notFound()
+  const sp = await searchParams
   const { reg: r, order, customer } = found
-  // What the form's own order lookup found when the registration came in (null for older ones).
-  const orderCheck = await recordedOrderCheck(r.id)
-  const favorites = new Set(r.favorite_photo_urls ?? [])
-  const hasPhotos = !!(r.before_photo_urls?.length || r.after_photo_urls?.length || r.photo_urls?.length)
+  const reviewOn = await reviewIsOn()
+  const ownQueue = reviewQueueOf(r, reviewOn)
+  const queue = reviewOn ? pick(sp.queue, REVIEW_QUEUES, ownQueue) : 'all'
+  const queueLabel = REVIEW_QUEUES.find((x) => x.key === queue)?.label ?? 'All'
+  const [orderCheck, position, events, emails] = await Promise.all([recordedOrderCheck(r.id), queuePosition(r.id, queue), reviewEvents(r.id), registrationEmails(r.id)])
+  const href = (target: string | null) => (target ? `/portal/admin/warranties/${target}/${queue === 'all' ? '' : `?queue=${queue}`}` : null)
+  const listHref = `/portal/admin/warranties/${queue === 'review' || !reviewOn ? '' : `?queue=${queue}`}`
+  // When this one has just left the queue (approved, say), "next" is the queue's first.
+  const nextHref = href(position.nextId)
+  const prevHref = href(position.prevId)
+
+  // The approval that could still be taken back: its emails are all still waiting (or failed).
+  const approval = events ? latestApproval(events) : null
+  const approvalEmails = outboxIdsOf(approval).map((oid) => emails.find((e) => e.id === oid))
+  const customerEmail = approvalEmails.find((e) => e?.topic === 'warranty.approved')
+  const canUndo =
+    reviewOn && !!r.review_required && r.status === 'approved' && !!approval && approvalEmails.every((e) => !!e && (e.status === 'pending' || e.status === 'dead'))
+  const approvedLine = approval
+    ? `Approved ${dateTime(approval.created_at)}${approval.actor_name ? ` by ${approval.actor_name}` : ''}. ${
+        customerEmail?.status === 'sent' ? `Certificate emailed ${dateTime(customerEmail.sentAt)}.` : customerEmail?.status === 'dead' ? 'The certificate email failed: resend it.' : customerEmail ? 'The certificate email is on its way.' : 'Certificate emailed.'
+      }`
+    : r.approved_at
+      ? `Approved ${dateTime(r.approved_at)}${r.reviewed_by_name ? ` by ${r.reviewed_by_name}` : ''}.`
+      : null
+
+  // The photos the customer added after a request for more, tagged on the page.
+  const added = (events ?? [])
+    .filter((e) => e.kind === 'resubmitted')
+    .flatMap((e) => {
+      const a = (e.detail?.added ?? {}) as { before?: unknown[]; after?: unknown[]; more?: unknown[] }
+      return [...(a.before ?? []), ...(a.after ?? []), ...(a.more ?? [])].filter((u): u is string => typeof u === 'string')
+    })
+  const lastAdded = [...(events ?? [])].reverse().find((e) => e.kind === 'resubmitted') ?? null
+  const before = r.before_photo_urls ?? []
+  const after = r.after_photo_urls ?? []
+  const other = (r.photo_urls ?? []).filter((u) => u && !before.includes(u) && !after.includes(u))
+  const hasPhotos = !!(before.length || after.length || other.length)
+  const request = readInfoRequest(r.info_request)
+  const installerCopyTo = r.source !== 'portal' && hasInstallerRecipient(r.installer_email, r.email) ? r.installer_email : null
+  const installerRequestTo = hasInstallerRecipient(r.installer_email, r.email) ? r.installer_email : null
+  const timeline = buildTimeline({ createdAt: r.created_at, source: r.source, gfEntryId: r.gf_entry_id, customerName: r.name, events: events ?? [], emails })
 
   return (
     <>
-      <BackLink href="/portal/admin/warranties/">Warranties</BackLink>
+      <BackLink href={listHref}>Warranties{reviewOn && queue !== 'all' ? ` · ${queueLabel}` : ''}</BackLink>
       <PageHeader
         title={
           <span className="flex flex-wrap items-center gap-2">
             {r.name}
-            <Badge tone={r.status === 'approved' ? 'good' : r.status === 'flagged' ? 'bad' : 'warn'}>{REGISTRATION_STATUSES.find((s) => s.key === r.status)?.label ?? r.status}</Badge>
+            <Badge tone={STATUS_TONE[ownQueue] ?? 'neutral'}>{reviewOn ? reviewStatusLabel(r.status) : 'Certificate sent'}</Badge>
+            {r.image_type && (
+              <Badge tone="neutral" dot={false}>
+                {r.image_type}
+              </Badge>
+            )}
             {r.reviews_for_marketing && <Badge tone="gold">{r.reviews_for_marketing}</Badge>}
           </span>
         }
-        description={`Registered ${dateTime(r.created_at)}${r.source === 'pro_hub' ? ' through the Pro Hub' : r.gf_entry_id ? ' · imported from WordPress' : ''}`}
+        description={`Registered ${dateTime(r.created_at)}${r.source === 'portal' ? ' through the contractor portal' : r.source === 'pro_hub' ? ' through the Pro Hub' : r.gf_entry_id ? ' · imported from WordPress' : ''}${r.order_number ? ` · order #${r.order_number.replace(/^#/, '')}` : ''}`}
         helpLabel="this warranty"
         help={{
-          what: 'One warranty sign-up: the customer’s photos, what they said, and who did the job.',
+          what: 'One warranty sign-up, laid out for reviewing it: the photos, what the customer said, the order, and the review.',
           points: [
-            'The badges next to the name show its status and how it was sorted for marketing.',
-            ...(hasPhotos ? ['“Open photo review” opens the big photo viewer. Press 1 to 6 there to sort it.'] : []),
-            '“Certificate” opens the customer’s warranty certificate in a new tab. Anyone with that link can open it.',
-            'Saving changes here doesn’t email anyone. Only “Resend confirmation emails” does.',
+            'Look at the before and after photos. Click one to see it full screen and zoom in.',
+            'Pick the image type and review type, then click Approve (the customer gets their certificate by email) or Ask for more (they get an email asking for what’s missing).',
+            '“Next in queue” opens the next one waiting, so you can work through the list. The ? next to it lists the keyboard shortcuts.',
+            '“Certificate” opens the customer’s certificate in a new tab. Until it’s approved, the customer’s link shows “being reviewed” instead.',
+            'The timeline shows everything that happened to it, every email, and staff’s internal notes.',
           ],
         }}
         actions={
           <>
-            {hasPhotos && <ReviewLauncher registrations={[r]}>Open photo review</ReviewLauncher>}
+            {reviewOn && queue !== 'all' && position.total > 0 && (
+              <span className="inline-flex items-center gap-1">
+                {prevHref ? (
+                  <Link href={prevHref} className={BUTTON.default} aria-label="Previous in the queue">
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </Link>
+                ) : (
+                  <span className={`${BUTTON.default} opacity-40`} aria-hidden="true">
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </span>
+                )}
+                <span className="px-1 text-[12px] tabular-nums text-adm-muted">
+                  {position.index >= 0 ? `${num(position.index + 1)} of ${num(position.total)}` : `${num(position.total)} waiting`} · {queueLabel}
+                </span>
+                {nextHref ? (
+                  <Link href={nextHref} className={BUTTON.default} aria-label="Next in the queue">
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </Link>
+                ) : (
+                  <span className={`${BUTTON.default} opacity-40`} aria-hidden="true">
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </span>
+            )}
             <ExternalButton href={certificateUrl(r.id)}>Certificate</ExternalButton>
           </>
         }
       />
 
-      <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="grid min-w-0 content-start gap-2">
+      <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
+        {/* The review first on a phone or tablet; beside the photos on a wide screen. */}
+        <div className="grid min-w-0 content-start gap-2 xl:col-start-2 xl:row-start-1">
           <Panel
-            title="Photos"
-            meta={r.photo_display_consent ? 'customer allows display' : 'no display consent'}
-            tone="sales"
+            title="Review"
+            tone="dealers"
+            meta={reviewOn ? reviewStatusLabel(r.status) : undefined}
             help={{
-              what: 'The photos the customer sent: Before, After, and other Photos. “Edited” are the designer’s finished versions.',
+              what: 'Your review of this warranty, in the order we do it.',
               points: [
-                'A gold star marks a favorite photo. Click a photo to open it full size.',
+                'Image type: the kind of job, like RV.',
+                'Review type: what we can use for marketing (good photos, good review, use for website…). Press 1 to 6 to pick one.',
+                'Approve: emails the customer their certificate (and the installer a copy when they registered on our website). Your choices above are saved with it.',
+                'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted.',
+                'Save review: saves the image type and review type only. It never approves or emails anyone.',
+              ],
+            }}
+          >
+            <ReviewDesk
+              id={r.id}
+              status={r.status}
+              reviewOn={reviewOn}
+              reviewRequired={!!r.review_required}
+              email={r.email}
+              installerCopyTo={installerCopyTo}
+              installerRequestTo={installerRequestTo}
+              classification={{ image_type: r.image_type, reviews_for_marketing: r.reviews_for_marketing, lucid_link: r.lucid_link }}
+              request={r.status === 'flagged' && request ? request : null}
+              approvedLine={approvedLine}
+              canUndo={canUndo}
+              nextHref={nextHref}
+              prevHref={prevHref}
+            />
+          </Panel>
+          {r.status === 'flagged' && request && (
+            <Panel title="What we asked for" tone="info" meta={r.info_requested_at ? dateTime(r.info_requested_at) : undefined} help="The request for more that’s out now. The customer and installer got it by email with a link to add it. It waits in Needs more info until they send it.">
+              <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px] text-adm-text">
+                {request.items.length > 0 && <p>{request.items.map((k) => infoItem(k).label).join(', ')}</p>}
+                {request.note && <p className="whitespace-pre-line rounded-md bg-adm-ink/[0.04] px-2 py-1.5">{request.note}</p>}
+                {r.reviewed_by_name && <p className="text-[11.5px] text-adm-muted">Asked by {r.reviewed_by_name}</p>}
+              </div>
+            </Panel>
+          )}
+        </div>
+
+        <div className="grid min-w-0 content-start gap-2 xl:col-start-1 xl:row-span-3 xl:row-start-1">
+          <Panel
+            title="Before and after"
+            meta={`${num(before.length + after.length + other.length)} photos · ${r.photo_display_consent ? 'customer allows display' : 'no display consent'}`}
+            tone="sales"
+            actions={hasPhotos ? <ReviewLauncher registrations={[r]} className="h-7">Favorites</ReviewLauncher> : undefined}
+            help={{
+              what: 'The photos the customer sent, before and after side by side.',
+              points: [
+                'Click a photo to see it full screen. Click again, or press Z, to zoom in where you clicked.',
+                'The small photos under each one switch the big one. “Added” marks photos they sent after we asked for more.',
+                '“Favorites” opens the photo sorter, where a star marks a photo for the designer to edit.',
                 '“Customer allows display” means they said we may show their photos on our website and social media.',
               ],
             }}
           >
-            {hasPhotos || r.edited_photo_urls?.length ? (
-              <div className="divide-y divide-adm-line-soft">
-                <Photos title="Before" urls={r.before_photo_urls} favorites={favorites} />
-                <Photos title="After" urls={r.after_photo_urls} favorites={favorites} />
-                <Photos title="Photos" urls={r.photo_urls} favorites={favorites} />
-                <Photos title="Edited" urls={r.edited_photo_urls} favorites={favorites} />
-              </div>
-            ) : (
-              <p className="px-3 py-4 text-center text-[12.5px] text-adm-muted">No photos uploaded.</p>
-            )}
+            <ReviewPhotos before={before} after={after} other={other} added={added} favorites={r.favorite_photo_urls ?? []} />
           </Panel>
 
-          {hasPhotos && (
-            <Panel
-              title="Edited photos"
-              meta={needsEditedPhotos(r) ? 'marked for edits · none uploaded yet' : 'designer finals for marketing'}
-              tone="dealers"
-              help={{
-                what: 'The designer’s finished, touched-up photos, for marketing. The customer’s own photos stay as they are.',
-                points: [
-                  '“Favorites to edit” are the photos starred in the photo review.',
-                  'Drop files in the box, or click it, to upload. They save straight away.',
-                  'The X on an edited photo removes it at once.',
-                ],
-              }}
-            >
-              <EditedPhotos
-                urls={r.edited_photo_urls ?? []}
-                favorites={r.favorite_photo_urls ?? []}
-                save={updateEditedPhotos.bind(null, r.id)}
-              />
+          {lastAdded && (lastAdded.note || added.length > 0) && (
+            <Panel title="What they sent back" tone="dealers" meta={dateTime(lastAdded.created_at)} help="What the customer or installer sent after we asked for more: their note, and the photos they added (tagged “Added” above).">
+              <div className="grid gap-1.5 px-3 py-2.5 text-[12.5px] text-adm-text">
+                {lastAdded.note ? <p className="whitespace-pre-line">{lastAdded.note}</p> : <p className="text-adm-muted">No note.</p>}
+              </div>
             </Panel>
           )}
 
@@ -172,10 +256,21 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
             )}
           </Panel>
 
-          <Panel
-            title="Installation"
-            help="Who did the job: the customer (DIY, do it yourself) or a dealer or contractor, and how to reach them. Fix anything here, then click “Save installer”."
-          >
+          {hasPhotos && (
+            <Panel
+              title="Edited photos"
+              meta={needsEditedPhotos(r) ? 'marked for edits · none uploaded yet' : 'designer finals for marketing'}
+              tone="dealers"
+              help={{
+                what: 'The designer’s finished, touched-up photos, for marketing. The customer’s own photos stay as they are.',
+                points: ['“Favorites to edit” are the photos starred in the photo sorter.', 'Drop files in the box, or click it, to upload. They save straight away.', 'The X on an edited photo removes it at once.'],
+              }}
+            >
+              <EditedPhotos urls={r.edited_photo_urls ?? []} favorites={r.favorite_photo_urls ?? []} save={updateEditedPhotos.bind(null, r.id)} />
+            </Panel>
+          )}
+
+          <Panel title="Installation" help="Who did the job: the customer (DIY, do it yourself) or a dealer or contractor, and how to reach them. Fix anything here, then click “Save installer”.">
             <InstallerForm
               action={saveInstaller.bind(null, r.id)}
               initial={{ install_type: r.install_type, installer_name: r.installer_name, installer_phone: r.installer_phone, installer_email: r.installer_email }}
@@ -183,23 +278,12 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
           </Panel>
         </div>
 
-        <div className="grid content-start gap-2">
-          <Panel
-            title="Marketing review"
-            tone="dealers"
-            help="How we sorted this registration for marketing, and its status. Change any choice, then click “Save review”. Unlike the photo viewer, this never changes the status by itself."
-          >
-            <ClassifyForm
-              id={r.id}
-              statuses={REGISTRATION_STATUSES}
-              initial={{ image_type: r.image_type, reviews_for_marketing: r.reviews_for_marketing, status: r.status, lucid_link: r.lucid_link }}
-            />
-          </Panel>
-          <Panel title="Customer" tone="info" help="Who sent the form and how to reach them. “Edit details” fixes their contact details, order number or what they wrote.">
+        <div className="grid min-w-0 content-start gap-2 xl:col-start-2 xl:row-start-2">
+          <Panel title="Customer and order" tone="info" help="Who sent the form, how to reach them, and the order it’s for. “Edit details” fixes their contact details, order number or what they wrote. It doesn’t email anyone.">
             <KV
               rows={[
                 ['Email', <a key="e" href={`mailto:${r.email}`} className="text-adm-blue-bright hover:underline">{r.email}</a>],
-                ['Phone', r.phone || '—'],
+                ['Phone', r.phone ? <a key="p" href={`tel:${r.phone}`} className="text-adm-blue-bright hover:underline">{r.phone}</a> : '—'],
                 ['Order', order ? <CellLink key="o" href={`/portal/admin/orders/${order.legacyId}/`}>{order.name}</CellLink> : r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'],
                 ...(orderCheck
                   ? ([
@@ -246,16 +330,21 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
               ]}
             />
           </Panel>
+
           <Panel
-            title="Confirmation emails"
-            help="The email we sent when the form came in. It has a link to their warranty certificate. Send it again if they lost it or never got it. A sent email can’t be taken back."
+            title="Timeline and internal notes"
+            help={{
+              what: 'Everything that happened to this registration, newest first.',
+              points: [
+                'When it came in, who approved it or asked for more and what for, and what the customer sent back.',
+                'Every email it sent, who to, and whether it went. “Failed” means it didn’t go after several tries.',
+                'Internal notes are for staff only. Customers never see them.',
+              ],
+            }}
           >
-            <div className="grid gap-2 px-3 py-2.5 text-[12.5px] text-adm-muted">
-              <p>Re-sends the registration confirmation (with the certificate link) to the customer, and to the installer if they gave a different email.</p>
-              <ActionButton action={resendWarrantyEmails.bind(null, r.id)} confirm={`Send the confirmation emails to ${r.email} again?`}>
-                Resend confirmation emails
-              </ActionButton>
-            </div>
+            <NoteBox id={r.id} disabled={!events} />
+            {!events && <p className="px-3 pt-2 text-[11.5px] text-adm-muted">The timeline starts once warranty review is switched on (migration 060). Until then it shows the emails we have on record.</p>}
+            <Timeline entries={timeline} />
           </Panel>
         </div>
       </div>

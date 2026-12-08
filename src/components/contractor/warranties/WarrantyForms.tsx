@@ -71,7 +71,7 @@ const REGISTER_STEPS: StepDef[] = [
     title: 'The owner',
     hint: 'The certificate goes to them',
     icon: UserRound,
-    help: 'The roof or RV owner: your customer. Their name goes on the certificate, and we email it to them.',
+    help: 'The roof or RV owner: your customer. Their name goes on the certificate, and we email it to them once Crazy Seal approves the warranty.',
   },
   { id: 'roof', title: 'The roof', hint: 'What was coated', icon: House, help: 'What kind of roof you coated, and how big it is.' },
   {
@@ -87,7 +87,7 @@ const REGISTER_STEPS: StepDef[] = [
     title: 'Photos',
     hint: 'Before and after',
     icon: Images,
-    help: 'The roof before you started, and after you finished. You need at least one of each. Crazy Seal looks at them before approving the warranty, and they show on the certificate.',
+    help: 'The roof before you started, and after you finished. You need at least one of each. Crazy Seal’s warranty team reviews them before approving the warranty, so send clear photos of the whole roof, and close-ups of the edges and seams. They show on the certificate.',
   },
   { id: 'review', title: 'Rating and notes', hint: 'How the job went', icon: Star, help: 'How the job went, for Crazy Seal. None of this is on the owner’s certificate.' },
   { id: 'confirm', title: 'Confirm', hint: 'Terms and photo use', icon: ShieldCheck, help: 'Two boxes to tick before you save. The first one is a must.' },
@@ -123,14 +123,14 @@ const HELP = {
   project: 'Pick the job in your portal this roof is for. Jobs that already have a warranty can’t be picked. No job? Leave “Not tied to a project”.',
   orderPick: 'The Crazy Seal order the products for this roof came from. Orders that already have a warranty aren’t listed. You must pick one to register.',
   orderType: 'The number of the Crazy Seal order the products for this roof came from, like #1234. You must fill it in to register.',
-  ownerEmail: 'We email the warranty certificate here, so check it’s right.',
+  ownerEmail: 'We email the owner here that we received it, and the warranty certificate once it’s approved, so check it’s right.',
   customerDetails: 'Not a must. A business name or a short note about the job. It shows on the certificate.',
   projectType: 'Pick RV roof for an RV, or Other roof for anything else. Then we ask for the RV’s length or the roof’s size.',
   squareFootage: 'About how many square feet of roof you coated.',
   beforeFromProject: 'Before photos already saved on this job. They’re all picked to start: tap a photo to leave it out.',
   afterFromProject: 'After photos already saved on this job. They’re all picked to start: tap a photo to leave it out.',
-  before: 'Photos of the roof before you started. You need at least one.',
-  after: 'Photos of the finished roof. You need at least one.',
+  before: 'Photos of the roof before you started. You need at least one. Clear photos of the whole roof help it get approved without a request for more.',
+  after: 'Photos of the finished roof. You need at least one. Add close-ups of the edges, seams and vents too.',
   rating: 'How did this Crazy Seal job go? 1 star is bad, 5 is great.',
   experienceNotes: 'A sentence or two on how the job and the products went.',
   contractorNotes: 'Not a must. Anything else you want Crazy Seal to know about this job.',
@@ -139,8 +139,9 @@ const HELP = {
   register: {
     what: 'Saves the warranty and sends it to Crazy Seal.',
     points: [
-      'Your customer gets an email with a link to their certificate.',
-      'Crazy Seal’s warranty team then checks it. See its status on the Warranties page.',
+      'Your customer gets an email that we received it.',
+      'Crazy Seal’s warranty team reviews it. When it’s approved, your customer gets their certificate by email.',
+      'If the team needs more photos or details, you and your customer get an email with a link to add them. See its status on the Warranties page.',
       'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Support.',
     ],
   },
@@ -405,9 +406,19 @@ export function RegisterWarrantyForm({
   const [hover, setHover] = useState(0)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ certificateUrl: string | null } | null>(null)
+  const [done, setDone] = useState<{ certificateUrl: string | null; pendingReview: boolean } | null>(null)
   const { formRef, valid, schedule } = useStepValidity()
 
+  if (done?.pendingReview) {
+    // Under the warranty review the certificate goes out once Crazy Seal approves it.
+    return (
+      <Done
+        title="Sent for review"
+        body="The owner gets an email that we received it. Crazy Seal’s warranty team reviews it, then emails the owner their 50 year warranty certificate once it’s approved. If we need more photos or details, we’ll email you and the owner. Watch its status on the Warranties page."
+        projectId={projectId || undefined}
+      />
+    )
+  }
   if (done) {
     return (
       <Done
@@ -469,12 +480,12 @@ export function RegisterWarrantyForm({
           photo_display_consent: form.get('photo_display_consent') === 'on',
         }),
       })
-      const data = (await res.json().catch(() => null)) as { error?: string; certificate_url?: string } | null
+      const data = (await res.json().catch(() => null)) as { error?: string; certificate_url?: string; pending_review?: boolean } | null
       if (!res.ok) {
         setError(data?.error || 'Could not register the warranty. Try again.')
         return
       }
-      setDone({ certificateUrl: data?.certificate_url ?? null })
+      setDone({ certificateUrl: data?.certificate_url ?? null, pendingReview: data?.pending_review === true })
       router.refresh()
     } catch {
       setError('Something went wrong. Try again.')

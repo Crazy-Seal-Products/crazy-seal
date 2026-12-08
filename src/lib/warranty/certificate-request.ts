@@ -6,6 +6,7 @@ import { overLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { certificateUrl } from './certificate'
 import { isSendableCustomerEmail } from './legacy'
+import { certificateOpens, reviewIsOn } from './review'
 
 /**
  * "Email me my warranty certificate": the replacement for the old
@@ -30,6 +31,7 @@ interface Row {
   email: string
   order_number: string | null
   created_at: string | null
+  status?: string | null
 }
 
 /** One email per address per day at most, however many times the form is sent. */
@@ -83,16 +85,19 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
     if (!isSendableCustomerEmail(address)) return 0
 
     const db = createAdminClient()
+    // Under the warranty review (migration 060) only approved certificates are sent: one still being
+    // reviewed is emailed by the review itself once it's approved.
+    const reviewOn = await reviewIsOn()
     const registrations = async (entry: number | null): Promise<Row[]> => {
       // Exact address, any case (older registrations were saved as typed). PostgREST reads * as a
       // wildcard in a pattern, so such an address can't be looked up this way; it has none on file.
       if (address.includes('*')) return []
-      let query = db.from('warranty_registrations').select('id, name, email, order_number, created_at').ilike('email', address.replace(/[\\%_]/g, '\\$&'))
+      let query = db.from('warranty_registrations').select('id, name, email, order_number, created_at, status').ilike('email', address.replace(/[\\%_]/g, '\\$&'))
       if (entry) query = query.eq('gf_entry_id', entry)
       // Every certificate for the address (the most any inbox has is 11), newest first.
       const { data, error } = await query.order('created_at', { ascending: false }).limit(MAX_CERTIFICATES)
       if (error) throw new Error(error.message)
-      return ((data ?? []) as Row[]).filter((r) => r.email?.trim().toLowerCase() === address)
+      return ((data ?? []) as Row[]).filter((r) => r.email?.trim().toLowerCase() === address && certificateOpens(r.status, reviewOn))
     }
     let rows = entryId ? await registrations(entryId) : []
     if (!rows.length) rows = await registrations(null)

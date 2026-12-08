@@ -3,7 +3,8 @@ import { uploadUrls } from '@/lib/forms/input'
 import type { ProUser } from '@/lib/pro/auth'
 import { loadJobsForPro } from '@/lib/pro/context'
 import { orderNumberVariants } from '@/lib/pro/status'
-import { certificateUrl } from '@/lib/warranty/certificate'
+import { certificateUrl, moreInfoUrl } from '@/lib/warranty/certificate'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 import { projectPhotos } from './media'
 import type { ProjectPhotos } from './media-shared'
 import { loadPortalOrders, toShopifyOrder, type OrderContractor, type PortalOrder } from './orders'
@@ -29,7 +30,18 @@ export interface PortalRegistration {
   source: string | null
   project: { id: string; name: string } | null
   filedBy: string | null
-  certificateUrl: string
+  /** The owner's certificate, once Crazy Seal approved the warranty (migration 060's review); null before. */
+  certificateUrl: string | null
+  /** Where to add the photos or details Crazy Seal asked for, while it's waiting on them; null otherwise. */
+  moreInfoUrl: string | null
+}
+
+/** A registration's certificate and add-photos links, by where it is in the review. */
+function reviewLinks(id: string, status: string | null, reviewOn: boolean): Pick<PortalRegistration, 'certificateUrl' | 'moreInfoUrl'> {
+  return {
+    certificateUrl: certificateOpens(status, reviewOn) ? certificateUrl(id) : null,
+    moreInfoUrl: reviewOn && status === 'flagged' ? moreInfoUrl(id) : null,
+  }
 }
 
 export interface PortalTransfer {
@@ -133,6 +145,7 @@ export async function listContractorWarranties(
   orderNames: string[],
 ): Promise<{ registrations: PortalRegistration[]; claims: PortalClaim[] }> {
   const db = createAdminClient()
+  const reviewOn = await reviewIsOn()
   // What active members filed is the company's; invited and disabled members don't bring theirs in.
   const teamIds = team.filter((m) => m.status === 'active').map((m) => m.pro_user_id)
   const numbers = orderNumberSet(orderNames)
@@ -187,7 +200,7 @@ export async function listContractorWarranties(
       source: r.source,
       project: project(r.project_id),
       filedBy: filedBy(r.filed_by_pro_user_id),
-      certificateUrl: certificateUrl(r.id),
+      ...reviewLinks(r.id, r.status, reviewOn),
     })),
     claims: claims.map((c) => ({
       id: c.id,
@@ -337,6 +350,7 @@ export async function loadPortalWarranties(
   ])
 
   const registrations = new Map(company.registrations.map((r) => [r.id, r]))
+  const reviewOn = jobs.registrations.length ? await reviewIsOn() : false
   for (const r of jobs.registrations) {
     if (registrations.has(r.id)) continue
     registrations.set(r.id, {
@@ -349,7 +363,7 @@ export async function loadPortalWarranties(
       source: null,
       project: null,
       filedBy: null,
-      certificateUrl: certificateUrl(r.id),
+      ...reviewLinks(r.id, r.status ?? null, reviewOn),
     })
   }
   const claims = new Map(company.claims.map((c) => [c.id, c]))

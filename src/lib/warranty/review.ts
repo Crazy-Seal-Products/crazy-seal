@@ -1,0 +1,274 @@
+import { createAdminClient } from '@/lib/supabase/admin'
+import { toRow, type OutboxJob, type Queued } from '@/lib/outbox'
+import type { WarrantyMailInput } from '@/lib/email/warranty'
+import { infoItem, readInfoRequest, type InfoRequest, type ReviewStatus } from './review-shared'
+
+/**
+ * The warranty review on the server (migration 060; see review-shared.ts for the statuses).
+ *
+ * Until 060 is applied the review is off: registrations work as they always have (the certificate
+ * is emailed when one comes in, and every certificate opens), and the admin says so. reviewIsOn()
+ * asks the database, so the review switches itself on once the migration is in.
+ */
+
+const MISSING_FUNCTION = new Set(['PGRST202', '42883'])
+/** A column or table from a migration that isn't applied yet. */
+export const MISSING_COLUMN = new Set(['PGRST204', '42703', 'PGRST205', '42P01'])
+
+let probe: { at: number; on: boolean } | null = null
+let warnedOff = false
+
+/**
+ * Is the review on (060 applied)? Remembered for a minute while it's off and ten once it's on, per
+ * server. When the database can't say (it's down, say), the answer is "on": a certificate waits
+ * rather than goes out unreviewed.
+ */
+export async function reviewIsOn(): Promise<boolean> {
+  const remember = process.env.NODE_ENV !== 'test'
+  if (remember && probe && Date.now() - probe.at < (probe.on ? 600_000 : 60_000)) return probe.on
+  const { data, error } = await createAdminClient().rpc('warranty_review_on')
+  if (!error) {
+    const on = data === true
+    probe = { at: Date.now(), on }
+    return on
+  }
+  if (MISSING_FUNCTION.has(error.code ?? '')) {
+    if (!warnedOff) console.error('[warranty] review is off until supabase/migrations/060_warranty_review.sql is applied: certificates go out when a registration comes in, as before')
+    warnedOff = true
+    probe = { at: Date.now(), on: false }
+    return false
+  }
+  console.error('[warranty] could not tell whether the review is on; treating it as on:', error.message)
+  return true
+}
+
+/** Does this registration's certificate open (or get linked, or emailed)? */
+export function certificateOpens(status: string | null | undefined, reviewOn: boolean): boolean {
+  return !reviewOn || status === 'approved'
+}
+
+// ─── One review step (warranty_review_step in 060) ───
+
+export interface ReviewEventInput {
+  kind: string
+  actor_type?: 'staff' | 'customer' | 'system'
+  actor_email?: string | null
+  actor_name?: string | null
+  note?: string | null
+  detail?: Record<string, unknown>
+}
+
+export type StepResult =
+  | { ok: true; row: Record<string, unknown>; outboxIds: string[]; was: string | null }
+  | { ok: false; reason: 'not_found' | 'status' | 'sent' | 'off' | 'error'; status?: string | null }
+
+/**
+ * Moves a registration from one of `from` and, in the same transaction, queues `jobs`, records
+ * `event` and takes back the `cancel` outbox rows (only while none has been sent). Refused when the
+ * registration isn't in one of `from` (someone else got there first).
+ */
+export async function reviewStep(args: {
+  id: string
+  from: ReviewStatus[]
+  patch?: Record<string, unknown>
+  jobs?: OutboxJob[]
+  event?: ReviewEventInput
+  cancel?: string[]
+}): Promise<StepResult> {
+  const { data, error } = await createAdminClient().rpc('warranty_review_step', {
+    p_id: args.id,
+    p_from: args.from,
+    p_patch: args.patch ?? {},
+    p_jobs: (args.jobs ?? []).map(toRow),
+    p_event: args.event ?? null,
+    p_cancel: args.cancel?.length ? args.cancel : null,
+  })
+  if (error) {
+    if (MISSING_FUNCTION.has(error.code ?? '')) return { ok: false, reason: 'off' }
+    console.error('[warranty] review step failed:', error.message)
+    return { ok: false, reason: 'error' }
+  }
+  const answer = data as { ok: boolean; reason?: string; status?: string | null; row?: Record<string, unknown>; outbox_ids?: string[]; was?: string | null }
+  if (!answer?.ok) return { ok: false, reason: (answer?.reason as 'not_found' | 'status' | 'sent') ?? 'error', status: answer?.status ?? null }
+  return { ok: true, row: answer.row ?? {}, outboxIds: answer.outbox_ids ?? [], was: answer.was ?? null }
+}
+
+// ─── The timeline ───
+
+export interface ReviewEvent {
+  id: string
+  registration_id: string
+  kind: string
+  actor_type: string
+  actor_email: string | null
+  actor_name: string | null
+  note: string | null
+  detail: Record<string, unknown> | null
+  created_at: string
+}
+
+/** Adds a line to the timeline outside a review step (a note, or the emails a submission queued). False when it couldn't. */
+export async function addReviewEvent(registrationId: string, event: ReviewEventInput): Promise<boolean> {
+  const { error } = await createAdminClient()
+    .from('warranty_review_events')
+    .insert({
+      registration_id: registrationId,
+      kind: event.kind,
+      actor_type: event.actor_type ?? 'staff',
+      actor_email: event.actor_email ?? null,
+      actor_name: event.actor_name ?? null,
+      note: event.note ?? null,
+      detail: event.detail ?? {},
+    })
+  if (error) {
+    if (MISSING_COLUMN.has(error.code ?? '')) console.error('[warranty] no timeline yet (apply 060_warranty_review.sql)')
+    else console.error('[warranty] timeline line not saved:', error.message)
+    return false
+  }
+  return true
+}
+
+/** What a step's emails were, kept on its timeline line (the outbox forgets sent emails after 30 days). */
+export function emailsOf(jobs: OutboxJob[]): { topic: string; to: string; subject: string }[] {
+  return jobs.flatMap((j) => (j.kind === 'email' ? [{ topic: j.topic, to: [j.payload.to].flat().join(', '), subject: j.payload.subject }] : []))
+}
+
+/** The first line of a registration's timeline: it came in, from where, and the emails it queued. */
+export async function logSubmitted(registrationId: string, source: 'website' | 'portal', jobs: OutboxJob[], queued: Queued, by?: { email?: string | null; name?: string | null }): Promise<void> {
+  await addReviewEvent(registrationId, {
+    kind: 'submitted',
+    actor_type: 'customer',
+    actor_email: by?.email ?? null,
+    actor_name: by?.name ?? null,
+    detail: { source, emails: emailsOf(jobs), outbox_ids: queued.queued ? queued.ids : [] },
+  })
+}
+
+/** The registration's timeline lines, oldest first, or null when there's no timeline table yet. */
+export async function reviewEvents(registrationId: string): Promise<ReviewEvent[] | null> {
+  const { data, error } = await createAdminClient()
+    .from('warranty_review_events')
+    .select('id, registration_id, kind, actor_type, actor_email, actor_name, note, detail, created_at')
+    .eq('registration_id', registrationId)
+    .order('created_at', { ascending: true })
+    .limit(500)
+  if (error) {
+    if (!MISSING_COLUMN.has(error.code ?? '')) console.error('[warranty] timeline not read:', error.message)
+    return null
+  }
+  return (data ?? []) as ReviewEvent[]
+}
+
+export interface SentEmail {
+  id: string
+  topic: string
+  to: string
+  subject: string
+  status: string
+  at: string
+  sentAt: string | null
+  error: string | null
+}
+
+/** The outbox's emails for a registration (sent ones are pruned after 30 days; the timeline lines keep their record). */
+export async function registrationEmails(registrationId: string): Promise<SentEmail[]> {
+  const { data, error } = await createAdminClient()
+    .from('outbox')
+    .select('id, topic, payload, status, created_at, sent_at, last_error')
+    .eq('subject_table', 'warranty_registrations')
+    .eq('subject_id', registrationId)
+    .eq('kind', 'email')
+    .order('created_at', { ascending: true })
+    .limit(200)
+  if (error) return []
+  return ((data ?? []) as { id: string; topic: string; payload: { to?: string | string[]; subject?: string } | null; status: string; created_at: string; sent_at: string | null; last_error: string | null }[]).map((r) => ({
+    id: r.id,
+    topic: r.topic,
+    to: [r.payload?.to ?? ''].flat().join(', '),
+    subject: r.payload?.subject ?? '',
+    status: r.status,
+    at: r.created_at,
+    sentAt: r.sent_at,
+    error: r.last_error,
+  }))
+}
+
+/** What each email the warranty pages send is, for the timeline. */
+export const EMAIL_TOPIC_LABEL: Record<string, string> = {
+  'warranty.notification': 'Staff copy',
+  'warranty.received': '“We received it” email',
+  'warranty.approved': 'Certificate email',
+  'warranty.approved_installer': 'Installer’s copy of the certificate',
+  'warranty.info_request': 'Request for more',
+  'warranty.info_request_installer': 'Installer’s copy of the request',
+  'warranty.updated': 'Staff copy of the update',
+  'warranty.confirmation': 'Confirmation with the certificate',
+  'warranty.installer_copy': 'Installer’s copy of the certificate',
+  'warranty.auto_reply': 'Confirmation',
+  'warranty.certificate_link': 'Certificate link the customer asked for',
+}
+
+/** The approval this registration could still take back: its latest approval's emails, when that is the last step. */
+export function latestApproval(events: ReviewEvent[]): ReviewEvent | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    if (e.kind === 'approved') return e
+    if (e.kind === 'approval_undone' || e.kind === 'info_requested' || e.kind === 'resubmitted') return null
+  }
+  return null
+}
+
+export function outboxIdsOf(event: ReviewEvent | null): string[] {
+  const ids = event?.detail?.outbox_ids
+  return Array.isArray(ids) ? ids.filter((v): v is string => typeof v === 'string') : []
+}
+
+// ─── Building the emails from a stored registration ───
+
+export interface MailRow {
+  id: string
+  name: string
+  email: string
+  phone: string | null
+  order_number: string | null
+  customer_details: string | null
+  install_type: string | null
+  installer_name: string | null
+  installer_phone: string | null
+  installer_email: string | null
+  rating: number | null
+  experience_notes: string | null
+  contractor_notes: string | null
+  photo_urls: string[] | null
+  before_photo_urls: string[] | null
+  after_photo_urls: string[] | null
+}
+
+export function photosOfRow(r: Pick<MailRow, 'before_photo_urls' | 'after_photo_urls' | 'photo_urls'>): string[] {
+  return [...(r.before_photo_urls ?? []), ...(r.after_photo_urls ?? []), ...(r.photo_urls ?? [])].filter((u, i, all) => u && all.indexOf(u) === i)
+}
+
+export function mailInputOf(r: MailRow): WarrantyMailInput {
+  return {
+    name: r.name,
+    email: r.email,
+    phone: r.phone,
+    order_number: r.order_number,
+    customer_details: r.customer_details,
+    install_type: r.install_type,
+    installer_name: r.installer_name,
+    installer_phone: r.installer_phone,
+    installer_email: r.installer_email,
+    rating: r.rating,
+    experience_notes: r.experience_notes,
+    contractor_notes: r.contractor_notes,
+    photo_urls: photosOfRow(r),
+  }
+}
+
+/** The lines a request shows the customer: one per thing asked for. */
+export function requestAsks(request: InfoRequest): string[] {
+  return request.items.map((k) => infoItem(k).ask)
+}
+
+export { readInfoRequest }

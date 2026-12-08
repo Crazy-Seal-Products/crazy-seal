@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getProUser } from '@/lib/pro/auth'
 import { certificateUrl } from '@/lib/warranty/certificate'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 import { loadJobsForPro, loadProContext, nextRebate, orderHasWarranty, publicUser } from '@/lib/pro/context'
 import { shopifyErrorMessage } from '@/lib/pro/shopify'
 
@@ -16,6 +17,10 @@ export async function GET() {
   const ordersThisYear = ctx.orders.filter((o) => new Date(o.createdAt).getFullYear() === thisYear)
   const missing = ctx.orders.filter((o) => !orderHasWarranty(o.name, warrantyNumbers))
 
+  // The newest certificate that opens: under the warranty review (migration 060), the newest approved one.
+  const reviewOn = await reviewIsOn()
+  const latestApproved = jobs.registrations.find((r) => certificateOpens(r.status, reviewOn)) ?? null
+
   return NextResponse.json({
     user: publicUser(ctx),
     stats: {
@@ -30,7 +35,7 @@ export async function GET() {
       hasWarranty: orderHasWarranty(o.name, warrantyNumbers),
     })),
     missingOrders: missing.slice(0, 5),
-    latestCertificateUrl: jobs.registrations[0] ? certificateUrl(jobs.registrations[0].id) : null,
+    latestCertificateUrl: latestApproved ? certificateUrl(latestApproved.id) : null,
     shopifyError: ctx.shopifyError ? shopifyErrorMessage(ctx.shopifyError) : null,
   })
 }

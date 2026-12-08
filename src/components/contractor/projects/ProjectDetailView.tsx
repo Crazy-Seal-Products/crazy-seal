@@ -70,6 +70,7 @@ const QUOTE_TONE: Record<string, 'neutral' | 'good' | 'warn' | 'bad' | 'info'> =
 
 const WARRANTY_TONE: Record<string, 'neutral' | 'good' | 'warn' | 'bad' | 'info'> = {
   submitted: 'warn',
+  resubmitted: 'warn',
   approved: 'good',
   flagged: 'bad',
   in_review: 'info',

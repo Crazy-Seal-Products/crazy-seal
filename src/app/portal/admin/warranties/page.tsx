@@ -1,6 +1,7 @@
 import React from 'react'
 import type { Metadata } from 'next'
-import { ChevronDown, Star } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowRight, ChevronDown, Star } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import {
   CLAIM_STATUSES,
@@ -9,11 +10,13 @@ import {
   getTransfers,
   needsEditedPhotos,
   photosOf,
-  REGISTRATION_STATUSES,
+  queuedAt,
+  reviewQueueOf,
   REVIEW_FILTERS,
   TRANSFER_STATUSES,
 } from '@/lib/portal/admin/warranty'
-import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails, setRegistrationStatus } from '@/lib/portal/admin/warranty-actions'
+import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails } from '@/lib/portal/admin/warranty-actions'
+import { REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { dateShort, dateTime, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
 import {
@@ -36,7 +39,7 @@ import {
   Toolbar,
   Tr,
 } from '@/components/portal/admin/ui'
-import { StatusSelect } from '@/components/portal/admin/controls'
+import { BUTTON } from '@/components/portal/admin/styles'
 import { DetailsForm, ReviewLauncher, StatusNotesForm } from '@/components/portal/admin/warranty-client'
 
 export const metadata: Metadata = { title: 'Warranties' }
@@ -47,7 +50,6 @@ const TABS = [
   { key: 'claims', label: 'Claims' },
   { key: 'transfers', label: 'Transfers' },
 ] as const
-const STATUS_FILTERS = [{ key: 'all', label: 'Any status' }, ...REGISTRATION_STATUSES] as const
 const INSTALL_FILTERS = [
   { key: 'all', label: 'Any installer' },
   { key: 'contractor', label: 'Dealer / contractor' },
@@ -66,7 +68,9 @@ type Tone = React.ComponentProps<typeof Badge>['tone']
 const CLAIM_TONE: Record<string, Tone> = { submitted: 'warn', in_review: 'gold', resolved: 'good', denied: 'bad' }
 const TRANSFER_TONE: Record<string, Tone> = { submitted: 'warn', processed: 'good', denied: 'bad' }
 
-const STATUS_HELP = 'Submitted means it’s new. Approved means we checked it and it’s OK. Flagged means something is wrong with it.'
+/** A registration's review status as a badge, in the admin's words. */
+const QUEUE_TONE: Record<string, Tone> = { review: 'warn', info: 'bad', resubmitted: 'gold', approved: 'good' }
+const QUEUED_WORD: Record<string, string> = { review: 'Registered', info: 'Asked', resubmitted: 'Resubmitted', approved: 'Approved' }
 
 function orderLabel(order: string | null) {
   return order ? `Order #${order.replace(/^#/, '')}` : null
@@ -153,35 +157,39 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
   const sp = await searchParams
   const tab = pick(sp.tab, TABS, 'registrations')
   const q = one(sp.q)
-  // A search looks through every registration unless a review filter was picked;
-  // otherwise searching for an already-classified warranty finds nothing.
-  const defaultReview = q ? 'all' : 'needs_review'
-  const review = pick(sp.review, REVIEW_FILTERS, defaultReview)
-  const status = pick(sp.status, STATUS_FILTERS, 'all')
+  // A search looks through every registration unless a queue was picked.
+  const defaultQueue = q ? 'all' : 'review'
+  const queue = pick(sp.queue, REVIEW_QUEUES, defaultQueue)
+  const review = pick(sp.review, REVIEW_FILTERS, 'all')
   const install = pick(sp.install, INSTALL_FILTERS, 'all')
   const page = pageNum(sp.page)
 
-  const [data, claims, transfers] = await Promise.all([getRegistrations({ review, status, install, q, page }), getClaims(), getTransfers()])
+  const [data, claims, transfers] = await Promise.all([getRegistrations({ queue, review, install, q, page }), getClaims(), getTransfers()])
   const s = data.summary
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
   const openTransfers = transfers.filter((t) => t.status === 'submitted').length
+  // Before migration 060 there's no review: every registration is listed, newest first.
+  const shownQueue = data.reviewOn ? queue : 'all'
   const params = {
     tab: tab === 'registrations' ? undefined : tab,
-    review: review === defaultReview ? undefined : review,
-    status: status === 'all' ? undefined : status,
+    queue: shownQueue === defaultQueue || !data.reviewOn ? undefined : shownQueue,
+    review: review === 'all' ? undefined : review,
     install: install === 'all' ? undefined : install,
     q,
   }
+  const reviewHref = (id: string) => `${BASE}${id}/${shownQueue === 'all' ? '' : `?queue=${shownQueue}`}`
+  const working = data.reviewOn && (shownQueue === 'review' || shownQueue === 'resubmitted' || shownQueue === 'info')
 
   return (
     <>
       <PageHeader
         title="Warranties"
-        description="Warranty registrations from crazyseal.com and the Pro Hub, plus claims and transfers. Review each registration's photos and mark what can be used for marketing."
+        description="Warranty registrations from crazyseal.com and the contractor portal, plus claims and transfers. Review each registration: approve it to email the certificate, or ask for more."
         help={{
-          what: 'Warranty forms people send us after a roof job. Here you check them and sort their photos for marketing.',
+          what: 'Warranty forms people send us after a roof job. Here you review each one before the customer gets their certificate, and sort the photos for marketing.',
           points: [
-            '“Registrations” are warranty sign-ups. Each one can have the customer’s photos, a star rating and a short review.',
+            '“Registrations” are warranty sign-ups. The customer gets their certificate only after someone here approves it.',
+            'Work the review queue from the left: Needs review first, oldest at the top. Open one, check the photos, then Approve it or Ask for more.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
             'The tiles at the top count every registration, whatever filters you pick below.',
@@ -191,12 +199,18 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
         <StatGrid>
           <Stat
             hero
-            label="Registrations to review"
-            value={num(s.needsReview)}
-            sub={`of ${num(s.total)} registrations`}
-            help="Registrations nobody has sorted for marketing yet. The small line shows how many registrations there are in all."
+            label="Waiting for review"
+            value={data.reviewOn ? num(s.waiting) : '—'}
+            sub={data.reviewOn ? `${num(s.needsInfo)} waiting on the customer` : 'review not switched on yet'}
+            help="Registrations nobody has approved yet: new ones (Needs review) and ones the customer sent more for (Resubmitted). The small line counts the ones we asked for more on, waiting on the customer."
           />
           <Stat label="Last 30 days" value={num(s.last30)} help="Registrations sent to us in the last 30 days, counting back from today." />
+          <Stat
+            label="Not classified"
+            value={num(s.notClassified)}
+            sub={`of ${num(s.total)} registrations`}
+            help="Registrations nobody has sorted for marketing yet (no “Reviews for marketing” value). The small line shows how many registrations there are in all."
+          />
           <Stat
             label="Marketing-ready"
             value={num(s.marketing)}
@@ -210,18 +224,11 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             help="The average of the star ratings customers gave, from 1 to 5. Forms with no rating are left out."
           />
           <Stat
-            label="Installed by a pro"
-            value={pct(s.contractorShare)}
-            sub="dealer or contractor"
-            tone="info"
-            help="Out of all registrations, the share where a dealer or contractor did the job. The rest were done by the customer, or the form doesn’t say."
-          />
-          <Stat
             label="Open claims · transfers"
             value={`${num(openClaims)} · ${num(openTransfers)}`}
-            sub={`${num(claims.length)} claims · ${num(transfers.length)} transfers`}
+            sub={`${num(claims.length)} claims · ${num(transfers.length)} transfers · ${pct(s.contractorShare)} installed by a pro`}
             tone="info"
-            help="First, claims that are Submitted or In review. Then, transfers that are still Submitted. These still need someone to act."
+            help="First, claims that are Submitted or In review. Then, transfers that are still Submitted. These still need someone to act. The small line also shows the share of registrations a dealer or contractor installed."
           />
         </StatGrid>
         <Toolbar>
@@ -237,19 +244,48 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
 
       {tab === 'registrations' && (
         <>
+          {!data.reviewOn && (
+            <p className="mb-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12.5px] text-adm-text">
+              <strong className="text-adm-ink">Warranty review isn’t switched on yet.</strong> Until migration 060 is applied, customers get their certificate as soon as they register, as
+              before, and there’s nothing to approve here.
+            </p>
+          )}
+          {data.reviewOn && (
+            <Toolbar className="mb-2">
+              <Segmented options={REVIEW_QUEUES.map((x) => ({ key: x.key, label: x.label, count: data.queueCounts[x.key] }))} value={shownQueue} param="queue" base={BASE} params={params} />
+              <InfoTip
+                label="the review queue"
+                help={{
+                  what: 'Where each registration is in the review. Work them from left to right.',
+                  points: [
+                    'Needs review: new. Nobody has approved it yet, and the customer hasn’t got a certificate. Oldest first.',
+                    'Needs more info: we asked the customer for more photos or details. It waits here until they send them.',
+                    'Resubmitted: the customer sent what we asked for. Review it again.',
+                    'Approved: the customer has their certificate. Registrations from before the review began are here too.',
+                  ],
+                }}
+              />
+              {working && data.firstId && (
+                <Link href={reviewHref(data.firstId)} className={BUTTON.gold}>
+                  Start reviewing
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
+            </Toolbar>
+          )}
           <Toolbar className="mb-2">
             <Segmented options={REVIEW_FILTERS.map((f) => ({ ...f, count: data.reviewCounts[f.key] }))} value={review} param="review" base={BASE} params={params} />
-            <Segmented options={STATUS_FILTERS} value={status} param="status" base={BASE} params={params} />
             <Segmented options={INSTALL_FILTERS} value={install} param="install" base={BASE} params={params} />
             <InfoTip
               label="these filters"
               help={{
-                what: 'Pick what to show. At first you see only “Needs review”. A search looks through every registration unless you pick a review filter.',
+                what: 'Narrow the list down. These work inside the queue you picked above.',
                 points: [
-                  '“Needs review”: not sorted for marketing yet. “Classified”: already sorted.',
+                  '“Not classified”: nobody has sorted it for marketing yet. “Classified”: already sorted.',
                   '“Needs edited photos”: marked for marketing or good photos, but no edited photos are uploaded yet.',
                   '“Marketing-ready”: marked “Use For Marketing/Website”.',
                   '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
+                  'A search looks through every queue unless you pick one.',
                 ],
               }}
             />
@@ -260,15 +296,15 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             meta={data.pages > 1 ? `page ${page} of ${data.pages}` : undefined}
             actions={
               <>
-                <ReviewLauncher registrations={data.rows}>Review photos on this page</ReviewLauncher>
+                <ReviewLauncher registrations={data.rows}>Sort photos on this page</ReviewLauncher>
                 {data.rows.length > 0 && (
                   <InfoTip
-                    label="Review photos on this page"
+                    label="Sort photos on this page"
                     help={{
-                      what: 'Opens a big photo viewer for the registrations on this page, one at a time.',
+                      what: 'Opens a big photo viewer for the registrations on this page, one at a time, to sort them for marketing.',
                       points: [
                         'Press 1 to 6, or click a choice, to sort one for marketing. It saves and moves to the next one.',
-                        'Sorting a Submitted registration makes it Approved. “Repairs / non-warranty” makes it Flagged.',
+                        'Sorting never approves a warranty or emails anyone. Open a registration to approve it.',
                         'Click the star on a photo to mark it a favorite for the designer to edit.',
                       ],
                     }}
@@ -276,12 +312,18 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 )}
               </>
             }
-            help="The registrations that match your filters, newest first. Click a name to open one. A new Status saves as soon as you pick it."
+            help={
+              working
+                ? 'The registrations in this queue, oldest first, so nobody waits longest. Click a name to open it and review it.'
+                : 'The registrations that match your filters, newest first. Click a name to open it.'
+            }
           >
             {data.rows.length ? (
               <Table>
                 <THead>
-                  <Th className="hidden @md:table-cell">Registered</Th>
+                  <Th className="hidden @md:table-cell" help="When it came in, or for the other queues when it got there: when we asked for more, when they resubmitted, or when it was approved.">
+                    Date
+                  </Th>
                   <Th>Customer</Th>
                   <Th className="hidden @5xl:table-cell">Order</Th>
                   <Th className="hidden @3xl:table-cell" help="“Pro” means a dealer or contractor did the job; their name is next to it. “DIY” (do it yourself) means the customer did it.">
@@ -297,78 +339,95 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                       what: 'How we sorted this registration for marketing.',
                       points: [
                         'Gold: use it for marketing. Blue: good photos or a good review. Grey: checked, but we won’t use it.',
-                        'Red: a repair, or not a warranty job. Amber “Needs review”: not sorted yet.',
+                        'Red: a repair, or not a warranty job. Amber “Not classified”: not sorted yet.',
                         'A plain tag shows the kind of job, like RV. “Needs edits” means no edited photos are uploaded yet.',
                       ],
                     }}
                   >
-                    Review
+                    Marketing
                   </Th>
-                  <Th help={`${STATUS_HELP} Contractors can see this status for their own jobs.`}>Status</Th>
+                  <Th
+                    help={{
+                      what: 'Where the registration is in the review. Contractors see it too, in their own words.',
+                      points: [
+                        'Needs review: new, not approved yet.',
+                        'Needs more info: we asked the customer for more. Waiting on them.',
+                        'Resubmitted: they sent it. Review it again.',
+                        'Approved: the certificate has been emailed.',
+                      ],
+                    }}
+                  >
+                    Status
+                  </Th>
                 </THead>
                 <TBody>
-                  {data.rows.map((r) => (
-                    <Tr key={r.id}>
-                      <Td muted title={dateTime(r.created_at)} className="hidden @md:table-cell">
-                        {dateShort(r.created_at)}
-                      </Td>
-                      <Td className="max-w-[9rem] @sm:max-w-[12rem] @md:max-w-[10rem] @lg:max-w-[15rem]">
-                        <CellLink href={`${BASE}${r.id}/`} className="block truncate">
-                          {r.name || r.email}
-                        </CellLink>
-                        <span className="block truncate text-[11px] text-adm-muted">
-                          {/* Narrow panels hide the Registered column: the date leads this line instead. */}
-                          <span className="@md:hidden" title={dateTime(r.created_at)}>
-                            {dateShort(r.created_at)} ·{' '}
+                  {data.rows.map((r) => {
+                    const queueKey = reviewQueueOf(r, data.reviewOn)
+                    const at = queuedAt(r, data.reviewOn)
+                    return (
+                      <Tr key={r.id}>
+                        <Td muted title={`${QUEUED_WORD[queueKey]} ${dateTime(at)}`} className="hidden @md:table-cell">
+                          {dateShort(at)}
+                        </Td>
+                        <Td className="max-w-[9rem] @sm:max-w-[12rem] @md:max-w-[10rem] @lg:max-w-[15rem]">
+                          <CellLink href={reviewHref(r.id)} className="block truncate">
+                            {r.name || r.email}
+                          </CellLink>
+                          <span className="block truncate text-[11px] text-adm-muted">
+                            {/* Narrow panels hide the Date column: the date leads this line instead. */}
+                            <span className="@md:hidden" title={dateTime(at)}>
+                              {dateShort(at)} ·{' '}
+                            </span>
+                            {r.email}
+                            {r.source === 'pro_hub' && ' · via Pro Hub'}
+                            {r.source === 'portal' && ' · via the contractor portal'}
+                            {r.gf_entry_id ? ' · WordPress import' : ''}
                           </span>
-                          {r.email}
-                          {r.source === 'pro_hub' && ' · via Pro Hub'}
-                          {r.gf_entry_id ? ' · WordPress import' : ''}
-                        </span>
-                      </Td>
-                      <Td muted className="hidden @5xl:table-cell">
-                        {r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'}
-                      </Td>
-                      <Td className="hidden max-w-[12rem] truncate @3xl:table-cell">
-                        {r.install_type === 'contractor' ? (
-                          <span>
-                            <Badge tone="info">Pro</Badge> <span className="text-adm-muted">{r.installer_name ?? ''}</span>
+                        </Td>
+                        <Td muted className="hidden @5xl:table-cell">
+                          {r.order_number ? `#${r.order_number.replace(/^#/, '')}` : '—'}
+                        </Td>
+                        <Td className="hidden max-w-[12rem] truncate @3xl:table-cell">
+                          {r.install_type === 'contractor' ? (
+                            <span>
+                              <Badge tone="info">Pro</Badge> <span className="text-adm-muted">{r.installer_name ?? ''}</span>
+                            </span>
+                          ) : r.install_type === 'diy' ? (
+                            <span className="text-adm-muted">DIY</span>
+                          ) : (
+                            <span className="text-adm-faint">—</span>
+                          )}
+                        </Td>
+                        <Td className="hidden @6xl:table-cell">
+                          {r.rating ? (
+                            <span className="inline-flex items-center gap-0.5 text-adm-gold-text" aria-label={`${r.rating} out of 5`}>
+                              <Star className="h-3 w-3 fill-current" />
+                              {r.rating}
+                            </span>
+                          ) : (
+                            <span className="text-adm-faint">—</span>
+                          )}
+                        </Td>
+                        <Td align="right" muted className="hidden @5xl:table-cell">
+                          {photosOf(r).length || '—'}
+                        </Td>
+                        <Td className="hidden @2xl:table-cell">
+                          <span className="flex flex-wrap gap-1">
+                            <Badge tone={classificationTone(r.reviews_for_marketing)}>{r.reviews_for_marketing ?? 'Not classified'}</Badge>
+                            {r.image_type && <Badge tone="neutral" dot={false}>{r.image_type}</Badge>}
+                            {needsEditedPhotos(r) && <Badge tone="warn" dot={false}>Needs edits</Badge>}
                           </span>
-                        ) : r.install_type === 'diy' ? (
-                          <span className="text-adm-muted">DIY</span>
-                        ) : (
-                          <span className="text-adm-faint">—</span>
-                        )}
-                      </Td>
-                      <Td className="hidden @6xl:table-cell">
-                        {r.rating ? (
-                          <span className="inline-flex items-center gap-0.5 text-adm-gold-text" aria-label={`${r.rating} out of 5`}>
-                            <Star className="h-3 w-3 fill-current" />
-                            {r.rating}
-                          </span>
-                        ) : (
-                          <span className="text-adm-faint">—</span>
-                        )}
-                      </Td>
-                      <Td align="right" muted className="hidden @5xl:table-cell">
-                        {photosOf(r).length || '—'}
-                      </Td>
-                      <Td className="hidden @2xl:table-cell">
-                        <span className="flex flex-wrap gap-1">
-                          <Badge tone={classificationTone(r.reviews_for_marketing)}>{r.reviews_for_marketing ?? 'Needs review'}</Badge>
-                          {r.image_type && <Badge tone="neutral" dot={false}>{r.image_type}</Badge>}
-                          {needsEditedPhotos(r) && <Badge tone="warn" dot={false}>Needs edits</Badge>}
-                        </span>
-                      </Td>
-                      <Td>
-                        <StatusSelect value={r.status} options={REGISTRATION_STATUSES} action={setRegistrationStatus.bind(null, r.id)} label={`Status for ${r.name}`} />
-                      </Td>
-                    </Tr>
-                  ))}
+                        </Td>
+                        <Td>
+                          <Badge tone={QUEUE_TONE[queueKey] ?? 'neutral'}>{data.reviewOn ? reviewStatusLabel(r.status) : 'Certificate sent'}</Badge>
+                        </Td>
+                      </Tr>
+                    )
+                  })}
                 </TBody>
               </Table>
             ) : (
-              <Empty>No registrations match.</Empty>
+              <Empty>{working && !q && review === 'all' && install === 'all' ? 'Nothing waiting here. Nice work.' : 'No registrations match.'}</Empty>
             )}
             <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="registrations" />
           </Panel>

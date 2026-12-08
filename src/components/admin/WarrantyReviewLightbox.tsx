@@ -276,9 +276,10 @@ export function WarrantyReviewLightbox({
   registrations: ReviewRegistration[]
   startId: string
   onClose: () => void
+  /** Saves the classification. Never the status: approving a warranty emails the certificate, from its review page. */
   onSave: (
     id: string,
-    patch: { image_type: string | null; reviews_for_marketing: string | null; status: string; lucid_link: string | null }
+    patch: { image_type: string | null; reviews_for_marketing: string | null; lucid_link: string | null }
   ) => Promise<void>
   onUpdatePhotos: (
     id: string,
@@ -389,17 +390,10 @@ export function WarrantyReviewLightbox({
     setReviews(value)
     const type = imageTypeRef.current || 'RV'
     setImageType(type)
-    const nextStatus =
-      value === 'Repairs/Non Warranty'
-        ? 'flagged'
-        : entry.status === 'submitted'
-          ? 'approved'
-          : entry.status
     try {
       await onSave(entry.id, {
         image_type: type,
         reviews_for_marketing: value,
-        status: nextStatus,
         lucid_link: entry.lucid_link,
       })
       if (i < registrations.length - 1) setIndex(i + 1)

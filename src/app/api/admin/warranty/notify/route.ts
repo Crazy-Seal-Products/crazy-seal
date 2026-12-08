@@ -5,10 +5,11 @@ import { requireStaff } from '@/lib/admin/require-staff'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
 import { isSendableCustomerEmail, isWarrantyRegistrationForm, mapLegacyWarrantyEntry, WARRANTY_REGISTRATION_FORM_IDS } from '@/lib/warranty/legacy'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 
 export const maxDuration = 60
 
-const REG_SELECT = 'id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, rating, experience_notes, contractor_notes, gf_entry_id'
+const REG_SELECT = 'id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, rating, experience_notes, contractor_notes, gf_entry_id, status'
 
 async function loadOrMapRegistration(input: {
   id?: string
@@ -116,6 +117,11 @@ export async function POST(request: NextRequest) {
     }
 
     const data = resolved.data!
+    // Under the warranty review (migration 060) the certificate goes out when a reviewer approves the
+    // warranty, from the Warranties section, and not before.
+    if (!certificateOpens((data as { status?: string | null }).status, await reviewIsOn())) {
+      return NextResponse.json({ error: 'This warranty isn’t approved yet. Approve it in Warranties: that emails the certificate.' }, { status: 400 })
+    }
     if (!isSendableCustomerEmail(data.email)) {
       return NextResponse.json({ error: 'This entry has no customer email to send to.' }, { status: 400 })
     }

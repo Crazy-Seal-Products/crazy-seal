@@ -1,21 +1,21 @@
 'use client'
 
-import React, { useActionState, useState, useTransition } from 'react'
+import React, { useActionState, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import { Images, Loader2, Pencil, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { WarrantyReviewLightbox, type ReviewRegistration } from '@/components/admin/WarrantyReviewLightbox'
-import { IMAGE_TYPES, REVIEWS_FOR_MARKETING } from '@/lib/warranty/classification'
 import { classifyRegistration, updateRegistrationPhotos } from '@/lib/portal/admin/warranty-actions'
-import { SaveState, type ActionResult } from './controls'
+import type { ActionResult } from './controls'
 import { BUTTON, inputCls, labelCls, textareaCls } from './styles'
-import { HelpLabel, InfoTip } from './ui'
+import { InfoTip } from './ui'
 
 /**
- * Opens the site admin's full-screen photo review (keyboard shortcuts 1–6
+ * Opens the site admin's full-screen photo sorter (keyboard shortcuts 1–6
  * classify, favorites, before/after) on the registrations listed on the
- * page, saving through the new admin's server actions.
+ * page, saving through the new admin's server actions. It only sorts for
+ * marketing: approving a warranty happens on its review page.
  */
 export function ReviewLauncher({
   registrations,
@@ -59,92 +59,6 @@ export function ReviewLauncher({
           document.body,
         )}
     </>
-  )
-}
-
-/** Classification controls on a registration's own page. */
-export function ClassifyForm({
-  id,
-  initial,
-  statuses,
-}: {
-  id: string
-  initial: { image_type: string | null; reviews_for_marketing: string | null; status: string; lucid_link: string | null }
-  statuses: readonly { key: string; label: string }[]
-}) {
-  const [v, setV] = useState(initial)
-  const [pending, start] = useTransition()
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const set = (patch: Partial<typeof v>) => {
-    setV((x) => ({ ...x, ...patch }))
-    setSaved(false)
-  }
-  return (
-    <form
-      className="grid gap-2 p-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        setError(null)
-        start(async () => {
-          const r = await classifyRegistration(id, v)
-          if (r.ok) setSaved(true)
-          else setError(r.error)
-        })
-      }}
-    >
-      <label className={labelCls}>
-        <HelpLabel help="The kind of job in the photos, like RV, Commercial or Residential.">Image type</HelpLabel>
-        <select className={inputCls} value={v.image_type ?? ''} onChange={(e) => set({ image_type: e.target.value || null })}>
-          <option value="">Not set</option>
-          {IMAGE_TYPES.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label className={labelCls}>
-        <HelpLabel
-          help={{
-            what: 'What we can use from this registration.',
-            points: [
-              'Use For Marketing/Website: great. Use it on our website, in ads and on social media.',
-              'Good Photos & Review, Good Photos, Good Review: keep the good parts.',
-              'Reviewed: we checked it, but won’t use it.',
-              'Repairs/Non Warranty: a repair, or not a warranty job. It doesn’t qualify.',
-            ],
-          }}
-        >
-          Reviews for marketing
-        </HelpLabel>
-        <select className={inputCls} value={v.reviews_for_marketing ?? ''} onChange={(e) => set({ reviews_for_marketing: e.target.value || null })}>
-          <option value="">Not reviewed</option>
-          {REVIEWS_FOR_MARKETING.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label className={labelCls}>
-        <HelpLabel help="Submitted means it’s new. Approved means we checked it and it’s OK. Flagged means something is wrong with it.">Status</HelpLabel>
-        <select className={inputCls} value={v.status} onChange={(e) => set({ status: e.target.value })}>
-          {statuses.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className={labelCls}>
-        <span>Lucid link (edited photos folder)</span>
-        <input className={inputCls} type="url" placeholder="https://…" value={v.lucid_link ?? ''} onChange={(e) => set({ lucid_link: e.target.value || null })} />
-      </label>
-      <div className="flex items-center gap-2 pt-1">
-        <button type="submit" disabled={pending} className={BUTTON.gold}>
-          {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Save review
-        </button>
-        <SaveState pending={false} saved={saved} error={error} />
-      </div>
-    </form>
   )
 }
 

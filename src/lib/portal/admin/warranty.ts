@@ -1,20 +1,23 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { needsClassification } from '@/lib/warranty/classification'
+import { MISSING_COLUMN, reviewIsOn } from '@/lib/warranty/review'
+import { queueOf, REVIEW_QUEUES, REVIEW_STATUS_LABEL, REVIEW_STATUSES, type ReviewQueue } from '@/lib/warranty/review-shared'
 import { fetchAllRows, memo } from './cache'
 import { allCustomers, allOrders } from './sales'
 
 /**
  * Warranty registrations, claims and transfers (the same tables the site
- * admin's warranty page edits). Registrations are reviewed for marketing:
- * each gets an image type and a "reviews for marketing" classification.
+ * admin's warranty page edits).
+ *
+ * Registrations are reviewed before the certificate goes out (migration 060,
+ * src/lib/warranty/review.ts): each waits in the review queue as Needs review,
+ * Needs more info or Resubmitted until a reviewer approves it. They're also
+ * classified for marketing: an image type and a "reviews for marketing" value.
  */
 
-export const REGISTRATION_STATUSES = [
-  { key: 'submitted', label: 'Submitted' },
-  { key: 'approved', label: 'Approved' },
-  { key: 'flagged', label: 'Flagged' },
-] as const
+/** A registration's statuses, as staff call them (the review's; see review-shared.ts). */
+export const REGISTRATION_STATUSES = REVIEW_STATUSES.map((key) => ({ key, label: REVIEW_STATUS_LABEL[key] }))
 export const CLAIM_STATUSES = [
   { key: 'submitted', label: 'Submitted' },
   { key: 'in_review', label: 'In review' },
@@ -58,10 +61,32 @@ export interface Registration {
   gf_entry_id: number | null
   source: string | null
   filed_by_pro_user_id: string | null
+  // The review's columns (migration 060); absent until it is applied.
+  review_required?: boolean | null
+  status_before_review?: string | null
+  approved_at?: string | null
+  info_requested_at?: string | null
+  info_request?: unknown
+  resubmitted_at?: string | null
+  reviewed_at?: string | null
+  reviewed_by_email?: string | null
+  reviewed_by_name?: string | null
 }
 
 const REG_COLS =
   'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, favorite_photo_urls, edited_photo_urls, rating, experience_notes, contractor_notes, photo_display_consent, status, image_type, reviews_for_marketing, lucid_link, gf_entry_id, source, filed_by_pro_user_id'
+/** The review's columns (migration 060). Read only once it is applied. */
+const REVIEW_COLS = 'review_required, status_before_review, approved_at, info_requested_at, info_request, resubmitted_at, reviewed_at, reviewed_by_email, reviewed_by_name'
+
+/**
+ * A select with the review's columns, or without them until migration 060 is applied (the rest of
+ * the page works the same; the review says it's off).
+ */
+async function withReviewCols<T>(cols: string, run: (cols: string) => PromiseLike<{ data: T | null; error: { code?: string; message: string } | null }>): Promise<{ data: T | null; error: { code?: string; message: string } | null }> {
+  const first = await run(`${cols}, ${REVIEW_COLS}`)
+  if (!first.error || !MISSING_COLUMN.has(first.error.code ?? '')) return first
+  return run(cols)
+}
 
 export interface Claim {
   id: string
@@ -88,12 +113,13 @@ export interface Transfer {
   status: string
 }
 
+/** The marketing classification filters (the review queue is REVIEW_QUEUES). */
 export const REVIEW_FILTERS = [
-  { key: 'needs_review', label: 'Needs review' },
+  { key: 'all', label: 'Any classification' },
+  { key: 'needs_review', label: 'Not classified' },
   { key: 'classified', label: 'Classified' },
   { key: 'needs_edits', label: 'Needs edited photos' },
   { key: 'marketing', label: 'Marketing-ready' },
-  { key: 'all', label: 'All' },
 ] as const
 export type ReviewFilter = (typeof REVIEW_FILTERS)[number]['key']
 
@@ -116,27 +142,61 @@ function matchesReview(r: Registration, f: ReviewFilter): boolean {
 /** Columns the list filters and table need; long text is loaded only for the rows on screen. */
 const LIST_COLS =
   'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_email, photo_urls, before_photo_urls, after_photo_urls, edited_photo_urls, rating, status, image_type, reviews_for_marketing, gf_entry_id, source'
+const LIST_REVIEW_COLS = 'review_required, approved_at, info_requested_at, resubmitted_at'
 
 export function allRegistrations(): Promise<Registration[]> {
-  return memo('warranty-registrations', 60_000, () => {
+  return memo('warranty-registrations', 60_000, async () => {
     const supabase = createAdminClient()
-    return fetchAllRows<Registration>((from, to) =>
-      supabase.from('warranty_registrations').select(LIST_COLS).order('created_at', { ascending: false }).order('id').range(from, to).returns<Registration[]>(),
-    )
+    const page = (cols: string) => (from: number, to: number) =>
+      supabase.from('warranty_registrations').select(cols).order('created_at', { ascending: false }).order('id').range(from, to).returns<Registration[]>()
+    try {
+      return await fetchAllRows<Registration>(page(`${LIST_COLS}, ${LIST_REVIEW_COLS}`))
+    } catch (err) {
+      // Before migration 060 the review's columns aren't there: the list without them.
+      if (!/review_required|approved_at|info_requested_at|resubmitted_at|column/i.test(String((err as Error)?.message))) throw err
+      return fetchAllRows<Registration>(page(LIST_COLS))
+    }
   })
 }
 
 async function withDetails(rows: Registration[]): Promise<Registration[]> {
   if (!rows.length) return rows
-  const { data } = await createAdminClient().from('warranty_registrations').select(REG_COLS).in('id', rows.map((r) => r.id)).returns<Registration[]>()
+  const ids = rows.map((r) => r.id)
+  const { data } = await withReviewCols<Registration[]>(REG_COLS, (cols) => createAdminClient().from('warranty_registrations').select(cols).in('id', ids).returns<Registration[]>())
   const full = new Map((data ?? []).map((r) => [r.id, r]))
   return rows.map((r) => full.get(r.id) ?? r)
 }
 
 const PAGE_SIZE = 50
 
-export async function getRegistrations(opts: { review: ReviewFilter; status: string; install: string; q?: string; page: number }) {
-  const rows = await allRegistrations()
+/** Where a registration is in the review. Before migration 060 every registration counts as approved (its certificate went out when it came in). */
+export function reviewQueueOf(r: Pick<Registration, 'status'>, reviewOn: boolean): Exclude<ReviewQueue, 'all'> {
+  return reviewOn ? queueOf(r.status) : 'approved'
+}
+
+/** When a registration joined the queue it's in: resubmitted, asked for more, approved, or registered. */
+export function queuedAt(r: Pick<Registration, 'status' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>, reviewOn: boolean): string {
+  const q = reviewQueueOf(r, reviewOn)
+  if (q === 'resubmitted') return r.resubmitted_at ?? r.created_at
+  if (q === 'info') return r.info_requested_at ?? r.created_at
+  if (q === 'approved') return r.approved_at ?? r.created_at
+  return r.created_at
+}
+
+/**
+ * A queue's registrations in the order a reviewer works them: what's waiting on us, and what's
+ * waiting on the customer, oldest first; approved (and everything) newest first.
+ */
+export function inQueueOrder(rows: Registration[], queue: ReviewQueue, reviewOn: boolean): Registration[] {
+  const status = REVIEW_QUEUES.find((q) => q.key === queue)?.status ?? null
+  const picked = status ? rows.filter((r) => reviewQueueOf(r, reviewOn) === queue) : rows
+  const at = (r: Registration) => queuedAt(r, reviewOn)
+  const oldestFirst = queue === 'review' || queue === 'info' || queue === 'resubmitted'
+  return [...picked].sort((a, b) => (oldestFirst ? at(a).localeCompare(at(b)) : at(b).localeCompare(at(a))) || a.id.localeCompare(b.id))
+}
+
+export async function getRegistrations(opts: { queue: ReviewQueue; review: ReviewFilter; install: string; q?: string; page: number }) {
+  const [rows, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
   const q = opts.q?.trim().toLowerCase().replace(/^#/, '')
   // Spacing and punctuation don't count, so "Aqua RV" finds "AquaRV" and "Aqua-RV".
   const squash = (v: string) => v.toLowerCase().replace(/[^a-z0-9@]/g, '')
@@ -148,29 +208,57 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
         ),
       )
     : rows
-  const byStatus = (r: Registration) => opts.status === 'all' || r.status === opts.status
   const byInstall = (r: Registration) => opts.install === 'all' || (opts.install === 'contractor' ? r.install_type === 'contractor' : r.install_type !== 'contractor')
-  const base = searched.filter((r) => byStatus(r) && byInstall(r))
-  const filtered = base.filter((r) => matchesReview(r, opts.review))
+  const base = searched.filter(byInstall)
+  const classified = base.filter((r) => matchesReview(r, opts.review))
+  // Before migration 060 there's no review queue: everything, newest first.
+  const queue: ReviewQueue = reviewOn ? opts.queue : 'all'
+  const filtered = inQueueOrder(classified, queue, reviewOn)
   const rated = rows.filter((r) => r.rating != null)
   const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  const inQueue = (r: Registration, key: ReviewQueue) => key === 'all' || reviewQueueOf(r, reviewOn) === key
 
   return {
+    reviewOn,
     rows: await withDetails(filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE)),
     total: filtered.length,
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
-    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
+    /** The first registration in this queue, for "Start reviewing". */
+    firstId: filtered[0]?.id ?? null,
+    queueCounts: Object.fromEntries(REVIEW_QUEUES.map((x) => [x.key, classified.filter((r) => inQueue(r, x.key)).length])) as Record<ReviewQueue, number>,
+    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => inQueue(r, queue) && matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
     summary: {
       total: rows.length,
       last30: rows.filter((r) => r.created_at >= since30).length,
-      needsReview: rows.filter((r) => needsClassification(r)).length,
+      waiting: rows.filter((r) => ['review', 'resubmitted'].includes(reviewQueueOf(r, reviewOn))).length,
+      needsInfo: rows.filter((r) => reviewQueueOf(r, reviewOn) === 'info').length,
+      notClassified: rows.filter((r) => needsClassification(r)).length,
       marketing: rows.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
       needsEdits: rows.filter(needsEditedPhotos).length,
       avgRating: rated.length ? rated.reduce((n, r) => n + (r.rating ?? 0), 0) / rated.length : null,
       contractorShare: rows.length ? rows.filter((r) => r.install_type === 'contractor').length / rows.length : 0,
-      submitted: rows.filter((r) => r.status === 'submitted').length,
     },
   }
+}
+
+/** Where a registration sits in a review queue, and the ones before and after it, for the review page's arrows and "Next in queue". */
+export async function queuePosition(id: string, queue: ReviewQueue): Promise<{ index: number; total: number; prevId: string | null; nextId: string | null }> {
+  const [rows, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+  const list = inQueueOrder(rows, queue, reviewOn)
+  const at = list.findIndex((r) => r.id === id)
+  if (at < 0) return { index: -1, total: list.length, prevId: null, nextId: list[0]?.id ?? null }
+  return { index: at, total: list.length, prevId: list[at - 1]?.id ?? null, nextId: list[at + 1]?.id ?? null }
+}
+
+/** Registrations waiting on a reviewer (Needs review and Resubmitted): the sidebar's number. 0 before migration 060. */
+export async function countWaitingReviews(): Promise<number> {
+  const { count, error } = await createAdminClient()
+    .from('warranty_registrations')
+    .select('id', { count: 'exact', head: true })
+    .eq('review_required', true)
+    .in('status', ['submitted', 'resubmitted'])
+  if (error) return 0
+  return count ?? 0
 }
 
 export async function getClaims(): Promise<Claim[]> {
@@ -201,7 +289,7 @@ export async function orderLinkFor(orderNumber: string | null): Promise<{ legacy
 
 export const getRegistration = cache(async (id: string) => {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null
-  const { data } = await createAdminClient().from('warranty_registrations').select(REG_COLS).eq('id', id).maybeSingle<Registration>()
+  const { data } = await withReviewCols<Registration>(REG_COLS, (cols) => createAdminClient().from('warranty_registrations').select(cols).eq('id', id).maybeSingle<Registration>())
   if (!data) return null
   const email = data.email?.toLowerCase()
   const [order, customers] = await Promise.all([orderLinkFor(data.order_number), allCustomers()])

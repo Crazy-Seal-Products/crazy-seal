@@ -3,9 +3,11 @@ import { notFound } from 'next/navigation'
 import { ShieldCheck } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAdminSections } from '@/lib/portal/admin/auth'
-import { verifyCertificateToken } from '@/lib/warranty/certificate'
+import { moreInfoPath, verifyCertificateToken } from '@/lib/warranty/certificate'
 import { NEW_TPO_CLAUSE } from '@/lib/warranty/new-tpo'
+import { certificateOpens, readInfoRequest, requestAsks, reviewIsOn } from '@/lib/warranty/review'
 import { PrintButton } from './PrintButton'
+import { PendingReview } from './PendingReview'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,6 +36,7 @@ interface Registration {
   before_photo_urls: string[] | null
   after_photo_urls: string[] | null
   created_at: string
+  status: string | null
 }
 
 /**
@@ -98,12 +101,41 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
   const supabase = createAdminClient()
   const { data } = await supabase
     .from('warranty_registrations')
-    .select('id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, created_at')
+    .select('id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, created_at, status')
     .eq('id', id)
     .single()
 
   if (!data) notFound()
   const reg = data as Registration
+
+  // Under the warranty review (migration 060) the certificate opens once Crazy Seal approves it.
+  // Until then the link shows where it stands; staff see the certificate with a note that it
+  // isn't approved yet.
+  const approved = certificateOpens(reg.status, await reviewIsOn())
+  const staff = !approved && (await isStaffRequest())
+  if (!approved && !staff) {
+    let asks: string[] = []
+    let note: string | null = null
+    if (reg.status === 'flagged') {
+      const { data: more } = await supabase.from('warranty_registrations').select('info_request').eq('id', id).maybeSingle<{ info_request: unknown }>()
+      const request = readInfoRequest(more?.info_request)
+      if (request) {
+        asks = requestAsks(request)
+        note = request.note
+      }
+    }
+    return (
+      <PendingReview
+        name={reg.name}
+        email={reg.email}
+        orderNumber={reg.order_number}
+        needsMore={reg.status === 'flagged'}
+        asks={asks}
+        note={note}
+        moreInfoHref={reg.status === 'flagged' ? moreInfoPath(reg.id) : null}
+      />
+    )
+  }
 
   const certificateNumber = `CS-${reg.id.slice(0, 8).toUpperCase()}`
   const installLabel = reg.install_type === 'diy'
@@ -116,6 +148,12 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
 
   return (
     <div className="min-h-screen bg-gray-100 print:bg-white py-8 px-4 print:p-0">
+      {staff && (
+        <p className="max-w-3xl mx-auto mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
+          <strong>Staff preview.</strong> This warranty isn’t approved yet, so the customer sees a “being reviewed” page at this link instead. Approve it in
+          the admin’s Warranties section to send them the certificate.
+        </p>
+      )}
       <div className="max-w-3xl mx-auto mb-6 flex justify-end print:hidden">
         <PrintButton />
       </div>

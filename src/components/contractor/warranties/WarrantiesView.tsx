@@ -3,7 +3,7 @@
 import React from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { AlertTriangle, ArrowRightLeft, ArrowUpRight, FolderKanban, ShieldCheck, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, ArrowUpRight, Camera, FolderKanban, ShieldCheck, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { PortalClaim, PortalRegistration, PortalTransfer } from '@/lib/contractor/warranties'
 import { shortDate } from '@/lib/contractor/dates'
@@ -12,9 +12,10 @@ import { EASE_OUT_EXPO } from '@/components/motion'
 import { HelpLabel, InfoTip, Panel, StatusPill, ViewHeader, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 
-/** A registration's pill color; its words come from registrationStatusLabel. Needs attention is orange so it stands out. */
+/** A registration's pill color; its words come from registrationStatusLabel. Needs more info is orange so it stands out. */
 const REG_PILL: Record<string, string> = {
   submitted: 'processing',
+  resubmitted: 'processing',
   approved: 'registered',
   flagged: 'denied',
 }
@@ -44,7 +45,14 @@ const HELP = {
   project: 'The job in your portal it belongs to, if it’s tied to one. Tap it to open the job.',
   filed: 'The day it was saved, and who on your team saved it.',
   regStatus: REGISTRATION_STATUS_HELP,
-  certificate: 'The owner’s 50 year warranty certificate, the same one we email them. Tap View to open it, print it or share the link.',
+  certificate: {
+    what: 'The owner’s 50 year warranty certificate, the same one we email them once Crazy Seal approves the warranty.',
+    points: [
+      'View: it’s approved. Tap to open the certificate, print it or share the link.',
+      'Add photos: Crazy Seal needs more photos or details first. Tap to send them, from your phone if you like.',
+      'After approval: Crazy Seal is still reviewing it. The certificate shows here once it’s approved.',
+    ],
+  },
   claims: 'Problems reported on Crazy Seal roofs. “Open” counts the claims that are Submitted or In review.',
   claimName: 'The owner the claim is for, and what’s wrong, as written when it was filed.',
   claimStatus: {
@@ -200,11 +208,11 @@ export function WarrantiesView({
   canEdit: boolean
 }) {
   const approved = registrations.filter((r) => r.status === 'approved').length
-  const waiting = registrations.filter((r) => r.status === 'submitted').length
-  const needsAttention = registrations.filter((r) => r.status === 'flagged').length
+  const waiting = registrations.filter((r) => r.status === 'submitted' || r.status === 'resubmitted').length
+  const needsMore = registrations.filter((r) => r.status === 'flagged')
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
   const title = registrations.length
-    ? `${approved} approved · ${waiting} waiting for review${needsAttention ? ` · ${needsAttention} need${needsAttention === 1 ? 's' : ''} attention` : ''}`
+    ? `${approved} approved · ${waiting} pending review${needsMore.length ? ` · ${needsMore.length} need${needsMore.length === 1 ? 's' : ''} more info` : ''}`
     : 'Warranties'
 
   return (
@@ -212,15 +220,16 @@ export function WarrantiesView({
       <ViewHeader
         kicker="50 year warranties"
         title={title}
-        description="Every warranty your company has registered, and any claims. Register each finished roof so the owner gets their certificate."
+        description="Every warranty your company has registered, and any claims. Register each finished roof: Crazy Seal reviews it, then emails the owner their certificate."
         helpLabel="the Warranties page"
         help={{
           what: 'The 50 year warranties filed for your company, by your team, or on your Crazy Seal orders, and any claims.',
           points: [
-            'Register each finished roof. Your customer gets an email with their warranty certificate.',
+            'Register each finished roof. Your customer gets an email that we received it.',
+            'Crazy Seal’s warranty team reviews each one. When it’s approved, your customer gets their certificate by email. The Status column shows where each one is.',
+            'If the team needs more photos or details, the status says “Needs more info”. Tap “Add photos” to send them.',
             'If something goes wrong with a Crazy Seal roof, file a claim.',
-            'Crazy Seal’s warranty team checks each one. The Status column shows where it is.',
-            'The title counts approved warranties and the ones waiting for Crazy Seal to review them. If Crazy Seal found a problem with any, it counts those too, as “need attention”.',
+            'The title counts approved warranties and the ones pending review, plus any that need more info from you.',
           ],
         }}
       >
@@ -243,12 +252,30 @@ export function WarrantiesView({
       </ViewHeader>
 
       <div>
+        {needsMore.length > 0 && (
+          <Panel className="mb-5 ring-1 ring-[rgba(255,106,61,0.3)]" delay={0.02}>
+            <div className="flex flex-wrap items-center gap-3">
+              <Badge icon={Camera} tone="warn" />
+              <p className="min-w-0 flex-1 text-sm text-[var(--p-ink)]">
+                <strong>
+                  Crazy Seal needs more for {needsMore.length === 1 ? `${needsMore[0].name}’s warranty` : `${needsMore.length} warranties`}.
+                </strong>{' '}
+                <span className="text-[var(--p-muted)]">Add the photos or details the warranty team asked for, and it goes back for review.</span>
+              </p>
+              {needsMore.length === 1 && needsMore[0].moreInfoUrl && (
+                <a href={needsMore[0].moreInfoUrl} target="_blank" rel="noopener noreferrer" className={portalButton}>
+                  <Camera className="h-4 w-4" /> Add photos
+                </a>
+              )}
+            </div>
+          </Panel>
+        )}
         <Section
           title="Registrations"
           help={HELP.registrations}
           count={registrations.length}
           delay={0.05}
-          empty={<EmptyNote>No warranties registered yet. Register a finished roof and the owner gets their 50 year certificate by email.</EmptyNote>}
+          empty={<EmptyNote>No warranties registered yet. Register a finished roof: Crazy Seal reviews it, then emails the owner their 50 year certificate.</EmptyNote>}
         >
           <table className={twMerge(XL.table, 'xl:min-w-[820px]')}>
             <thead className={XL.head}>
@@ -283,7 +310,7 @@ export function WarrantiesView({
                   <Row key={r.id} index={i} className={CARD_XL}>
                     <td className={twMerge(XL.cell, 'col-[1/2] row-start-1 sm:col-[1/4]')}>
                       <div className="flex items-center gap-3">
-                        <Badge icon={ShieldCheck} tone={r.status === 'approved' ? 'good' : r.status === 'submitted' ? 'active' : r.status === 'flagged' ? 'warn' : 'quiet'} />
+                        <Badge icon={ShieldCheck} tone={r.status === 'approved' ? 'good' : r.status === 'submitted' || r.status === 'resubmitted' ? 'active' : r.status === 'flagged' ? 'warn' : 'quiet'} />
                         <span className="min-w-0">
                           <span className="block truncate font-semibold">{r.name}</span>
                           {r.email && <span className="block max-w-[14rem] truncate text-xs text-[var(--p-muted)]">{r.email}</span>}
@@ -307,14 +334,27 @@ export function WarrantiesView({
                       <StatusPill status={status.pill} label={status.label} />
                     </td>
                     <td className={twMerge(XL.cell, 'col-[2/3] row-start-2 text-right sm:col-[4/5]')}>
-                      <a
-                        href={r.certificateUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[color-mix(in_oklab,var(--p-primary)_15%,transparent)] px-3 py-1.5 text-xs font-semibold text-[var(--p-primary)] ring-1 ring-[color-mix(in_oklab,var(--p-primary)_35%,transparent)] transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_8px_20px_-10px_var(--p-primary)]"
-                      >
-                        View <ArrowUpRight className="h-3.5 w-3.5" />
-                      </a>
+                      {r.certificateUrl ? (
+                        <a
+                          href={r.certificateUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[color-mix(in_oklab,var(--p-primary)_15%,transparent)] px-3 py-1.5 text-xs font-semibold text-[var(--p-primary)] ring-1 ring-[color-mix(in_oklab,var(--p-primary)_35%,transparent)] transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_8px_20px_-10px_var(--p-primary)]"
+                        >
+                          View <ArrowUpRight className="h-3.5 w-3.5" />
+                        </a>
+                      ) : r.moreInfoUrl ? (
+                        <a
+                          href={r.moreInfoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[rgba(255,106,61,0.12)] px-3 py-1.5 text-xs font-semibold text-[#ff8a66] ring-1 ring-[rgba(255,106,61,0.3)] transition duration-300 hover:-translate-y-0.5"
+                        >
+                          <Camera className="h-3.5 w-3.5" /> Add photos
+                        </a>
+                      ) : (
+                        <span className="whitespace-nowrap text-xs text-[var(--p-muted)]">After approval</span>
+                      )}
                     </td>
                   </Row>
                 )
@@ -447,8 +487,9 @@ export function WarrantiesView({
         )}
       </div>
       <p className="mt-4 px-1 text-xs text-[var(--p-muted)]">
-        When you save a registration, the owner gets an email with their certificate right away. Crazy Seal then checks it, but doesn’t email anyone when it approves it or
-        finds a problem, so watch its Status here. For a claim, the owner gets an email when you save it, and again when Crazy Seal moves it to In review, Resolved or Denied.
+        When you save a registration, the owner gets an email that we received it. Crazy Seal’s warranty team reviews it, and emails the owner their certificate once
+        it’s approved. If the team needs more photos or details, you and the owner get an email with a link to add them. For a claim, the owner gets an email when you
+        save it, and again when Crazy Seal moves it to In review, Resolved or Denied.
       </p>
     </>
   )
