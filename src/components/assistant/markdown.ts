@@ -1,8 +1,9 @@
 /**
  * Tiny Markdown-to-HTML for assistant answers: paragraphs, bullet and
  * numbered lists, **bold**, `code` and [links](https://…). Everything is
- * escaped first, and only http(s) links are kept, so model output can't
- * inject markup.
+ * escaped first, and only http(s) links and this site's own paths are
+ * kept (not "//other-site", which browsers read as another site), so model
+ * output can't inject markup or a disguised link.
  */
 
 function escape(text: string): string {
@@ -11,7 +12,7 @@ function escape(text: string): string {
 
 function inline(text: string): string {
   return escape(text)
-    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]*)\)/g, (_, label: string, url: string) => {
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/(?!\/)[^\s)]*)\)/g, (_, label: string, url: string) => {
       const external = url.startsWith('http') && !/^https?:\/\/(www\.)?crazyseal\.com/i.test(url)
       return `<a href="${url}"${external ? ' target="_blank" rel="noopener noreferrer"' : ''} class="underline underline-offset-2">${label}</a>`
     })

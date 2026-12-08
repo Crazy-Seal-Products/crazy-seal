@@ -36,8 +36,8 @@ export const DIVIDE = 'divide-adm-line-soft'
 
 /**
  * Put this class on a bar stuck to the bottom of the screen (a sticky Save bar): while it is on
- * the page, the round yellow feedback button in the bottom-right corner moves up above it
- * instead of covering its buttons (see FeedbackButton).
+ * the page, Crazy Curtis's round button in the bottom-right corner moves up above it instead of
+ * covering its buttons (see src/components/curtis/CurtisPanel.tsx).
  */
 export const AVOID_FEEDBACK = 'adm-avoid-feedback'
 /** Right padding that keeps a full-width bottom bar's own controls clear of the feedback button, where moving it up won't do. */

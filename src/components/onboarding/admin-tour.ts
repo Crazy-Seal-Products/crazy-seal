@@ -120,8 +120,8 @@ export function adminTourSteps({
     {
       id: 'feedback',
       target: ['[data-tour="admin-feedback"]'],
-      title: 'Tell us what you think',
-      body: 'This round button sends a note to the Support inbox: a problem, a question or an idea. It says which page you were on, so you don’t have to.',
+      title: 'Ask me anything',
+      body: `That’s me in the corner! Click it to chat with ${MASCOT_NAME}: ask how to do something, have me look up an order or a quote, or tell me what’s wrong and I’ll file a ticket for the developers. Your tickets are under Support in the menu.`,
     },
     {
       id: 'finish',

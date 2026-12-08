@@ -8,6 +8,7 @@ import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import type { AdminSection } from '@/lib/portal/admin/sections'
 import { countNewTickets } from '@/lib/support/admin'
 import { countMyUnread } from '@/lib/support/staff'
+import { curtisStatus } from '@/lib/agent/limits'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE } from '@/components/portal/admin/prefs'
 
@@ -31,7 +32,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const admin = await requirePortalAdmin()
   const [sections, activity, jar] = await Promise.all([getAdminSections(), getActivity(), cookies()])
   const shown = visibleActivity(activity, sections)
-  const [newTickets, myTickets] = await Promise.all([sections.includes('support') ? countNewTickets() : 0, countMyUnread(admin.email)])
+  const [newTickets, myTickets, curtis] = await Promise.all([sections.includes('support') ? countNewTickets() : 0, countMyUnread(admin.email), curtisStatus()])
 
   // Top up the Shopify copy after the response is sent (skips if fresh).
   after(() => refreshIfStale().catch((err) => console.error('[portal/admin] refresh', err)))
@@ -51,6 +52,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       navCollapsed={jar.has(NAV_COOKIE) ? jar.get(NAV_COOKIE)?.value === '1' : null}
       // Light unless this browser picked dark.
       theme={jar.get(THEME_COOKIE)?.value === 'dark' ? 'dark' : 'light'}
+      curtis={{ available: curtis.available, message: curtis.message }}
     >
       {children}
     </AdminShell>

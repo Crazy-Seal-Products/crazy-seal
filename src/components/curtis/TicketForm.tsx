@@ -37,9 +37,12 @@ export function TicketForm({
   notice,
   onFiled,
   className,
+  initialDetails = '',
 }: {
   attachments: Attachments
   pageLabel: string
+  /** What the person had already typed (to Curtis) when the form took over. */
+  initialDetails?: string
   /** Why the form is showing instead of Curtis (off, over a limit…). */
   notice?: string | null
   onFiled?: (ticket: { id: string; number: number }) => void
@@ -47,7 +50,7 @@ export function TicketForm({
 }) {
   const [type, setType] = useState<StaffTicketType | null>(null)
   const [urgency, setUrgency] = useState<Urgency | null>(null)
-  const [details, setDetails] = useState('')
+  const [details, setDetails] = useState(initialDetails)
   const [error, setError] = useState<string | null>(null)
   const [filed, setFiled] = useState<{ id: string; number: number } | null>(null)
   const [pending, start] = useTransition()

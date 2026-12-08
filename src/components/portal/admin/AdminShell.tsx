@@ -61,7 +61,7 @@ import { ago } from '@/lib/portal/admin/format'
 import type { AdminSection } from '@/lib/portal/admin/sections'
 import { AccountMenu } from './AccountMenu'
 import { InfoTip, type Help } from './InfoTip'
-import { FeedbackButton } from './FeedbackButton'
+import { CurtisLauncher, type CurtisStatus } from '@/components/curtis/CurtisPanel'
 import { RowLinks } from './RowLinks'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
@@ -258,6 +258,8 @@ export interface AdminShellProps {
   navCollapsed: boolean | null
   /** Colour theme for everything except the sidebar and the activity rail (remembered in a cookie; light unless dark was picked). */
   theme: AdminTheme
+  /** Whether Crazy Curtis is on for this person, or the plain ticket form is all they get (and why). */
+  curtis: CurtisStatus
   children: React.ReactNode
 }
 
@@ -281,7 +283,7 @@ function useDrawerFocus(open: boolean) {
   return panel
 }
 
-export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, children }: AdminShellProps) {
+export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, curtis, children }: AdminShellProps) {
   const pathname = norm(usePathname())
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
   const [activityPath, setActivityPath] = useState<string | null>(null)
@@ -428,9 +430,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
           </aside>
         )}
 
-        <div data-tour="admin-feedback" className="contents">
-          <FeedbackButton pageLabel={crumbs(pathname).join(' › ')} firstName={admin.name.split(' ')[0]} />
-        </div>
+        {/* Crazy Curtis: the round seal button in the corner (data-tour="admin-feedback" is on it, for the tour). */}
+        <CurtisLauncher firstName={admin.name.split(' ')[0]} email={admin.email} pageLabel={crumbs(pathname).join(' › ')} status={curtis} unreadTickets={badges.myTickets} />
 
         <AnimatePresence>
           {activityOpen && (

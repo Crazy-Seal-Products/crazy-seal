@@ -10,7 +10,8 @@ import { REDIRECTS } from "./src/lib/redirects";
  * - Referrer-Policy: other sites learn the page's origin, not its full address
  *   (quote and certificate links carry a secret in the URL).
  * - Permissions-Policy: no camera or microphone; location only for our own
- *   pages (the contractor finder's "use my location").
+ *   pages (the contractor finder's "use my location"). Admin pages also allow
+ *   the camera, microphone and screen capture, for Crazy Curtis's videos.
  *
  * A full Content-Security-Policy for scripts is not here: the tag manager,
  * the Meta pixel, Turnstile and the review and video embeds each need an
@@ -33,6 +34,13 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
+      // Admin pages only: Crazy Curtis records a short video for a staff ticket, of the screen
+      // (display-capture) or with the camera and microphone. Listed after the rule above so this
+      // Permissions-Policy wins there; every other page keeps camera and microphone off.
+      {
+        source: "/portal/admin/:path*",
+        headers: [{ key: "Permissions-Policy", value: "camera=(self), microphone=(self), display-capture=(self), geolocation=(self)" }],
+      },
       // Pages whose address is a key (a warranty certificate's ?t=, a
       // set-password link's ?token=, a quote's /quote/<token>/): nothing a
       // visitor clicks or loads from them is told the address, and search
