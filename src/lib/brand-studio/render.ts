@@ -59,7 +59,12 @@ export interface Picture {
   height: number
 }
 
-const PICTURE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+/**
+ * A server's label a picture may come with: what the bytes are is decided later (pictureType), so a
+ * PNG served as image/jpg, as octet-stream or with no type at all still draws. A web page doesn't.
+ */
+const pictureLabel = (type: string) => type === '' || type.startsWith('image/') || type.endsWith('/octet-stream')
 const MAX_PICTURE_BYTES = 6 * 1024 * 1024
 const MAX_PDF_BYTES = 20 * 1024 * 1024
 
@@ -79,14 +84,14 @@ export function fetchableUrl(raw: string): URL | null {
   return url
 }
 
-async function fetchBytes(raw: string, max: number, timeoutMs: number, types: Set<string> | null): Promise<{ bytes: Uint8Array; type: string } | null> {
+async function fetchBytes(raw: string, max: number, timeoutMs: number, accept: string, allowed: (type: string) => boolean): Promise<{ bytes: Uint8Array; type: string } | null> {
   const url = fetchableUrl(raw)
   if (!url) return null
   try {
-    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { accept: types ? [...types].join(',') : 'application/pdf' } })
+    const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(timeoutMs), headers: { accept } })
     if (!res.ok) return null
     const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
-    if (types && !types.has(type)) return null
+    if (!allowed(type)) return null
     const length = Number(res.headers.get('content-length') ?? 0)
     if (length > max || !res.body) return null
     // Read up to the cap and no further, whatever the server says the length is.
@@ -214,7 +219,7 @@ export function fetchPicture(url: string, maxSide = MAX_SIDE, logo = false): Pro
   if (kept && (kept.failedAt === null || Date.now() - kept.failedAt < RETRY_AFTER_MS)) return kept.value
   const entry: { value: Promise<Picture | null>; failedAt: number | null } = { value: Promise.resolve(null), failedAt: null }
   entry.value = (async () => {
-    const got = await fetchBytes(url, MAX_PICTURE_BYTES, 8000, PICTURE_TYPES)
+    const got = await fetchBytes(url, MAX_PICTURE_BYTES, 8000, PICTURE_TYPES.join(','), pictureLabel)
     const drawable = got ? await drawablePicture(got.bytes, { maxSide, reencode: logo }) : null
     const size = drawable ? pictureSize(drawable.bytes) : null
     if (!drawable || !size) {
@@ -306,7 +311,7 @@ const pdfs = new Map<string, Promise<Uint8Array | null>>()
 async function brochureSource(url: string): Promise<Uint8Array | null> {
   const kept = pdfs.get(url)
   if (kept) return kept
-  const loading = fetchBytes(url, MAX_PDF_BYTES, 20000, null).then((got) => {
+  const loading = fetchBytes(url, MAX_PDF_BYTES, 20000, 'application/pdf', () => true).then((got) => {
     if (!got || String.fromCharCode(...got.bytes.slice(0, 5)) !== '%PDF-') {
       pdfs.delete(url)
       return null

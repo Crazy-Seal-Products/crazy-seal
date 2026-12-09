@@ -6,13 +6,13 @@
  * positions, gradients, rounded corners), so the same element is:
  *
  *   - the preview in the brand studio (the browser draws it, scaled to fit), and
- *   - the file they download (src/lib/brand-studio/render.tsx turns it into a
+ *   - the file they download (src/lib/brand-studio/render.ts turns it into a
  *     PNG with next/og, or a PDF for the flyer).
  *
  * Rules for Satori: every element with more than one child is display: flex;
  * a text element holds one string; pictures have a size; no grid, no blur.
  * Every size goes through `k` so a design can be drawn larger (the flyer's PDF
- * is drawn at twice its size).
+ * is drawn at 1.5 times its size).
  */
 
 import type { CSSProperties, ReactElement, ReactNode } from 'react'

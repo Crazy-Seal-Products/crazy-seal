@@ -289,6 +289,8 @@ test('a logo labeled as the wrong kind of file is drawn all the same, and one cu
       [webp, 'image/jpeg', 'a WebP served as a JPEG'],
       [jpeg, 'image/png', 'a JPEG served as a PNG'],
       [webp, 'image/png', 'a WebP served as a PNG'],
+      [png, 'image/jpg', 'a PNG served as image/jpg'],
+      [jpeg, 'binary/octet-stream', 'a JPEG served as octet-stream'],
     ]) {
       cdn({ logo, logoType: servedAs })
       const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-1.png' }))
