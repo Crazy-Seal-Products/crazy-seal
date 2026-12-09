@@ -28,3 +28,25 @@ export function missingWebsiteColumn(error: { code?: string; message?: string } 
   if (!error) return false
   return (error.code === '42703' || error.code === 'PGRST204' || /column/i.test(error.message ?? '')) && /website/.test(error.message ?? '')
 }
+
+/** The hosts the logo upload puts files on: the media CDN (see /api/portal/brand/logo). */
+function mediaHosts(): Set<string> {
+  const hosts = new Set(['media.crazyseal.com'])
+  if (process.env.CLOUDFRONT_DOMAIN) hosts.add(process.env.CLOUDFRONT_DOMAIN.toLowerCase())
+  try {
+    if (process.env.NEXT_PUBLIC_CLOUDFRONT_URL) hosts.add(new URL(process.env.NEXT_PUBLIC_CLOUDFRONT_URL).hostname.toLowerCase())
+  } catch {
+    // Not an address: the upload couldn't have used it either.
+  }
+  return hosts
+}
+
+/** Whether a logo address is a file the logo upload made: https, on the media CDN. */
+export function isUploadedLogo(url: string): boolean {
+  try {
+    const u = new URL(url)
+    return u.protocol === 'https:' && !u.port && !u.username && !u.password && mediaHosts().has(u.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}

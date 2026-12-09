@@ -238,7 +238,7 @@ function DialogBody({
                   {busy === 'share' || (!ready && !locked && !current?.error) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
                   {!ready && !locked && !current?.error ? 'Getting it ready…' : current?.error ? 'Try Share again' : 'Share'}
                 </button>
-                <Tip label="Share" help={HELP.share} />
+                <Tip label="Share" help={asset.kind === 'brochure' ? HELP.shareBrochure : HELP.share} />
               </>
             )}
             {asset.kind === 'brochure' ? (

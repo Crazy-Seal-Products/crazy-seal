@@ -54,6 +54,7 @@ export const HELP = {
   downloadPdf: 'Saves a PDF, ready to print on letter paper or to email.',
   openToPrint: 'Opens the brochure in a new tab, with your details on it, so you can print it from there. If nothing opens, your browser saves it as a download instead.',
   share: 'Opens your phone’s share menu, so you can post the picture straight to Facebook, Instagram, Messages or email. The caption is copied for you to paste.',
+  shareBrochure: 'Opens your phone’s share menu, so you can send the brochure’s PDF by email or Messages, save it to your Files, or print it.',
   caption: {
     what: 'Words to post with it, from Crazy Seal’s ad copy, with your name and phone already filled in.',
     points: ['Pick where you’re posting: each site gets its own wording.', 'You can change the words before you copy them.', 'Tap Copy, then paste it into your post.'],

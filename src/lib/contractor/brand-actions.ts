@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isHex, isThemeKey } from '@/lib/contractors/theme'
 import { diff, logActivity } from './activity'
-import { missingWebsiteColumn, normalizeWebsite } from './brand-fields'
+import { isUploadedLogo, missingWebsiteColumn, normalizeWebsite } from './brand-fields'
 import { portalAction, type PortalResult } from './guard'
 
 /**
@@ -138,6 +138,10 @@ export async function saveBrand(input: BrandInput): Promise<BrandResult> {
   }
   const { data: before, error: readError } = read
   if (readError || !before) return { ok: false, error: 'Could not load your page. Try again.' }
+  // A new logo is a file the Upload button put on Crazy Seal's media server: the server fetches the
+  // logo to draw the marketing kit, so it isn't sent to any address a browser names. A logo Crazy
+  // Seal set for them elsewhere stays as it is.
+  if (logoUrl && logoUrl !== before.logo_url && !isUploadedLogo(logoUrl)) return { ok: false, error: 'Add your logo with the “Upload your logo” button.' }
   if (hasWebsite && sendsWebsite) row.website = website
 
   const savedRow = () => ({

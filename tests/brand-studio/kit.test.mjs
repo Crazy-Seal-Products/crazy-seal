@@ -274,6 +274,48 @@ test('a logo is drawn whether it was uploaded as PNG, JPEG, WebP or GIF', async 
   assert.equal(await redPixels(await designPng(END_CARD, studioBrand(brandInput()))), 0)
 })
 
+test('a logo labeled as the wrong kind of file is drawn all the same, and one cut off part-way gives way to the initials', async () => {
+  const red = sharp({ create: { width: 120, height: 60, channels: 3, background: '#ff0000' } })
+  const png = await red.clone().png().toBuffer()
+  const jpeg = await red.clone().jpeg().toBuffer()
+  const webp = await red.clone().webp().toBuffer()
+  const quiet = [console.error, console.warn]
+  console.error = () => {}
+  console.warn = () => {}
+  try {
+    // A browser labels an upload by its name: a PNG saved as logo.jpg arrives as a JPEG.
+    for (const [logo, servedAs, what] of [
+      [png, 'image/jpeg', 'a PNG served as a JPEG'],
+      [webp, 'image/jpeg', 'a WebP served as a JPEG'],
+      [jpeg, 'image/png', 'a JPEG served as a PNG'],
+      [webp, 'image/png', 'a WebP served as a PNG'],
+    ]) {
+      cdn({ logo, logoType: servedAs })
+      const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-1.png' }))
+      assert.ok((await redPixels(await designPng(END_CARD, brand))) > 20_000, `${what}: drawn on the end card`)
+      assert.ok((await redPixels(await stampPng(BROCHURES[0], brand, 2))) > 100, `${what}: drawn in the brochure box`)
+    }
+    // Cut off part-way: the file is still made, with the initials.
+    const cutOff = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ff0000' } }).png({ compressionLevel: 0 }).toBuffer()
+    cdn({ logo: cutOff.subarray(0, Math.floor(cutOff.length / 2)), logoType: 'image/png' })
+    const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-2.png' }))
+    const card = await designPng(END_CARD, brand)
+    assert.deepEqual(pngSize(card), { width: 1920, height: 1080 })
+    assert.equal(await redPixels(card), 0, 'no half a logo')
+  } finally {
+    ;[console.error, console.warn] = quiet
+  }
+})
+
+test('a picture’s kind is read from its bytes, not its label', () => {
+  assert.equal(pictureType(PNG_1x1), 'image/png')
+  assert.equal(pictureType(GIF_1x1), 'image/gif')
+  assert.equal(pictureType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg')
+  assert.equal(pictureType(new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 ')), 'image/webp')
+  assert.equal(pictureType(new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>')), null)
+  assert.equal(pictureType(new Uint8Array([])), null)
+})
+
 test('only a contractor Crazy Seal lists is called certified', () => {
   assert.equal(studioBrand(brandInput()).badge, BADGE.certified)
   assert.equal(studioBrand(brandInput({ listed: false })).badge, BADGE.plain)
@@ -307,7 +349,8 @@ test('a picture is read only up to its cap, and one that failed isn’t asked fo
   assert.equal(calls, 2, 'the failed address was remembered, not fetched again')
 })
 
-const { fitWidth, textUnits } = await import('@/lib/brand-studio/templates')
+const { fitWidth, textUnits, unbreakable } = await import('@/lib/brand-studio/templates')
+const { pictureType } = await import('@/lib/brand-studio/picture-type')
 const { drawablePicture, stampPng } = await import('@/lib/brand-studio/render')
 
 test('text is sized to the room it has: full size when it fits, smaller when not, never below 45%', () => {
@@ -398,6 +441,10 @@ test('a name sized for two lines really wraps into two, measured with the font i
       }
     }
   }
+  // The renderer keeps brackets and punctuation with their word even across a space, so they count as one piece.
+  assert.deepEqual(unbreakable('AAA Roofing ( Commercial ) Division'), ['AAA', 'Roofing', '( Commercial )', 'Division'])
+  assert.deepEqual(unbreakable('Smith Roofing , Inc .'), ['Smith', 'Roofing ,', 'Inc .'])
+  assert.ok(fitWidth('AAA Roofing ( Commercial ) Division', 12, 150, 2) <= fitWidth('AAA Roofing (Commercial) Division', 12, 150, 2) + 0.01)
   // Three long words that would wrap to three lines at full size are made smaller instead.
   assert.equal(linesAt('NORTHWESTERN WEATHERPROOFING INCORPORATED', 12, 150), 3)
   assert.ok(fitWidth('NORTHWESTERN WEATHERPROOFING INCORPORATED', 12, 150, 2) < 12)
@@ -418,14 +465,15 @@ test('every piece draws for a company with no website of its own and a long name
 
 test('a huge logo is scaled down before it is drawn, and a small PNG is left as it is', async () => {
   const huge = await sharp({ create: { width: 4000, height: 300, channels: 3, background: '#ff0000' } }).png().toBuffer()
-  const out = await drawablePicture(new Uint8Array(huge), 'image/png')
+  const out = await drawablePicture(new Uint8Array(huge))
   assert.deepEqual(pictureSize(out.bytes), { width: 1600, height: 120 })
   const small = new Uint8Array(await sharp({ create: { width: 300, height: 100, channels: 3, background: '#ff0000' } }).png().toBuffer())
-  assert.equal((await drawablePicture(small, 'image/png')).bytes, small)
+  assert.equal((await drawablePicture(small)).bytes, small)
+  assert.notEqual((await drawablePicture(small, { reencode: true })).bytes, small, 'a logo is always made afresh')
   const errors = console.error
   console.error = () => {}
   try {
-    assert.equal(await drawablePicture(new Uint8Array([1, 2, 3]), 'image/webp'), null, 'not a picture')
+    assert.equal(await drawablePicture(new Uint8Array([1, 2, 3])), null, 'not a picture')
   } finally {
     console.error = errors
   }

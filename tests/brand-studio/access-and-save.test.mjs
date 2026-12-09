@@ -162,6 +162,24 @@ test('a bad website is refused, and an older caller that sends none leaves it al
   assert.equal(db.tables.contractors[0].website, 'https://keep.example.com')
 })
 
+test('a new logo must be one the Upload button made; a logo Crazy Seal set elsewhere stays', async () => {
+  const db = await world()
+  for (const logoUrl of ['https://images.example.com/logo.png', 'https://media.crazyseal.com.example.com/logo.png', 'https://media.crazyseal.com:8443/logo.png']) {
+    const r = await saveBrand(brand({ logoUrl }))
+    assert.equal(r.ok, false, logoUrl)
+    assert.match(r.error, /Upload your logo/)
+  }
+  assert.equal(db.tables.contractors[0].theme, 'seal', 'nothing saved')
+  const uploaded = 'https://media.crazyseal.com/site-assets/contractors/c1/logo-1.png'
+  assert.equal((await saveBrand(brand({ logoUrl: uploaded }))).ok, true)
+  assert.equal(db.tables.contractors[0].logo_url, uploaded)
+  // Set by Crazy Seal from somewhere else: saving the rest of the brand leaves it as it is.
+  const other = await world({ row: contractor({ logo_url: 'https://www.example.com/their-logo.png' }) })
+  assert.equal((await saveBrand(brand({ logoUrl: 'https://www.example.com/their-logo.png' }))).ok, true)
+  assert.equal(other.tables.contractors[0].logo_url, 'https://www.example.com/their-logo.png')
+  assert.equal(other.tables.contractors[0].theme, 'forest')
+})
+
 test('only owners and admins publish the brand', async () => {
   for (const role of ['sales_manager', 'sales_rep', 'operations']) {
     const db = await world({ role })

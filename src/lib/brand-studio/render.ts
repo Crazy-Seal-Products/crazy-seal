@@ -17,6 +17,7 @@ import type { ReactElement } from 'react'
 import { PDFDocument } from 'pdf-lib'
 import type { StudioBrand } from './brand'
 import { designImages, type BrochureAsset, type DesignAsset } from './catalog'
+import { pictureType } from './picture-type'
 import { designSize, renderDesign, renderStamp, stampImages, type Renderer } from './templates'
 
 export const FONT_NAME = 'Plus Jakarta Sans'
@@ -118,15 +119,26 @@ async function fetchBytes(raw: string, max: number, timeoutMs: number, types: Se
 const MAX_SIDE = 2400
 
 /**
- * A picture next/og can draw. Satori draws PNG and JPEG; it takes WebP and GIF but leaves them
- * blank, so those (a logo uploaded as WebP, an old GIF) become a PNG, and so does a picture
- * larger than MAX_SIDE, scaled down (a huge logo would otherwise use up the server's memory on
- * every download). Null when it can't be read.
+ * A picture next/og can draw, by what its bytes are (pictureType), not the type it was served
+ * with: an upload is labeled by its file name, and a PNG drawn as a JPEG (or the reverse) breaks
+ * the file or leaves it blank. Satori draws PNG and JPEG; it takes WebP and GIF but leaves them
+ * blank, so those become a PNG, and so does a picture larger than `maxSide`, scaled down (a huge
+ * logo would otherwise use up the server's memory on every download). `reencode` makes a PNG of
+ * it whatever it is: a contractor's logo always goes this way, which also refuses a file that's
+ * cut off part-way (their initials stand in). Null when it can't be read.
  */
-export async function drawablePicture(bytes: Uint8Array, type: string, maxSide = MAX_SIDE): Promise<{ bytes: Uint8Array; type: string } | null> {
+export async function drawablePicture(
+  bytes: Uint8Array,
+  { maxSide = MAX_SIDE, reencode = false }: { maxSide?: number; reencode?: boolean } = {},
+): Promise<{ bytes: Uint8Array; type: string } | null> {
+  const type = pictureType(bytes)
+  if (!type) {
+    console.error('[brand-studio] not a PNG, JPEG, WebP or GIF picture')
+    return null
+  }
   const size = pictureSize(bytes)
   const small = size !== null && size.width <= maxSide && size.height <= maxSide
-  if ((type === 'image/png' || type === 'image/jpeg') && small) return { bytes, type }
+  if (!reencode && (type === 'image/png' || type === 'image/jpeg') && small) return { bytes, type }
   try {
     const { default: sharp } = await import('sharp')
     const png = await sharp(bytes, { animated: false, limitInputPixels: 40_000_000 })
@@ -191,16 +203,17 @@ export const LOGO_SIDE = 800
 
 /**
  * A picture as a data URL with its size, or null when it can't be fetched (logged). `maxSide`
- * scales it down first: a logo is kept at LOGO_SIDE, so the cache holds small files.
+ * scales it down first: a logo is kept at LOGO_SIDE, so the cache holds small files. A `logo` is
+ * always made into a fresh PNG (see drawablePicture).
  */
-export function fetchPicture(url: string, maxSide = MAX_SIDE): Promise<Picture | null> {
-  const key = `${maxSide} ${url}`
+export function fetchPicture(url: string, maxSide = MAX_SIDE, logo = false): Promise<Picture | null> {
+  const key = `${maxSide}${logo ? ' logo' : ''} ${url}`
   const kept = pictures.get(key)
   if (kept && (kept.failedAt === null || Date.now() - kept.failedAt < RETRY_AFTER_MS)) return kept.value
   const entry: { value: Promise<Picture | null>; failedAt: number | null } = { value: Promise.resolve(null), failedAt: null }
   entry.value = (async () => {
     const got = await fetchBytes(url, MAX_PICTURE_BYTES, 8000, PICTURE_TYPES)
-    const drawable = got ? await drawablePicture(got.bytes, got.type, maxSide) : null
+    const drawable = got ? await drawablePicture(got.bytes, { maxSide, reencode: logo }) : null
     const size = drawable ? pictureSize(drawable.bytes) : null
     if (!drawable || !size) {
       console.warn(`[brand-studio] picture unavailable: ${url}`)
@@ -224,7 +237,7 @@ export class PicturesUnavailable extends Error {}
  */
 async function rendererFor(urls: string[], brand: StudioBrand): Promise<Renderer> {
   const wanted = [...new Set([...urls, ...(brand.logoUrl ? [brand.logoUrl] : [])])]
-  const got = await Promise.all(wanted.map((u) => fetchPicture(u, u === brand.logoUrl && !urls.includes(u) ? LOGO_SIDE : MAX_SIDE)))
+  const got = await Promise.all(wanted.map((u) => (u === brand.logoUrl && !urls.includes(u) ? fetchPicture(u, LOGO_SIDE, true) : fetchPicture(u))))
   const map = new Map(wanted.map((u, i) => [u, got[i]]))
   const missing = urls.filter((u) => !map.get(u))
   if (missing.length) throw new PicturesUnavailable(`Crazy Seal pictures unavailable: ${missing.join(', ')}`)
@@ -245,11 +258,24 @@ async function png(element: ReactElement, width: number, height: number): Promis
   return new Uint8Array(await res.arrayBuffer())
 }
 
+/**
+ * Draws with the contractor's logo, and if the drawing fails with it (a logo file the renderer
+ * can't read after all), draws again with their initials, so the download still comes. Logged.
+ */
+async function withLogoOrInitials<T>(brand: StudioBrand, draw: (brand: StudioBrand) => Promise<T>): Promise<T> {
+  try {
+    return await draw(brand)
+  } catch (err) {
+    if (!brand.logoUrl || err instanceof PicturesUnavailable) throw err
+    console.error(`[brand-studio] drawing failed with the logo ${brand.logoUrl}; drawing with the initials instead`, err)
+    return draw({ ...brand, logoUrl: null })
+  }
+}
+
 /** A design as a PNG, `k` times its format's size. */
 export async function designPng(asset: DesignAsset, brand: StudioBrand, k = 1): Promise<Uint8Array> {
-  const ren = await rendererFor(designImages(asset), brand)
   const { width, height } = designSize(asset, k)
-  return png(renderDesign(asset, brand, ren, k), width, height)
+  return withLogoOrInitials(brand, async (b) => png(renderDesign(asset, b, await rendererFor(designImages(asset), b), k), width, height))
 }
 
 function describe(doc: PDFDocument, title: string, brand: StudioBrand) {
@@ -259,9 +285,9 @@ function describe(doc: PDFDocument, title: string, brand: StudioBrand) {
   doc.setProducer('Crazy Seal')
 }
 
-/** The flyer as a one-page letter PDF (drawn at 1.6× its size, 240 dots an inch). */
+/** The flyer as a one-page letter PDF (drawn at 1.5× its size, 225 dots an inch: sharp on paper, and a few at once fit the server's memory). */
 export async function flyerPdf(asset: DesignAsset, brand: StudioBrand): Promise<Uint8Array> {
-  const image = await designPng(asset, brand, 1.6)
+  const image = await designPng(asset, brand, 1.5)
   // Into the PDF as a JPEG: pdf-lib decodes a PNG of this size in memory (hundreds of megabytes);
   // a JPEG goes in as it is, and at this quality the type stays crisp on paper.
   const { default: sharp } = await import('sharp')
@@ -297,8 +323,7 @@ export function forgetFetched() {
 
 /** The stamp alone, as a PNG (8 pixels to the point), for the preview tests and the PDF. */
 export async function stampPng(brochure: BrochureAsset, brand: StudioBrand, k = 8): Promise<Uint8Array> {
-  const ren = await rendererFor(stampImages(brand), brand)
-  return png(renderStamp(brochure, brand, ren, k), Math.round(brochure.stamp.w * k), Math.round(brochure.stamp.h * k))
+  return withLogoOrInitials(brand, async (b) => png(renderStamp(brochure, b, await rendererFor(stampImages(b), b), k), Math.round(brochure.stamp.w * k), Math.round(brochure.stamp.h * k)))
 }
 
 export class BrochureUnavailable extends Error {}

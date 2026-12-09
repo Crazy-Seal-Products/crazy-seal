@@ -102,17 +102,32 @@ function wrapsInto(words: number[], space: number, size: number, width: number, 
 }
 
 /**
+ * The pieces a line can break between: the words, except that the renderer (like the Unicode line
+ * breaking rules) never breaks after an opening bracket or before a closing one or punctuation,
+ * even across a space, so "( Commercial )" or "Roofing , Inc" stays together.
+ */
+export function unbreakable(text: string): string[] {
+  const pieces: string[] = []
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const last = pieces.length - 1
+    if (last >= 0 && (/^[)\]}!?,.:;/%”’]/.test(word) || /[([{“‘]$/.test(pieces[last]))) pieces[last] = `${pieces[last]} ${word}`
+    else pieces.push(word)
+  }
+  return pieces
+}
+
+/**
  * A font size that fits `text` into `lines` lines of `width` pixels: its full size when there's room,
  * smaller when not, never below 45% (what's still too long is cut at its box's edge, see oneLine).
  * More than one line: the size at which it really wraps into that many, breaking only at spaces
- * (the renderer also breaks after hyphens, which only ever takes fewer lines).
+ * (see unbreakable; the renderer also breaks after hyphens, which only ever takes fewer lines).
  */
 export function fitWidth(text: string | null | undefined, size: number, width: number, lines = 1): number {
   if (!text) return size
   const floor = size * 0.45
   if (width <= 0) return floor
   if (lines <= 1) return Math.max(floor, Math.min(size, width / textUnits(text)))
-  const words = text.split(/\s+/).filter(Boolean).map(textUnits)
+  const words = unbreakable(text).map(textUnits)
   const space = textUnits(' ')
   if (wrapsInto(words, space, size, width, lines)) return size
   if (!wrapsInto(words, space, floor, width, lines)) return floor
@@ -497,6 +512,12 @@ function Traits({ asset, brand, ren, k }: Props) {
 /** Wide post (1200 × 630): their color and details on the left, the photo on the right. */
 function Wide({ asset, brand, ren, k }: Props) {
   const site = webLine(brand)
+  // The web line on one line if it reads there (14 or more), else broken after its last "/" (a
+  // long page address: crazyseal.com/contractor/ and then the company's part).
+  const siteBase = (brand.phone ? 18 : 24) * k
+  const cut = site ? site.lastIndexOf('/') + 1 : 0
+  const siteRows = site && fitWidth(site, siteBase, 464 * k) < 14 * k && cut > 0 && cut < site.length ? [site.slice(0, cut), site.slice(cut)] : site ? [site] : []
+  const siteSize = Math.min(...siteRows.map((row) => fitWidth(row, siteBase, 464 * k)))
   return (
     <Root w={1200 * k} h={630 * k} ren={ren} bg={brand.primary}>
       <div style={flex({ width: 1200 * k, height: 630 * k })}>
@@ -517,19 +538,20 @@ function Wide({ asset, brand, ren, k }: Props) {
               <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={fitWidth(`Call ${brand.phone}`, 26 * k, 464 * k - 44 * k)} padX={22 * k} padY={11 * k} ring={ringFor(brand)} />
             </div>
           ) : null}
-          {site ? (
+          {siteRows.map((row, i) => (
             <div
+              key={row}
               style={flex({
                 ...oneLine,
-                marginTop: (brand.phone ? 10 : 20) * k,
-                fontSize: fitWidth(site, (brand.phone ? 18 : 24) * k, 464 * k),
+                marginTop: i ? 2 * k : (brand.phone ? 10 : 20) * k,
+                fontSize: siteSize,
                 fontWeight: brand.phone ? 600 : 800,
                 color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.82) : accentText(brand),
               })}
             >
-              {site}
+              {row}
             </div>
-          ) : null}
+          ))}
         </div>
         <div style={flex({ width: 10 * k, height: 630 * k, backgroundColor: brand.accent })} />
         <PhotoBox photo={asset.photos[0]} w={630 * k} h={630 * k} ren={ren} />

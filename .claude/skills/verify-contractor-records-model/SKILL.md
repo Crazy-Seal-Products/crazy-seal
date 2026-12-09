@@ -25,7 +25,7 @@ Two TLA+ modules in `docs/statecharts/contractor-records/`. A pass covers the mo
 
 ## Coverage
 
-Last confirmed against the uncommitted working tree on chore/nextjs-security-patch on 2026-12-05 (HEAD 81aa14d plus the working-tree changes); `saveBrand` re-confirmed on wave2/12-brand-studio on 2026-12-08 (the brand studio's website field: today.cfg 707,048 states, no break; the three replays pass). Name a newer commit here only after you confirm the models still describe the code.
+Last confirmed against the uncommitted working tree on chore/nextjs-security-patch on 2026-12-05 (HEAD 81aa14d plus the working-tree changes); `saveBrand` re-confirmed on wave2/12-brand-studio on 2026-12-08 (the brand studio's website field, and its refusal of a new logo address the upload didn't make: today.cfg 707,048 states, no break; the three replays pass). Name a newer commit here only after you confirm the models still describe the code.
 
 | Config | Describes |
 |---|---|
@@ -42,7 +42,7 @@ The charts in `charts/` predate this update and cover only `ContractorRecords` a
 | `EmailChanges` | the dealer's email changes on the sheet, so the next import's key is new |
 | `AdminStartsSave`, `AdminFinishesSave` | `saveContractor` (`contractor-actions.ts` ~202-233): reads the row (~212) and checks a new address is free in `contractors` and `contractor_redirects` (`addressHolder`), then writes every field from the form and `edited_fields` = what it read plus the fields that changed (~217-222); the old address goes into `contractor_redirects`. The model's form holds the row as the save read it |
 | `AdminEditsPhone`, `AdminRenames` | the same save in one step (`Portal = FALSE` only) |
-| `BrandStartsSave`, `BrandFinishesSave` | `saveBrand` (`brand-actions.ts` ~96-198): reads the row (~133; without `website` until 067 is applied, ~137), then writes the phone, brand fields and `website` and `edited_fields` = what it read plus `phone` when it changed (~162-175; written again without `website` if that column is missing, same fields and `edited_fields`). `website` (067) is not a dealer-list field: the import never writes it, so it isn't one of the model's fields |
+| `BrandStartsSave`, `BrandFinishesSave` | `saveBrand` (`brand-actions.ts` ~96-202): reads the row (~133; without `website` until 067 is applied, ~137), refuses a new logo address that isn't on the media CDN (~144; it writes nothing, so it's a save that never finishes), then writes the phone, brand fields and `website` and `edited_fields` = what it read plus `phone` when it changed (~162-179; written again without `website` if that column is missing, same fields and `edited_fields`). `website` (067) is not a dealer-list field: the import never writes it, so it isn't one of the model's fields |
 | `ProAccountOpensPortal` | `getViewerState` (`viewer.ts` ~106-117): exactly one contractor with the account's email (not an automatic company) and no owner → its owner; none or several → `provisionCompany` (`provision.ts` ~43-103): a hidden row (`is_listed` false, `import_key` `auto:<account id>`, the account's email, an address from `freeSlug`) with the account as owner |
 | `MovesToRealCompany` | `viewer.ts` ~133-145: the owner of only an automatic company, once a real contractor with its email and no owner exists, `releaseAutoCompany` (deletes the membership, not the row) and `linkAsOwner` |
 | `SyncAddsDealer` | `syncShopifyContractors` (`shopify-sync.ts` ~138-164): a hidden row for a Shopify dealer no contractor matches; automatic companies are never matched (`noNewLinks`, ~109-112) |

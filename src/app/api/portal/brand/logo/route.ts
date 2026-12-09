@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { portalAction } from '@/lib/contractor/guard'
+import { pictureType } from '@/lib/brand-studio/picture-type'
 
 /**
  * Contractor portal: upload the contractor's logo for their page (Your page)
@@ -32,9 +33,12 @@ export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null)
   const file = form?.get('file')
   if (!(file instanceof File)) return NextResponse.json({ error: 'Pick an image to upload.' }, { status: 400 })
-  const ext = TYPES[file.type]
-  if (!ext) return NextResponse.json({ error: 'Use a PNG, JPEG or WebP image.' }, { status: 400 })
   if (file.size > MAX_BYTES) return NextResponse.json({ error: 'Keep the logo under 2 MB.' }, { status: 400 })
+  // What the file really is, not what its name says (a PNG saved as logo.jpg is still a PNG).
+  const body = Buffer.from(await file.arrayBuffer())
+  const type = pictureType(body)
+  const ext = type ? TYPES[type] : undefined
+  if (!type || !ext) return NextResponse.json({ error: 'Use a PNG, JPEG or WebP image.' }, { status: 400 })
 
   const key = `site-assets/contractors/${g.viewer.contractor.id}/logo-${Date.now()}.${ext}`
   try {
@@ -42,8 +46,8 @@ export async function POST(request: NextRequest) {
       new PutObjectCommand({
         Bucket: BUCKET,
         Key: key,
-        Body: Buffer.from(await file.arrayBuffer()),
-        ContentType: file.type,
+        Body: body,
+        ContentType: type,
         CacheControl: 'public, max-age=31536000, immutable',
       }),
     )
