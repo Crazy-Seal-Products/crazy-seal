@@ -51,6 +51,7 @@ export function AssetDialog({
 }
 
 const SHARE_FAILED = 'Sharing didn’t work here. Download the picture instead, then post it from your phone’s photos.'
+const SHARE_FAILED_PDF = 'Sharing didn’t work here. Tap Download PDF instead, then send it from your phone’s Files.'
 
 function DialogBody({
   asset,
@@ -95,7 +96,7 @@ function DialogBody({
     let live = true
     fetchAssetFile(asset.id, asset.kind === 'brochure')
       .then((file) => live && setPrepared({ key: preparedKey, file, error: null }))
-      .catch((err) => live && setPrepared({ key: preparedKey, file: null, error: err instanceof Error ? err.message : SHARE_FAILED }))
+      .catch((err) => live && setPrepared({ key: preparedKey, file: null, error: err instanceof Error ? err.message : asset.kind === 'brochure' ? SHARE_FAILED_PDF : SHARE_FAILED }))
     return () => {
       live = false
     }
@@ -109,7 +110,7 @@ function DialogBody({
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return // they closed the share menu
       // A download's errors are the server's plain words; the browser's own share errors aren't.
-      setError(kind === 'share' ? SHARE_FAILED : err instanceof Error ? err.message : 'Something went wrong. Try again.')
+      setError(kind === 'share' ? (asset.kind === 'brochure' ? SHARE_FAILED_PDF : SHARE_FAILED) : err instanceof Error ? err.message : 'Something went wrong. Try again.')
     } finally {
       setBusy(null)
     }

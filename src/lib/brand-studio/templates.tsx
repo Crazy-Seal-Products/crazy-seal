@@ -804,8 +804,3 @@ export function renderStamp(brochure: BrochureAsset, brand: StudioBrand, ren: Re
     </div>
   )
 }
-
-/** Every remote picture the stamp draws. */
-export function stampImages(brand: StudioBrand): string[] {
-  return brand.logoUrl ? [brand.logoUrl] : []
-}

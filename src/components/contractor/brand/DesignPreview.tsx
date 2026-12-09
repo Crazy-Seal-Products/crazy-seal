@@ -11,8 +11,9 @@ import { designSize, renderDesign, renderStamp, type Renderer } from '@/lib/bran
 /** The site's display face in the browser (the server draws downloads with the same font's files). */
 const FONT = 'var(--font-jakarta), "Plus Jakarta Sans", var(--font-inter), sans-serif'
 
-// Logo sizes, by address, shared by every preview on the page.
+// Logo sizes, by address, shared by every preview on the page, and the addresses that won't load.
 const aspects = new Map<string, number | null>()
+const broken = new Set<string>()
 const listeners = new Set<() => void>()
 
 function subscribe(cb: () => void) {
@@ -35,14 +36,28 @@ export function useLogoAspect(url: string | null): number | null {
       aspects.set(url, img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : null)
       listeners.forEach((l) => l())
     }
+    img.onerror = () => {
+      broken.add(url)
+      listeners.forEach((l) => l())
+    }
     img.src = url
   }, [url])
   return aspect
 }
 
+/** Whether the logo at this address wouldn't load (the downloads show the initials then, and so does the preview). */
+function useLogoBroken(url: string | null): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => (url ? broken.has(url) : false),
+    () => false,
+  )
+}
+
 export function useRenderer(brand: StudioBrand): Renderer {
   const logoAspect = useLogoAspect(brand.logoUrl)
-  return { font: FONT, src: (u) => u, logoAspect }
+  const logoBroken = useLogoBroken(brand.logoUrl)
+  return { font: FONT, src: (u) => (logoBroken && u === brand.logoUrl ? null : u), logoAspect }
 }
 
 /** True once the element has come near the screen (it stays true), so a long kit loads its pictures as it scrolls. */

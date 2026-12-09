@@ -188,6 +188,8 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A logo address that won't load says so, rather than showing a broken picture.
+  const [brokenLogo, setBrokenLogo] = useState<string | null>(null)
 
   const upload = async (file: File) => {
     setBusy(true)
@@ -211,9 +213,13 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
     <div className="mt-4">
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--p-line,rgba(255,255,255,0.14))] p-4">
         <span className="portal-own-colors grid h-14 w-32 shrink-0 place-items-center rounded-lg p-1.5" style={{ background: surface }}>
-          {value ? (
+          {value && brokenLogo === value ? (
+            <span className="px-1 text-center text-[11px] font-semibold leading-tight" style={{ color: readableOn(surface) }}>
+              Logo won’t load
+            </span>
+          ) : value ? (
             <span className="block h-full w-full overflow-hidden rounded-md bg-[#fff] p-1">
-              <img src={value} alt="Your logo" className="h-full w-full object-contain" />
+              <img src={value} alt="Your logo" className="h-full w-full object-contain" onError={() => setBrokenLogo(value)} />
             </span>
           ) : (
             <span className="text-[11px] font-semibold" style={{ color: readableOn(surface) }}>

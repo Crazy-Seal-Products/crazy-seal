@@ -19,7 +19,7 @@ const { ASSETS, BROCHURES, DESIGNS, END_CARD, FORMATS, VIDEOS, assetsFor, design
 const { captionFor, PLATFORMS } = await import('@/lib/brand-studio/captions')
 const { brandOfRow, downloadName, studioBrand, webLine, websiteLabel } = await import('@/lib/brand-studio/brand')
 const { headlineText, onDark, renderDesign } = await import('@/lib/brand-studio/templates')
-const { BrochureUnavailable, brochurePdf, designPng, fetchableUrl, flyerPdf, forgetFetched, pictureSize } = await import('@/lib/brand-studio/render')
+const { BrochureUnavailable, brochurePdf, designPng, drawablePicture, fetchableUrl, flyerPdf, forgetFetched, pictureSize, stampPng } = await import('@/lib/brand-studio/render')
 const { VIDEO_PACKAGES, vimeoEmbedCode } = await import('@/lib/marketing/video-packages')
 const { normalizeWebsite, missingWebsiteColumn } = await import('@/lib/contractor/brand-fields')
 
@@ -307,6 +307,42 @@ test('a logo labeled as the wrong kind of file is drawn all the same, and one cu
   }
 })
 
+test('a logo that can’t be fetched or read gives way to the initials in the brochures too', async () => {
+  const cutOff = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ff0000' } }).png({ compressionLevel: 0 }).toBuffer()
+  const source = await PDFDocument.create()
+  source.addPage([792, 612])
+  source.addPage([792, 612])
+  const pdf = await source.save()
+  const quiet = [console.error, console.warn]
+  console.error = () => {}
+  console.warn = () => {}
+  try {
+    for (const [logo, what] of [
+      [null, 'a logo address that answers 404'],
+      [new TextEncoder().encode('<html>not a picture</html>'), 'an address that isn’t a picture'],
+      [cutOff.subarray(0, Math.floor(cutOff.length / 2)), 'a logo cut off part-way'],
+    ]) {
+      cdn({ logo, logoType: 'image/png', pdf })
+      const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-3.png' }))
+      for (const b of BROCHURES) {
+        const stamp = await stampPng(b, brand, 2)
+        assert.deepEqual(pngSize(stamp), { width: Math.round(b.stamp.w * 2), height: Math.round(b.stamp.h * 2) }, `${what}: ${b.id}`)
+        assert.equal(await redPixels(stamp), 0, `${what}: ${b.id} has no half a logo`)
+        assert.ok((await brochurePdf(b, brand)).byteLength > 0, `${what}: ${b.id}'s PDF is made`)
+      }
+    }
+  } finally {
+    ;[console.error, console.warn] = quiet
+  }
+})
+
+test('a phone photo used as a logo is turned the way its camera says, as a browser shows it', async () => {
+  // Stored 400 × 200 with "turn 90°" in its camera details: shown 200 × 400.
+  const photo = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ff0000' } }).jpeg().withMetadata({ orientation: 6 }).toBuffer()
+  const out = await drawablePicture(new Uint8Array(photo), { reencode: true })
+  assert.deepEqual(pictureSize(out.bytes), { width: 200, height: 400 })
+})
+
 test('a picture’s kind is read from its bytes, not its label', () => {
   assert.equal(pictureType(PNG_1x1), 'image/png')
   assert.equal(pictureType(GIF_1x1), 'image/gif')
@@ -351,7 +387,6 @@ test('a picture is read only up to its cap, and one that failed isn’t asked fo
 
 const { fitWidth, textUnits, unbreakable } = await import('@/lib/brand-studio/templates')
 const { pictureType } = await import('@/lib/brand-studio/picture-type')
-const { drawablePicture, stampPng } = await import('@/lib/brand-studio/render')
 
 test('text is sized to the room it has: full size when it fits, smaller when not, never below 45%', () => {
   assert.equal(fitWidth('Summit RV Roofing', 40, 2000), 40)

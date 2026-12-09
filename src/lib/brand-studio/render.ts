@@ -18,7 +18,7 @@ import { PDFDocument } from 'pdf-lib'
 import type { StudioBrand } from './brand'
 import { designImages, type BrochureAsset, type DesignAsset } from './catalog'
 import { pictureType } from './picture-type'
-import { designSize, renderDesign, renderStamp, stampImages, type Renderer } from './templates'
+import { designSize, renderDesign, renderStamp, type Renderer } from './templates'
 
 export const FONT_NAME = 'Plus Jakarta Sans'
 
@@ -142,6 +142,8 @@ export async function drawablePicture(
   try {
     const { default: sharp } = await import('sharp')
     const png = await sharp(bytes, { animated: false, limitInputPixels: 40_000_000 })
+      // Turned the way its camera says (a phone photo used as a logo), as a browser shows it.
+      .autoOrient()
       .resize({ width: Math.min(1600, maxSide), height: Math.min(1600, maxSide), fit: 'inside', withoutEnlargement: true })
       .png()
       .toBuffer()
@@ -323,7 +325,8 @@ export function forgetFetched() {
 
 /** The stamp alone, as a PNG (8 pixels to the point), for the preview tests and the PDF. */
 export async function stampPng(brochure: BrochureAsset, brand: StudioBrand, k = 8): Promise<Uint8Array> {
-  return withLogoOrInitials(brand, async (b) => png(renderStamp(brochure, b, await rendererFor(stampImages(b), b), k), Math.round(brochure.stamp.w * k), Math.round(brochure.stamp.h * k)))
+  // No Crazy Seal photos in the box, only the logo, which rendererFor fetches as a logo: initials if it fails.
+  return withLogoOrInitials(brand, async (b) => png(renderStamp(brochure, b, await rendererFor([], b), k), Math.round(brochure.stamp.w * k), Math.round(brochure.stamp.h * k)))
 }
 
 export class BrochureUnavailable extends Error {}
