@@ -182,8 +182,8 @@ export function finishedHere(app: HomeScreenApp): boolean {
 /**
  * Which app this home screen window is, from the first page it opened (recorded when this module
  * first loads in the window, and kept for the window's life): the admin's start page or the staff
- * sign-in it redirects to, or else the contractor portal. So staff browsing the admin inside the
- * portal's app (whose scope is the whole site) don't mark the admin as added. Null in a browser tab.
+ * sign-in it redirects to, or else the contractor portal. Both apps cover /portal/, so staff
+ * browsing the admin inside the portal's app don't mark the admin as added. Null in a browser tab.
  */
 const LAUNCH_KEY = 'cs_home_screen_launch'
 const ADMIN_PAGES = /^\/portal\/(admin|login|reset-password|set-password)(\/|$)/

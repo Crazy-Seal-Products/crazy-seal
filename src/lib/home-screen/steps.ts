@@ -42,6 +42,8 @@ export interface AppLabels {
   signInOnce: string
   /** Where "Add to home screen" is, as the end of a sentence: "tap the round button … then Add to home screen". */
   findIt: string
+  /** The same on a computer, where the item reads "Add to your phone". */
+  findItOnComputer: string
 }
 
 const iosShare = (device: 'iphone' | 'ipad', browser: string): HomeScreenStep => {

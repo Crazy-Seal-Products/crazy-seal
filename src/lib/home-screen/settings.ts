@@ -16,7 +16,7 @@
 export interface HomeScreenPopupSettings {
   /** The visit it can first appear on (a visit starts when someone opens the portal after a break). */
   fromVisit: number
-  /** No sooner than this many days after their first visit on this phone or tablet. */
+  /** No sooner than this many days after their first visit on this device. */
   daysAfterFirstVisit: number
   /** How many minutes into the visit, so it never greets someone the moment they arrive. */
   minutesIntoVisit: number
@@ -24,7 +24,7 @@ export interface HomeScreenPopupSettings {
   newVisitAfterMinutes: number
   /** "Later" brings it back once, no sooner than this many days later. */
   laterDays: number
-  /** The most times it appears for one person on one phone or tablet: the first, and once after Later. */
+  /** The most times it appears for one person on one device: the first, and once after Later. */
   maxTimes: number
   /** On computers too, where it offers to put it on their phone (a code to scan) or on the computer. */
   onComputers: boolean

@@ -61,7 +61,7 @@ function detectOs({ userAgent: ua, platform = '', maxTouchPoints = 0 }: DeviceFa
   return { os: 'other' }
 }
 
-/** A phone or tablet (where the pop-up appears), not a computer. */
+/** A phone or tablet, not a computer (where the pop-up offers the phone instead). */
 export function isPhoneOrTablet(d: DeviceFacts): boolean {
   const { os } = detectOs(d)
   if (os === 'ios' || os === 'android') return true

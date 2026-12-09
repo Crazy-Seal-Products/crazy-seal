@@ -197,3 +197,27 @@ test("the code on a computer's pop-up opens the start page with the steps, and s
   const back = new URL(phoneLink('portal', 'https://crazyseal.com'))
   assert.equal(safePortalNext(back.pathname + back.search), `/portal/?${ADD_PARAM}=1`)
 })
+
+test('a signed-out phone that scanned the code signs in inside the portal app and comes back to the steps', async () => {
+  const { setup } = await import('../helpers.mjs')
+  const { portalSignIn, PORTAL_SIGN_IN } = await import('@/lib/contractor/guard')
+  setup()
+  // src/proxy.ts hands the page that was asked for to the portal's pages in this header.
+  globalThis.__cs.headers.set('x-cs-portal-path', `/portal/?${ADD_PARAM}=1`)
+  const to = await portalSignIn()
+  assert.equal(to, `/portal/sign-in/?next=${encodeURIComponent(`/portal/?${ADD_PARAM}=1`)}`)
+  assert.ok(inScope(to, manifestFor('portal').scope), 'the sign-in page is inside the app')
+  assert.equal(safePortalNext(new URL(to, 'https://crazyseal.com').searchParams.get('next')), `/portal/?${ADD_PARAM}=1`)
+  globalThis.__cs.headers.set('x-cs-portal-path', '/portal/')
+  assert.equal(await portalSignIn(), PORTAL_SIGN_IN)
+  assert.equal(PORTAL_SIGN_IN, '/portal/sign-in/?next=/portal/')
+})
+
+test("the portal's printable proposal is inside the portal app too", () => {
+  const scope = manifestFor('portal').scope
+  const editor = readFileSync(path.resolve(import.meta.dirname, '../../src/components/quotes/ProposalEditor.tsx'), 'utf8')
+  const href = /const pdfHref = `([^`]+)`/.exec(editor)?.[1]
+  assert.ok(href && inScope(href, scope), href)
+  const page = readFileSync(path.resolve(import.meta.dirname, '../../src/app/portal/print/proposal/[id]/page.tsx'), 'utf8')
+  assert.match(page, /^export \{ default, generateMetadata \} from '@\/app\/print\/proposal\/\[id\]\/page'$/m)
+})

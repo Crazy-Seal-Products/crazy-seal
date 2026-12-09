@@ -419,7 +419,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
         <div data-tour="admin-feedback" className="contents">
           <FeedbackButton pageLabel={crumbs(pathname).join(' › ')} firstName={admin.name.split(' ')[0]} />
         </div>
-        {/* "Add the admin to your home screen", once in a while on a phone or tablet (src/lib/home-screen/settings.ts). */}
+        {/* "Add the admin to your home screen" once in a while (on a computer, "to your phone"), and the steps a ?home-screen=1 link asks for (src/lib/home-screen/settings.ts). */}
         <AdminHomeScreenPopup userKey={admin.email} />
 
         <AnimatePresence>

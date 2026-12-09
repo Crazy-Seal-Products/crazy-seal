@@ -2,7 +2,7 @@ import { isFinal, type DeviceAnswer } from './finished'
 import { HOME_SCREEN_POPUP, QUIET_PARAMS, QUIET_PATHS, type HomeScreenPopupSettings } from './settings'
 
 /**
- * The home screen pop-up's memory for one person on one phone or tablet (kept in the browser's
+ * The home screen pop-up's memory for one person on one device (kept in the browser's
  * localStorage by the pop-up), and the rule for when it may appear (settings.ts says it in words).
  * Plain functions of the record and the time, so every case is unit-tested
  * (tests/home-screen/rules.test.mjs).

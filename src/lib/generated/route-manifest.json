@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T02:35:11.770Z",
+  "generatedAt": "2026-12-10T02:35:16.392Z",
   "routes": [
     {
       "path": "/",
@@ -599,6 +599,11 @@
     {
       "path": "/portal/orders/",
       "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/print/proposal/[id]/",
+      "dynamic": true,
       "admin": false
     },
     {

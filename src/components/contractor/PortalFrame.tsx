@@ -517,7 +517,7 @@ export function PortalFrame({
       <div data-tour="portal-feedback" className="contents">
         <PortalFeedbackButton firstName={viewer.firstName} />
       </div>
-      {/* Add to home screen: the steps the account menu asks for, and the pop-up on a phone or tablet now and then (src/lib/home-screen/settings.ts). */}
+      {/* Add to home screen: the steps the account menu or a ?home-screen=1 link asks for, and the pop-up now and then (src/lib/home-screen/settings.ts). */}
       <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
     </div>
     </TourProvider>

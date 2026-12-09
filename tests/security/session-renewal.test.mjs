@@ -1,6 +1,7 @@
 // A Pro Hub sign-in renews when it's used (src/lib/pro/auth.ts, renewSession): it ends 30 days after
-// it was last used, at most once a day writes the new end, and never lasts more than a year from
-// signing in. A session that has ended (expired, signed out, or the password changed) stays ended.
+// it was last used, at most once a day writes the new end (and the account's last_login_at, which
+// the admin's Active / Idle reads), and never lasts more than a year from signing in. A session that
+// has ended (expired, signed out, or the password changed) stays ended.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup } from '../helpers.mjs'
@@ -43,6 +44,33 @@ test('using a session pushes its end to 30 days from now, and a second use the s
   assert.equal(writes, 1)
   assert.equal((await getProUserFromToken(token)).id, 'pro-1')
   assert.equal(renewals(db), writes, 'no second write within the day')
+})
+
+test("a renewal stamps the account's last_login_at, so the admin doesn't show a daily user as idle", async () => {
+  const db = mike()
+  const signedIn = iso(Date.now() - 40 * DAY)
+  db.tables.pro_users[0].last_login_at = signedIn
+  const token = await createSession('pro-1', { version: 1 })
+  rowOf(db).expires_at = iso(Date.now() + 10 * DAY)
+  rowOf(db).created_at = signedIn
+  await getProUserFromToken(token)
+  near(db.tables.pro_users[0].last_login_at, Date.now(), 'last use recorded')
+  // Within the day: no renewal, so no stamp either.
+  const stamped = iso(Date.now() - 3 * 60 * 60 * 1000)
+  db.tables.pro_users[0].last_login_at = stamped
+  await getProUserFromToken(token)
+  assert.equal(db.tables.pro_users[0].last_login_at, stamped)
+})
+
+test('a refused session stamps nothing', async () => {
+  const db = mike()
+  const before = iso(Date.now() - 40 * DAY)
+  db.tables.pro_users[0].last_login_at = before
+  const token = await createSession('pro-1', { version: 1 })
+  rowOf(db).expires_at = iso(Date.now() + 3 * DAY)
+  db.tables.pro_users[0].credential_version = 2
+  assert.equal(await getProUserFromToken(token), null)
+  assert.equal(db.tables.pro_users[0].last_login_at, before)
 })
 
 test('a session that has ended is refused and not brought back', async () => {

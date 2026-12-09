@@ -20,6 +20,7 @@ export interface ProUser {
   phone: string | null
   shopify_customer_id: string | null
   status_override: string | null
+  /** The last sign-in, or the last day a renewing session was used (renewSession). */
   last_login_at: string | null
   invited_at: string | null
   created_at: string
@@ -459,19 +460,31 @@ export function sessionRenewal(session: { expires_at: string; created_at?: strin
  * rather than after signing in. Only moves the end later, and only while the row still exists and
  * hasn't ended: a session signed out, ended by a password change or expired in the meantime stays
  * ended. A failed write changes nothing for this request; the next one tries again.
+ *
+ * A renewal also stamps the account's last_login_at. The admin's Active / Idle and its active counts
+ * read it (src/lib/portal/admin/dealers.ts, users.ts), and with sessions that renew, someone who
+ * opens the portal every day may not sign in again for a year. So last_login_at now means the last
+ * sign-in or the last use, to the day. Nothing decides access by it, and an account with a session
+ * has signed in, so it never goes from empty to set here.
  */
 async function renewSession(session: SessionRow): Promise<void> {
   const now = Date.now()
   const until = sessionRenewal(session, now)
   if (!until) return
   try {
-    const { error } = await createAdminClient()
+    const db = createAdminClient()
+    const { data, error } = await db
       .from('pro_sessions')
       .update({ expires_at: until })
       .eq('token_hash', session.token_hash)
       .gt('expires_at', new Date(now).toISOString())
       .lt('expires_at', until)
-    if (error) console.error('[pro/auth] could not renew the session:', error)
+      .select('pro_user_id')
+    if (error) return console.error('[pro/auth] could not renew the session:', error)
+    const who = (data as { pro_user_id: string }[] | null)?.[0]?.pro_user_id
+    if (!who) return
+    const { error: seen } = await db.from('pro_users').update({ last_login_at: new Date(now).toISOString() }).eq('id', who)
+    if (seen) console.error('[pro/auth] could not record the visit:', seen)
   } catch (err) {
     console.error('[pro/auth] could not renew the session:', err)
   }

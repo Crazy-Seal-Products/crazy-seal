@@ -95,7 +95,8 @@ function toInput(d: Draft): Partial<Proposal> {
  * Crazy Seal products, synced from the quote at the contractor's markup, and
  * the labor and other lines they add. Beside it, the customer's price as it
  * builds, and what the contractor makes (never on the proposal). "Save and
- * open PDF" saves, then opens the printable proposal (/print/proposal/<id>/).
+ * open PDF" saves, then opens the printable proposal: /portal/print/proposal/<id>/,
+ * the same page as /print/proposal/<id>/ but inside the portal's home screen app.
  */
 export function ProposalEditor({
   quoteId,
@@ -133,7 +134,7 @@ export function ProposalEditor({
   // Crazy Seal repriced the quote after this proposal was saved: the PDF keeps the saved prices until it's saved again.
   const [repriced, setRepriced] = useState(() => saved && repricedSinceSaved(proposal, lines, freight))
   const dirty = JSON.stringify(d) !== savedJson || repriced
-  const pdfHref = `/print/proposal/${quoteId}/`
+  const pdfHref = `/portal/print/proposal/${quoteId}/`
 
   function save(thenOpen: boolean) {
     // Open the tab inside the click, so the browser lets it; it loads once the save lands.

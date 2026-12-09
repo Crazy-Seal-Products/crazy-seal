@@ -96,7 +96,7 @@ export function homeScreenHelp(app: HomeScreenApp): { what: string; points: stri
     points: [
       'On an Android phone it takes one tap. On an iPhone or iPad you add it from the Share button; the steps show you where.',
       portal
-        ? 'It opens already signed in, and stays signed in as long as you open it at least once a month.'
+        ? 'It opens already signed in, and stays signed in as long as you open it at least once a month. Once a year it asks you to sign in again.'
         : 'It opens already signed in, the same as this browser.',
       'On a computer, scan the code with your phone’s camera to put it on your phone. You can install it on the computer too: it opens in its own window, like any other program.',
       'To remove it later, press and hold the icon on your home screen and choose Remove.',
@@ -560,8 +560,12 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
         help={{
           what: homeScreenHelp(app).what,
           points: [
-            timed.lastChance ? 'This is the last time we’ll ask.' : 'Later asks you once more, in a week or so. No thanks means we won’t ask again.',
-            `You can always do it yourself: ${a.labels.findIt}.`,
+            timed.lastChance
+              ? 'This is the last time we’ll ask.'
+              : computer
+                ? 'Later asks you once more, in a week or so. Done means we won’t ask again on this computer.'
+                : 'Later asks you once more, in a week or so. No thanks means we won’t ask again.',
+            `You can always do it yourself: ${computer ? a.labels.findItOnComputer : a.labels.findIt}.`,
           ],
         }}
         onClose={() => answer('later')}
@@ -570,15 +574,13 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
           <div className="grid gap-4">
             <PhoneOffer app={app} info={info} buttonClass={skin.secondary} onAddedHere={() => answer('added')} />
             <div className={BUTTONS}>
-              <button type="button" onClick={() => answer('no')} className={skin.quiet}>
-                No thanks
-              </button>
               {!timed.lastChance && (
                 <button type="button" onClick={() => answer('later')} className={skin.secondary}>
                   Later
                 </button>
               )}
-              {/* Scanned it, or will: finished on this computer (the phone keeps its own count). */}
+              {/* Scanned it, or doesn't want it: finished on this computer, like No thanks on a phone
+                  (the phone keeps its own count). One button for both, so there's no second way to end it. */}
               <button type="button" onClick={() => answer('no')} className={skin.primary} autoFocus>
                 Done
               </button>
