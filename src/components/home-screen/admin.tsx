@@ -5,8 +5,7 @@ import { Check, Smartphone } from 'lucide-react'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { Modal } from '@/components/portal/admin/modal'
 import { BUTTON } from '@/components/portal/admin/styles'
-import { addLabel, homeScreenHelp, HomeScreenPopupView, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
-import { canOffer } from '@/lib/home-screen/platform'
+import { addLabel, homeScreenHelp, HomeScreenPopupView, offerFor, PhoneOffer, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
 import { installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
 
 /**
@@ -40,7 +39,7 @@ const ADMIN_SKIN: HomeScreenSkin = {
   quiet: 'inline-flex h-8 items-center px-2 text-[12px] font-medium text-adm-muted transition hover:text-adm-ink',
 }
 
-/** The timed pop-up, for staff on a phone or tablet. */
+/** The timed pop-up for staff, and the steps a ?home-screen=1 link opens (the code on a computer's pop-up). */
 export function AdminHomeScreenPopup({ userKey }: { userKey: string }) {
   const popup = useHomeScreenPopup('admin', userKey)
   return <HomeScreenPopupView app="admin" skin={ADMIN_SKIN} popup={popup} />
@@ -49,13 +48,14 @@ export function AdminHomeScreenPopup({ userKey }: { userKey: string }) {
 /** Whether the Your account pop-up offers it here (not inside the home screen app, nor where it can't be done), and its name. */
 export function useAdminHomeScreenOffer(): { info: HomeScreenInfo; label: string } | null {
   const info = useHomeScreen('admin')
-  return info && canOffer(info.way) ? { info, label: addLabel(info) } : null
+  return info && offerFor(info) ? { info, label: addLabel(info) } : null
 }
 
 /**
- * What goes inside the Your account pop-up's "Add to home screen" part: the browser's one-tap install
- * where it offers one, otherwise the steps. `info` is live, so a prompt that was cancelled or used up
- * turns into the steps straight away.
+ * What goes inside the Your account pop-up's "Add to home screen" part: on a phone or tablet, the
+ * browser's one-tap install where it offers one, otherwise the steps; on a computer, the code to scan
+ * with a phone, and installing on the computer. `info` is live, so a prompt that was cancelled or used
+ * up turns into the steps straight away.
  */
 export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
   const oneTap = info.way.kind === 'one-tap'
@@ -69,14 +69,25 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
   if (done) {
     return (
       <p role="status" className="flex items-center gap-1.5 text-[12px] text-adm-green">
-        <Check className="h-3.5 w-3.5" /> Done. Open CS Admin from your home screen from now on.
+        <Check className="h-3.5 w-3.5" /> {info.touch ? 'Done. Open CS Admin from your home screen from now on.' : 'Done. CS Admin is installed on this computer.'}
       </p>
+    )
+  }
+  if (!info.touch) {
+    return (
+      <div className="grid gap-3" style={ADMIN_VARS}>
+        <p className="text-[12px] leading-relaxed text-adm-muted">
+          Put the admin on your phone as its own app, CS Admin, and open it with one tap.
+          <InfoTip label={label} help={homeScreenHelp('admin')} size="xs" className="-my-1 ml-0.5 align-middle" />
+        </p>
+        <PhoneOffer app="admin" info={info} buttonClass={BUTTON.default} onAddedHere={finish} compact />
+      </div>
     )
   }
   return (
     <div className="grid gap-3" style={ADMIN_VARS}>
       <p className="text-[12px] leading-relaxed text-adm-muted">
-        Put the admin on this {info.touch ? 'phone’s home screen' : 'computer'} as its own app, CS Admin, and open it with one {info.touch ? 'tap' : 'click'}.
+        Put the admin on this phone’s home screen as its own app, CS Admin, and open it with one tap.
         <InfoTip label={label} help={homeScreenHelp('admin')} size="xs" className="-my-1 ml-0.5 align-middle" />
       </p>
       {wasAdded('admin') && <p className="text-[12px] leading-relaxed text-adm-muted">Already added it? Open CS Admin from your home screen instead.</p>}

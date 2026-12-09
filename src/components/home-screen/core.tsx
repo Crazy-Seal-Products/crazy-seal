@@ -1,11 +1,12 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname } from 'next/navigation'
+import qrcode from 'qrcode-generator'
 import { Check, Copy, MonitorDown, Smartphone, type LucideIcon } from 'lucide-react'
 import type { Help } from '@/components/help/HelpTip'
 import { tourSeen, useTour } from '@/components/onboarding/tour'
-import { HOME_SCREEN_APPS, type HomeScreenApp } from '@/lib/home-screen/apps'
+import { ADD_PARAM, HOME_SCREEN_APPS, phoneLink, type HomeScreenApp } from '@/lib/home-screen/apps'
 import { canOffer, needsOtherBrowser, type HomeScreenWay } from '@/lib/home-screen/platform'
 import {
   deviceAnswerFor,
@@ -24,6 +25,7 @@ import { HOME_SCREEN_POPUP } from '@/lib/home-screen/settings'
 import { homeScreenSteps } from '@/lib/home-screen/steps'
 import { StepPicture } from './StepPicture'
 import {
+  closeSteps,
   currentHomeScreenInfo,
   deviceAnswer,
   finishedHere,
@@ -32,6 +34,8 @@ import {
   rememberOnDevice,
   requestSteps,
   useHomeScreen,
+  useStepsRequest,
+  wasAdded,
   type HomeScreenInfo,
 } from './useHomeScreen'
 
@@ -46,6 +50,8 @@ export interface FrameProps {
   help: Help
   /** The X, Escape, or a tap outside. */
   onClose: () => void
+  /** Where focus goes when it closes, if what opened it has gone (a menu's item). */
+  returnTo?: HTMLElement | null
   children: React.ReactNode
 }
 
@@ -63,8 +69,21 @@ export interface HomeScreenSkin {
 
 /* ───────────────────────── words ───────────────────────── */
 
+/** The menu item's words: on a computer it offers the phone first (a code to scan), and the computer after. */
 export function addLabel(info: HomeScreenInfo | null): string {
-  return info?.way.kind === 'desktop' || (info?.way.kind === 'one-tap' && !info.way.touch) ? 'Install as an app' : 'Add to home screen'
+  return info && !info.touch ? 'Add to your phone' : 'Add to home screen'
+}
+
+/**
+ * What this device can be offered, or null for nothing (inside the home screen app, in a browser
+ * that can't add it on a phone or tablet). `here`: put it on this device. `phone`: on a computer,
+ * put it on their phone, with a code to scan.
+ */
+export function offerFor(info: HomeScreenInfo | null): { here: boolean; phone: boolean } | null {
+  if (!info || info.way.kind === 'installed') return null
+  const here = canOffer(info.way)
+  const phone = !info.touch
+  return here || phone ? { here, phone } : null
 }
 
 /** The "?" beside the menu item and on the steps. */
@@ -77,9 +96,9 @@ export function homeScreenHelp(app: HomeScreenApp): { what: string; points: stri
     points: [
       'On an Android phone it takes one tap. On an iPhone or iPad you add it from the Share button; the steps show you where.',
       portal
-        ? 'It opens already signed in. You stay signed in for 30 days at a time, then it asks you to sign in once more.'
+        ? 'It opens already signed in, and stays signed in as long as you open it at least once a month.'
         : 'It opens already signed in, the same as this browser.',
-      'On a computer it opens in its own window, like any other program.',
+      'On a computer, scan the code with your phone’s camera to put it on your phone. You can install it on the computer too: it opens in its own window, like any other program.',
       'To remove it later, press and hold the icon on your home screen and choose Remove.',
     ],
   }
@@ -146,6 +165,121 @@ function CopyStartLink({ app, browser }: { app: HomeScreenApp; browser: string }
   )
 }
 
+/* ───────────────────────── on a computer: the phone ───────────────────────── */
+
+/** A QR code for `text`: dark squares on white, with the white border phone cameras need. */
+function QrCode({ text, label, size }: { text: string; label: string; size: string }) {
+  const { n, d } = useMemo(() => {
+    const qr = qrcode(0, 'M')
+    qr.addData(text)
+    qr.make()
+    const count = qr.getModuleCount()
+    let path = ''
+    for (let r = 0; r < count; r++) for (let c = 0; c < count; c++) if (qr.isDark(r, c)) path += `M${c} ${r}h1v1h-1z`
+    return { n: count, d: path }
+  }, [text])
+  const quiet = 3
+  return (
+    <svg role="img" aria-label={label} viewBox={`${-quiet} ${-quiet} ${n + quiet * 2} ${n + quiet * 2}`} shapeRendering="crispEdges" className={`${size} shrink-0 rounded-xl ring-1 ring-[var(--hs-line)]`}>
+      <rect x={-quiet} y={-quiet} width={n + quiet * 2} height={n + quiet * 2} fill="#FFFFFF" />
+      <path d={d} fill="#000000" />
+    </svg>
+  )
+}
+
+/** "crazyseal.com/portal": the start page's address to type, without https:// or the trailing slash. */
+function shortAddress(app: HomeScreenApp): string {
+  const url = new URL(HOME_SCREEN_APPS[app].startUrl, window.location.origin)
+  return `${url.host}${url.pathname}`.replace(/\/$/, '')
+}
+
+/**
+ * On a computer: put it on their phone (a code to scan, which opens the start page with the steps
+ * for that phone), and on this computer where the browser can. `onAddedHere`: it was installed on
+ * this computer. `compact`: the smaller size, inside the admin's Your account.
+ */
+export function PhoneOffer({
+  app,
+  info,
+  buttonClass,
+  onAddedHere,
+  compact = false,
+}: {
+  app: HomeScreenApp
+  info: HomeScreenInfo
+  buttonClass: string
+  onAddedHere: () => void
+  compact?: boolean
+}) {
+  const a = HOME_SCREEN_APPS[app]
+  const link = phoneLink(app, window.location.origin)
+  const address = shortAddress(app)
+  const opens = a.labels.opens.charAt(0).toUpperCase() + a.labels.opens.slice(1)
+  // The portal's sign-in comes back to the page asked for, steps included; the staff sign-in always
+  // goes to the admin's home, so there the steps are theirs to open after signing in.
+  const keepsPage = app === 'portal'
+  const at = <span className="font-semibold text-[var(--hs-ink)]">{address}</span>
+  return (
+    <div className="grid gap-4 text-[var(--hs-ink)]">
+      <div className="flex flex-col items-center gap-4 sm:flex-row">
+        <QrCode text={link} label={`A code to scan with your phone. It opens ${address}.`} size={compact ? 'h-28 w-28' : 'h-36 w-36'} />
+        <div className="grid min-w-0 gap-2">
+          <p className={compact ? 'text-[13px] leading-snug' : 'text-[15px] leading-snug'}>
+            Scan this with your phone’s camera. {opens} opens on your phone{keepsPage ? ' (sign in if it asks),' : ''} and shows you how to add it to the home screen.
+          </p>
+          <p className={`${compact ? 'text-[12px]' : 'text-[13px]'} leading-snug text-[var(--hs-muted)]`}>
+            {keepsPage ? (
+              <>
+                Or on your phone, go to {at}, then {a.labels.findIt}.
+              </>
+            ) : (
+              <>
+                Asked to sign in first? Sign in, then {a.labels.findIt}. Or go to {at} on your phone and do the same.
+              </>
+            )}
+          </p>
+        </div>
+      </div>
+      {canOffer(info.way) && <ComputerInstall app={app} info={info} buttonClass={buttonClass} onAdded={onAddedHere} />}
+    </div>
+  )
+}
+
+/** Installing on this computer too: the browser's one click where it offers one, otherwise its steps, folded away. */
+function ComputerInstall({ app, info, buttonClass, onAdded }: { app: HomeScreenApp; info: HomeScreenInfo; buttonClass: string; onAdded: () => void }) {
+  if (info.way.kind === 'one-tap') {
+    return (
+      <div>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={async () => {
+            // Used up or cancelled: nothing more here; a used-up prompt turns this into the steps.
+            if ((await installNow()) === 'accepted') onAdded()
+          }}
+        >
+          <MonitorDown className="h-4 w-4" />
+          Install on this computer too
+        </button>
+      </div>
+    )
+  }
+  return (
+    <details className="rounded-xl border border-[var(--hs-line)] px-3 py-2 [&[open]>summary]:mb-3">
+      <summary className="cursor-pointer text-[14px] font-semibold">Or install it on this computer</summary>
+      <div className="grid gap-3">
+        <StepsView app={app} way={info.way} />
+        <div>
+          <button type="button" className={buttonClass} onClick={onAdded}>
+            <Check className="h-4 w-4" />
+            Done, I installed it
+          </button>
+        </div>
+      </div>
+    </details>
+  )
+}
+
 /* ───────────────────────── the menu item ───────────────────────── */
 
 export interface HomeScreenItem {
@@ -161,18 +295,20 @@ export interface HomeScreenItem {
 }
 
 /**
- * "Add to home screen" for an account menu, or null where it isn't offered: inside the home screen
- * app, where this browser can't install anything, or in View as (`off`).
+ * "Add to home screen" ("Add to your phone" on a computer) for an account menu, or null where it
+ * isn't offered: inside the home screen app, on a phone or tablet whose browser can't add it, or in
+ * View as (`off`).
  */
 export function useHomeScreenItem(app: HomeScreenApp, { off = false }: { off?: boolean } = {}): HomeScreenItem | null {
   const info = useHomeScreen(app, { remember: !off })
-  if (off || !info || !canOffer(info.way)) return null
+  if (off || !info || !offerFor(info)) return null
   return {
     label: addLabel(info),
-    icon: info.touch ? Smartphone : MonitorDown,
+    icon: Smartphone,
     help: homeScreenHelp(app),
     select: async (returnTo) => {
-      if (info.way.kind === 'one-tap') {
+      // A phone's or tablet's one tap installs straight away; a computer shows the phone's code first.
+      if (info.touch && info.way.kind === 'one-tap') {
         const r = await installNow()
         if (r === 'accepted') return rememberAdded(app)
         if (r === 'dismissed') return
@@ -221,7 +357,6 @@ function screenBusy(): boolean {
 }
 
 export interface PopupState {
-  info: HomeScreenInfo
   /** The last time it will appear: no Later. */
   lastChance: boolean
   view: 'ask' | 'steps'
@@ -233,6 +368,10 @@ export interface PopupState {
  * (`paused`), before they have closed the welcome tour or while it is open, during another pop-up or
  * an open menu, on getting-started and training pages, while they type, in a browser inside another
  * app, or in View as (`off`).
+ *
+ * It also shows the steps when they're asked for (`asked`): by the account menu's item, or by
+ * opening a page with ?home-screen=1 (the code a computer's pop-up shows, scanned with a phone),
+ * once the intro and the welcome tour are out of the way.
  */
 export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused = false, off = false }: { paused?: boolean; off?: boolean } = {}) {
   const info = useHomeScreen(app, { remember: !off })
@@ -240,8 +379,9 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   const tourOpen = Boolean(tour?.open)
   const pathname = usePathname()
   const [state, setState] = useState<PopupState | null>(null)
+  const request = useStepsRequest(app)
   const key = recordKey(app, userKey)
-  const open = state !== null
+  const open = state !== null || request.open
 
   // Count the visit, and keep it going while the page is open (every page, and every 30 seconds).
   // What the device remembers (the server's cookie) is laid over the record, so a wiped one starts
@@ -264,7 +404,9 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   }, [key, off, pathname, app])
 
   const s = HOME_SCREEN_POPUP
-  const eligible = !off && info !== null && canOffer(info.way) && !needsOtherBrowser(info.way) && (!s.phonesAndTabletsOnly || info.touch)
+  const offer = off ? null : offerFor(info)
+  // A phone or tablet whose browser can add it (not one inside another app); a computer, for the phone.
+  const eligible = offer !== null && (info!.touch ? !needsOtherBrowser(info!.way) : s.onComputers)
 
   useEffect(() => {
     if (!eligible || open || paused || tourOpen) return
@@ -285,7 +427,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       // ("later"), the last ends it ("declined"; adding it afterwards still wins). Kept where Safari
       // won't wipe it.
       rememberOnDevice(app, lastChance ? 'declined' : 'later')
-      setState({ info: info!, lastChance, view: 'ask' })
+      setState({ lastChance, view: 'ask' })
     }
     // A moment after each page settles, then every 15 seconds.
     const first = window.setTimeout(check, 1500)
@@ -294,7 +436,33 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       window.clearTimeout(first)
       window.clearInterval(t)
     }
-  }, [eligible, open, paused, tourOpen, app, userKey, key, info, pathname, s.maxTimes])
+  }, [eligible, open, paused, tourOpen, app, userKey, key, pathname, s.maxTimes])
+
+  // Opened from the computer's code (?home-screen=1): the steps for this device once the screen is
+  // clear (the welcome tour opens a second after the page, so it goes first), and the address loses
+  // the ?home-screen=1, so going back or reloading doesn't ask again.
+  const hasInfo = info !== null
+  useEffect(() => {
+    if (off || !hasInfo || open || paused || tourOpen) return
+    let every: number | undefined
+    const check = (): boolean => {
+      const url = new URL(window.location.href)
+      if (url.searchParams.get(ADD_PARAM) !== '1') return true
+      if (screenBusy()) return false
+      url.searchParams.delete(ADD_PARAM)
+      // null, as Next's docs do: the router takes the new address in (a state of its own it would skip).
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+      if (offerFor(currentHomeScreenInfo())) requestSteps(app, null)
+      return true
+    }
+    const first = window.setTimeout(() => {
+      if (!check()) every = window.setInterval(() => check() && window.clearInterval(every), 1000)
+    }, 2000)
+    return () => {
+      window.clearTimeout(first)
+      window.clearInterval(every)
+    }
+  }, [off, hasInfo, open, paused, tourOpen, app, pathname])
 
   const answer = useCallback(
     (a: PopupAnswer) => {
@@ -312,87 +480,188 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   )
 
   // The browser said it was installed (from its own menu, say) while the pop-up was open: it counts
-  // as added, and the pop-up goes (below).
+  // as added, and the pop-up and the steps go (below).
   const justAdded = Boolean(info?.justAdded)
   useEffect(() => {
-    if (!open || !justAdded) return
-    const rec = readStored(key)
-    if (rec) store(key, noteAnswer(rec, 'added', Date.now()))
-    rememberAdded(app)
-  }, [open, justAdded, key, app])
+    if (!justAdded) return
+    if (state) {
+      const rec = readStored(key)
+      if (rec) store(key, noteAnswer(rec, 'added', Date.now()))
+      rememberAdded(app)
+    }
+    closeSteps()
+    // Only when the browser says so, not again when the pop-up opens or closes later.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [justAdded])
 
-  /** "Add to home screen": the browser's one tap where there is one, otherwise the steps. */
+  /** "Add to home screen" on a phone or tablet: the browser's one tap where there is one, otherwise the steps. */
   const add = useCallback(async () => {
     if (!state) return
-    if (state.info.way.kind === 'one-tap') {
+    if (currentHomeScreenInfo().way.kind === 'one-tap') {
       const r = await installNow()
       if (r !== 'unavailable') return answer(r === 'accepted' ? 'added' : 'later')
-      // The prompt was used up: show this browser's steps instead.
-      return setState({ ...state, info: currentHomeScreenInfo(), view: 'steps' })
+      // The prompt was used up: this browser's steps instead.
     }
     setState({ ...state, view: 'steps' })
   }, [state, answer])
 
-  return { state: justAdded ? null : state, add, answer }
+  /** The asked-for steps: closed, or added (from them, or the one tap they offer). */
+  const closeAsked = useCallback(() => closeSteps(), [])
+  const addedAsked = useCallback(() => {
+    rememberAdded(app)
+    closeSteps()
+  }, [app])
+
+  return {
+    info: off ? null : info,
+    timed: justAdded ? null : state,
+    asked: !off && request.open ? { returnTo: request.returnTo } : null,
+    add,
+    answer,
+    closeAsked,
+    addedAsked,
+  }
 }
 
-/** The pop-up itself, in a place's skin. */
+/** The pop-up itself, and the asked-for steps, in a place's skin. */
 export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; skin: HomeScreenSkin; popup: ReturnType<typeof useHomeScreenPopup> }) {
-  const { state, add, answer } = popup
-  if (!state) return null
+  const { info, timed, asked, add, answer, closeAsked, addedAsked } = popup
+  if (!info || (!timed && !asked)) return null
   const a = HOME_SCREEN_APPS[app]
   const portal = app === 'portal'
   const { Frame } = skin
-  return (
-    <Frame
-      title={portal ? 'Add Crazy Seal to your home screen' : 'Add the admin to your home screen'}
-      help={{
-        what: homeScreenHelp(app).what,
-        points: [
-          state.lastChance ? 'This is the last time we’ll ask.' : 'Later asks you once more, in a week or so. No thanks means we won’t ask again.',
-          `You can always do it yourself: ${a.labels.findIt}.`,
-        ],
-      }}
-      onClose={() => answer('later')}
-    >
-      {state.view === 'ask' ? (
-        <div className="grid gap-4 text-[var(--hs-ink)]">
-          <div className="flex items-center gap-3.5">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={a.icons.apple} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-contain shadow-md ring-1 ring-[var(--hs-line)]" />
-            <p className="text-[15px] leading-snug">
-              {portal
-                ? 'Open your portal with one tap, like an app. Quotes, orders and warranties are right there on the job site, and you stay signed in.'
-                : 'Open the admin with one tap, like an app, and stay signed in.'}
-            </p>
-          </div>
-          <p className="text-[13px] leading-snug text-[var(--hs-muted)]">
-            {state.info.way.kind === 'one-tap' ? 'It takes one tap, and it’s free.' : 'It takes about 10 seconds, and it’s free. We’ll show you how.'}
-          </p>
-          <div className={BUTTONS}>
-            <button type="button" onClick={() => answer('no')} className={skin.quiet}>
-              No thanks
-            </button>
-            {!state.lastChance && (
-              <button type="button" onClick={() => answer('later')} className={skin.secondary}>
-                Later
+  // On a computer it's about their phone (a code to scan), and the computer second.
+  const computer = !info.touch
+  const title = computer
+    ? portal
+      ? 'Get Crazy Seal on your phone'
+      : 'Get the admin on your phone'
+    : portal
+      ? 'Add Crazy Seal to your home screen'
+      : 'Add the admin to your home screen'
+  const oneTap = info.way.kind === 'one-tap'
+
+  const pitch = (
+    <div className="flex items-center gap-3.5">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={a.icons.apple} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-contain shadow-md ring-1 ring-[var(--hs-line)]" />
+      <p className="text-[15px] leading-snug">
+        {portal
+          ? 'Open your portal with one tap, like an app. Quotes, orders and warranties are right there on the job site, and you stay signed in.'
+          : 'Open the admin with one tap, like an app, and stay signed in.'}
+      </p>
+    </div>
+  )
+
+  if (timed) {
+    return (
+      <Frame
+        title={title}
+        help={{
+          what: homeScreenHelp(app).what,
+          points: [
+            timed.lastChance ? 'This is the last time we’ll ask.' : 'Later asks you once more, in a week or so. No thanks means we won’t ask again.',
+            `You can always do it yourself: ${a.labels.findIt}.`,
+          ],
+        }}
+        onClose={() => answer('later')}
+      >
+        {computer ? (
+          <div className="grid gap-4">
+            <PhoneOffer app={app} info={info} buttonClass={skin.secondary} onAddedHere={() => answer('added')} />
+            <div className={BUTTONS}>
+              <button type="button" onClick={() => answer('no')} className={skin.quiet}>
+                No thanks
               </button>
-            )}
-            <button type="button" onClick={() => void add()} className={skin.primary} autoFocus>
-              {addLabel(state.info)}
+              {!timed.lastChance && (
+                <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+                  Later
+                </button>
+              )}
+              {/* Scanned it, or will: finished on this computer (the phone keeps its own count). */}
+              <button type="button" onClick={() => answer('no')} className={skin.primary} autoFocus>
+                Done
+              </button>
+            </div>
+          </div>
+        ) : timed.view === 'ask' ? (
+          <div className="grid gap-4 text-[var(--hs-ink)]">
+            {pitch}
+            <p className="text-[13px] leading-snug text-[var(--hs-muted)]">
+              {oneTap ? 'It takes one tap, and it’s free.' : 'It takes about 10 seconds, and it’s free. We’ll show you how.'}
+            </p>
+            <div className={BUTTONS}>
+              <button type="button" onClick={() => answer('no')} className={skin.quiet}>
+                No thanks
+              </button>
+              {!timed.lastChance && (
+                <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+                  Later
+                </button>
+              )}
+              <button type="button" onClick={() => void add()} className={skin.primary} autoFocus>
+                {addLabel(info)}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-4">
+            <StepsView app={app} way={info.way} />
+            <div className={BUTTONS}>
+              <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+                Close
+              </button>
+              <button type="button" onClick={() => answer('added')} className={skin.primary} autoFocus>
+                Done, I added it
+              </button>
+            </div>
+          </div>
+        )}
+      </Frame>
+    )
+  }
+
+  // Asked for (the menu item, or the computer's code): no Later or No thanks, and nothing counted.
+  return (
+    <Frame title={title} help={homeScreenHelp(app)} onClose={closeAsked} returnTo={asked?.returnTo ?? null}>
+      {computer ? (
+        <div className="grid gap-4">
+          <PhoneOffer app={app} info={info} buttonClass={skin.secondary} onAddedHere={addedAsked} />
+          <div className={BUTTONS}>
+            <button type="button" onClick={closeAsked} className={skin.primary} autoFocus>
+              Done
             </button>
           </div>
         </div>
       ) : (
-        <div className="grid gap-4">
-          <StepsView app={app} way={state.info.way} />
+        <div className="grid gap-4 text-[var(--hs-ink)]">
+          {wasAdded(app) && (
+            <p className="rounded-xl bg-[var(--hs-soft)] px-3 py-2 text-[13px] leading-snug text-[var(--hs-muted)]">
+              Already added it? Open {a.labels.iconName} from your home screen instead of this browser.
+            </p>
+          )}
+          {oneTap ? pitch : <StepsView app={app} way={info.way} />}
           <div className={BUTTONS}>
-            <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+            <button type="button" onClick={closeAsked} className={skin.secondary}>
               Close
             </button>
-            <button type="button" onClick={() => answer('added')} className={skin.primary} autoFocus>
-              Done, I added it
-            </button>
+            {oneTap ? (
+              <button
+                type="button"
+                autoFocus
+                className={skin.primary}
+                onClick={async () => {
+                  // Cancelled: stays open. Used up: the steps take its place (the info changes).
+                  if ((await installNow()) === 'accepted') addedAsked()
+                }}
+              >
+                {addLabel(info)}
+              </button>
+            ) : (
+              <button type="button" onClick={addedAsked} className={skin.primary} autoFocus>
+                Done, I added it
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { LogOut } from 'lucide-react'
 import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
 import { MIN_PASSWORD_LENGTH, SUPPORT_PHONE } from '@/lib/pro/config'
+import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 import type { PortalThemeKey } from '@/lib/contractor/theme'
 import { ThemePicker } from './ThemePicker'
 
@@ -104,7 +105,7 @@ function SignOutButton() {
       onClick={async () => {
         setBusy(true)
         await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
-        router.replace('/pro/login/?next=/portal/')
+        router.replace(CONTRACTOR_SIGN_IN)
       }}
       className={portalGhostButton}
     >

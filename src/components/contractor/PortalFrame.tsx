@@ -46,6 +46,7 @@ import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
 import { PortalAccountMenu, PortalHomeScreen } from '@/components/home-screen/portal'
+import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 
 const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-1000x800-400x320.png'
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -690,7 +691,7 @@ function portalHelp(viewer: FrameViewer): Help {
       'The Tour button, with the seal, walks you through the portal again.',
       viewer.viewAs
         ? 'The round button with the initials opens the account.'
-        : 'The round button with your initials opens your account. On a phone it can also put the portal on your home screen, like an app.',
+        : 'The round button with your initials opens your account. It can also put the portal on your phone’s home screen, like an app.',
       viewer.viewAs
         ? 'To leave, click Back to admin in the yellow bar at the top.'
         : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
@@ -741,7 +742,7 @@ function useSignOut() {
   const signOut = async () => {
     setBusy(true)
     await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
-    router.replace('/pro/login/?next=/portal/')
+    router.replace(CONTRACTOR_SIGN_IN)
   }
   return { busy, signOut }
 }

@@ -26,7 +26,7 @@ test('the settings say what the brief asked: third visit, a couple of days in, a
   assert.equal(S.daysAfterFirstVisit, 2)
   assert.equal(S.minutesIntoVisit, 2)
   assert.equal(S.maxTimes, 2)
-  assert.equal(S.phonesAndTabletsOnly, true)
+  assert.equal(S.onComputers, true)
 })
 
 test('a visit is counted once; a new one starts after 30 minutes with nothing opened', () => {

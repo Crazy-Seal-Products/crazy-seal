@@ -8,10 +8,13 @@ import type { AppLabels } from './steps'
  * admin's layouts). Only portal and admin pages link a manifest, so the public website never
  * offers to install anything: a homeowner's phone would install an app that opens on a sign-in page.
  *
- * - Contractor portal: starts at /portal/. Its scope is the whole site, so signing in (/pro/login/),
- *   a reset link and the links to the public website all stay inside the app's window.
- * - Admin: a separate app ("CS Admin") that starts at /portal/admin/. Its scope is /portal/, so the
- *   staff sign-in page (/portal/login/) and View as (a contractor's portal) stay inside it too.
+ * - Contractor portal: starts at /portal/ and covers /portal/ only (its scope), not the public
+ *   website: a link to crazyseal.com opens in the browser, not in the app. The portal sends
+ *   signed-out people to its own sign-in address, /portal/sign-in/, inside the app (an iPhone opens
+ *   an address outside the app, such as /pro/login/, in a separate sheet whose sign-in may not reach
+ *   the app).
+ * - Admin: a separate app ("CS Admin") that starts at /portal/admin/. Its scope is /portal/ as well,
+ *   so the staff sign-in page (/portal/login/) and View as (a contractor's portal) stay inside it.
  *
  * Icons are in public/app-icons/, made from the Crazy Seal logo by scripts/make-app-icons.mjs.
  */
@@ -41,7 +44,7 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
     description: 'Your Crazy Seal portal: build quotes, order kits and file warranties.',
     id: '/portal/',
     startUrl: '/portal/',
-    scope: '/',
+    scope: '/portal/',
     // The portal's navy (its sidebar) for the phone's status bar; a white splash like the light pages.
     themeColor: '#002244',
     backgroundColor: '#FFFFFF',
@@ -56,7 +59,7 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
       iconName: 'Crazy Seal',
       opens: 'your portal',
       signInOnce:
-        'The first time you open it, it may ask you to sign in once. Use your email and password there: a sign-in link from your email opens in your browser, not in the app. After that you stay signed in for 30 days at a time.',
+        'The first time you open it, it may ask you to sign in once. Use your email and password there: a sign-in link from your email opens in your browser, not in the app. After that it stays signed in as long as you open it at least once a month.',
       findIt: 'tap the round button with your initials at the top right, and Add to home screen',
     },
   },
@@ -84,6 +87,20 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
       findIt: 'open Your account (your name at the bottom of the menu) and choose Add to home screen',
     },
   },
+}
+
+/**
+ * The address added to a page's link that opens the steps for putting the app on this device's
+ * home screen (portal.tsx and admin.tsx read it). The pop-up on a computer shows the start page with
+ * it as a code to scan with a phone. It survives signing in: the sign-in page's `?next=` keeps it.
+ */
+export const ADD_PARAM = 'home-screen'
+
+/** The link a phone opens to add `app` to its home screen (the code the computer's pop-up shows). */
+export function phoneLink(app: HomeScreenApp, origin: string): string {
+  const url = new URL(HOME_SCREEN_APPS[app].startUrl, origin)
+  url.searchParams.set(ADD_PARAM, '1')
+  return url.href
 }
 
 /** The web app manifest for one app (https://developer.mozilla.org/docs/Web/Manifest). */

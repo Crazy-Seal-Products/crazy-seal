@@ -19,7 +19,7 @@ description: Recheck the TLA+ model of who can get into a Pro Hub account (sign-
 
 ## Coverage
 
-Last confirmed against the uncommitted working tree on chore/nextjs-security-patch on 2026-12-05 (HEAD 81aa14d plus the working-tree changes). `Fixed = FALSE` describes main at `96e6068`; `Fixed = TRUE` describes the fix (branch `fix/pro-access-signup`) as it is in the code now. Name a newer commit here only after you confirm the model still describes the code.
+Last confirmed against the uncommitted working tree on chore/nextjs-security-patch on 2026-12-05 (HEAD 81aa14d plus the working-tree changes). Rechecked on wave2/13-home-screen on 2026-12-09 (sessions renew on use; the sign-in page also at /portal/sign-in/). The model is unchanged, because sessions never run out in it. TLC and the replays give the same results. `Fixed = FALSE` describes main at `96e6068`; `Fixed = TRUE` describes the fix (branch `fix/pro-access-signup`) as it is in the code now. Name a newer commit here only after you confirm the model still describes the code.
 
 Constants: `Portal = TRUE` adds what the code has now that the first model left out: two links, Forgot password making a contractor's owner, invites, the portal's page loads and staff's account sync, and the Account page's password form. `StrangerPicksHost = TRUE` assumes a request can reach the app naming a host the stranger controls; it is an assumption about the hosting layer, not the code, so it has its own config. `TakenOver = TRUE` starts from an account the old sign-up gave a stranger.
 

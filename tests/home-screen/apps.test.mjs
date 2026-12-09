@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import sharp from 'sharp'
 
-const { HOME_SCREEN_APPS, manifestFor, appMetadata } = await import('@/lib/home-screen/apps')
+const { HOME_SCREEN_APPS, manifestFor, appMetadata, phoneLink, ADD_PARAM } = await import('@/lib/home-screen/apps')
+const { CONTRACTOR_SIGN_IN, safePortalNext } = await import('@/lib/contractor/next-path')
 const { homeScreenSteps } = await import('@/lib/home-screen/steps')
 const { GET: portalManifest } = await import('@/app/portal/manifest.webmanifest/route')
 const { GET: adminManifest } = await import('@/app/portal/admin/manifest.webmanifest/route')
@@ -16,7 +17,7 @@ const inScope = (url, scope) => url.startsWith(scope)
 
 test('each manifest has what Chrome and Safari need to install it, full screen, at its own start page', async () => {
   for (const [app, GET, start, scope] of [
-    ['portal', portalManifest, '/portal/', '/'],
+    ['portal', portalManifest, '/portal/', '/portal/'],
     ['admin', adminManifest, '/portal/admin/', '/portal/'],
   ]) {
     const res = GET()
@@ -175,4 +176,24 @@ test('the admin’s steps name its own icon, and say where its own item is', () 
   const inApp = homeScreenSteps({ kind: 'ios', device: 'iphone', browser: 'other', needsSafari: true }, HOME_SCREEN_APPS.admin.labels)
   assert.match(inApp.steps[2].text, /Your account/)
   assert.doesNotMatch(inApp.steps[2].text, /initials/)
+})
+
+test('the portal app covers the portal only, and its sign-in page is inside it', async () => {
+  const portal = manifestFor('portal')
+  assert.equal(portal.scope, '/portal/')
+  for (const outside of ['/', '/professionals/', '/contractor/roadside-rv/', '/pro/login/']) assert.ok(!inScope(outside, portal.scope), `${outside} opens in the browser`)
+  // An iPhone opens an address outside the app in a separate sheet: the portal's sign-in has to be inside.
+  assert.ok(inScope(CONTRACTOR_SIGN_IN, portal.scope), CONTRACTOR_SIGN_IN)
+  const page = readFileSync(path.resolve(import.meta.dirname, '../../src/app/portal/sign-in/page.tsx'), 'utf8')
+  assert.match(page, /^export \{ default \} from '@\/app\/pro\/login\/page'$/m, '/portal/sign-in/ is the Pro Hub sign-in page itself')
+  // The admin's own sign-in and View as stay inside the admin app.
+  for (const page of ['/portal/admin/', '/portal/login/', '/portal/']) assert.ok(inScope(page, manifestFor('admin').scope), page)
+})
+
+test("the code on a computer's pop-up opens the start page with the steps, and survives signing in", () => {
+  assert.equal(phoneLink('portal', 'https://crazyseal.com'), `https://crazyseal.com/portal/?${ADD_PARAM}=1`)
+  assert.equal(phoneLink('admin', 'https://crazyseal.com'), `https://crazyseal.com/portal/admin/?${ADD_PARAM}=1`)
+  // Signed out on the phone: the sign-in page's ?next= keeps the whole address, steps included.
+  const back = new URL(phoneLink('portal', 'https://crazyseal.com'))
+  assert.equal(safePortalNext(back.pathname + back.search), `/portal/?${ADD_PARAM}=1`)
 })

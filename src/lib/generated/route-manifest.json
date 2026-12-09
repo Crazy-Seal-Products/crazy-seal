@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T01:21:22.001Z",
+  "generatedAt": "2026-12-10T02:35:11.770Z",
   "routes": [
     {
       "path": "/",
@@ -402,12 +402,22 @@
       "admin": false
     },
     {
+      "path": "/portal/admin/deliveries/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
       "path": "/portal/admin/discounts/",
       "dynamic": false,
       "admin": false
     },
     {
       "path": "/portal/admin/history/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/admin/jobs/",
       "dynamic": false,
       "admin": false
     },
@@ -617,6 +627,11 @@
       "admin": false
     },
     {
+      "path": "/portal/quotes/[id]/edit/",
+      "dynamic": true,
+      "admin": false
+    },
+    {
       "path": "/portal/quotes/[id]/proposal/",
       "dynamic": true,
       "admin": false
@@ -678,6 +693,11 @@
     },
     {
       "path": "/portal/set-password/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/sign-in/",
       "dynamic": false,
       "admin": false
     },
@@ -1023,6 +1043,11 @@
     },
     {
       "path": "/warranty/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/warranty/certificate/",
       "dynamic": false,
       "admin": false
     },

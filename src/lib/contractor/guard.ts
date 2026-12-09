@@ -1,6 +1,6 @@
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
-import { safePortalNext } from './next-path'
+import { CONTRACTOR_SIGN_IN, safePortalNext } from './next-path'
 import { PREVIEW_COMPANY_ID } from './provision'
 import { can, type Capability } from './roles'
 import { getViewerState, type AccountViewer, type ContractorViewer } from './viewer'
@@ -14,12 +14,16 @@ import { getViewerState, type AccountViewer, type ContractorViewer } from './vie
  * works like the account it shows: staff can make every change its role can.
  */
 
-export const PORTAL_SIGN_IN = '/pro/login/?next=/portal/'
+/**
+ * The contractor sign-in, at its address inside the portal (/portal/sign-in/ is the same page as
+ * /pro/login/), so it opens inside the portal's home screen app (src/app/portal/sign-in/page.tsx).
+ */
+export const PORTAL_SIGN_IN = CONTRACTOR_SIGN_IN
 
 /** Sign in, then back to the portal page that was asked for (set by src/proxy.ts), when it's a safe one. */
 export async function portalSignIn(): Promise<string> {
   const path = safePortalNext((await headers()).get('x-cs-portal-path'))
-  return path && path !== '/portal/' ? `/pro/login/?next=${encodeURIComponent(path)}` : PORTAL_SIGN_IN
+  return path && path !== '/portal/' ? `/portal/sign-in/?next=${encodeURIComponent(path)}` : PORTAL_SIGN_IN
 }
 
 /**

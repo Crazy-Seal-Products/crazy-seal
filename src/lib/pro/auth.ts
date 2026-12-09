@@ -8,6 +8,7 @@ import {
   MAGIC_LINK_MINUTES,
   SESSION_COOKIE,
   SESSION_DAYS,
+  SESSION_MAX_DAYS,
 } from './config'
 import { getViewAs } from './view-as'
 
@@ -365,13 +366,18 @@ export async function emailProven(email: string): Promise<boolean> {
   return Boolean(count)
 }
 
+/**
+ * The session cookie. It lasts as long as a sign-in can (SESSION_MAX_DAYS), so the browser keeps it
+ * while the session keeps being renewed; whether it still works is the session row's expires_at,
+ * checked on every request (getProUserFromToken).
+ */
 export function applySessionCookie(response: NextResponse, token: string): NextResponse {
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: SESSION_DAYS * 24 * 60 * 60,
+    maxAge: SESSION_MAX_DAYS * 24 * 60 * 60,
   })
   return response
 }
@@ -421,7 +427,54 @@ export async function getProUserFromToken(token: string): Promise<ProUser | null
   const sessionVersion = (session as { credential_version?: number | null }).credential_version
   const userVersion = (user as { credential_version?: number | null }).credential_version
   if (typeof sessionVersion === 'number' && typeof userVersion === 'number' && sessionVersion < userVersion) return null
+  await renewSession(session as SessionRow)
   return 'via' in session ? { ...(user as ProUser), session_via: (session.via as ProUser['session_via']) ?? null } : (user as ProUser)
+}
+
+interface SessionRow {
+  token_hash: string
+  expires_at: string
+  created_at?: string | null
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * When a session that was just used should now end: SESSION_DAYS from now, but never later than
+ * SESSION_MAX_DAYS after it was made. Null when there's nothing to change: it was renewed in the
+ * last day (so a busy page doesn't write on every request), it has ended, or it's at its limit.
+ */
+export function sessionRenewal(session: { expires_at: string; created_at?: string | null }, now = Date.now()): string | null {
+  const ends = Date.parse(session.expires_at)
+  if (!Number.isFinite(ends) || ends <= now) return null
+  const made = session.created_at ? Date.parse(session.created_at) : NaN
+  const limit = Number.isFinite(made) ? made + SESSION_MAX_DAYS * DAY_MS : Infinity
+  const renewed = Math.min(now + SESSION_DAYS * DAY_MS, limit)
+  if (renewed - ends < DAY_MS) return null
+  return new Date(renewed).toISOString()
+}
+
+/**
+ * Renews a session that was just used (sessionRenewal), so it ends SESSION_DAYS after its last use
+ * rather than after signing in. Only moves the end later, and only while the row still exists and
+ * hasn't ended: a session signed out, ended by a password change or expired in the meantime stays
+ * ended. A failed write changes nothing for this request; the next one tries again.
+ */
+async function renewSession(session: SessionRow): Promise<void> {
+  const now = Date.now()
+  const until = sessionRenewal(session, now)
+  if (!until) return
+  try {
+    const { error } = await createAdminClient()
+      .from('pro_sessions')
+      .update({ expires_at: until })
+      .eq('token_hash', session.token_hash)
+      .gt('expires_at', new Date(now).toISOString())
+      .lt('expires_at', until)
+    if (error) console.error('[pro/auth] could not renew the session:', error)
+  } catch (err) {
+    console.error('[pro/auth] could not renew the session:', err)
+  }
 }
 
 export async function destroySession(): Promise<void> {

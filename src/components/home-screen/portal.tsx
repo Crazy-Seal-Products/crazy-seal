@@ -8,8 +8,7 @@ import { CircleUserRound, X, type LucideIcon } from 'lucide-react'
 import { InfoTip } from '@/components/contractor/InfoTip'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { themeStyle, type PortalTheme } from '@/lib/contractor/theme'
-import { BUTTONS, HomeScreenPopupView, StepsView, addLabel, homeScreenHelp, useHomeScreenItem, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
-import { closeSteps, rememberAdded, useHomeScreen, useStepsRequest, wasAdded } from './useHomeScreen'
+import { HomeScreenPopupView, useHomeScreenItem, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
 
 /**
  * "Add to home screen" in the contractor portal (core.tsx has what the admin shares):
@@ -19,7 +18,8 @@ import { closeSteps, rememberAdded, useHomeScreen, useStepsRequest, wasAdded } f
  *   `<PortalHomeScreenItem viewAs={…} Item={ProfileMenuItem} useCloseMenu={useCloseProfileMenu} />`.
  *   It hides itself where it isn't offered.
  * - PortalHomeScreen: mounted once in the portal frame. It shows the steps the item asks for (a menu's
- *   items go when it closes) and the timed pop-up (src/lib/home-screen/settings.ts).
+ *   items go when it closes) or a ?home-screen=1 link opens, and the timed pop-up
+ *   (src/lib/home-screen/settings.ts).
  * - PortalAccountMenu: the initials button as a small menu (Your account, Add to home screen), for a
  *   portal frame that has no account menu of its own.
  */
@@ -310,46 +310,15 @@ function MenuButton({ viewer, initials, avatar }: { viewer: MenuViewer; initials
 /* ───────────────────────── the host: the steps and the pop-up ───────────────────────── */
 
 /**
- * Mounted once in the portal frame. Shows the steps when the account menu's item asks, and the timed
- * pop-up (core.tsx). `theme`: the page's colours. `paused` while the branded intro plays; `off` in
- * View as, where staff are looking at someone else's portal.
+ * Mounted once in the portal frame. Shows the timed pop-up and the steps (asked for by the account
+ * menu's item or a ?home-screen=1 link), all in core.tsx. `theme`: the page's colours. `paused` while
+ * the branded intro plays; `off` in View as, where staff are looking at someone else's portal.
  */
 export function PortalHomeScreen({ userKey, theme, paused, off }: { userKey: string; theme: PortalTheme; paused: boolean; off: boolean }) {
   const popup = useHomeScreenPopup('portal', userKey, { paused, off })
-  const steps = useStepsRequest('portal')
-  const info = useHomeScreen('portal', { remember: !off })
   return (
     <SheetTheme.Provider value={theme}>
       <HomeScreenPopupView app="portal" skin={PORTAL_SKIN} popup={popup} />
-      {steps.open && info && !off && (
-        <PortalSheet theme={theme} title={addLabel(info)} help={homeScreenHelp('portal')} onClose={closeSteps} returnTo={steps.returnTo}>
-          <div className="grid gap-4">
-            {wasAdded('portal') && (
-              <p className="rounded-xl bg-[var(--hs-soft)] px-3 py-2 text-[13px] leading-snug text-[var(--hs-muted)]">
-                Already added it? Open Crazy Seal from your home screen instead of this browser.
-              </p>
-            )}
-            <StepsView app="portal" way={info.way} />
-            <div className={BUTTONS}>
-              <button type="button" onClick={closeSteps} className={portalGhostButton}>
-                Close
-              </button>
-              <button
-                type="button"
-                autoFocus
-                onClick={() => {
-                  rememberAdded('portal')
-                  closeSteps()
-                }}
-                className={portalButton}
-              >
-                Done, I added it
-              </button>
-            </div>
-          </div>
-        </PortalSheet>
-      )}
     </SheetTheme.Provider>
   )
 }
-
