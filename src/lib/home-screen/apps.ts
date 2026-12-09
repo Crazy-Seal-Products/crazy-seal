@@ -59,7 +59,7 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
       iconName: 'Crazy Seal',
       opens: 'your portal',
       signInOnce:
-        'The first time you open it, it may ask you to sign in once. Use your email and password there: a sign-in link from your email opens in your browser, not in the app. After that it stays signed in as long as you open it at least once a month (once a year it asks you to sign in again).',
+        'The first time you open it, it may ask you to sign in once. Use your email and password there: a sign-in link from your email opens in your browser, not in the app. After that it stays signed in as long as you open it at least every 30 days (once a year it asks you to sign in again).',
       findIt: 'tap the round button with your initials at the top right, and Add to home screen',
       findItOnComputer: 'click the round button with your initials at the top right, and Add to your phone',
     },

@@ -1,8 +1,7 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
-import qrcode from 'qrcode-generator'
 import { Check, Copy, MonitorDown, Smartphone, type LucideIcon } from 'lucide-react'
 import type { Help } from '@/components/help/HelpTip'
 import { tourSeen, useTour } from '@/components/onboarding/tour'
@@ -96,7 +95,7 @@ export function homeScreenHelp(app: HomeScreenApp): { what: string; points: stri
     points: [
       'On an Android phone it takes one tap. On an iPhone or iPad you add it from the Share button; the steps show you where.',
       portal
-        ? 'It opens already signed in, and stays signed in as long as you open it at least once a month. Once a year it asks you to sign in again.'
+        ? 'It opens already signed in, and stays signed in as long as you open it at least every 30 days. Once a year it asks you to sign in again.'
         : 'It opens already signed in, the same as this browser.',
       'On a computer, scan the code with your phone’s camera to put it on your phone. You can install it on the computer too: it opens in its own window, like any other program.',
       'To remove it later, press and hold the icon on your home screen and choose Remove.',
@@ -167,22 +166,35 @@ function CopyStartLink({ app, browser }: { app: HomeScreenApp; browser: string }
 
 /* ───────────────────────── on a computer: the phone ───────────────────────── */
 
-/** A QR code for `text`: dark squares on white, with the white border phone cameras need. */
+/**
+ * A QR code for `text`: dark squares on white, with the white border phone cameras need. The QR
+ * library loads only when a code is first shown, not with every portal and admin page.
+ */
 function QrCode({ text, label, size }: { text: string; label: string; size: string }) {
-  const { n, d } = useMemo(() => {
-    const qr = qrcode(0, 'M')
-    qr.addData(text)
-    qr.make()
-    const count = qr.getModuleCount()
-    let path = ''
-    for (let r = 0; r < count; r++) for (let c = 0; c < count; c++) if (qr.isDark(r, c)) path += `M${c} ${r}h1v1h-1z`
-    return { n: count, d: path }
+  const [code, setCode] = useState<{ text: string; n: number; d: string } | null>(null)
+  useEffect(() => {
+    let live = true
+    void import('qrcode-generator').then(({ default: qrcode }) => {
+      if (!live) return
+      const qr = qrcode(0, 'M')
+      qr.addData(text)
+      qr.make()
+      const n = qr.getModuleCount()
+      let d = ''
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (qr.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`
+      setCode({ text, n, d })
+    })
+    return () => {
+      live = false
+    }
   }, [text])
   const quiet = 3
+  const shown = code?.text === text ? code : null
+  const box = (shown?.n ?? 25) + quiet * 2
   return (
-    <svg role="img" aria-label={label} viewBox={`${-quiet} ${-quiet} ${n + quiet * 2} ${n + quiet * 2}`} shapeRendering="crispEdges" className={`${size} shrink-0 rounded-xl ring-1 ring-[var(--hs-line)]`}>
-      <rect x={-quiet} y={-quiet} width={n + quiet * 2} height={n + quiet * 2} fill="#FFFFFF" />
-      <path d={d} fill="#000000" />
+    <svg role="img" aria-label={label} viewBox={`${-quiet} ${-quiet} ${box} ${box}`} shapeRendering="crispEdges" className={`${size} shrink-0 rounded-xl ring-1 ring-[var(--hs-line)]`}>
+      <rect x={-quiet} y={-quiet} width={box} height={box} fill="#FFFFFF" />
+      {shown && <path d={shown.d} fill="#000000" />}
     </svg>
   )
 }
@@ -574,14 +586,16 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
           <div className="grid gap-4">
             <PhoneOffer app={app} info={info} buttonClass={skin.secondary} onAddedHere={() => answer('added')} />
             <div className={BUTTONS}>
+              {/* Later has the focus: this pops up unasked, and a stray Enter mustn't end it for good. The
+                  last showing has only Done, and closing that one ends it anyway. */}
               {!timed.lastChance && (
-                <button type="button" onClick={() => answer('later')} className={skin.secondary}>
+                <button type="button" onClick={() => answer('later')} className={skin.secondary} autoFocus>
                   Later
                 </button>
               )}
               {/* Scanned it, or doesn't want it: finished on this computer, like No thanks on a phone
                   (the phone keeps its own count). One button for both, so there's no second way to end it. */}
-              <button type="button" onClick={() => answer('no')} className={skin.primary} autoFocus>
+              <button type="button" onClick={() => answer('no')} className={skin.primary} autoFocus={timed.lastChance}>
                 Done
               </button>
             </div>

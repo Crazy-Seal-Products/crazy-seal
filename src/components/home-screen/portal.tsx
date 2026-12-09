@@ -208,23 +208,23 @@ interface MenuViewer {
  */
 export function PortalAccountMenu({ viewer, initials }: { viewer: MenuViewer; initials: string }) {
   const viewAs = Boolean(viewer.viewAs)
-  const offered = useHomeScreenItem('portal', { off: viewAs }) !== null
+  const item = useHomeScreenItem('portal', { off: viewAs })
   const t = viewer.theme
   const avatar = {
     className: 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold shadow-[0_8px_20px_-8px_rgba(249,234,28,0.7)]',
     style: { background: t.accent, color: t.surface },
   }
-  if (!offered) {
+  if (!item) {
     return (
       <Link href="/portal/account/" title={`${viewer.name} · ${viewer.roleLabel}`} {...avatar}>
         {initials}
       </Link>
     )
   }
-  return <MenuButton viewer={viewer} initials={initials} avatar={avatar} />
+  return <MenuButton viewer={viewer} initials={initials} avatar={avatar} itemLabel={item.label} />
 }
 
-function MenuButton({ viewer, initials, avatar }: { viewer: MenuViewer; initials: string; avatar: { className: string; style: React.CSSProperties } }) {
+function MenuButton({ viewer, initials, avatar, itemLabel }: { viewer: MenuViewer; initials: string; avatar: { className: string; style: React.CSSProperties }; itemLabel: string }) {
   // Open on the page it was opened on: a new page closes it (like the admin's drawers).
   const pathname = usePathname()
   const [openAt, setOpenAt] = useState<string | null>(null)
@@ -271,7 +271,7 @@ function MenuButton({ viewer, initials, avatar }: { viewer: MenuViewer; initials
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${viewer.name}: your account, and add to home screen`}
+        aria-label={`${viewer.name}: your account, and ${itemLabel.toLowerCase()}`}
         title={`${viewer.name} · ${viewer.roleLabel}`}
         onClick={() => setOpenAt(open ? null : pathname)}
         className={`${avatar.className} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)] focus-visible:ring-offset-2`}

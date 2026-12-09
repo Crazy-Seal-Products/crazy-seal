@@ -26,7 +26,7 @@ import {
 import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 
 const PORTAL_STATE_HELP =
-  '“Active”: signed in within the last 30 days. “Idle 30d+”: last signed in more than 30 days ago. “Never signed in”: the login has never been used.'
+  '“Active”: signed in or used the portal within the last 30 days. “Idle 30d+”: not for more than 30 days. “Never signed in”: the login has never been used.'
 
 const PRO_STATUS_HELP = {
   what: 'A badge worked out from their Shopify record. Tags are labels on a customer in Shopify.',
