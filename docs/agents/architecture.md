@@ -2,7 +2,7 @@
 
 How Crazy Seal's AI agents are put together. **Crazy Curtis**, the staff support agent in the admin, is the first one to use it. The contractor portal and, later, the customer site plug into the same pieces. Written 2026-12-08, from the team meeting's direction that the back office of both portals becomes agent-first and conversation-based.
 
-The rule underneath everything: **the model talks, the server decides.** The model only ever sees the tools the person is allowed to use. Every call is checked again on the server and written to the audit log. A tool that changes anything never runs because the model asked for it: it runs only after the person presses Confirm on a card that shows exactly what will happen.
+The rule underneath everything: **the model talks, the server decides.** The model only ever sees the tools the person is allowed to use. Every call is checked again on the server and written to the audit log. A tool that changes anything never runs because the model asked for it: it runs only after the person presses Confirm on a card that shows exactly what will happen. The one exception is Curtis Live's back-office-only writes (section 7b): saving a quote nobody has been sent, logging a call, adding a lead. Those run once the policy check finds the person asked for them in their own words, and are recorded like a confirmed card. Anything a customer sees still waits for the person's yes.
 
 ```
 browser (Curtis panel)                      server
@@ -34,9 +34,14 @@ Confirm on a proposal card ──POST──▶  /api/admin/curtis/actions/<id>
 | `src/lib/agent/run.ts` | One streamed agent turn (limits → decisions → model → save). |
 | `src/lib/support/attachments.ts` | Screenshot and video handles (signed), presigned uploads, linking to tickets. |
 | `src/lib/agent/staff/` | Crazy Curtis for staff: prompt, back-office guide, tools. |
+| `src/lib/agent/live/` | Curtis Live: settings and model choice (`config.ts`), prompt, tools, the quote draft (`quote.ts`) and the work board (`work.ts`). |
+| `src/lib/agent/agents.ts` | Every agent by id (a card's agent picks the tools its Confirm uses). |
+| `src/lib/voice/live-dictation.ts` | Live talk: the microphone streamed to a streaming transcription model through the AI Gateway. |
+| `src/lib/notes/` | Staff notes (068): calls, notes and follow-ups about any record. |
 | `src/lib/ai/decisions/` | The decisions layer: one interface, Gemini and OpenAI behind it, and the named decision tasks. |
 | `src/lib/ai/` | Unchanged home of chat turns (`providers.ts`), knowledge search, conversation storage, and the customer, dealer and staff assistants. |
 | `supabase/migrations/059_agent_support.sql` | `agent_actions`, `agent_audit`, `agent_settings`, `support_attachments`, and the staff ticket columns. |
+| `supabase/migrations/068_staff_notes.sql` | `staff_notes`, for Curtis Live's logs and follow-ups. |
 
 ## 1. The tool contract
 
@@ -210,7 +215,36 @@ The site chat stays on `src/lib/ai/chat.ts` and `src/lib/ai/tools.ts` for now. B
 
 ### Agent-first back office (after the core features)
 
-Every admin and portal screen gets the matching tools for its actions (section 1's recipe), so "move Amber's lead to Quoted" or "build a quote for a 30-foot RV, direct to deck" become a conversation that ends in the same confirm card. The screens stay. The agent is another way in, held to the same permissions.
+Every admin and portal screen gets the matching tools for its actions (section 1's recipe), so "move Amber's lead to Quoted" or "build a quote for a 30-foot RV, direct to deck" become a conversation. The screens stay. The agent is another way in, held to the same permissions. Curtis Live (section 7b) is the first of it: quotes and logging.
+
+## 7b. Curtis Live: the Curtis who does the work
+
+Decided 2026-12-10: the Dashboard (the section once called Your day, now everyone's start page and the first section) leads with Curtis Live, and staff talk to him to have their main jobs done: building quotes, and logging about anything on the site. He is separate from the support Curtis in the corner (who is hidden on Curtis Live's own page).
+
+```
+/portal/admin/live/  (CurtisLive.tsx)                      server
+Talk (hands-free, live words) ─┐
+typed message + photos/PDFs  ──┴─POST──▶  /api/admin/curtis/live   (same switch and limits, counted as curtis-live)
+  + the work board as the page has it      agentTurnResponse(CURTIS_LIVE): no routing call, every tool the role has,
+                                           6 tool rounds, ≥10 calls; today's date and the board in the context;
+                                           pictures and PDFs passed to the model (input_image / input_file)
+◀── NDJSON: text · tool · work · proposal · done ─┘   work = an item on the board changed (shown at once)
+```
+
+- **The work board** (`work.ts`): the quote being built, notes logged and new leads, kept by the page (sessionStorage, fresh after 2 hours like the support chat) and sent with each message. Cleaned on the way in. Nothing on it is trusted for a save: prices are worked out again on the server, and a save goes through `createAdminQuote`.
+- **Tools** (`tools.ts`) wrap the admin's own server functions:
+  - `find_buyer`: the staff builder's search (customers, contractors, past quotes).
+  - `quote`: merges what was heard into the draft and prices it with `priceQuote` (`quote.ts`), at the buyer's price. A read: nothing is saved.
+  - `save_quote` (direct): `createAdminQuote`, not sent.
+  - `send_quote` (card): `createAdminQuote` with `send`, or `resendQuoteLink` for a saved one. The email, the pay link and a Shopify checkout reach the customer only after the person's yes.
+  - `confirm_send` (direct): the person said yes in their own words. It presses the newest waiting send card in this chat (`latestWaiting`, then `decideAction` with Curtis Live's tools) and shows the card's outcome.
+  - `log` (direct): a call, note, email, text, visit or meeting about any record, with an optional follow-up day. Written to `staff_notes`; a quote's note also goes on its history, and a lead's call marks it called (058).
+  - `add_lead` (direct): a new lead from a call (a Sales rep's is claimed for them).
+  - `follow_ups`, `finish_follow_up` (direct), plus the support Curtis's lookups.
+- **Direct writes** (`AgentTool.direct`, `runDirect` in the registry): propose, then policy check, then record the action, then run, then finish and audit (`confirmed`, detail `direct: …`). If the decisions layer is down, the policy check can't answer and the write becomes a card instead. The person still says yes.
+- **Talking**: the page's Talk button streams the microphone to `microsoft/mai-transcribe-2-streaming` through the AI Gateway (a single-use token from `/api/admin/curtis/live-token`). Words show as they're said. In hands-free mode each finished thought (a pause of about 1.2 s) goes to Curtis by itself, and anything said while he works goes next. He answers in short text, not voice; GPT-Live (talk-back) can sit on the same tools later, as Vibration Fit's VIVA Plus does with delegation. If the live connection fails, the button records and transcribes instead (`useDictation`).
+- **Model**: `gpt-6-luna` at low effort through the gateway (`AI_LIVE_MODEL`, `AI_LIVE_EFFORT`). It was benchmarked on 2026-12-10 against the gateway's OpenAI models on six spoken-style tasks with his real prompt and tools. It got 87 of 87 checks right, at 3.9 s a turn median and $0.001 a turn; the table is in `config.ts`.
+- **Follow-ups** show on the Dashboard with Done (`finishFollowUpAction`, only the person's own).
 
 ## 8. Testing
 
@@ -221,3 +255,12 @@ Every admin and portal screen gets the matching tools for its actions (section 1
   - `screen.ts`: same outcomes through the new layer;
   - attachments: handles signed per person, size and type caps.
 - Recording is feature-detected in the browser (`src/components/curtis/media.ts`). The pure capability and codec choices are unit-tested against each browser's profile.
+- Curtis Live (`tests/agent/curtis-live.test.mjs`) covers:
+  - the draft and the board's cleaning;
+  - building a quote (the board fills in, nothing saved);
+  - a direct log;
+  - a blocked write, and the card that stands in when decisions are down;
+  - a new lead;
+  - the send card, and a spoken yes that presses it;
+  - reopening a conversation.
+- Live talk (`tests/agent/live-dictation.test.mjs`) covers the token route and the hands-free segmenting.

@@ -472,8 +472,9 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
           </aside>
         )}
 
-        {/* Crazy Curtis: the round seal button in the corner (data-tour="admin-feedback" is on it, for the tour). */}
-        <CurtisLauncher firstName={admin.name.split(' ')[0]} email={admin.email} pageLabel={crumbs(pathname).join(' › ')} status={curtis} unreadTickets={badges.myTickets} />
+        {/* Crazy Curtis: the round seal button in the corner (data-tour="admin-feedback" is on it, for the tour).
+            Not on Curtis Live's own page, where he'd sit over the conversation. */}
+        {!pathname.startsWith('/portal/admin/live') && <CurtisLauncher firstName={admin.name.split(' ')[0]} email={admin.email} pageLabel={crumbs(pathname).join(' › ')} status={curtis} unreadTickets={badges.myTickets} />}
         {/* "Add the admin to your home screen" once in a while (on a computer, "to your phone"), and the steps a ?home-screen=1 link asks for (src/lib/home-screen/settings.ts). */}
         <AdminHomeScreenPopup userKey={admin.email} />
 

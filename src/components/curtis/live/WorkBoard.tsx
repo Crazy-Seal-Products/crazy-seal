@@ -130,9 +130,9 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-adm-faint">
                 <th className="pb-1.5 font-medium">Item</th>
-                <th className="pb-1.5 text-right font-medium">Qty</th>
-                <th className="pb-1.5 text-right font-medium">Each</th>
-                <th className="pb-1.5 text-right font-medium">Total</th>
+                <th className="pb-1.5 pl-2 text-right font-medium">Qty</th>
+                <th className="hidden pb-1.5 pl-3 text-right font-medium sm:table-cell">Each</th>
+                <th className="pb-1.5 pl-3 text-right font-medium">Total</th>
               </tr>
             </thead>
             <tbody>
@@ -142,9 +142,9 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
                     {l.title}
                     <span className="block text-[11px] text-adm-faint">{l.detail}</span>
                   </td>
-                  <td className="py-1.5 text-right tabular-nums text-adm-text">{l.quantity}</td>
-                  <td className="py-1.5 text-right tabular-nums text-adm-muted">{usd(l.unitPrice)}</td>
-                  <td className="py-1.5 text-right tabular-nums text-adm-ink">{usd(l.total)}</td>
+                  <td className="py-1.5 pl-2 text-right tabular-nums text-adm-text">{l.quantity}</td>
+                  <td className="hidden py-1.5 pl-3 text-right tabular-nums text-adm-muted sm:table-cell">{usd(l.unitPrice)}</td>
+                  <td className="py-1.5 pl-3 text-right tabular-nums text-adm-ink">{usd(l.total)}</td>
                 </tr>
               ))}
             </tbody>

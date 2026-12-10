@@ -260,7 +260,7 @@ export function YourDayView({
             points: ['Not sent yet: saved but never emailed. Open it and press Send.', 'Sent or Opened: waiting on them. Opened means they looked at their quote page.', 'Price lock ended: reprice it, then send it again.'],
           }}
         >
-          {day.open.length ? <ul className="divide-y divide-adm-line-soft">{day.open.slice(0, 25).map((q) => quoteRow(q))}</ul> : <Empty>No open quotes. Press New quote when the phone rings.</Empty>}
+          {day.open.length ? <ul className="divide-y divide-adm-line-soft">{day.open.slice(0, 25).map((q) => quoteRow(q))}</ul> : <Empty>No open quotes. When the phone rings, tell Curtis Live, or use the quote form.</Empty>}
         </Panel>
 
         <Panel

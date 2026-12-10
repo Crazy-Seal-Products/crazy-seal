@@ -276,3 +276,29 @@ test('coming back: the conversation reopens with its cards, only for its owner a
   db.tables.ai_conversations[0].prompt_version = 'curtis-staff-2026-12-08.1'
   assert.equal((await reopen(request(`/api/admin/curtis/live/?conversationId=${id}`))).status, 404, 'a support Curtis chat isn’t reopened here')
 })
+
+test('a spoken yes presses the waiting send card: confirm_send runs it with Curtis Live’s tools and shows the card’s outcome', async () => {
+  // The saved quote on the board isn't in this database, so the send itself fails ("not found"): what's
+  // checked is the path, from the person's yes to the card's Confirm and back to the chat.
+  const saved = { kind: 'quote', id: 'q-1', status: 'saved', draft: { audience: 'public', buyer: { name: 'Dana Lopez', email: 'dana@example.com' }, roof: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 28, color: 'White' } }, saved: { quoteId: QUOTE, number: 'Q-1042', total: 812 } }
+  const { db } = world({
+    model: [
+      modelTurn({ id: 1, call: { name: 'send_quote', input: {} } }),
+      modelTurn({ id: 2, text: 'Say yes or press Send quote.' }),
+      modelTurn({ id: 3, call: { name: 'confirm_send', input: {} } }),
+      modelTurn({ id: 4, text: 'It didn’t go: the quote wasn’t found.' }),
+    ],
+  })
+  const first = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Send it to her', { work: [saved] }) })))
+  const card = first.find((e) => e.t === 'proposal').card
+  const conversationId = first[0].conversationId
+  const second = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Yes, go ahead', { conversationId, work: [saved] }) })))
+  const updated = second.find((e) => e.t === 'proposal')
+  assert.ok(updated, 'the card comes back with its outcome')
+  assert.equal(updated.card.id, card.id, 'the same card, not a new one')
+  assert.equal(updated.card.status, 'failed')
+  const row = db.tables.agent_actions.find((a) => a.id === card.id)
+  assert.equal(row.status, 'failed', 'claimed and run once by the spoken yes')
+  assert.ok(db.tables.agent_actions.some((a) => a.tool === 'confirm_send'), 'the yes itself is recorded')
+  assert.ok(db.tables.agent_audit.some((a) => a.tool === 'send_quote' && a.outcome === 'failed'))
+})

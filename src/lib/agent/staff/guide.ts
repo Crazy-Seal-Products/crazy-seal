@@ -27,6 +27,18 @@ const CUSTOM =
 
 export const GUIDE: GuideEntry[] = [
   {
+    section: 'today',
+    keywords: ['dashboard', 'start page', 'your day', 'curtis live', 'talk', 'voice', 'follow-ups', 'follow up', 'reminder', 'my quotes', 'home'],
+    what: 'Everyone’s start page: what you want to do first, then your follow-ups, quotes and leads.',
+    how: [
+      '“Talk to Curtis Live” (or one of the tasks under it: Build a quote, Log a call, Add a lead, My follow-ups) opens Curtis Live: tap Talk and say what you need, and he builds the quote, logs the call or adds the lead while you talk, with the work showing on the right.',
+      'Curtis Live saves a quote when you tell him to, and sends it to the customer only when you say “send it” and then yes (or press Send quote on the card).',
+      'Follow-ups are the days you asked to come back to something (“follow up Friday”). Press Done when it’s handled.',
+      '“Use the quote form” builds a quote step by step yourself (or press N).',
+      'Expiring soon, Waiting on the customer and Ordered list your own quotes; My leads lists yours.',
+    ],
+  },
+  {
     section: 'overview',
     keywords: ['dashboard', 'home', 'sales today', 'numbers', 'stats', 'chart', 'dates', 'month to date', 'year to date', 'custom', 'calendar'],
     what: 'A quick look at how sales are going, for the dates you pick.',

@@ -423,7 +423,7 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-2">
+        <div className="flex min-w-0 items-end gap-1.5 sm:gap-2">
           {live.supported && !liveFailed ? (
             <button
               type="button"
@@ -458,11 +458,11 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
                 if (canSend) void send(input)
               }
             }}
-            placeholder={listening ? 'Listening… or type here' : 'Talk, or type what you need'}
+            placeholder={listening ? 'Listening… or type' : 'Talk or type'}
             disabled={Boolean(unavailable)}
             className="min-h-[48px] min-w-0 flex-1 resize-none rounded-xl border border-adm-line bg-adm-input px-3 py-3 text-base text-adm-ink placeholder:text-adm-faint focus:border-adm-gold/60 focus:outline-none focus:ring-2 focus:ring-adm-gold/25 sm:text-[14px]"
           />
-          <button type="button" onClick={() => fileInput.current?.click()} disabled={busy || Boolean(unavailable)} aria-label="Add a picture or PDF" title="Add a picture or PDF" className="grid h-12 w-10 shrink-0 place-items-center rounded-xl text-adm-muted transition hover:text-adm-ink disabled:opacity-50">
+          <button type="button" onClick={() => fileInput.current?.click()} disabled={busy || Boolean(unavailable)} aria-label="Add a picture or PDF" title="Add a picture or PDF" className="grid h-12 w-9 shrink-0 place-items-center rounded-xl text-adm-muted transition hover:text-adm-ink disabled:opacity-50 sm:w-10">
             <Paperclip className="h-5 w-5" />
           </button>
           <input ref={fileInput} type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => void addFiles(e.target.files).finally(() => (e.target.value = ''))} />
@@ -491,13 +491,16 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
   )
 
   return (
-    <div className="flex h-[calc(100dvh-8.5rem)] min-h-[28rem] flex-col gap-3 lg:h-[calc(100dvh-7.5rem)]">
-      <header className="flex flex-wrap items-center gap-2">
+    <div className="flex h-[calc(100dvh-11rem)] min-h-[26rem] min-w-0 flex-col gap-3 lg:h-[calc(100dvh-9.5rem)]">
+      <header className="flex min-w-0 items-center gap-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={MASCOT_HEAD} alt="" className="h-9 w-9 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a] ring-2 ring-adm-gold/60" />
+        <img src={MASCOT_HEAD} alt="" className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a] ring-2 ring-adm-gold/60" />
         <div className="min-w-0">
           <h1 className="text-[18px] font-semibold leading-tight text-adm-ink">{LIVE_NAME}</h1>
-          <p className="text-[12px] text-adm-muted">{listening ? 'Listening' : busy ? 'Working' : 'Ready'} · builds quotes, logs calls and adds leads while you talk</p>
+          <p className="truncate text-[12px] text-adm-muted">
+            {listening ? 'Listening' : busy ? 'Working' : 'Ready'}
+            <span className="hidden sm:inline"> · builds quotes, logs calls and adds leads while you talk</span>
+          </p>
         </div>
         <InfoTip
           label={LIVE_NAME}
@@ -513,8 +516,8 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
             ],
           }}
         />
-        <button type="button" onClick={newConversation} disabled={busy} className={twMerge(BUTTON.default, 'ml-auto')}>
-          <RotateCcw className="h-3.5 w-3.5" /> New conversation
+        <button type="button" onClick={newConversation} disabled={busy} aria-label="New conversation" title="New conversation" className={twMerge(BUTTON.default, 'ml-auto shrink-0')}>
+          <RotateCcw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New conversation</span>
         </button>
       </header>
 
@@ -538,11 +541,11 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(340px,440px)_1fr]">
-        <section aria-label="Conversation" className={twMerge('min-h-0 flex-col', tab === 'talk' ? 'flex' : 'hidden lg:flex')}>
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)]">
+        <section aria-label="Conversation" className={twMerge('min-h-0 min-w-0 flex-col', tab === 'talk' ? 'flex' : 'hidden lg:flex')}>
           {conversation}
         </section>
-        <section aria-label="Work" className={twMerge('min-h-0 overflow-y-auto pb-4', tab === 'work' ? 'block' : 'hidden lg:block')}>
+        <section aria-label="Work" className={twMerge('min-h-0 min-w-0 overflow-y-auto pb-4', tab === 'work' ? 'block' : 'hidden lg:block')}>
           <WorkBoard work={work} busy={busy} />
         </section>
       </div>
