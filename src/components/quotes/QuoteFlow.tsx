@@ -6,7 +6,7 @@ import { ArrowRight, Caravan, Check, CornerDownLeft, Hammer, House, Layers, Ware
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { REP_GOLD } from '@/components/store/SpeakToRep'
-import { parseRoofInputs, roofSqft, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { FLAT_KIT_MAX_SQFT, parseRoofInputs, roofSqft, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
 import { ROOF_COLORS, usd, type Application, type InstallMethod, type RoofColor } from '@/lib/pricing/types'
 import type { RoofDraft } from './RoofQuestions'
 
@@ -38,6 +38,17 @@ export const useFlowSkin = () => useContext(SkinContext)
 /** The roof questions, in the order both builders ask them. */
 export const ROOF_STEPS = ['application', 'method', 'size', 'seams', 'color'] as const
 export type RoofStepKey = (typeof ROOF_STEPS)[number]
+
+/**
+ * The roof questions a builder asks for this roof. Seams are optional everywhere
+ * (they size the Crazy Patch). The public builder asks them only for a flat roof,
+ * as the old website did: an RV gets what Crazy Seal's RV kits ship
+ * (minPatchGallons). Staff ask them of any roof, as the admin's builder always
+ * did, in case the customer knows them. Until something's picked, the longer list.
+ */
+export function roofStepsFor(draft: RoofDraft, voice: 'buyer' | 'staff' = 'buyer'): RoofStepKey[] {
+  return voice === 'buyer' && draft.application === 'rv' ? ROOF_STEPS.filter((s) => s !== 'seams') : [...ROOF_STEPS]
+}
 
 export const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [
   { key: 'rv', title: 'RV', sub: 'Motorhomes, campers and trailers', icon: Caravan },
@@ -474,7 +485,8 @@ export function RoofQuestionScreen({
               <Tile
                 key={t.key}
                 selected={draft.application === t.key}
-                onClick={() => onChoose({ application: t.key })}
+                // The public builder asks an RV no seams question, so an RV carries no seams from a flat roof picked before it.
+                onClick={() => onChoose(t.key === 'rv' && voice === 'buyer' ? { application: t.key, seamsFt: '' } : { application: t.key })}
                 title={t.title}
                 sub={t.sub}
                 hotkey={keys ? String(i + 1) : undefined}
@@ -534,7 +546,11 @@ export function RoofQuestionScreen({
         <Ask
           eyebrow={v.eyebrow}
           title="How many feet of seams?"
-          sub={isRv ? 'Front, back and side seams, in linear feet.' : 'Seams and flashing to patch first, in linear feet.'}
+          sub={
+            keys
+              ? `${isRv ? 'Front, back and side seams' : 'Seams and flashing to patch first'}, in linear feet. Optional: only if they know them.`
+              : 'Seams and flashing to patch first, in linear feet. They size your Crazy Patch.'
+          }
           focusTitle={false}
         >
           <NumberAsk
@@ -545,8 +561,14 @@ export function RoofQuestionScreen({
               setDraft((d) => ({ ...d, seamsFt: val.replace(/[^\d,]/g, '') }))
             }}
             unit="ft"
-            placeholder="0"
-            hint="Leave it at 0 if there aren’t any."
+            placeholder={keys ? 'Optional' : '0'}
+            hint={
+              keys
+                ? `Left blank, an RV or a flat roof up to ${FLAT_KIT_MAX_SQFT} sq ft gets its kit’s Crazy Patch, and a bigger flat roof gets none.`
+                : Number(draft.sqft.replace(/,/g, '')) > FLAT_KIT_MAX_SQFT
+                  ? 'Not sure? Skip it. Your Crazy Patch comes from the seams, so a sales rep can add it.'
+                  : 'Not sure? Skip it: your kit includes Crazy Patch either way.'
+            }
             error={stepError}
             onNext={() => {
               const err = roofError(draft, 'seams')

@@ -531,7 +531,7 @@ export function StaffQuoteBuilder({
     application: APPLICATION_TILES.find((t) => t.key === draft.application)?.title ?? null,
     method: METHOD_TILES.find((t) => t.key === draft.installMethod)?.title ?? null,
     size: answered('size') ? (draft.application === 'rv' ? `${draft.rvLengthFt} ft` : `${draft.sqft} sq ft`) : null,
-    seams: answered('seams') && answered('size') ? (draft.seamsFt ? `${draft.seamsFt} ft` : 'None') : null,
+    seams: answered('seams') && answered('size') ? (draft.seamsFt ? `${draft.seamsFt} ft` : 'Not given') : null,
     color: colorChosen ? draft.color : null,
   }
   const railSteps: RailStep[] = ORDER.map((s) => {

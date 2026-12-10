@@ -8,8 +8,8 @@ import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { dateTime, money } from '@/lib/portal/admin/format'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
-import { roofSqft, roofSummary } from '@/lib/pricing/engine'
-import { HANDOFF_LABEL, MISSING_LABEL } from '@/lib/pricing/types'
+import { minPatchGallons, roofSqft, roofSummary } from '@/lib/pricing/engine'
+import { HANDOFF_LABEL, MISSING_LABEL, type RoofInputs } from '@/lib/pricing/types'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getQuote } from '@/lib/quotes/data'
 import { listQuoteEvents } from '@/lib/quotes/events'
@@ -19,6 +19,12 @@ import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, P
 import { AdminQuoteLines } from '@/components/quotes/admin/AdminQuoteLines'
 import { OverrideForm, QuoteNoteForm, QuoteStaffActions } from '@/components/quotes/admin/QuoteAdminActions'
 import { QuoteSendPanel } from '@/components/quotes/admin/QuoteSendPanel'
+
+/** So a rep knows to ask: a quote with no seams has only its kit's Crazy Patch, or none on a flat roof over 500 sq ft. */
+function noSeamsNote(inputs: RoofInputs): string {
+  if (inputs.seamsFt > 0) return ''
+  return minPatchGallons(inputs.application, inputs.installMethod, roofSqft(inputs)) > 0 ? ' · no seams given, so Crazy Patch is the kit amount' : ' · no seams given, so no Crazy Patch'
+}
 
 type Params = Promise<{ id: string }>
 
@@ -103,7 +109,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
             '“Buyer’s page” opens the page the buyer sees. Your visit there doesn’t count as theirs.',
           ],
         }}
-        description={`${roofSummary(quote.inputs)} · revision ${quote.revision}, priced ${dateTime(quote.priced_at)}`}
+        description={`${roofSummary(quote.inputs)}${noSeamsNote(quote.inputs)} · revision ${quote.revision}, priced ${dateTime(quote.priced_at)}`}
         actions={<ExternalButton href={quoteUrl(quote.token)}>Buyer’s page</ExternalButton>}
       />
 

@@ -16,7 +16,7 @@ import { discountLabel, stripCosts, usd, type ShipTo } from '@/lib/pricing/types
 import { BUYER_ROLES, TIMELINES } from '@/lib/quotes/types'
 import { HoursSeal, PriceLockBanner } from './PriceLock'
 import { QuoteLines } from './QuoteLines'
-import { AnimatedUsd, FlowProgress, GOLD_BTN, GREEN_BTN, Heading, ROOF_STEPS, RoofQuestionScreen, StepScreens, type RoofStepKey } from './QuoteFlow'
+import { AnimatedUsd, FlowProgress, GOLD_BTN, GREEN_BTN, Heading, RoofQuestionScreen, roofStepsFor, StepScreens, type RoofStepKey } from './QuoteFlow'
 import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
 
 /**
@@ -34,6 +34,8 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * ship-to address from capture_address_at, either way. A visitor signed in
  * to their Crazy Seal account has their details filled in and the quote
  * saved to the account. /quote/#rep starts on "Speak to a sales rep".
+ * A flat roof is asked for its seams (optional); an RV isn't (roofStepsFor
+ * in ./QuoteFlow).
  */
 
 export interface QuoteAccount {
@@ -46,8 +48,6 @@ export interface QuoteAccount {
 type Path = 'email' | 'rep'
 type StepKey = RoofStepKey | 'kit' | 'save'
 
-const QUESTIONS: StepKey[] = [...ROOF_STEPS]
-const ORDER: StepKey[] = [...QUESTIONS, 'kit', 'save']
 
 const INPUT =
   'h-12 w-full rounded-xl border border-gray-200 bg-slate-50/80 px-3.5 text-base text-gray-900 shadow-[inset_0_1px_2px_rgb(0_32_67/0.06)] outline-none transition placeholder:text-gray-400 focus-visible:outline-none focus:border-accent focus:bg-white focus:ring-4 focus:ring-accent/15 sm:text-sm'
@@ -115,6 +115,9 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
   const needsAddress = total >= pricing.settings.capture_address_at
   const priced = Boolean(result && result.lines.length)
   const step = nav.step
+  // A flat roof is asked for its seams (optional); an RV isn't (roofStepsFor).
+  const QUESTIONS: StepKey[] = roofStepsFor(draft)
+  const ORDER: StepKey[] = [...QUESTIONS, 'kit', 'save']
   const qIndex = QUESTIONS.indexOf(step)
 
   // Keep the card in view as it changes: a long kit can leave its top above the screen.

@@ -1,14 +1,16 @@
 import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { channelLabel, getOrdersPage, ORDER_TABS, parsePick, periodLabel, RANGES } from '@/lib/portal/admin/sales'
+import { channelLabel, getOrdersPage, ORDER_TABS } from '@/lib/portal/admin/sales'
+import { parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { addressLine, dateShort, dayKey, legacyId, money, money0, num, timeOfDay } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
-import { RangePicker } from '@/components/portal/admin/RangePicker'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   CellLink,
   Empty,
   FinancialBadge,
   FulfillmentBadge,
+  hrefWith,
   InfoTip,
   PageHeader,
   Pagination,
@@ -33,16 +35,22 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   const sp = await searchParams
   const q = one(sp.q)
   const tab = pick(sp.tab, ORDER_TABS, 'all')
-  const range = pick(sp.range, RANGES, 'all')
-  const when = parsePick(sp)
-  const day = range === 'day' ? when.day : undefined
-  const from = range === 'custom' ? when.from : undefined
-  const to = range === 'custom' ? when.to : undefined
-  const params = { q, tab: tab === 'all' ? undefined : tab, range: range === 'all' ? undefined : range, day, from, to }
-  const data = await getOrdersPage({ q, tab, range, pick: { day, from, to }, page: pageNum(sp.page) })
-  const daily = range === 'day'
-  // Daily and Custom name their dates at the top; the other ranges' buttons already say them.
-  const named = daily || range === 'custom'
+  const today = dayKey(new Date())
+  // Month to date, like every other page. The links that need every order (the orders waiting to ship,
+  // search's See all) ask for range=all: Custom from the first order.
+  const period = parsePeriod(sp, { today })
+  const data = await getOrdersPage({ q, tab, period, page: pageNum(sp.page) })
+  const params = { q, tab: tab === 'all' ? undefined : tab, ...periodParams(period, data.window) }
+  // One day shows each order's time instead of its date.
+  const daily = data.window.days === 1
+  // A search inside some of the dates offers the same search over every date (an order outside them is easy to miss).
+  const someDates = data.firstDay != null && (data.window.from > data.firstDay || data.window.to < today)
+  const everyDate = q && someDates ? hrefWith(BASE, { q, tab: params.tab }, { range: 'all' }) : null
+  const searchEvery = everyDate && (
+    <CellLink href={everyDate} className="font-medium">
+      Search every date
+    </CellLink>
+  )
 
   return (
     <>
@@ -51,13 +59,20 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
         help={{
           what: 'Every order from Shopify (the system that runs our online store), newest first. It has website orders and orders our staff made for customers.',
           points: [
-            'Use the tabs to see one kind of order, and the date buttons to pick the dates. “All history” is the default. “Custom” lets you pick any From and To dates, then press Apply.',
+            'Use the tabs to see one kind of order. The numbers on the tabs count the orders in the dates picked; the number beside Orders in the menu counts every order still to ship.',
+            'The list starts on Month to date: the orders since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
+            'Searching looks in the dates picked. “Search every date” next to the count looks through every order.',
             'The sales amount at the top adds up the orders shown. It counts tax and shipping, and takes off refunds.',
             'Cancelled orders count as $0. Test orders are left out.',
             'Click an order number to see everything about it, or a name to open that customer.',
           ],
         }}
-        description={`${named ? `${periodLabel(range, data.window)} · ` : ''}${num(data.total)} order${data.total === 1 ? '' : 's'} · ${money0(data.sum)} in sales${q ? ` matching “${q}”` : ''}`}
+        description={
+          <>
+            {`${periodLabel(period.key, data.window, today)} · ${num(data.total)} order${data.total === 1 ? '' : 's'} · ${money0(data.sum)} in sales${q ? ` matching “${q}”` : ''}`}
+            {searchEvery && <> · {searchEvery}</>}
+          </>
+        }
       >
         <Toolbar>
           <span className="flex min-w-0 max-w-full items-center gap-0.5">
@@ -77,16 +92,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
               }}
             />
           </span>
-          <RangePicker
-            options={RANGES}
-            value={range}
-            day={data.window.from}
-            custom={data.window}
-            today={dayKey(new Date())}
-            min={data.firstDay}
-            base={BASE}
-            params={{ ...params, day: undefined, from: undefined, to: undefined }}
-          />
+          <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />
           <SearchBox base={BASE} params={params} value={q} placeholder="Order #, customer, email, product…" />
         </Toolbar>
       </PageHeader>
@@ -161,7 +167,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
             </TBody>
           </Table>
         ) : (
-          <Empty>No orders match these filters.</Empty>
+          <Empty>
+            No orders match these filters{searchEvery ? ' in these dates' : ''}.{searchEvery && <> {searchEvery}</>}
+          </Empty>
         )}
         <Pagination page={data.page} pages={data.pages} total={data.total} base={BASE} params={params} noun="orders" />
       </Panel>
