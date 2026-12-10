@@ -25,7 +25,7 @@ import { HELP } from './help'
 
 /** The gold of the design team's call to action (the same on every portal look). */
 const GOLD_BUTTON =
-  'inline-flex items-center justify-center gap-2 rounded-full bg-[linear-gradient(180deg,#F9D65A_0%,#E9B23A_100%)] px-7 py-4 text-base font-extrabold text-[#2B1A00] shadow-[0_14px_36px_-12px_rgba(233,178,58,0.95),inset_0_1px_0_rgba(255,255,255,0.45)] ring-1 ring-[#C8922A]/60 transition duration-300 hover:-translate-y-0.5 hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F9D65A]'
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[linear-gradient(180deg,#F9D65A_0%,#E9B23A_100%)] px-7 py-4 text-base font-extrabold text-[#2B1A00] shadow-[0_14px_36px_-12px_rgba(233,178,58,0.95),inset_0_1px_0_rgba(255,255,255,0.45)] ring-1 ring-[#C8922A]/60 transition duration-300 hover:-translate-y-0.5 hover:brightness-105'
 
 /**
  * The sample redesigns: the top of a contractor's page restyled for three made-up companies, each a
@@ -73,8 +73,8 @@ export function DesignRequest({
       <span aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 -z-10 h-96 w-96 rounded-full bg-[#F4C542] opacity-[0.18] blur-3xl" />
       <span aria-hidden="true" className="pointer-events-none absolute -bottom-40 -left-20 -z-10 h-96 w-96 rounded-full bg-[#E9B23A] opacity-[0.1] blur-3xl" />
       <span aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[#F4C542] to-transparent opacity-80" />
-      {/* Phones: heading, the samples, then the steps and the button. Wide screens: the samples beside. */}
-      <div className="grid gap-x-12 gap-y-7 [grid-template-areas:'head'_'show'_'body'] lg:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] lg:grid-rows-[auto_1fr] lg:[grid-template-areas:'head_show'_'body_show']">
+      {/* Narrower: heading, the samples, then the steps and the button. Wide screens (xl): the samples beside. */}
+      <div className="grid gap-x-12 gap-y-7 [grid-template-areas:'head'_'show'_'body'] xl:grid-cols-[minmax(0,0.82fr)_minmax(0,1.18fr)] xl:grid-rows-[auto_1fr] xl:[grid-template-areas:'head_show'_'body_show']">
         <div className="min-w-0 [grid-area:head]">
           <span className="flex items-center gap-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F4C542] px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#2B1A00]">
@@ -89,7 +89,7 @@ export function DesignRequest({
             You don’t need a designer: the studio gives you a professional baseline. When you want more, our design team takes it from there and builds a look that’s yours alone.
           </p>
         </div>
-        <Showcase className="[grid-area:show] lg:self-center" />
+        <Showcase className="[grid-area:show] xl:self-center" />
         <div className="min-w-0 [grid-area:body]">
           <ol className="space-y-3.5">
             {STEPS.map((s, i) => (
@@ -97,7 +97,7 @@ export function DesignRequest({
                 <span
                   className={twMerge(
                     'grid h-7 w-7 shrink-0 place-items-center rounded-full text-[13px] font-black',
-                    i === 0 ? 'bg-[#F4C542] text-[#2B1A00]' : 'text-[#E9B23A] ring-2 ring-inset ring-[#E9B23A]/70',
+                    i === 0 ? 'bg-[#F4C542] text-[#2B1A00]' : 'text-[#F4C542] ring-2 ring-inset ring-[#E9B23A]/70 [.portal-light_&]:text-[#a16207] [.portal-light_&]:ring-[#a16207]/60',
                   )}
                 >
                   {i + 1}
@@ -105,7 +105,7 @@ export function DesignRequest({
                 <span className="min-w-0 pt-0.5">
                   <span className="flex flex-wrap items-center gap-x-2 text-sm font-bold text-[var(--p-ink,#F5F1EC)]">
                     {s.title}
-                    {i === 0 && <span className="rounded-full bg-[#F4C542]/20 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#B7861F]">You’re here</span>}
+                    {i === 0 && <span className="rounded-full bg-[#F4C542]/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#F9D65A] [.portal-light_&]:bg-[#F4C542]/30 [.portal-light_&]:text-[#854d0e]">You’re here</span>}
                   </span>
                   <span className="mt-0.5 block text-[13px] leading-relaxed text-[var(--p-muted,#9DA3AB)]">{s.text}</span>
                 </span>
@@ -194,7 +194,7 @@ function Showcase({ className }: { className?: string }) {
               setPicked(true)
             }}
             className={twMerge(
-              'min-w-0 rounded-xl p-1.5 text-left ring-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F4C542]',
+              'min-w-0 rounded-xl p-1.5 text-left ring-1 transition',
               i === active ? 'bg-[#F4C542]/15 ring-[#E9B23A]' : 'ring-[var(--p-line,rgba(255,255,255,0.12))] hover:ring-[#E9B23A]/60',
             )}
           >

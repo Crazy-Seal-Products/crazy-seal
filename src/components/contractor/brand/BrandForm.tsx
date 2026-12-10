@@ -59,7 +59,7 @@ export function BrandForm({
             <input className={portalInput} value={draft.tagline} maxLength={90} placeholder="Flat roofs, sealed for good." onChange={(e) => set({ tagline: e.target.value })} />
           </label>
         </div>
-        <LogoField value={draft.logoUrl} surface={brandColors({ theme: draft.theme, primary: draft.primary || null, accent: draft.accent || null }).primary} onChange={(v) => set({ logoUrl: v })} />
+        <LogoField disabled={disabled} value={draft.logoUrl} surface={brandColors({ theme: draft.theme, primary: draft.primary || null, accent: draft.accent || null }).primary} onChange={(v) => set({ logoUrl: v })} />
       </Panel>
 
       <Panel delay={0.05}>
@@ -184,7 +184,7 @@ function ColorTile({ label, help, value, fallback, onChange }: { label: string; 
 }
 
 /** Thermo's dashed upload box: the logo on the page's color, then upload, replace or remove it. */
-function LogoField({ value, surface, onChange }: { value: string; surface: string; onChange: (v: string) => void }) {
+function LogoField({ disabled, value, surface, onChange }: { disabled: boolean; value: string; surface: string; onChange: (v: string) => void }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -209,8 +209,11 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
     }
   }
 
-  // The whole box is the button (and takes a dropped file); Remove sits beside it.
+  // The whole box is the button, and takes a dropped file; Remove sits beside it. The drop is caught
+  // around the button: a disabled button (read-only, mid-upload) gets no events of its own, and an
+  // uncaught drop would open the picture in the tab, losing unpublished changes.
   const [dragging, setDragging] = useState(false)
+  const off = disabled || busy
   return (
     <div className="mt-4">
       <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">
@@ -218,26 +221,32 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
         <InfoTip label="Logo" help={HELP.logo} size="xs" className="-my-1.5" />
       </span>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => fileRef.current?.click()}
+        <div
+          className={twMerge('flex min-w-0 flex-1', off && 'cursor-not-allowed')}
           onDragOver={(e) => {
             e.preventDefault()
-            setDragging(true)
+            e.dataTransfer.dropEffect = off ? 'none' : 'copy'
+            if (!off) setDragging(true)
           }}
-          onDragLeave={() => setDragging(false)}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false)
+          }}
           onDrop={(e) => {
             e.preventDefault()
             setDragging(false)
             const file = e.dataTransfer.files?.[0]
-            if (file) void upload(file)
+            if (file && !off) void upload(file)
           }}
+        >
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
           className={twMerge(
             // Its insides ignore the pointer, so a file dragged across them doesn't flicker the highlight.
             'group flex min-w-0 flex-1 flex-col items-start gap-3 rounded-xl border-2 border-dashed border-[var(--p-line,rgba(255,255,255,0.14))] p-4 text-left transition *:pointer-events-none sm:flex-row sm:items-center sm:gap-4',
             'hover:border-[var(--p-primary,#6DC015)] hover:bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_7%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]',
-            'disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-[var(--p-line,rgba(255,255,255,0.14))] disabled:hover:bg-transparent',
+            'disabled:pointer-events-none disabled:opacity-60',
             dragging && 'border-[var(--p-primary,#6DC015)] bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_10%,transparent)]',
           )}
         >
@@ -266,6 +275,7 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
             </span>
           </span>
         </button>
+        </div>
         {value && (
           <button
             type="button"
