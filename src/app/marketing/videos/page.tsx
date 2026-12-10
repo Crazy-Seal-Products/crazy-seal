@@ -4,7 +4,6 @@ import { ArrowUpRight, Clock, Play, PlayCircle } from 'lucide-react'
 import { Container, SectionHeading } from '@/lib/design-system'
 import { AssetPageFooter } from '@/components/marketing-assets/AssetPageFooter'
 import { ModuleHero, ModuleNav } from '@/components/pro/ProgramModule'
-import { VIDEO_PACKAGES, videoTags } from '@/lib/marketing/video-packages'
 
 export const metadata: Metadata = {
   title: 'Video Packages',
@@ -12,12 +11,113 @@ export const metadata: Metadata = {
     'Pre-built Crazy Seal video advertising packages ready for your immediate use. Fifteen-second video ads with generic and RV-specific assets for your Crazy Seal business.',
 }
 
-// The library's 21 packages (src/lib/marketing/video-packages.ts), shared with the portal's brand studio.
-const PACKAGES = VIDEO_PACKAGES.map((pkg) => ({
-  heading: `Video Package ${pkg.number}`,
-  tags: videoTags(pkg),
-  href: `/marketing/videos/video-package-${pkg.number}/`,
-}))
+const VIDEO_PACKAGES = [
+  {
+    heading: 'Video Package 1',
+    tags: ['15 Seconds', 'Generic Assets', 'RV Assets'],
+    href: '/marketing/videos/video-package-1/',
+  },
+  {
+    heading: 'Video Package 2',
+    tags: ['15 Seconds', 'Generic Assets', 'RV Assets'],
+    href: '/marketing/videos/video-package-2/',
+  },
+  {
+    heading: 'Video Package 3',
+    tags: ['15 Seconds', 'Generic Assets', 'RV Assets'],
+    href: '/marketing/videos/video-package-3/',
+  },
+  {
+    heading: 'Video Package 4',
+    tags: ['15 Seconds', 'Generic Assets', 'RV Assets'],
+    href: '/marketing/videos/video-package-4/',
+  },
+  {
+    heading: 'Video Package 5',
+    tags: ['15 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-5/',
+  },
+  {
+    heading: 'Video Package 6',
+    tags: ['15 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-6/',
+  },
+  {
+    heading: 'Video Package 7',
+    tags: ['30 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-7/',
+  },
+  {
+    heading: 'Video Package 8',
+    tags: ['30 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-8/',
+  },
+  {
+    heading: 'Video Package 9',
+    tags: ['30 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-9/',
+  },
+  {
+    heading: 'Video Package 10',
+    tags: ['30 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-10/',
+  },
+  {
+    heading: 'Video Package 11',
+    tags: ['30 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-11/',
+  },
+  {
+    heading: 'Video Package 12',
+    tags: ['30 Seconds', 'Generic Assets'],
+    href: '/marketing/videos/video-package-12/',
+  },
+  {
+    heading: 'Video Package 13',
+    tags: ['15 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-13/',
+  },
+  {
+    heading: 'Video Package 14',
+    tags: ['15 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-14/',
+  },
+  {
+    heading: 'Video Package 15',
+    tags: ['15 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-15/',
+  },
+  {
+    heading: 'Video Package 16',
+    tags: ['15 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-16/',
+  },
+  {
+    heading: 'Video Package 17',
+    tags: ['30 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-17/',
+  },
+  {
+    heading: 'Video Package 18',
+    tags: ['30 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-18/',
+  },
+  {
+    heading: 'Video Package 19',
+    tags: ['30 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-19/',
+  },
+  {
+    heading: 'Video Package 20',
+    tags: ['30 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-20/',
+  },
+  {
+    heading: 'Video Package 21',
+    tags: ['15 Seconds', 'Commercial Assets'],
+    href: '/marketing/videos/video-package-21/',
+  },
+]
 
 export default function MarketingVideosPage() {
   return (
@@ -32,7 +132,7 @@ export default function MarketingVideosPage() {
             Video <span className="text-shimmer-highlight">Packages</span>
           </>
         }
-        intro={`${PACKAGES.length} pre-built video ads ready for your immediate use.`}
+        intro={`${VIDEO_PACKAGES.length} pre-built video ads ready for your immediate use.`}
         chips={['15 & 30 second ads', 'Generic, RV & commercial assets', '1080p downloads']}
       />
 
@@ -43,7 +143,7 @@ export default function MarketingVideosPage() {
         <div className="section-bleed bg-white border-y sm:border border-gray-200/80 px-5 py-8 sm:px-6 md:p-8 lg:p-12">
           <SectionHeading eyebrow="Pick a Package" heading="Video Ads, Ready to Run" />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:gap-6 xl:grid-cols-4">
-            {PACKAGES.map((pkg, i) => {
+            {VIDEO_PACKAGES.map((pkg, i) => {
               const [duration, ...assets] = pkg.tags
               return (
                 <Link

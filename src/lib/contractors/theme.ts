@@ -16,7 +16,8 @@
 import type { CSSProperties } from 'react'
 
 export const THEMES = {
-  seal: { label: 'Crazy Seal', primary: '#003365', accent: '#f9ea1c' },
+  // The standard look for a contractor who hasn't picked one (it was called "Crazy Seal"; their page is white-label).
+  seal: { label: 'Navy', primary: '#003365', accent: '#f9ea1c' },
   ember: { label: 'Ember', primary: '#7a1f2b', accent: '#e0a23b' },
   forest: { label: 'Forest', primary: '#1d4433', accent: '#9bd15b' },
   slate: { label: 'Slate', primary: '#1e293b', accent: '#f97316' },

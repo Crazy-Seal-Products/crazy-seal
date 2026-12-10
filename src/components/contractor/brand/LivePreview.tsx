@@ -1,12 +1,11 @@
 'use client'
 
-/* eslint-disable @next/next/no-img-element -- the contractor's own logo, and Crazy Seal's */
+/* eslint-disable @next/next/no-img-element -- the contractor's own logo */
 
 import { motion } from 'framer-motion'
 import { Phone } from 'lucide-react'
 import { SEGMENT_COPY } from '@/lib/contractors/content'
-import type { StudioBrand } from '@/lib/brand-studio/brand'
-import { CRAZY_SEAL_LOGO } from '@/lib/brand-studio/catalog'
+import { POWERED_BY, type StudioBrand } from '@/lib/brand-studio/brand'
 import { rgba } from '@/lib/brand-studio/templates'
 import { useLogoAspect } from './DesignPreview'
 
@@ -14,7 +13,8 @@ import { useLogoAspect } from './DesignPreview'
  * Thermo's live preview: the top of the contractor's page in a browser
  * window, its colors easing to each change. Crazy Seal's content (the page's
  * own headline, their logo, tagline and phone, the system's promises) in
- * place of Thermo's private-label products.
+ * place of Thermo's private-label products, and like Thermo's, white-label:
+ * Crazy Seal is only the faint "Powered by" line at the bottom.
  */
 export function LivePreview({ brand, host }: { brand: StudioBrand; host: string }) {
   const copy = SEGMENT_COPY[brand.segment]
@@ -55,9 +55,11 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
             <span className="block truncate text-base font-extrabold" style={{ color: brand.onPrimary }}>
               {brand.name}
             </span>
-            <span className="block text-[10px] font-semibold uppercase tracking-[0.16em]" style={{ color: soft }}>
-              {brand.badge}
-            </span>
+            {brand.tagline && (
+              <span className="block truncate text-[11px] font-semibold" style={{ color: soft }}>
+                {brand.tagline}
+              </span>
+            )}
           </span>
         </div>
         <h3 className="relative mt-8 font-[family-name:var(--font-display)] text-3xl font-black leading-tight" style={{ color: brand.onPrimary }}>
@@ -92,8 +94,8 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
             </p>
           </div>
         </div>
-        <p className="relative mt-6 flex items-center gap-1.5 text-[11px]" style={{ color: soft }}>
-          <img src={CRAZY_SEAL_LOGO} alt="" className="h-4 w-auto" /> Powered by Crazy Seal
+        <p className="relative mt-6 text-[11px] opacity-60" style={{ color: soft }}>
+          {POWERED_BY}
         </p>
       </div>
     </motion.div>

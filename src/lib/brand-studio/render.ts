@@ -1,8 +1,8 @@
 /**
  * Server side of the marketing kit: turns a design into the PNG (or the
- * flyer's PDF) a contractor downloads, and puts their details into Crazy
- * Seal's brochures. The designs are src/lib/brand-studio/templates.tsx, the
- * same ones the studio previews; next/og (Satori and Resvg) draws them here.
+ * flyer's PDF) a contractor downloads. The designs are
+ * src/lib/brand-studio/templates.tsx, the same ones the studio previews;
+ * next/og (Satori and Resvg) draws them here.
  *
  * Pictures are fetched here first, with a time limit and a size cap, so one
  * slow or missing picture never fails a download: a missing photo leaves its
@@ -16,9 +16,9 @@ import { ImageResponse } from 'next/og'
 import type { ReactElement } from 'react'
 import { PDFDocument } from 'pdf-lib'
 import type { StudioBrand } from './brand'
-import { designImages, type BrochureAsset, type DesignAsset } from './catalog'
+import { designImages, type DesignAsset } from './catalog'
 import { pictureType } from './picture-type'
-import { designSize, renderDesign, renderStamp, type Renderer } from './templates'
+import { designSize, renderDesign, type Renderer } from './templates'
 
 export const FONT_NAME = 'Plus Jakarta Sans'
 
@@ -66,7 +66,6 @@ const PICTURE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
  */
 const pictureLabel = (type: string) => type === '' || type.startsWith('image/') || type.endsWith('/octet-stream')
 const MAX_PICTURE_BYTES = 6 * 1024 * 1024
-const MAX_PDF_BYTES = 20 * 1024 * 1024
 
 /** An https address on a named public host (no IP literals, no localhost, no credentials). */
 export function fetchableUrl(raw: string): URL | null {
@@ -285,11 +284,11 @@ export async function designPng(asset: DesignAsset, brand: StudioBrand, k = 1): 
   return withLogoOrInitials(brand, async (b) => png(renderDesign(asset, b, await rendererFor(designImages(asset), b), k), width, height))
 }
 
+/** The PDF's properties speak for the contractor too (white-label; pdf-lib names itself the producer when it saves). */
 function describe(doc: PDFDocument, title: string, brand: StudioBrand) {
   doc.setTitle(`${title} - ${brand.name}`)
   doc.setAuthor(brand.name)
-  doc.setCreator('Crazy Seal brand studio')
-  doc.setProducer('Crazy Seal')
+  doc.setCreator(brand.name)
 }
 
 /** The flyer as a one-page letter PDF (drawn at 1.5× its size, 225 dots an inch: sharp on paper, and a few at once fit the server's memory). */
@@ -306,50 +305,7 @@ export async function flyerPdf(asset: DesignAsset, brand: StudioBrand): Promise<
   return doc.save()
 }
 
-const pdfs = new Map<string, Promise<Uint8Array | null>>()
-
-async function brochureSource(url: string): Promise<Uint8Array | null> {
-  const kept = pdfs.get(url)
-  if (kept) return kept
-  const loading = fetchBytes(url, MAX_PDF_BYTES, 20000, 'application/pdf', () => true).then((got) => {
-    if (!got || String.fromCharCode(...got.bytes.slice(0, 5)) !== '%PDF-') {
-      pdfs.delete(url)
-      return null
-    }
-    return got.bytes
-  })
-  pdfs.set(url, loading)
-  return loading
-}
-
-/** For tests: forget the pictures and brochures this instance has fetched. */
+/** For tests: forget the pictures this instance has fetched. */
 export function forgetFetched() {
   pictures.clear()
-  pdfs.clear()
-}
-
-/** The stamp alone, as a PNG (8 pixels to the point), for the preview tests and the PDF. */
-export async function stampPng(brochure: BrochureAsset, brand: StudioBrand, k = 8): Promise<Uint8Array> {
-  // No Crazy Seal photos in the box, only the logo, which rendererFor fetches as a logo: initials if it fails.
-  return withLogoOrInitials(brand, async (b) => png(renderStamp(brochure, b, await rendererFor([], b), k), Math.round(brochure.stamp.w * k), Math.round(brochure.stamp.h * k)))
-}
-
-export class BrochureUnavailable extends Error {}
-
-/** Crazy Seal's brochure with the contractor's details over its "contact your dealer" box. */
-export async function brochurePdf(brochure: BrochureAsset, brand: StudioBrand): Promise<Uint8Array> {
-  const source = await brochureSource(brochure.pdf)
-  if (!source) throw new BrochureUnavailable(`brochure unavailable: ${brochure.pdf}`)
-  const doc = await PDFDocument.load(source)
-  const page = doc.getPage(brochure.stamp.page)
-  const box = page.getMediaBox()
-  // The box was measured on this layout: a brochure that's been redone must be measured again, not stamped blind.
-  if (Math.abs(box.width - brochure.page.width) > 1 || Math.abs(box.height - brochure.page.height) > 1 || page.getRotation().angle % 360 !== 0) {
-    throw new BrochureUnavailable(`brochure layout changed: ${brochure.pdf}`)
-  }
-  const { x, y, w, h } = brochure.stamp
-  const stamp = await doc.embedPng(await stampPng(brochure, brand))
-  page.drawImage(stamp, { x: box.x + x, y: box.y + y, width: w, height: h })
-  describe(doc, brochure.title, brand)
-  return doc.save()
 }

@@ -4,7 +4,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { PDFDocument } from 'pdf-lib'
 import { request, setup } from '../helpers.mjs'
 
 process.chdir(path.resolve(import.meta.dirname, '../..'))
@@ -45,7 +44,7 @@ const contractor = (over = {}) => ({
   ...over,
 })
 
-async function world({ role = 'owner', row = contractor(), pdf = null } = {}) {
+async function world({ role = 'owner', row = contractor() } = {}) {
   resetLocalRateLimits()
   forgetFetched()
   const db = setup({
@@ -59,7 +58,6 @@ async function world({ role = 'owner', row = contractor(), pdf = null } = {}) {
       rate_limits: [],
     },
     fetch: (url) => {
-      if (url.endsWith('.pdf')) return pdf ? new Response(pdf, { headers: { 'content-type': 'application/pdf' } }) : null
       if (url.startsWith('https://media.crazyseal.com/')) return new Response(PNG_1x1, { headers: { 'content-type': 'image/png' } })
       return null
     },
@@ -87,34 +85,12 @@ test('the kit is for signed-in team members, and only for pieces it has, in the 
   assert.equal((await get('rv-before-after')).status, 403, 'signed out')
   await world()
   assert.equal((await get('nothing-like-this')).status, 404)
-  assert.equal((await get('video-1')).status, 404, 'a video is Vimeo’s file, not drawn here')
+  // Crazy Seal's own brochures, video ads and the videos' end card aren't in the white-label kit.
+  for (const gone of ['video-1', 'video-end-card', 'rv-brochure', 'facilities-brochure']) assert.equal((await get(gone)).status, 404, gone)
   assert.equal((await get('rv-before-after', '?format=pdf')).status, 400, 'a post is a picture')
   const flyer = await get('rv-flyer', '?format=pdf')
   assert.equal(flyer.status, 200)
   assert.equal(flyer.headers.get('content-type'), 'application/pdf')
-  assert.equal((await get('video-end-card')).status, 200, 'each video’s end card')
-})
-
-test('a brochure is always a PDF, and says plainly when Crazy Seal’s copy can’t be reached', async () => {
-  const source = await PDFDocument.create()
-  source.addPage([792, 612])
-  source.addPage([792, 612])
-  await world({ pdf: await source.save() })
-  const ok = await get('rv-brochure')
-  assert.equal(ok.status, 200)
-  assert.equal(ok.headers.get('content-type'), 'application/pdf')
-  await world({ pdf: null })
-  const errors = []
-  const original = console.error
-  console.error = (...a) => errors.push(a.join(' '))
-  try {
-    const res = await get('facilities-brochure')
-    assert.equal(res.status, 502)
-    assert.match((await res.json()).error, /brochure can’t be reached/)
-  } finally {
-    console.error = original
-  }
-  assert.ok(errors.some((e) => e.includes('facilities-brochure')), 'logged')
 })
 
 test('each company gets 120 files every ten minutes', async () => {
@@ -237,7 +213,7 @@ test('a website column that goes away between the read and the write still saves
   }
 })
 
-test('when Crazy Seal’s photos can’t be reached, the download says to try again', async () => {
+test('when the photos can’t be reached, the download says to try again', async () => {
   await world()
   globalThis.fetch = async () => new Response('down', { status: 503 })
   const quiet = [console.error, console.warn]
@@ -246,7 +222,7 @@ test('when Crazy Seal’s photos can’t be reached, the download says to try ag
   try {
     const res = await get('rv-before-after')
     assert.equal(res.status, 502)
-    assert.match((await res.json()).error, /photos can’t be reached right now. Try again/)
+    assert.match((await res.json()).error, /photos for this piece can’t be reached right now. Try again/)
   } finally {
     ;[console.error, console.warn] = quiet
   }

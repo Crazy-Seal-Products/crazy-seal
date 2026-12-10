@@ -32,11 +32,12 @@ export interface StudioCompany {
 
 /**
  * The brand studio, Thermo's ("Make it unmistakably yours") brought to Crazy
- * Seal. Two tabs:
+ * Seal. White-label, like Thermo's: the contractor's logo and colors lead on
+ * their page and their marketing, and Crazy Seal is only a faint "Powered by
+ * Crazy Seal". Two tabs:
  *
- *   Marketing kit   Crazy Seal's posts, flyers, brochures and video ads with the
- *                   contractor's brand on them, to download or share. Every role
- *                   with Resources has it.
+ *   Marketing kit   posts, stories and flyers with the contractor's brand on
+ *                   them, to download or share. Every role with Resources has it.
  *   Your brand      Thermo's editor and live preview: identity, colors and the
  *                   contact details, published with "Publish brand" (saveBrand),
  *                   which puts them on the public page and the kit. Owners and
@@ -157,18 +158,21 @@ export function BrandStudio({
 
   const kitCount = assetsFor(company.segment).length
   const sample = DESIGNS.find((d) => d.kind === 'post' && d.segments.includes(company.segment)) ?? DESIGNS[0]
+  // Still on the standard navy look (no palette or colors of their own picked): the kit suggests picking some.
+  const standardColors = draft.theme === 'seal' && !draft.primary && !draft.accent
   const pageHelp: Help = {
-    what: 'Make your marketing yours: Crazy Seal’s posts, flyers, brochures and video ads with your logo, colors and contact details, plus how your page on the Crazy Seal website looks.',
+    what: 'Make your marketing yours: posts, stories and flyers with your logo, colors and contact details, plus how your own page for your customers looks.',
     points: [
       'Marketing kit: tap any piece to download it or share it. Your logo, colors and phone are already on it.',
       canManage ? 'Your brand: change your logo, colors, tagline and contact details, then tap Publish brand.' : 'Your brand: see your company’s logo, colors and contact details. Only the owner or an admin can change them.',
-      company.listed ? 'Everything you publish is public: anyone on the Crazy Seal website can see your page.' : 'Your page isn’t public yet: Crazy Seal turns it on.',
+      'Your customers see your brand, not Crazy Seal’s: Crazy Seal shows only as a small “Powered by Crazy Seal”.',
+      company.listed ? 'Everything you publish is public: anyone with the link to your page can see it.' : 'Your page isn’t public yet: Crazy Seal turns it on.',
     ],
   }
 
   return (
     <>
-      <ViewHeader kicker="Brand studio" title="Make it unmistakably yours" description="Crazy Seal’s marketing with your logo, colors and contact details on it, ready to download and share, and your page on the Crazy Seal website." help={pageHelp} helpLabel="Brand studio">
+      <ViewHeader kicker="Brand studio" title="Make it unmistakably yours" description="Your logo, colors and contact details on your own page and on marketing that’s ready to download and share." help={pageHelp} helpLabel="Brand studio">
         {tab === 'brand' && canManage ? (
           <>
             <button type="button" onClick={reset} disabled={!dirty || pending} className={portalGhostButton}>
@@ -216,7 +220,7 @@ export function BrandStudio({
 
       {tab === 'kit' ? (
         <div role="tabpanel" aria-label="Marketing kit">
-          <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} />
+          <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} standardColors={standardColors} />
         </div>
       ) : (
         <div role="tabpanel" aria-label="Your brand" className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">

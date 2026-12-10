@@ -314,7 +314,7 @@ function PagePreview({ name, segment, brand, phone, place }: Pick<CustomerViewPr
           <BrandMark name={name} logoUrl={brand.logoUrl} size="sm" />
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[15px] font-extrabold tracking-tight">{name}</span>
-            <span className="block truncate text-[10px] font-semibold uppercase tracking-[0.18em] opacity-60">Certified Crazy Seal installer</span>
+            {brand.tagline && <span className="block truncate text-[10.5px] font-semibold opacity-70">{brand.tagline}</span>}
           </span>
           <span className={twMerge(BTN, 'ml-auto hidden bg-(--cb-accent) px-4 py-2 text-(--cb-on-accent) shadow-md sm:inline-flex')}>Get a quote</span>
         </div>

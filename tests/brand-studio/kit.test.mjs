@@ -1,11 +1,10 @@
-// The brand studio's marketing kit (src/lib/brand-studio): the catalog uses Crazy Seal's own
-// material and wording, captions carry the contractor's details, the brand falls back sensibly,
-// and the server draws real files: a PNG at each format's size, the flyer as a one-page letter
-// PDF, and Crazy Seal's brochure with the contractor's details over its "contact your dealer" box.
-// Pictures come from a fetch the test controls; nothing reaches the CDN.
+// The brand studio's marketing kit (src/lib/brand-studio): white-label, so every piece speaks
+// for the contractor and names Crazy Seal only in its faint "Powered by Crazy Seal" line; the
+// photos and claims are Crazy Seal's own, captions carry the contractor's details, the brand falls
+// back sensibly, and the server draws real files: a PNG at each format's size and the flyer as a
+// one-page letter PDF. Pictures come from a fetch the test controls; nothing reaches the CDN.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { setup } from '../helpers.mjs'
@@ -15,13 +14,14 @@ const root = path.resolve(import.meta.dirname, '../..')
 // The designs' font files are read from the project root, as on the server.
 process.chdir(root)
 
-const { ASSETS, BROCHURES, DESIGNS, END_CARD, FORMATS, VIDEOS, assetsFor, designImages, findAsset } = await import('@/lib/brand-studio/catalog')
+const { ASSETS, DESIGNS, FORMATS, assetsFor, designImages, findAsset, flyerLead, flyerSteps } = await import('@/lib/brand-studio/catalog')
 const { captionFor, PLATFORMS } = await import('@/lib/brand-studio/captions')
-const { brandOfRow, downloadName, studioBrand, webLine, websiteLabel } = await import('@/lib/brand-studio/brand')
+const { POWERED_BY, brandOfRow, downloadName, pageBlurb, studioBrand, webLine, websiteLabel } = await import('@/lib/brand-studio/brand')
 const { headlineText, onDark, renderDesign } = await import('@/lib/brand-studio/templates')
-const { BrochureUnavailable, brochurePdf, designPng, drawablePicture, fetchableUrl, flyerPdf, forgetFetched, pictureSize, stampPng } = await import('@/lib/brand-studio/render')
-const { VIDEO_PACKAGES, vimeoEmbedCode } = await import('@/lib/marketing/video-packages')
+const { designPng, drawablePicture, fetchableUrl, flyerPdf, forgetFetched, pictureSize } = await import('@/lib/brand-studio/render')
 const { normalizeWebsite, missingWebsiteColumn } = await import('@/lib/contractor/brand-fields')
+const { SEGMENT_COPY } = await import('@/lib/contractors/content')
+const { renderToStaticMarkup } = await import('react-dom/server')
 
 const PNG_1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 const GIF_1x1 = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64')
@@ -47,14 +47,13 @@ const brandInput = (over = {}) => ({
   ...over,
 })
 
-/** Serves a picture for any image address on Crazy Seal's CDN, and counts what was asked. */
-function cdn({ logo = PNG_1x1, logoType = 'image/png', pdf = null } = {}) {
+/** Serves a picture for any image address on Crazy Seal's CDN (the photos a green pixel), and counts what was asked. */
+function cdn({ logo = PNG_1x1, logoType = 'image/png' } = {}) {
   const asked = []
   forgetFetched()
   setup({
     fetch: (url) => {
       asked.push(url)
-      if (url.endsWith('.pdf')) return pdf ? new Response(pdf, { headers: { 'content-type': 'application/pdf' } }) : new Response('gone', { status: 404 })
       if (url.includes('/contractors/')) return logo ? new Response(logo, { headers: { 'content-type': logoType } }) : new Response('gone', { status: 404 })
       if (url.startsWith('https://media.crazyseal.com/')) return new Response(PNG_1x1, { headers: { 'content-type': 'image/png' } })
       return null
@@ -69,33 +68,31 @@ const pngSize = (bytes) => {
   return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) }
 }
 
-test('the catalog is Crazy Seal’s own material: unique ids, CDN photos, real brochures and the library’s 21 video ads', () => {
+test('the catalog is the contractor’s own: unique ids, Crazy Seal’s CDN photos, and no brochures, videos or Crazy Seal wording', () => {
   const ids = ASSETS.map((a) => a.id)
   assert.equal(new Set(ids).size, ids.length, 'ids are unique')
-  assert.ok(!ids.includes(END_CARD.id), 'the end card goes with each video, not in the gallery')
+  assert.equal(ASSETS.length, 13)
   for (const d of DESIGNS) {
+    assert.ok(['post', 'wide', 'story', 'flyer'].includes(d.kind), `${d.id}: a design, not one of Crazy Seal's own brochures or videos`)
     assert.ok(FORMATS[d.format], `${d.id}: a known format`)
     assert.ok(d.photos.length, `${d.id}: has a photo`)
     for (const p of d.photos) assert.match(p.src, /^https:\/\/media\.crazyseal\.com\/site-assets\/wp-media\//, `${d.id}: photos from the marketing library`)
     assert.ok(d.headline[0] && d.kicker && d.application, `${d.id}: has its words`)
-    assert.ok(designImages(d).every((u) => u.startsWith('https://media.crazyseal.com/')))
+    assert.deepEqual(designImages(d), [...new Set(d.photos.map((p) => p.src))], `${d.id}: only its photos are fetched (no Crazy Seal logo)`)
+    const words = [d.title, d.description, d.kicker, ...d.headline, ...d.points, d.application]
+    if (d.kind === 'flyer') words.push(flyerLead(d, 'Acme Roofing'), flyerSteps(d).heading, ...flyerSteps(d).steps.flatMap((x) => [x.title, x.body]))
+    for (const w of words) assert.doesNotMatch(w, /crazy ?seal/i, `${d.id}: “${w}”`)
   }
-  for (const b of BROCHURES) {
-    assert.match(b.pdf, /^https:\/\/media\.crazyseal\.com\/.+\.pdf$/)
-    for (const side of b.sides) assert.ok(existsSync(path.join(root, 'public', side)), `${side} is in public/`)
-    const { x, y, w, h, page } = b.stamp
-    assert.ok(x >= 0 && y >= 0 && x + w <= b.page.width && y + h <= b.page.height && page < b.sides.length, `${b.id}: the box is on the page`)
-  }
-  assert.equal(VIDEOS.length, 21)
-  assert.deepEqual(VIDEOS.map((v) => v.video.vimeoId), VIDEO_PACKAGES.map((p) => p.vimeoId))
   assert.equal(findAsset('rv-flyer')?.kind, 'flyer')
-  assert.equal(findAsset(END_CARD.id), END_CARD)
+  for (const gone of ['video-end-card', 'rv-brochure', 'facilities-brochure', 'video-1']) assert.equal(findAsset(gone), null, gone)
   assert.equal(findAsset('../etc/passwd'), null)
 })
 
-test('the library’s video pages keep their embed code (package 2 never had one)', () => {
-  assert.equal(vimeoEmbedCode(VIDEO_PACKAGES[1]), null)
-  assert.match(vimeoEmbedCode(VIDEO_PACKAGES[0]), /player\.vimeo\.com\/video\/934344415\?.*title="Video Asset 1"/)
+test('the contractor’s page speaks for them: its shared words never name Crazy Seal', () => {
+  for (const [segment, copy] of Object.entries(SEGMENT_COPY)) {
+    const words = [copy.eyebrow, ...copy.heroLines, copy.lead('Acme Roofing'), ...copy.trust, ...copy.marquee, copy.stepsHeading, ...copy.steps.flatMap((x) => [x.title, x.body]), ...copy.traits, copy.galleryHeading, ...copy.faq('Acme Roofing').flatMap((f) => [f.q, f.a]), copy.closing]
+    for (const w of words) assert.doesNotMatch(w, /crazy ?seal/i, `${segment}: “${w}”`)
+  }
 })
 
 test('a contractor sees their own kind of roofs first, pieces only for them before ones for any roof', () => {
@@ -103,15 +100,18 @@ test('a contractor sees their own kind of roofs first, pieces only for them befo
   const firstOther = rv.findIndex((a) => !a.segments.includes('rv'))
   assert.ok(firstOther > 0 && rv.slice(firstOther).every((a) => !a.segments.includes('rv')))
   assert.equal(rv.length, ASSETS.length, 'nothing is left out')
-  const commercialVideos = assetsFor('commercial').filter((a) => a.kind === 'video')
-  assert.deepEqual(commercialVideos.slice(0, 9).map((v) => v.video.number), [13, 14, 15, 16, 17, 18, 19, 20, 21], 'commercial ads, then the general ones')
+  const commercial = assetsFor('commercial')
+  assert.ok(commercial[0].segments.includes('commercial'))
+  const posts = commercial.filter((a) => a.kind === 'post' && a.segments.includes('commercial'))
+  assert.ok(posts.findIndex((a) => a.segments.length > 1) > posts.findIndex((a) => a.segments.length === 1), 'their own posts before the ones for any roof')
 })
 
-test('captions are Crazy Seal’s ad copy with the contractor’s name, phone, roof and web address filled in', () => {
+test('captions speak for the contractor, with their name, phone, roof and web address filled in and no Crazy Seal', () => {
   const brand = studioBrand(brandInput())
   for (const { key } of PLATFORMS) {
     const text = captionFor(key, brand, 'RV roof')
     assert.ok(!text.includes('['), `${key}: no placeholder left`)
+    assert.doesNotMatch(text, /crazy ?seal(?!\.com)/i, `${key}: never names Crazy Seal`)
     assert.match(text, /Summit RV Roofing/)
     assert.match(text, /\(303\) 555-0101/)
     assert.match(text, /summitrvroofing\.com$/, `${key}: their own website last`)
@@ -121,7 +121,7 @@ test('captions are Crazy Seal’s ad copy with the contractor’s name, phone, r
   const noPhone = studioBrand(brandInput({ phone: null, website: null }))
   const text = captionFor('facebook', noPhone, 'RV roof')
   assert.match(text, /Call us today to learn more/)
-  assert.match(text, /crazyseal\.com\/contractor\/summit-rv-roofing$/, 'their Crazy Seal page when they have no website')
+  assert.match(text, /crazyseal\.com\/contractor\/summit-rv-roofing$/, 'their page’s address when they have no website')
 })
 
 test('the brand falls back sensibly: palette colors, initials, the page only when it’s public, a clean website', () => {
@@ -139,7 +139,8 @@ test('the brand falls back sensibly: palette colors, initials, the page only whe
   assert.equal(webLine(unlisted), null)
   assert.equal(websiteLabel('http://foo.com'), 'foo.com')
   assert.equal(downloadName({ name: 'Joe’s Roofing & Co. LLC' }, 'rv-flyer', 'pdf'), 'joe-s-roofing-co-llc-rv-flyer.pdf')
-  assert.equal(downloadName({ name: '!!!' }, 'x', 'png'), 'crazy-seal-x.png')
+  assert.equal(downloadName({ name: '!!!' }, 'x', 'png'), 'marketing-x.png')
+  assert.equal(studioBrand(brandInput({ name: '!!!' })).initials, '!', 'a name with no letters keeps its first mark, never Crazy Seal’s CS')
   // A row from before 067 has no website.
   const row = { slug: 's', segment: 'commercial', theme: 'seal', color_primary: '#112233', color_accent: null, logo_url: null, tagline: null, phone: null, email: null, is_listed: false, city: null, state: null }
   assert.equal(brandOfRow(row, 'Acme').website, null)
@@ -188,7 +189,7 @@ test('picture sizes are read from PNG, GIF, WebP and JPEG headers', () => {
 test('the browser preview and the download are the same element', () => {
   const brand = studioBrand(brandInput())
   const ren = { font: 'x', src: (u) => u, logoAspect: 2 }
-  for (const d of [...DESIGNS, END_CARD]) {
+  for (const d of DESIGNS) {
     const el = renderDesign(d, brand, ren)
     assert.equal(el.props.asset, d)
     assert.equal(el.props.k, 1)
@@ -198,7 +199,7 @@ test('the browser preview and the download are the same element', () => {
 test('every design draws as a PNG at its format’s size, with the contractor’s logo or their initials', async () => {
   const asked = cdn()
   const brand = studioBrand(brandInput())
-  for (const d of [...DESIGNS, END_CARD]) {
+  for (const d of DESIGNS) {
     const size = pngSize(await designPng(d, brand))
     assert.deepEqual(size, { width: FORMATS[d.format].width, height: FORMATS[d.format].height }, d.id)
   }
@@ -218,37 +219,27 @@ test('the flyer comes as a one-page letter PDF', async () => {
   assert.equal(doc.getPageCount(), 1)
   assert.deepEqual(doc.getPage(0).getSize(), { width: 612, height: 792 })
   assert.equal(doc.getTitle(), 'RV roof flyer - Summit RV Roofing')
+  assert.equal(doc.getCreator(), 'Summit RV Roofing', 'the PDF’s properties speak for them too')
+  assert.equal(doc.getAuthor(), 'Summit RV Roofing')
 })
 
-test('a brochure is Crazy Seal’s PDF with the contractor’s details laid over its box; a changed layout isn’t stamped blind', async () => {
-  const source = await PDFDocument.create()
-  source.addPage([792, 612])
-  source.addPage([792, 612])
-  const bytes = await source.save()
-  for (const b of BROCHURES) {
-    cdn({ pdf: bytes })
-    const out = await PDFDocument.load(await brochurePdf(b, studioBrand(brandInput())))
-    assert.equal(out.getPageCount(), 2, `${b.id}: both sides`)
-    const xobjects = out.getPage(b.stamp.page).node.normalizedEntries().XObject
-    assert.equal(xobjects?.keys().length, 1, `${b.id}: one picture on the side with the box`)
-    assert.equal(out.getPage(b.stamp.page === 0 ? 1 : 0).node.normalizedEntries().XObject?.keys().length ?? 0, 0, `${b.id}: the other side untouched`)
+test('every piece names Crazy Seal once, in its faint powered-by line, and shows no Crazy Seal logo', () => {
+  const ren = { font: 'x', src: (u) => u, logoAspect: 2 }
+  for (const input of [brandInput(), brandInput({ listed: false, website: null, logoUrl: null, tagline: null })]) {
+    const brand = studioBrand(input)
+    for (const d of DESIGNS) {
+      const html = renderToStaticMarkup(renderDesign(d, brand, ren))
+      assert.equal(html.match(/Crazy Seal/g)?.length ?? 0, 1, `${d.id}: once`)
+      assert.ok(html.includes(POWERED_BY), `${d.id}: as ${POWERED_BY}`)
+      assert.doesNotMatch(html, /CRAZY-SEAL-LOGO|certified/i, `${d.id}: no Crazy Seal logo or installer badge`)
+    }
   }
-  // A brochure that was redone at another size.
-  const other = await PDFDocument.create()
-  other.addPage([612, 792])
-  other.addPage([612, 792])
-  cdn({ pdf: await other.save() })
-  await assert.rejects(brochurePdf(BROCHURES[0], studioBrand(brandInput())), BrochureUnavailable)
-  // The CDN is down.
-  cdn({ pdf: null })
-  await assert.rejects(brochurePdf(BROCHURES[1], studioBrand(brandInput())), BrochureUnavailable)
 })
 
 const sharp = (await import('sharp')).default
 const { fetchPicture } = await import('@/lib/brand-studio/render')
-const { BADGE } = await import('@/lib/brand-studio/brand')
 
-/** Pure red pixels in a PNG (the end card's colors are navy and yellow, so only a red logo makes them). */
+/** Pure red pixels in a PNG (the standard navy and yellow and the green stub photos have none, so only a red logo makes them). */
 async function redPixels(png) {
   const { data, info } = await sharp(Buffer.from(png)).raw().toBuffer({ resolveWithObject: true })
   let n = 0
@@ -266,12 +257,12 @@ test('a logo is drawn whether it was uploaded as PNG, JPEG, WebP or GIF', async 
   }
   for (const [type, logo] of Object.entries(files)) {
     cdn({ logo, logoType: type })
-    const png = await designPng(END_CARD, studioBrand(brandInput({ logoUrl: `https://media.crazyseal.com/site-assets/contractors/c1/logo.${type.split('/')[1]}` })))
-    assert.ok((await redPixels(png)) > 20_000, `${type}: the logo's pixels are on the card`)
+    const png = await designPng(DESIGNS[0], studioBrand(brandInput({ logoUrl: `https://media.crazyseal.com/site-assets/contractors/c1/logo.${type.split('/')[1]}` })))
+    assert.ok((await redPixels(png)) > 10_000, `${type}: the logo's pixels are on the post`)
   }
   // And with no logo at all, none (the initials are in the accent color).
   cdn({ logo: null })
-  assert.equal(await redPixels(await designPng(END_CARD, studioBrand(brandInput()))), 0)
+  assert.equal(await redPixels(await designPng(DESIGNS[0], studioBrand(brandInput()))), 0)
 })
 
 test('a logo labeled as the wrong kind of file is drawn all the same, and one cut off part-way gives way to the initials', async () => {
@@ -294,27 +285,23 @@ test('a logo labeled as the wrong kind of file is drawn all the same, and one cu
     ]) {
       cdn({ logo, logoType: servedAs })
       const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-1.png' }))
-      assert.ok((await redPixels(await designPng(END_CARD, brand))) > 20_000, `${what}: drawn on the end card`)
-      assert.ok((await redPixels(await stampPng(BROCHURES[0], brand, 2))) > 100, `${what}: drawn in the brochure box`)
+      assert.ok((await redPixels(await designPng(DESIGNS[0], brand))) > 10_000, `${what}: drawn on a post`)
+      assert.ok((await redPixels(await designPng(DESIGNS.find((d) => d.kind === 'wide'), brand))) > 3_000, `${what}: drawn on a wide post`)
     }
     // Cut off part-way: the file is still made, with the initials.
     const cutOff = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ff0000' } }).png({ compressionLevel: 0 }).toBuffer()
     cdn({ logo: cutOff.subarray(0, Math.floor(cutOff.length / 2)), logoType: 'image/png' })
     const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-2.png' }))
-    const card = await designPng(END_CARD, brand)
-    assert.deepEqual(pngSize(card), { width: 1920, height: 1080 })
-    assert.equal(await redPixels(card), 0, 'no half a logo')
+    const post = await designPng(DESIGNS[0], brand)
+    assert.deepEqual(pngSize(post), { width: 1080, height: 1080 })
+    assert.equal(await redPixels(post), 0, 'no half a logo')
   } finally {
     ;[console.error, console.warn] = quiet
   }
 })
 
-test('a logo that can’t be fetched or read gives way to the initials in the brochures too', async () => {
+test('a logo that can’t be fetched or read gives way to the initials on every kind of piece', async () => {
   const cutOff = await sharp({ create: { width: 400, height: 200, channels: 3, background: '#ff0000' } }).png({ compressionLevel: 0 }).toBuffer()
-  const source = await PDFDocument.create()
-  source.addPage([792, 612])
-  source.addPage([792, 612])
-  const pdf = await source.save()
   const quiet = [console.error, console.warn]
   console.error = () => {}
   console.warn = () => {}
@@ -324,13 +311,13 @@ test('a logo that can’t be fetched or read gives way to the initials in the br
       [new TextEncoder().encode('<html>not a picture</html>'), 'an address that isn’t a picture'],
       [cutOff.subarray(0, Math.floor(cutOff.length / 2)), 'a logo cut off part-way'],
     ]) {
-      cdn({ logo, logoType: 'image/png', pdf })
+      cdn({ logo, logoType: 'image/png' })
       const brand = studioBrand(brandInput({ logoUrl: 'https://media.crazyseal.com/site-assets/contractors/c1/logo-3.png' }))
-      for (const b of BROCHURES) {
-        const stamp = await stampPng(b, brand, 2)
-        assert.deepEqual(pngSize(stamp), { width: Math.round(b.stamp.w * 2), height: Math.round(b.stamp.h * 2) }, `${what}: ${b.id}`)
-        assert.equal(await redPixels(stamp), 0, `${what}: ${b.id} has no half a logo`)
-        assert.ok((await brochurePdf(b, brand)).byteLength > 0, `${what}: ${b.id}'s PDF is made`)
+      for (const kind of ['post', 'wide', 'story', 'flyer']) {
+        const d = DESIGNS.find((x) => x.kind === kind)
+        const png = await designPng(d, brand)
+        assert.deepEqual(pngSize(png), { width: FORMATS[d.format].width, height: FORMATS[d.format].height }, `${what}: ${d.id}`)
+        assert.equal(await redPixels(png), 0, `${what}: ${d.id} has no half a logo`)
       }
     }
   } finally {
@@ -354,10 +341,12 @@ test('a picture’s kind is read from its bytes, not its label', () => {
   assert.equal(pictureType(new Uint8Array([])), null)
 })
 
-test('only a contractor Crazy Seal lists is called certified', () => {
-  assert.equal(studioBrand(brandInput()).badge, BADGE.certified)
-  assert.equal(studioBrand(brandInput({ listed: false })).badge, BADGE.plain)
-  assert.equal(BADGE.plain, 'Crazy Seal installer')
+test('under their name the kit says what they do and where; a shared link says the same', () => {
+  assert.equal(studioBrand(brandInput()).subline, 'RV roofing  ·  Denver, CO')
+  assert.equal(studioBrand(brandInput({ segment: 'commercial', city: null, state: null })).subline, 'Commercial roofing')
+  assert.equal(pageBlurb(studioBrand(brandInput())), 'Summit RV Roofing: RV roofing in Denver, CO. Ask us for a quote.')
+  assert.equal(pageBlurb(studioBrand(brandInput({ city: null, state: null }))), 'Summit RV Roofing: RV roofing. Ask us for a quote.')
+  assert.equal(POWERED_BY, 'Powered by Crazy Seal')
 })
 
 test('a picture is read only up to its cap, and one that failed isn’t asked for again straight away', async () => {
@@ -466,7 +455,7 @@ test('a name sized for two lines really wraps into two, measured with the font i
     'Summit RV Roofing',
     'WOW! ROOF COATINGS',
   ]
-  // Each two-line name's size and the widths its box can have: the Facilities box, the wide post, the
+  // Each two-line name's size and the widths its box can have: a small box, the wide post, the
   // square posts' contact block, the story and the flyer's header.
   const boxes = [[11, [110, 130, 160]], [30, [300, 380, 464]], [40, [560, 700, 820]], [48, [700, 800, 936]], [52, [560, 760, 1117]]]
   for (const text of names) {
@@ -495,8 +484,7 @@ test('every piece draws for a company with no website of its own and a long name
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
     const brand = studioBrand(brandInput({ name, slug, website: null }))
     assert.equal(webLine(brand), `crazyseal.com/contractor/${slug}`)
-    for (const d of [...DESIGNS, END_CARD]) assert.deepEqual(pngSize(await designPng(d, brand)), { width: FORMATS[d.format].width, height: FORMATS[d.format].height }, `${name}: ${d.id}`)
-    for (const b of BROCHURES) assert.deepEqual(pngSize(await stampPng(b, brand, 2)), { width: Math.round(b.stamp.w * 2), height: Math.round(b.stamp.h * 2) }, `${name}: ${b.id}`)
+    for (const d of DESIGNS) assert.deepEqual(pngSize(await designPng(d, brand)), { width: FORMATS[d.format].width, height: FORMATS[d.format].height }, `${name}: ${d.id}`)
   }
 })
 
@@ -534,7 +522,7 @@ test('a contact block always leaves the name room: the widest logo and a two-num
 
 test('accent text that wouldn’t read on the main color falls back to the main color’s ink', () => {
   assert.ok(contrast('#ffffff', '#000000') > 20)
-  assert.equal(accentText(studioBrand(brandInput())), '#f9ea1c', 'Crazy Seal yellow on navy reads')
+  assert.equal(accentText(studioBrand(brandInput())), '#f9ea1c', 'the standard yellow on navy reads')
   const same = studioBrand(brandInput({ primary: '#7a1f2b', accent: '#7a1f2b' }))
   assert.equal(accentText(same), same.onPrimary)
   const pale = studioBrand(brandInput({ primary: '#ffffff', accent: '#f9ea1c' }))

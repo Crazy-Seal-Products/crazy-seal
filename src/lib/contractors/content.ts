@@ -5,7 +5,9 @@ import { NEW_TPO_SHORT } from '@/lib/warranty/new-tpo'
  * The copy every contractor page shares. It's Crazy Seal's own wording from
  * /rv-roofing and /commercial-roofing, so a contractor page never promises
  * more than the main site does. Only the contractor's name, contact details
- * and brand change from page to page.
+ * and brand change from page to page. The page is white-label: it speaks for
+ * the contractor and never names Crazy Seal (only the footer's small "Powered
+ * by Crazy Seal" does). The brand studio's marketing kit uses it too.
  */
 
 const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
@@ -39,7 +41,7 @@ const TRAITS = ['Waterproof', 'Highly reflective', 'Scratch resistant', 'Flexibl
 const sharedFaq = (name: string) => [
   {
     q: `Who does the work?`,
-    a: `${name} is an independent contractor certified to install the Crazy Seal system. You work with them directly on your quote, scheduling and install.`,
+    a: `${name} installs your roof. You work with them directly on your quote, scheduling and install.`,
   },
   {
     q: 'How do I get a quote?',
@@ -52,7 +54,7 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
     eyebrow: 'RV roofing',
     heroLines: ['Your RV roof,', 'sealed for good.'],
     lead: (name) =>
-      `${name} installs the Crazy Seal RV Roof System: a seamless, fiber-infused silicone membrane over every seam and penetration, backed by a 50 year product warranty.`,
+      `${name} installs a seamless, fiber-infused silicone RV roof: one membrane over every seam and penetration, backed by a 50 year product warranty.`,
     trust: ['50 Year Product Warranty', 'Seamless silicone membrane', 'Professionally installed'],
     heroShot: {
       label: 'Winnebago, full roof',
@@ -106,7 +108,7 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
         q: 'What kinds of RV roofs does it go over?',
         a: `TPO, EPDM, rubber, vinyl, aluminum and fiberglass. ${NEW_TPO_SHORT}`,
       },
-      { q: 'What’s the warranty?', a: 'The Crazy Seal RV Roof System is backed by a 50 year product warranty.' },
+      { q: 'What’s the warranty?', a: 'The RV roof system is backed by a 50 year product warranty.' },
       ...sharedFaq(name),
     ],
     closing: 'Ready for a roof you can stop worrying about?',
@@ -115,7 +117,7 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
     eyebrow: 'Commercial roofing',
     heroLines: ['Break the', 'repair-replace cycle.'],
     lead: (name) =>
-      `${name} installs the Crazy Seal commercial roof system: a seamless, fiber-infused silicone membrane that goes over your existing roof, in stages, as budget allows.`,
+      `${name} installs a seamless, fiber-infused silicone roof that goes over your existing roof, in stages, as budget allows.`,
     trust: ['Seamless silicone membrane', 'Installs over the existing roof', 'Staged to fit your budget'],
     heroShot: {
       label: 'Flat roof, full coverage',

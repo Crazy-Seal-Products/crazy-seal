@@ -1,7 +1,9 @@
 /* eslint-disable @next/next/no-img-element -- drawn by Satori on the server, where next/image doesn't exist */
 
 /**
- * The marketing kit's designs, drawn with a contractor's brand. Each one is
+ * The marketing kit's designs, drawn with a contractor's brand: white-label,
+ * so their logo, name and colors lead and Crazy Seal is only one faint
+ * "Powered by Crazy Seal" line in a corner (PoweredBy). Each one is
  * plain JSX with inline styles in the subset Satori draws (flexbox, absolute
  * positions, gradients, rounded corners), so the same element is:
  *
@@ -16,8 +18,8 @@
  */
 
 import type { CSSProperties, ReactElement, ReactNode } from 'react'
-import { webLine, type StudioBrand } from './brand'
-import { CRAZY_SEAL_LOGO, FORMATS, flyerLead, flyerSteps, type BrochureAsset, type DesignAsset, type Photo } from './catalog'
+import { POWERED_BY, webLine, type StudioBrand } from './brand'
+import { FORMATS, flyerLead, flyerSteps, type DesignAsset, type Photo } from './catalog'
 
 export interface Renderer {
   /** The font family for every text. */
@@ -30,10 +32,6 @@ export interface Renderer {
 
 const INK = '#0f172a'
 const MUTED = '#475569'
-const CS_BLUE = '#1A5E96'
-const CS_GREEN = '#5BA411'
-const CS_YELLOW = '#F9EA1C'
-const CS_LOGO_ASPECT = 1000 / 800
 
 /** display: flex plus the style, without undefined values (Satori rejects them). */
 const flex = (style: CSSProperties = {}): CSSProperties => {
@@ -251,15 +249,14 @@ function LogoChip({ brand, h, ren, radius, shadow = true, maxAspect = 3.2 }: { b
   )
 }
 
-/** Crazy Seal's logo with what the kit calls the contractor (the brand's badge). */
-function CertifiedMark({ h, color, ren, fontSize, label }: { h: number; color: string; ren: Renderer; fontSize: number; label: string }) {
-  const src = ren.src(CRAZY_SEAL_LOGO)
-  return (
-    <div style={flex({ alignItems: 'center', gap: h * 0.25 })}>
-      {src ? <img src={src} alt="" width={h * CS_LOGO_ASPECT} height={h} style={{ width: h * CS_LOGO_ASPECT, height: h }} /> : null}
-      <div style={flex({ color, fontSize, fontWeight: 700 })}>{label}</div>
-    </div>
-  )
+/** Text on their main color at some opacity: white on a dark color, near-black on a light one. */
+function onPrimaryAt(brand: Pick<StudioBrand, 'onPrimary'>, alpha: number): string {
+  return rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', alpha)
+}
+
+/** The kit's one mention of Crazy Seal: a small, faint line, placed in a corner by each design. */
+function PoweredBy({ brand, k, size, style }: { brand: StudioBrand; k: number; size: number; style: CSSProperties }) {
+  return <div style={flex({ position: 'absolute', whiteSpace: 'nowrap', fontSize: size * k, fontWeight: 600, color: onPrimaryAt(brand, 0.45), ...style })}>{POWERED_BY}</div>
 }
 
 /** A check mark drawn with two borders (no font has to carry ✓). */
@@ -328,7 +325,7 @@ export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { 
 }
 
 /**
- * Their contact block: logo, name and badge on one row; the phone pill and web address on a row
+ * Their contact block: logo, name and what they do on one row; the phone pill and web address on a row
  * of their own under it, so neither squeezes the name.
  */
 function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 22 }: { brand: StudioBrand; ren: Renderer; k: number; width: number; logo: number; name: number; sub: number; pill: number; web: number; gap?: number }) {
@@ -356,7 +353,7 @@ function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 
         <LogoChip brand={brand} h={logo * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
         <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
           <div style={flex({ fontSize: fitWidth(brand.name, name * k, l.nameWidth, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
-          <div style={flex({ ...oneLine, fontSize: fitWidth(brand.badge, sub * k, l.nameWidth), fontWeight: 700, color: soft, marginTop: 6 * k })}>{brand.badge}</div>
+          <div style={flex({ ...oneLine, fontSize: fitWidth(brand.subline, sub * k, l.nameWidth), fontWeight: 700, color: soft, marginTop: 6 * k })}>{brand.subline}</div>
         </div>
       </div>
       {l.call || site ? (
@@ -426,6 +423,7 @@ function Framed({ asset, brand, ren, k }: Props) {
         <PhotoBox photo={asset.photos[0]} w={1000 * k} h={560 * k} r={28 * k} ren={ren} />
       </div>
       <ContactBand brand={brand} ren={ren} k={k} height={268} padX={46} logo={120} name={42} sub={21} pill={32} web={22} />
+      <PoweredBy brand={brand} k={k} size={17} style={{ right: 64 * k, top: 65 * k }} />
     </Root>
   )
 }
@@ -442,6 +440,7 @@ function BeforeAfter({ asset, brand, ren, k }: Props) {
         <Labelled photo={asset.photos[1]} label="AFTER" w={492 * k} h={560 * k} r={24 * k} ren={ren} brand={brand} k={k} after />
       </div>
       <ContactBand brand={brand} ren={ren} k={k} height={268} padX={46} logo={120} name={42} sub={21} pill={32} web={22} />
+      <PoweredBy brand={brand} k={k} size={17} style={{ right: 64 * k, top: 65 * k }} />
     </Root>
   )
 }
@@ -461,9 +460,6 @@ function Hero({ asset, brand, ren, k }: Props) {
           backgroundImage: `linear-gradient(180deg, ${rgba(brand.primary, 0)} 22%, ${rgba(brand.primary, 0.88)} 56%, ${brand.primary} 82%)`,
         })}
       />
-      <div style={flex({ position: 'absolute', left: 48 * k, top: 48 * k, backgroundColor: '#ffffff', borderRadius: 9999, padding: `${10 * k}px ${22 * k}px ${10 * k}px ${14 * k}px` })}>
-        <CertifiedMark h={44 * k} color={INK} ren={ren} fontSize={21 * k} label={brand.badge} />
-      </div>
       <div style={flex({ position: 'absolute', left: 64 * k, right: 64 * k, bottom: 60 * k, flexDirection: 'column' })}>
         <Headline asset={asset} brand={brand} k={k} kicker={28} size={74} />
         {asset.points.length ? (
@@ -477,6 +473,7 @@ function Hero({ asset, brand, ren, k }: Props) {
           <ContactBlock brand={brand} ren={ren} k={k} width={952 * k} logo={100} name={40} sub={20} pill={30} web={22} />
         </div>
       </div>
+      <PoweredBy brand={brand} k={k} size={17} style={{ right: 64 * k, bottom: 22 * k }} />
     </Root>
   )
 }
@@ -505,6 +502,7 @@ function Traits({ asset, brand, ren, k }: Props) {
         <PhotoBox photo={asset.photos[0]} w={1000 * k} h={336 * k} r={24 * k} ren={ren} />
       </div>
       <ContactBand brand={brand} ren={ren} k={k} height={256} padX={46} logo={112} name={40} sub={20} pill={30} web={21} />
+      <PoweredBy brand={brand} k={k} size={17} style={{ right: 64 * k, top: 65 * k }} />
     </Root>
   )
 }
@@ -528,8 +526,8 @@ function Wide({ asset, brand, ren, k }: Props) {
             <LogoChip brand={brand} h={84 * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
             <div style={flex({ flexDirection: 'column', flexShrink: 1, minWidth: 0 })}>
               <div style={flex({ fontSize: fitWidth(brand.name, 30 * k, 464 * k - chipWidth(brand, 84 * k, ren, BAND_LOGO_ASPECT) - 18 * k, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
-              <div style={flex({ ...oneLine, fontSize: 16 * k, fontWeight: 700, color: rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72), marginTop: 4 * k })}>
-                {brand.badge}
+              <div style={flex({ ...oneLine, fontSize: fitWidth(brand.subline, 16 * k, 464 * k - chipWidth(brand, 84 * k, ren, BAND_LOGO_ASPECT) - 18 * k), fontWeight: 700, color: onPrimaryAt(brand, 0.72), marginTop: 4 * k })}>
+                {brand.subline}
               </div>
             </div>
           </div>
@@ -556,6 +554,7 @@ function Wide({ asset, brand, ren, k }: Props) {
         <div style={flex({ width: 10 * k, height: 630 * k, backgroundColor: brand.accent })} />
         <PhotoBox photo={asset.photos[0]} w={630 * k} h={630 * k} ren={ren} />
       </div>
+      <PoweredBy brand={brand} k={k} size={13} style={{ left: 48 * k, bottom: 16 * k }} />
     </Root>
   )
 }
@@ -581,8 +580,8 @@ function Story({ asset, brand, ren, k }: Props) {
           <LogoChip brand={brand} h={128 * k} ren={ren} maxAspect={BAND_LOGO_ASPECT} />
           <div style={flex({ flexDirection: 'column', flexShrink: 1, minWidth: 0 })}>
             <div style={flex({ fontSize: fitWidth(brand.name, 48 * k, 936 * k - chipWidth(brand, 128 * k, ren, BAND_LOGO_ASPECT) - 26 * k, 2), fontWeight: 800, color: brand.onPrimary, lineHeight: 1.1 })}>{brand.name}</div>
-            <div style={flex({ ...oneLine, fontSize: 24 * k, fontWeight: 700, color: rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.72), marginTop: 6 * k })}>
-              {brand.badge}
+            <div style={flex({ ...oneLine, fontSize: fitWidth(brand.subline, 24 * k, 936 * k - chipWidth(brand, 128 * k, ren, BAND_LOGO_ASPECT) - 26 * k), fontWeight: 700, color: onPrimaryAt(brand, 0.72), marginTop: 6 * k })}>
+              {brand.subline}
             </div>
           </div>
         </div>
@@ -597,6 +596,7 @@ function Story({ asset, brand, ren, k }: Props) {
           </div>
         ) : null}
       </div>
+      <PoweredBy brand={brand} k={k} size={20} style={{ left: 0, bottom: 18 * k, width: 1080 * k, justifyContent: 'center' }} />
     </Root>
   )
 }
@@ -619,7 +619,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
   // A main color as light as the white page gets an outline on its circles.
   const onWhiteRing = contrast(brand.primary, '#ffffff') < 1.5 ? rgba('#0b1220', 0.35) : undefined
   // The tagline: one line when it reads at that size, otherwise two (a tagline is at most 90 letters).
-  const tag = brand.tagline ?? brand.badge
+  const tag = brand.tagline ?? brand.subline
   const tagOneLine = fitWidth(tag, 25 * k, headerText)
   const tagTwoLines = tagOneLine < 20 * k
   const tagSize = tagTwoLines ? Math.min(22 * k, fitWidth(tag, 22 * k, headerText, 2)) : tagOneLine
@@ -692,34 +692,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
           </div>
           {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={footerPill} padX={30 * k} padY={14 * k} ring={ringFor(brand)} /> : null}
         </div>
-        <div style={flex({ alignItems: 'center', marginTop: 24 * k, paddingTop: 18 * k, borderTop: `${1.5 * k}px solid ${rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.22)}` })}>
-          <CertifiedMark h={46 * k} color={onP} ren={ren} fontSize={19 * k} label={`${brand.badge}  ·  The Crazy Seal Roofing System`} />
-        </div>
-      </div>
-    </Root>
-  )
-}
-
-/** Video end card (1920 × 1080): their logo, name and phone, big and centered. */
-function EndCard({ brand, ren, k }: Props) {
-  const site = webLine(brand)
-  return (
-    <Root w={1920 * k} h={1080 * k} ren={ren} bg={brand.primary}>
-      <div style={flex({ position: 'absolute', left: 560 * k, top: -420 * k, width: 800 * k, height: 800 * k, borderRadius: 800 * k, backgroundColor: rgba(brand.accent, 0.16) })} />
-      <div style={flex({ position: 'absolute', left: 0, top: 0, width: 1920 * k, height: 1080 * k, flexDirection: 'column', alignItems: 'center', justifyContent: 'center' })}>
-        <LogoChip brand={brand} h={230 * k} ren={ren} />
-        <div style={flex({ ...oneLine, fontSize: fitWidth(brand.name, 92 * k, 1700 * k), fontWeight: 800, color: brand.onPrimary, marginTop: 46 * k })}>{brand.name}</div>
-        <div style={flex({ fontSize: 38 * k, fontWeight: 700, color: accentText(brand), marginTop: 10 * k })}>{brand.badge}</div>
-        {brand.phone ? (
-          <div style={flex({ marginTop: 50 * k })}>
-            <Pill text={`Call ${brand.phone}`} bg={brand.accent} color={brand.onAccent} fontSize={fitWidth(`Call ${brand.phone}`, 74 * k, 1500 * k)} padX={64 * k} padY={22 * k} ring={ringFor(brand)} />
-          </div>
-        ) : null}
-        {site ? (
-          <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 38 : 56) * k, 1700 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : accentText(brand), marginTop: (brand.phone ? 28 : 50) * k })}>
-            {site}
-          </div>
-        ) : null}
+        <div style={flex({ justifyContent: 'flex-end', marginTop: 16 * k, fontSize: 16 * k, fontWeight: 600, color: onPrimaryAt(brand, 0.45) })}>{POWERED_BY}</div>
       </div>
     </Root>
   )
@@ -732,7 +705,7 @@ interface Props {
   k: number
 }
 
-const TEMPLATES = { framed: Framed, beforeAfter: BeforeAfter, hero: Hero, traits: Traits, wide: Wide, story: Story, flyer: Flyer, endcard: EndCard }
+const TEMPLATES = { framed: Framed, beforeAfter: BeforeAfter, hero: Hero, traits: Traits, wide: Wide, story: Story, flyer: Flyer }
 
 /** The design drawn with this brand, `k` times its format's size. */
 export function renderDesign(asset: DesignAsset, brand: StudioBrand, ren: Renderer, k = 1): ReactElement {
@@ -744,63 +717,4 @@ export function renderDesign(asset: DesignAsset, brand: StudioBrand, ren: Render
 export function designSize(asset: DesignAsset, k = 1): { width: number; height: number } {
   const f = FORMATS[asset.format]
   return { width: Math.round(f.width * k), height: Math.round(f.height * k) }
-}
-
-/* ------------------------------------------------------- brochure stamp */
-
-/**
- * What goes into a brochure's "contact your dealer" box: their logo, name and
- * contact details, `k` pixels to the point. Light boxes are white with Crazy
- * Seal's navy type and a bar of their color; dark ones are Crazy Seal blue
- * with white type. The PDF gets it as a picture laid over the box.
- */
-export function renderStamp(brochure: BrochureAsset, brand: StudioBrand, ren: Renderer, k: number): ReactElement {
-  const { w, h, r, tone } = brochure.stamp
-  const site = webLine(brand)
-  const label = 'YOUR CRAZY SEAL INSTALLER'
-  if (tone === 'light') {
-    // One row 38 points high: the label, the name and a web or email line stacked beside the logo, the phone on the right.
-    const boxPill = brand.phone ? fitWidth(brand.phone, 11 * k, 150 * k - 16 * k) : 0
-    const right = brand.phone ? pillWidth(brand.phone, boxPill, 8 * k) : 0
-    const nameWidth = w * k - 18 * k - 4 * k - chipWidth(brand, (h - 11) * k, ren) - 9 * k * (brand.phone ? 3 : 2) - right
-    const detailFull = [site, brand.email].filter(Boolean).join('  ·  ')
-    // Both when they fit at a readable size; else the web address alone.
-    const detail = detailFull && fitWidth(detailFull, 6.6 * k, nameWidth) >= 5.6 * k ? detailFull : (site ?? brand.email ?? '')
-    return (
-      <div style={flex({ alignItems: 'center', width: w * k, height: h * k, borderRadius: r * k, backgroundColor: '#ffffff', padding: `0 ${10 * k}px 0 ${8 * k}px`, gap: 9 * k, fontFamily: ren.font })}>
-        <div style={flex({ width: 4 * k, height: (h - 12) * k, borderRadius: 4 * k, backgroundColor: brand.primary, flexShrink: 0 })} />
-        <LogoChip brand={brand} h={(h - 11) * k} ren={ren} shadow={false} radius={4 * k} />
-        <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
-          <div style={flex({ ...oneLine, fontSize: 6.2 * k, fontWeight: 800, letterSpacing: 0.9 * k, color: CS_GREEN })}>{label}</div>
-          <div style={flex({ ...oneLine, fontSize: fitWidth(brand.name, 12.5 * k, nameWidth), fontWeight: 800, color: '#0B2240', lineHeight: 1.15, marginTop: 1 * k })}>{brand.name}</div>
-          {detail ? <div style={flex({ ...oneLine, fontSize: fitWidth(detail, 6.6 * k, nameWidth), fontWeight: 700, color: CS_BLUE, marginTop: 1 * k })}>{detail}</div> : null}
-        </div>
-        {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={boxPill} padX={8 * k} padY={2.6 * k} /> : null}
-      </div>
-    )
-  }
-  // The dark box is narrow and tall: the label, the logo and name (two lines at most), then the phone and the web address each on a line.
-  const inner = (w - 20) * k
-  const nameWidth = inner - chipWidth(brand, 24 * k, ren, BAND_LOGO_ASPECT) - 7 * k
-  // One line at 12 points if it fits; two at 11 (or smaller) if not.
-  const oneLineSize = fitWidth(brand.name, 12 * k, nameWidth)
-  const nameSize = oneLineSize >= 10 * k ? oneLineSize : Math.min(11 * k, fitWidth(brand.name, 11 * k, nameWidth, 2))
-  return (
-    <div style={flex({ flexDirection: 'column', width: w * k, height: h * k, borderRadius: r * k, backgroundColor: '#1C73A4', padding: `${6 * k}px ${10 * k}px`, fontFamily: ren.font, overflow: 'hidden' })}>
-      <div style={flex({ ...oneLine, fontSize: 7 * k, fontWeight: 800, letterSpacing: 0.9 * k, color: CS_YELLOW })}>{label}</div>
-      <div style={flex({ alignItems: 'center', gap: 7 * k, marginTop: 3 * k, height: 30 * k, flexShrink: 0 })}>
-        <LogoChip brand={brand} h={24 * k} ren={ren} shadow={false} radius={4 * k} maxAspect={BAND_LOGO_ASPECT} />
-        <div style={flex({ fontSize: nameSize, fontWeight: 800, color: '#ffffff', lineHeight: 1.12, flexShrink: 1, minWidth: 0, maxHeight: 30 * k, overflow: 'hidden' })}>
-          {brand.name}
-        </div>
-      </div>
-      <div style={flex({ flexGrow: 1 })} />
-      {brand.phone ? (
-        <div style={flex({ flexShrink: 0 })}>
-          <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={fitWidth(brand.phone, 10.5 * k, inner - 16 * k)} padX={8 * k} padY={1.8 * k} />
-        </div>
-      ) : null}
-      {site ? <div style={flex({ ...oneLine, fontSize: fitWidth(site, 7 * k, inner), fontWeight: 700, color: '#ffffff', marginTop: 2.5 * k, flexShrink: 0 })}>{site}</div> : null}
-    </div>
-  )
 }

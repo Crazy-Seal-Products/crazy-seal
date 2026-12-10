@@ -31,10 +31,9 @@ import { QuoteForm } from './QuoteForm'
 /**
  * The white-label contractor page. One layout and one set of copy for every
  * contractor; the brand (lib/contractors/theme) only sets the CSS variables
- * --cb-primary, --cb-accent and their text colors, plus the logo.
+ * --cb-primary, --cb-accent and their text colors, plus the logo. Crazy Seal
+ * shows only as a small "Powered by Crazy Seal" in the footer.
  */
-
-const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 
 const TRAIT_ICON: Record<string, LucideIcon> = {
   Waterproof: Droplets,
@@ -107,7 +106,7 @@ function TopBar({ c }: { c: PublicContractor }) {
           <BrandMark name={c.name} logoUrl={c.brand.logoUrl} />
           <span className="min-w-0 leading-tight">
             <span className="block truncate font-[family-name:var(--font-display)] text-[15px] font-extrabold tracking-tight sm:text-base">{c.name}</span>
-            <span className="block truncate text-[10.5px] font-semibold uppercase tracking-[0.18em] opacity-60">Certified Crazy Seal installer</span>
+            {c.brand.tagline && <span className="block truncate text-[11px] font-semibold opacity-70">{c.brand.tagline}</span>}
           </span>
         </a>
         <div className="ml-auto flex items-center gap-2">
@@ -526,15 +525,9 @@ function Footer({ c }: { c: PublicContractor }) {
       <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-5 text-center sm:flex-row sm:text-left">
         <div className="flex items-center gap-3">
           <BrandMark name={c.name} logoUrl={c.brand.logoUrl} size="sm" />
-          <p className="max-w-md text-xs leading-relaxed text-slate-500">
-            {c.name} is an independent contractor certified to install the Crazy Seal system.
-          </p>
+          <p className="max-w-md text-sm font-semibold text-slate-700">{c.name}</p>
         </div>
-        <a href="https://www.crazyseal.com/" className="flex items-center gap-2.5 text-xs font-semibold text-slate-500 transition hover:text-slate-900">
-          Powered by
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={CS_LOGO} alt="Crazy Seal" className="h-8 w-auto" />
-        </a>
+        <p className="text-[11px] text-slate-400">Powered by Crazy Seal</p>
       </div>
     </footer>
   )

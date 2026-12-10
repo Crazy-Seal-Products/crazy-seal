@@ -1,11 +1,9 @@
 'use client'
 
-/* eslint-disable @next/next/no-img-element -- Vimeo's stills for Crazy Seal's video ads */
-
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, ChevronDown, Clapperboard, GraduationCap, FolderOpen, Globe, Mail, Play, Printer, Sparkles, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, GraduationCap, FolderOpen, Globe, Mail, Palette, Printer, Sparkles, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { InfoTip, Panel, PanelTitle } from '@/components/portal/ui'
@@ -13,21 +11,16 @@ import { Segmented } from '@/components/contractor/Segmented'
 import { KIND_LABEL, assetsFor, FORMATS, type StudioAsset } from '@/lib/brand-studio/catalog'
 import type { StudioBrand } from '@/lib/brand-studio/brand'
 import { SEGMENT_LABEL, type Segment } from '@/lib/contractors/types'
-import { videoPoster } from '@/lib/marketing/video-packages'
-import { BrochurePreview, DesignPreview } from './DesignPreview'
+import { DesignPreview } from './DesignPreview'
 import { HELP } from './help'
 
-type Filter = 'all' | 'social' | 'print' | 'video'
+type Filter = 'all' | 'social' | 'print'
 
 const FILTER_KINDS: Record<Filter, StudioAsset['kind'][]> = {
-  all: ['post', 'wide', 'story', 'flyer', 'brochure', 'video'],
+  all: ['post', 'wide', 'story', 'flyer'],
   social: ['post', 'wide', 'story'],
-  print: ['flyer', 'brochure'],
-  video: ['video'],
+  print: ['flyer'],
 }
-
-/** In "All", only the first few videos show; the rest are a tap away under Videos. */
-const VIDEOS_IN_ALL = 4
 
 export interface KitLinks {
   /** Their public page, when Crazy Seal lists it. */
@@ -41,7 +34,22 @@ export interface KitLinks {
 }
 
 /** The marketing kit: every piece with the contractor's brand on it, their own kind of roofs first. */
-export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { brand: StudioBrand; segment: Segment; onOpen: (asset: StudioAsset) => void; links: KitLinks; onEditBrand: (() => void) | null }) {
+export function MarketingKit({
+  brand,
+  segment,
+  onOpen,
+  links,
+  onEditBrand,
+  standardColors,
+}: {
+  brand: StudioBrand
+  segment: Segment
+  onOpen: (asset: StudioAsset) => void
+  links: KitLinks
+  onEditBrand: (() => void) | null
+  /** Their brand is still on the standard navy look: the kit nudges them to pick their own colors. */
+  standardColors: boolean
+}) {
   const [filter, setFilter] = useState<Filter>('all')
   const [showOthers, setShowOthers] = useState(false)
   const all = useMemo(() => assetsFor(segment), [segment])
@@ -59,16 +67,6 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
           ? { text: 'Your kit has no phone number for customers to call.', what: 'your phone' }
           : null
 
-  // "All" keeps the videos to a taste; the Videos tab has every one.
-  const trim = (list: StudioAsset[]) => {
-    if (filter !== 'all') return { shown: list, hiddenVideos: 0 }
-    const videos = list.filter((a) => a.kind === 'video')
-    const rest = list.filter((a) => a.kind !== 'video')
-    return { shown: [...rest, ...videos.slice(0, VIDEOS_IN_ALL)], hiddenVideos: Math.max(0, videos.length - VIDEOS_IN_ALL) }
-  }
-  const minePart = trim(mine)
-  const othersPart = trim(others)
-
   return (
     <div className="space-y-6">
       {missing && (
@@ -85,11 +83,25 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
           )}
         </div>
       )}
+      {!missing && standardColors && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[var(--p-line,rgba(255,255,255,0.1))] bg-white/[0.03]">
+          <Palette className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
+          <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
+            Your kit uses the standard navy and yellow.{' '}
+            {onEditBrand ? 'Pick your company’s colors in Your brand to make it look like yours.' : 'Ask your company’s owner or admin to pick your company’s colors in Your brand.'}
+          </span>
+          {onEditBrand && (
+            <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+              Pick your colors
+            </button>
+          )}
+        </div>
+      )}
 
       <Panel>
         <PanelTitle help={HELP.kit}>Your marketing kit</PanelTitle>
         <p className="-mt-3 mb-4 text-[13px] text-[var(--p-muted,#9DA3AB)]">
-          Crazy Seal’s photos, brochures and video ads with your logo, colors and phone on them. Tap one to download or share it.
+          Posts, stories and flyers with your logo, colors and phone on them. Tap one to download or share it.
         </p>
         <div className="mb-5 flex items-center gap-1">
           <Segmented
@@ -104,18 +116,12 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
               { key: 'all', label: 'All' },
               { key: 'social', label: 'Social' },
               { key: 'print', label: 'Print' },
-              { key: 'video', label: 'Videos' },
             ]}
           />
           <InfoTip label="Kinds of marketing" help={HELP.filter} size="xs" />
         </div>
 
-        <KitGrid items={minePart.shown} brand={brand} onOpen={onOpen} />
-        {minePart.hiddenVideos > 0 && (
-          <button type="button" onClick={() => setFilter('video')} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
-            <Clapperboard className="h-4 w-4" /> See all {mine.filter((a) => a.kind === 'video').length} video ads
-          </button>
-        )}
+        <KitGrid items={mine} brand={brand} onOpen={onOpen} />
 
         {others.length > 0 && (
           <div className="mt-6 border-t border-[var(--p-line,rgba(255,255,255,0.08))] pt-5">
@@ -130,12 +136,7 @@ export function MarketingKit({ brand, segment, onOpen, links, onEditBrand }: { b
             </button>
             {showOthers && (
               <div className="mt-4">
-                <KitGrid items={othersPart.shown} brand={brand} onOpen={onOpen} />
-                {othersPart.hiddenVideos > 0 && (
-                  <button type="button" onClick={() => setFilter('video')} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
-                    <Clapperboard className="h-4 w-4" /> See every video ad
-                  </button>
-                )}
+                <KitGrid items={others} brand={brand} onOpen={onOpen} />
               </div>
             )}
           </div>
@@ -180,22 +181,6 @@ function KitGrid({ items, brand, onOpen }: { items: StudioAsset[]; brand: Studio
 
 /** The piece fitted into the card's 4:3 box, at its own shape. */
 function Thumb({ asset, brand }: { asset: StudioAsset; brand: StudioBrand }) {
-  if (asset.kind === 'video') {
-    return (
-      <span className="portal-own-colors relative block aspect-video w-full overflow-hidden rounded-lg bg-[#0b1220] shadow-lg">
-        <img src={videoPoster(asset.video)} alt="" loading="lazy" className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
-        <span className="absolute inset-0 grid place-items-center bg-black/25">
-          <span className="grid h-10 w-10 place-items-center rounded-full bg-[#fff] shadow-xl">
-            <Play className="ml-0.5 h-4 w-4 fill-[#003365] text-[#003365]" />
-          </span>
-        </span>
-        <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-bold text-white">{asset.video.seconds} sec</span>
-      </span>
-    )
-  }
-  if (asset.kind === 'brochure') {
-    return <BrochurePreview brochure={asset} brand={brand} side={asset.stamp.page} className="rounded-md shadow-lg" />
-  }
   const f = FORMATS[asset.format]
   const box = 4 / 3
   const aspect = f.width / f.height
@@ -208,7 +193,7 @@ function Thumb({ asset, brand }: { asset: StudioAsset; brand: StudioBrand }) {
   )
 }
 
-/** Where the kit leads: their page, the training's marketing module, and Crazy Seal's other materials. */
+/** Where the kit leads: their page, the training's marketing module, and Crazy Seal's own materials (brochures, videos) elsewhere in the portal. */
 function Connections({ links }: { links: KitLinks }) {
   const cards: { href: string; external: boolean; icon: LucideIcon; title: string; body: string }[] = []
   if (links.page)
@@ -284,7 +269,7 @@ function Connections({ links }: { links: KitLinks }) {
         })}
       </div>
       <p className="mt-3 flex items-center gap-1.5 text-xs text-[var(--p-muted,#9DA3AB)]">
-        <Printer className="h-3.5 w-3.5" /> Flyers and brochures print on letter paper from any printer.
+        <Printer className="h-3.5 w-3.5" /> Flyers print on letter paper from any printer.
       </p>
     </Panel>
   )

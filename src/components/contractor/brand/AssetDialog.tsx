@@ -5,16 +5,14 @@ import { AlertCircle, Check, Copy, Download, ExternalLink, FileText, Loader2, Ma
 import { twMerge } from 'tailwind-merge'
 import { InfoTip, portalButton, portalGhostButton, portalInput, type Help } from '@/components/portal/ui'
 import { Modal, OPTION_STYLE, useIsClient } from '@/components/contractor/projects/kit'
-import { VideoFrame } from '@/components/contractor/training/VideoFrame'
-import { captionFor, DEFAULT_PLATFORM, platformsFor, type Platform } from '@/lib/brand-studio/captions'
-import { END_CARD, FORMATS, KIND_LABEL, type StudioAsset } from '@/lib/brand-studio/catalog'
-import type { StudioBrand } from '@/lib/brand-studio/brand'
-import { videoPoster } from '@/lib/marketing/video-packages'
-import { BrochurePreview, DesignPreview } from './DesignPreview'
+import { captionFor, DEFAULT_PLATFORM, PLATFORMS, type Platform } from '@/lib/brand-studio/captions'
+import { FORMATS, KIND_LABEL, type StudioAsset } from '@/lib/brand-studio/catalog'
+import { pageBlurb, type StudioBrand } from '@/lib/brand-studio/brand'
+import { DesignPreview } from './DesignPreview'
 import { canShareFiles, copyText, fetchAssetFile, saveFile } from './files'
 import { HELP } from './help'
 
-type Busy = 'png' | 'pdf' | 'print' | 'share' | 'endcard' | null
+type Busy = 'png' | 'pdf' | 'share' | null
 
 /**
  * One piece of the marketing kit, big: download it, share it from a phone,
@@ -51,7 +49,6 @@ export function AssetDialog({
 }
 
 const SHARE_FAILED = 'Sharing didn’t work here. Download the picture instead, then post it from your phone’s photos.'
-const SHARE_FAILED_PDF = 'Sharing didn’t work here. Tap Download PDF instead, then send it from your phone’s Files.'
 
 function DialogBody({
   asset,
@@ -80,9 +77,8 @@ function DialogBody({
 
   // On a phone that shares files, the picture is fetched as the dialog opens, so Share opens the
   // share menu straight from the tap (iOS drops a share that waits on a download).
-  const shareType = asset.kind === 'brochure' ? 'application/pdf' : 'image/png'
   const isClient = useIsClient()
-  const sharable = useMemo(() => isClient && asset.kind !== 'video' && canShareFiles(shareType), [isClient, asset.kind, shareType])
+  const sharable = useMemo(() => isClient && canShareFiles('image/png'), [isClient])
   // The file is kept with the brand it was made for: after Publish it's fetched again, and until
   // then Share fetches the new one itself rather than hand over the old.
   // When getting it ready fails, tapping Share tries again (a new attempt, so the old error clears).
@@ -92,15 +88,15 @@ function DialogBody({
   const current = prepared?.key === preparedKey ? prepared : null
   const ready = current?.file ?? null
   useEffect(() => {
-    if (!sharable || dirty || asset.kind === 'video') return
+    if (!sharable || dirty) return
     let live = true
-    fetchAssetFile(asset.id, asset.kind === 'brochure')
+    fetchAssetFile(asset.id)
       .then((file) => live && setPrepared({ key: preparedKey, file, error: null }))
-      .catch((err) => live && setPrepared({ key: preparedKey, file: null, error: err instanceof Error ? err.message : asset.kind === 'brochure' ? SHARE_FAILED_PDF : SHARE_FAILED }))
+      .catch((err) => live && setPrepared({ key: preparedKey, file: null, error: err instanceof Error ? err.message : SHARE_FAILED }))
     return () => {
       live = false
     }
-  }, [sharable, dirty, asset.id, asset.kind, preparedKey])
+  }, [sharable, dirty, asset.id, preparedKey])
 
   const run = async (kind: Busy, work: () => Promise<void>) => {
     setBusy(kind)
@@ -110,36 +106,13 @@ function DialogBody({
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') return // they closed the share menu
       // A download's errors are the server's plain words; the browser's own share errors aren't.
-      setError(kind === 'share' ? (asset.kind === 'brochure' ? SHARE_FAILED_PDF : SHARE_FAILED) : err instanceof Error ? err.message : 'Something went wrong. Try again.')
+      setError(kind === 'share' ? SHARE_FAILED : err instanceof Error ? err.message : 'Something went wrong. Try again.')
     } finally {
       setBusy(null)
     }
   }
 
-  const download = (pdf: boolean, id = asset.id) => run(id === END_CARD.id ? 'endcard' : pdf ? 'pdf' : 'png', async () => saveFile(await fetchAssetFile(id, pdf)))
-
-  // The tab opens on the tap (a browser blocks one opened later), says it's on its way, and gets the
-  // PDF once it's made. If it can't be made, the tab closes and the reason shows here instead.
-  const openToPrint = () => {
-    const tab = window.open('', '_blank')
-    if (tab) {
-      tab.opener = null
-      tab.document.title = 'Making your PDF…'
-      tab.document.body.style.cssText = 'font: 16px system-ui, sans-serif; padding: 24px; color: #333'
-      tab.document.body.textContent = 'Making your brochure with your details on it. This can take up to 20 seconds…'
-    }
-    void run('print', async () => {
-      try {
-        const file = await fetchAssetFile(asset.id, true)
-        if (!tab || tab.closed) return saveFile(file) // pop-ups blocked: save it instead
-        // Kept while the studio is open, so reloading the print tab still shows it.
-        tab.location.href = URL.createObjectURL(file)
-      } catch (err) {
-        tab?.close()
-        throw err
-      }
-    })
-  }
+  const download = (pdf: boolean) => run(pdf ? 'pdf' : 'png', async () => saveFile(await fetchAssetFile(asset.id, pdf)))
 
   // Only offered once the file is here: the share menu has to open straight from the tap.
   const share = () =>
@@ -147,8 +120,8 @@ function DialogBody({
       if (!ready) throw new Error('not ready')
       // Most apps drop shared text, so it goes on the clipboard to paste. Started, not waited on: the share
       // menu has to open from the tap itself, and iOS refuses one that comes after an await.
-      if (asset.kind !== 'brochure') void copyText(text)
-      await navigator.share({ files: [ready], title: `${asset.title} - ${brand.name}`, ...(asset.kind === 'brochure' ? {} : { text }) })
+      void copyText(text)
+      await navigator.share({ files: [ready], title: `${asset.title} - ${brand.name}`, text })
     })
 
   const copy = async (what: 'caption' | 'link', value: string) => {
@@ -159,37 +132,22 @@ function DialogBody({
   }
 
   const locked = dirty
-  const format = 'format' in asset ? FORMATS[asset.format] : null
+  const format = FORMATS[asset.format]
 
   return (
     <div className="space-y-5">
       <p className="-mt-2 text-sm text-[var(--p-muted,#9DA3AB)]">
         {asset.description}
-        {format && (
-          <span className="mt-1 block text-xs">
-            {KIND_LABEL[asset.kind].one} · {format.width} × {format.height} · {format.fits}
-          </span>
-        )}
+        <span className="mt-1 block text-xs">
+          {KIND_LABEL[asset.kind].one} · {format.width} × {format.height} · {format.fits}
+        </span>
       </p>
 
       {/* The piece, big */}
       <div className="rounded-2xl bg-black/25 p-3 ring-1 ring-[var(--p-line,rgba(255,255,255,0.08))] md:p-4">
-        {asset.kind === 'video' ? (
-          <VideoFrame vimeoId={asset.video.vimeoId} poster={videoPoster(asset.video, 960)} title={`Crazy Seal ${asset.title}`} />
-        ) : asset.kind === 'brochure' ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {[asset.stamp.page, asset.stamp.page === 0 ? 1 : 0].map((side) => (
-              <figure key={side} className="min-w-0">
-                <BrochurePreview brochure={asset} brand={brand} side={side} eager className="rounded-lg shadow-lg" />
-                <figcaption className="mt-1.5 text-center text-[11px] text-[var(--p-muted,#9DA3AB)]">{side === asset.stamp.page ? 'The side with your details' : 'The other side'}</figcaption>
-              </figure>
-            ))}
-          </div>
-        ) : (
-          <div className="mx-auto" style={{ maxWidth: asset.kind === 'story' ? 300 : asset.kind === 'flyer' ? 420 : asset.kind === 'wide' ? 640 : 460 }}>
-            <DesignPreview asset={asset} brand={brand} eager className="rounded-lg shadow-2xl" />
-          </div>
-        )}
+        <div className="mx-auto" style={{ maxWidth: asset.kind === 'story' ? 300 : asset.kind === 'flyer' ? 420 : asset.kind === 'wide' ? 640 : 460 }}>
+          <DesignPreview asset={asset} brand={brand} eager className="rounded-lg shadow-2xl" />
+        </div>
       </div>
 
       {locked && (
@@ -215,68 +173,34 @@ function DialogBody({
 
       {/* What they can do with it */}
       <div className="flex flex-wrap items-center gap-2">
-        {asset.kind === 'video' ? (
+        {sharable && (
           <>
-            <a href={asset.video.downloadUrl} target="_blank" rel="noopener noreferrer" className={portalButton}>
-              <Download className="h-4 w-4" /> Download video
-            </a>
-            <Tip label="Download video" help={HELP.video} />
-            <button type="button" disabled={locked || busy !== null} onClick={() => download(false, END_CARD.id)} className={portalGhostButton}>
-              {busy === 'endcard' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download your end card
+            <button
+              type="button"
+              disabled={locked || busy !== null || (!ready && !current?.error)}
+              onClick={current?.error ? () => setAttempt((n) => n + 1) : share}
+              className={portalButton}
+            >
+              {busy === 'share' || (!ready && !locked && !current?.error) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+              {!ready && !locked && !current?.error ? 'Getting it ready…' : current?.error ? 'Try Share again' : 'Share'}
             </button>
-            <Tip label="End card" help={HELP.endCard} />
+            <Tip label="Share" help={HELP.share} />
           </>
-        ) : (
+        )}
+        <button type="button" disabled={locked || busy !== null} onClick={() => download(false)} className={sharable ? portalGhostButton : portalButton}>
+          {busy === 'png' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download picture
+        </button>
+        <Tip label="Download picture" help={HELP.download} />
+        {asset.kind === 'flyer' && (
           <>
-            {sharable && (
-              <>
-                <button
-                  type="button"
-                  disabled={locked || busy !== null || (!ready && !current?.error)}
-                  onClick={current?.error ? () => setAttempt((n) => n + 1) : share}
-                  className={portalButton}
-                >
-                  {busy === 'share' || (!ready && !locked && !current?.error) ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
-                  {!ready && !locked && !current?.error ? 'Getting it ready…' : current?.error ? 'Try Share again' : 'Share'}
-                </button>
-                <Tip label="Share" help={asset.kind === 'brochure' ? HELP.shareBrochure : HELP.share} />
-              </>
-            )}
-            {asset.kind === 'brochure' ? (
-              <>
-                <button type="button" disabled={locked || busy !== null} onClick={() => download(true)} className={sharable ? portalGhostButton : portalButton}>
-                  {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Download PDF
-                </button>
-                <Tip label="Download PDF" help={HELP.brochure} />
-                {!locked && (
-                  <>
-                    <button type="button" disabled={busy !== null} onClick={openToPrint} className={portalGhostButton}>
-                      {busy === 'print' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ExternalLink className="h-4 w-4" />} Open to print
-                    </button>
-                    <Tip label="Open to print" help={HELP.openToPrint} />
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                <button type="button" disabled={locked || busy !== null} onClick={() => download(false)} className={sharable ? portalGhostButton : portalButton}>
-                  {busy === 'png' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Download picture
-                </button>
-                <Tip label="Download picture" help={HELP.download} />
-                {asset.kind === 'flyer' && (
-                  <>
-                    <button type="button" disabled={locked || busy !== null} onClick={() => download(true)} className={portalGhostButton}>
-                      {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Download PDF to print
-                    </button>
-                    <Tip label="Download PDF to print" help={HELP.downloadPdf} />
-                  </>
-                )}
-              </>
-            )}
+            <button type="button" disabled={locked || busy !== null} onClick={() => download(true)} className={portalGhostButton}>
+              {busy === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />} Download PDF to print
+            </button>
+            <Tip label="Download PDF to print" help={HELP.downloadPdf} />
           </>
         )}
       </div>
-      {(busy === 'pdf' || busy === 'print') && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This can take up to 20 seconds.</p>}
+      {busy === 'pdf' && <p className="-mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Making your PDF. This can take up to 20 seconds.</p>}
       {!error && !locked && current?.error && (
         <p role="alert" className="-mt-2 flex items-start gap-2 text-sm text-[#FF9C8F]">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {current.error}
@@ -288,20 +212,8 @@ function DialogBody({
         </p>
       )}
 
-      {asset.kind === 'video' && (
-        <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] p-3">
-          <div className="w-48 shrink-0">
-            <DesignPreview asset={END_CARD} brand={brand} eager className="rounded-md" />
-          </div>
-          <p className="min-w-0 flex-1 text-sm text-[var(--p-muted,#9DA3AB)]">
-            Your end card: add it as the last few seconds of the video in any video app, so viewers see who to call.
-          </p>
-        </div>
-      )}
-
       {/* Caption */}
-      {asset.kind !== 'brochure' && (
-        <div>
+      <div>
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-0.5 text-sm font-bold text-[var(--p-ink,#F5F1EC)]">
               Caption to post with it
@@ -315,7 +227,7 @@ function DialogBody({
                 className={twMerge(portalInput, 'w-auto py-1.5 pr-8')}
                 aria-label="Where you’re posting"
               >
-                {platformsFor(asset.kind).map((p) => (
+                {PLATFORMS.map((p) => (
                   <option key={p.key} value={p.key} style={OPTION_STYLE}>
                     {p.label}
                   </option>
@@ -341,7 +253,6 @@ function DialogBody({
             )}
           </div>
         </div>
-      )}
 
       <SharePage brand={brand} copied={copied === 'link'} onCopy={(url) => copy('link', url)} />
     </div>
@@ -362,7 +273,7 @@ function SharePage({ brand, copied, onCopy }: { brand: StudioBrand; copied: bool
     )
   }
   const url = brand.pageUrl
-  const text = `${brand.name}: certified Crazy Seal installer. Ask us for a quote.`
+  const text = pageBlurb(brand)
   const links = [
     { label: 'Facebook', href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}` },
     { label: 'LinkedIn', href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
@@ -382,7 +293,7 @@ function SharePage({ brand, copied, onCopy }: { brand: StudioBrand; copied: bool
             {l.label} <ExternalLink className="h-3 w-3" />
           </a>
         ))}
-        <a href={`mailto:?subject=${encodeURIComponent(`${brand.name}: Crazy Seal roofing`)}&body=${encodeURIComponent(`${text}\n\n${url}`)}`} className={linkCls}>
+        <a href={`mailto:?subject=${encodeURIComponent(brand.name)}&body=${encodeURIComponent(`${text}\n\n${url}`)}`} className={linkCls}>
           <Mail className="h-3 w-3" /> Email
         </a>
         <button type="button" onClick={() => onCopy(url)} className={linkCls}>

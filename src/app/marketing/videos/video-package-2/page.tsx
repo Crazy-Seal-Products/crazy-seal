@@ -1,8 +1,5 @@
 import type { Metadata } from 'next'
 import { VideoPackagePage } from '@/components/marketing-assets/VideoPackagePage'
-import { videoPackage, vimeoEmbedCode } from '@/lib/marketing/video-packages'
-
-const PKG = videoPackage(2)
 
 export const metadata: Metadata = {
   title: 'Video Package 2',
@@ -11,5 +8,12 @@ export const metadata: Metadata = {
 }
 
 export default function VideoPackage2Page() {
-  return <VideoPackagePage number={PKG.number} videoId={PKG.vimeoId} downloadUrl={PKG.downloadUrl} embedCode={vimeoEmbedCode(PKG)} />
+  return (
+    <VideoPackagePage
+      number={2}
+      videoId="934344427"
+      downloadUrl="https://player.vimeo.com/progressive_redirect/download/934344427/rendition/1080p/video_asset_2%20%281080p%29.mp4?loc=external&signature=97eb414e867a91b8e8ceffb1069ec2aa0d3a47dfe24b87af80d8f29f7aca1fa9"
+      embedCode={null}
+    />
+  )
 }

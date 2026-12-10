@@ -20,7 +20,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const c = await load((await params).slug)
   if (!c) return { title: 'Contractor not found', robots: { index: false } }
   return {
-    title: { absolute: `${c.name} | Certified Crazy Seal installer` },
+    // White-label: the tab shows the contractor and their kind of roofing, not Crazy Seal.
+    title: { absolute: `${c.name} | ${SEGMENT_COPY[c.segment].eyebrow}` },
     description: SEGMENT_COPY[c.segment].lead(c.name),
     // Every contractor page shares the same copy, so they stay out of search
     // results; visitors reach them from the finder at /contractor.

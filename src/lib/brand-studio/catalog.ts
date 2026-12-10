@@ -1,39 +1,32 @@
 /**
  * The brand studio's marketing kit: what a contractor can download or share
- * with their own logo, colors and contact details on it. Everything here is
- * Crazy Seal's own material from the marketing library: photos from the image
- * packages (/marketing/images/), the RV and Facilities brochures from the
- * training's sales kits, the 21 video ads (/marketing/videos/), and the
- * wording of the contractor pages (src/lib/contractors/content.ts), so the kit
- * never promises more than the main site does. Plain module.
+ * with their own logo, colors and contact details on it. White-label: every
+ * piece speaks for the contractor, in their colors, and names Crazy Seal only
+ * in one faint "Powered by Crazy Seal" line. The photos come from Crazy Seal's
+ * image packages (/marketing/images/) and the wording from the contractor
+ * pages (src/lib/contractors/content.ts), so the kit never promises more than
+ * the main site does. Crazy Seal's own brochures and video ads, which carry
+ * Crazy Seal's brand, aren't in the kit (they stay in the training's
+ * resources and the marketing library). Plain module.
  *
  *   post, wide, story, flyer   designed here and drawn with the contractor's brand
  *                              (src/lib/brand-studio/templates.tsx), as a PNG, or a
  *                              PDF for the flyer
- *   brochure                   Crazy Seal's own PDF, with the contractor's details
- *                              in its "contact your dealer" box
- *   video                      Crazy Seal's video ad, with a matching end card and
- *                              a caption that carries their details
  */
 
 import { SEGMENT_COPY } from '@/lib/contractors/content'
 import type { Segment } from '@/lib/contractors/types'
-import { VIDEO_PACKAGES, type VideoPackage } from '@/lib/marketing/video-packages'
 
 const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
 
-/** Crazy Seal's logo, for the installer mark on the pieces that carry it (templates.tsx's CertifiedMark). */
-export const CRAZY_SEAL_LOGO = `${MEDIA}/2019/03/CRAZY-SEAL-LOGO-1000x800.png`
-
-export type AssetKind = 'post' | 'wide' | 'story' | 'flyer' | 'brochure' | 'video' | 'endcard'
-export type DesignFormat = 'post' | 'wide' | 'story' | 'flyer' | 'endcard'
+export type AssetKind = 'post' | 'wide' | 'story' | 'flyer'
+export type DesignFormat = AssetKind
 
 export const FORMATS: Record<DesignFormat, { width: number; height: number; label: string; fits: string }> = {
   post: { width: 1080, height: 1080, label: 'Square post', fits: 'Facebook and Instagram posts' },
   wide: { width: 1200, height: 630, label: 'Wide post', fits: 'Facebook, LinkedIn, X and Google Business' },
   story: { width: 1080, height: 1920, label: 'Story', fits: 'Instagram and Facebook stories' },
   flyer: { width: 1275, height: 1650, label: 'Flyer', fits: 'Print on letter paper, or send as a picture' },
-  endcard: { width: 1920, height: 1080, label: 'Video end card', fits: 'The last few seconds of a video' },
 }
 
 /** The kinds, in the order the studio's filter lists them. */
@@ -42,9 +35,6 @@ export const KIND_LABEL: Record<AssetKind, { one: string; many: string }> = {
   wide: { one: 'Wide post', many: 'Wide posts' },
   story: { one: 'Story', many: 'Stories' },
   flyer: { one: 'Flyer', many: 'Flyers' },
-  brochure: { one: 'Brochure', many: 'Brochures' },
-  video: { one: 'Video', many: 'Videos' },
-  endcard: { one: 'Video end card', many: 'Video end cards' },
 }
 
 export interface Photo {
@@ -57,11 +47,11 @@ export interface Photo {
   labelled?: boolean
 }
 
-export type Template = 'framed' | 'beforeAfter' | 'hero' | 'traits' | 'wide' | 'story' | 'flyer' | 'endcard'
+export type Template = 'framed' | 'beforeAfter' | 'hero' | 'traits' | 'wide' | 'story' | 'flyer'
 
 export interface DesignAsset {
   id: string
-  kind: Exclude<AssetKind, 'brochure' | 'video'>
+  kind: AssetKind
   format: DesignFormat
   template: Template
   title: string
@@ -76,47 +66,8 @@ export interface DesignAsset {
   application: string
 }
 
-export interface StampBox {
-  /** 0-based page the box is on. */
-  page: number
-  /** The inside of the box, in PDF points from the page's bottom-left corner. */
-  x: number
-  y: number
-  w: number
-  h: number
-  /** Its corner radius, in points. */
-  r: number
-  /** The box's own fill: white with dark type, or Crazy Seal blue with white type. */
-  tone: 'light' | 'dark'
-}
-
-export interface BrochureAsset {
-  id: string
-  kind: 'brochure'
-  title: string
-  description: string
-  segments: Segment[]
-  /** Crazy Seal's PDF, as the training's sales kit links it. */
-  pdf: string
-  /** Page size in points (both brochures are letter, landscape, two sides). */
-  page: { width: number; height: number }
-  /** Pictures of each side, for the preview (public/brand-studio/). */
-  sides: string[]
-  stamp: StampBox
-  application: string
-}
-
-export interface VideoAsset {
-  id: string
-  kind: 'video'
-  title: string
-  description: string
-  segments: Segment[]
-  video: VideoPackage
-  application: string
-}
-
-export type StudioAsset = DesignAsset | BrochureAsset | VideoAsset
+/** A piece of the kit (every piece is a design drawn with their brand). */
+export type StudioAsset = DesignAsset
 
 const RV = SEGMENT_COPY.rv
 const COMMERCIAL = SEGMENT_COPY.commercial
@@ -150,7 +101,7 @@ export const DESIGNS: DesignAsset[] = [
     format: 'post',
     template: 'framed',
     title: 'RV roof, before and after',
-    description: 'A real RV roof before and after Crazy Seal, with your logo and phone.',
+    description: 'A real RV roof before and after, with your logo and phone.',
     segments: ['rv'],
     kicker: RV.eyebrow,
     headline: RV.heroLines,
@@ -163,11 +114,11 @@ export const DESIGNS: DesignAsset[] = [
     kind: 'post',
     format: 'post',
     template: 'hero',
-    title: 'Now offering Crazy Seal',
-    description: 'Tell your followers you install the Crazy Seal RV Roof System.',
+    title: 'Now offering seamless RV roofs',
+    description: 'Tell your followers you install seamless silicone RV roofs.',
     segments: ['rv'],
     kicker: 'Now offering',
-    headline: ['The Crazy Seal', 'RV Roof System.'],
+    headline: ['Seamless silicone', 'RV roofs.'],
     photos: [P.rvAfter],
     points: ['50 Year Product Warranty'],
     application: 'RV roof',
@@ -191,10 +142,10 @@ export const DESIGNS: DesignAsset[] = [
     kind: 'post',
     format: 'post',
     template: 'traits',
-    title: 'Why Crazy Seal',
+    title: 'Why our roofs',
     description: 'Six reasons in one post: waterproof, reflective, tough and more.',
     segments: ['rv', 'commercial'],
-    kicker: 'The Crazy Seal system',
+    kicker: 'Our roof system',
     headline: ['One seamless membrane.', 'Maintenance free.'],
     photos: [P.rvRoller],
     points: TRAITS,
@@ -206,7 +157,7 @@ export const DESIGNS: DesignAsset[] = [
     format: 'post',
     template: 'beforeAfter',
     title: 'Flat roof, before and after',
-    description: 'A commercial flat roof from above, before and after Crazy Seal.',
+    description: 'A commercial flat roof from above, before and after.',
     segments: ['commercial'],
     kicker: COMMERCIAL.eyebrow,
     headline: COMMERCIAL.heroLines,
@@ -328,22 +279,6 @@ export const DESIGNS: DesignAsset[] = [
   },
 ]
 
-/** The card at the end of a video ad (not in the gallery: each video offers it). */
-export const END_CARD: DesignAsset = {
-  id: 'video-end-card',
-  kind: 'endcard',
-  format: 'endcard',
-  template: 'endcard',
-  title: 'Video end card',
-  description: 'Your logo, name and phone, to show at the end of a video.',
-  segments: ['rv', 'commercial'],
-  kicker: 'Crazy Seal installer',
-  headline: ['Call for a quote', ''],
-  photos: [],
-  points: [],
-  application: 'roof',
-}
-
 /** The flyer's three steps, from the contractor page's wording. */
 export function flyerSteps(asset: DesignAsset) {
   const copy = asset.segments.includes('rv') ? RV : COMMERCIAL
@@ -355,62 +290,17 @@ export function flyerLead(asset: DesignAsset, name: string): string {
   return (asset.segments.includes('rv') ? RV : COMMERCIAL).lead(name)
 }
 
-export const BROCHURES: BrochureAsset[] = [
-  {
-    id: 'rv-brochure',
-    kind: 'brochure',
-    title: 'RV brochure',
-    description: 'Crazy Seal’s two-sided RV brochure, with your details in the “contact your dealer” box.',
-    segments: ['rv'],
-    pdf: `${MEDIA}/2024/04/RV-Crazy-Seal-Brochure-for-Download-Final.pdf`,
-    page: { width: 792, height: 612 },
-    sides: ['/brand-studio/rv-brochure-1.jpg', '/brand-studio/rv-brochure-2.jpg'],
-    // The white box along the bottom of the inside: "…please contact your dealer".
-    stamp: { page: 1, x: 275.5, y: 10, w: 507.5, h: 38.3, r: 6, tone: 'light' },
-    application: 'RV roof',
-  },
-  {
-    id: 'facilities-brochure',
-    kind: 'brochure',
-    title: 'Facilities brochure',
-    description: 'Crazy Seal’s two-sided brochure for building owners, with your details in the “contact your dealer” box.',
-    segments: ['commercial'],
-    pdf: `${MEDIA}/2024/04/Facilities-Crazy-Seal-Brochure-for-Download.pdf`,
-    page: { width: 792, height: 612 },
-    sides: ['/brand-studio/facilities-brochure-1.jpg', '/brand-studio/facilities-brochure-2.jpg'],
-    // The blue box at the bottom right of the outside: "…please contact your dealer."
-    stamp: { page: 0, x: 537.5, y: 9.5, w: 244.5, h: 82.5, r: 9, tone: 'dark' },
-    application: 'commercial roof',
-  },
-]
+export const ASSETS: StudioAsset[] = DESIGNS
 
-export const VIDEOS: VideoAsset[] = VIDEO_PACKAGES.map((video) => {
-  const segments: Segment[] = video.audiences.includes('generic') ? ['rv', 'commercial'] : video.audiences.includes('rv') ? ['rv'] : ['commercial']
-  const footage = video.audiences.includes('commercial') ? 'commercial roofs' : video.audiences.includes('rv') ? 'RV and general footage' : 'general footage'
-  return {
-    id: `video-${video.number}`,
-    kind: 'video',
-    title: `Video ad ${video.number}`,
-    description: `A ${video.seconds}-second Crazy Seal video ad (${footage}).`,
-    segments,
-    video,
-    application: segments.length === 1 && segments[0] === 'commercial' ? 'commercial roof' : segments.length === 1 ? 'RV roof' : 'roof',
-  }
-})
-
-export const ASSETS: StudioAsset[] = [...DESIGNS, ...BROCHURES, ...VIDEOS]
-
-export function findAsset(id: string): StudioAsset | DesignAsset | null {
-  if (id === END_CARD.id) return END_CARD
+export function findAsset(id: string): StudioAsset | null {
   return ASSETS.find((a) => a.id === id) ?? null
 }
 
-const KIND_ORDER: AssetKind[] = ['post', 'wide', 'story', 'flyer', 'brochure', 'video', 'endcard']
+const KIND_ORDER: AssetKind[] = ['post', 'wide', 'story', 'flyer']
 
 /**
  * The contractor's own kind of roofs first, then the rest. Within each kind, pieces made only for
- * their roofs come before ones for any roof (a commercial contractor's commercial video ads before
- * the general ones); otherwise catalog order.
+ * their roofs come before ones for any roof; otherwise catalog order.
  */
 export function assetsFor(segment: Segment): StudioAsset[] {
   const rank = (a: StudioAsset) => KIND_ORDER.indexOf(a.kind) * 2 + (a.segments.length === 1 ? 0 : 1)
@@ -422,7 +312,7 @@ export function assetsFor(segment: Segment): StudioAsset[] {
   return [...sorted(ASSETS.filter((a) => a.segments.includes(segment))), ...sorted(ASSETS.filter((a) => !a.segments.includes(segment)))]
 }
 
-/** Every remote picture a design draws (photos and Crazy Seal's logo), for the server to fetch first. */
+/** Every remote picture a design draws (its photos), for the server to fetch first. */
 export function designImages(asset: DesignAsset): string[] {
-  return [...new Set([...asset.photos.map((p) => p.src), CRAZY_SEAL_LOGO])]
+  return [...new Set(asset.photos.map((p) => p.src))]
 }

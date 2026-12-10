@@ -3,7 +3,9 @@
  * tagline and contact details as their public page (/contractor/<slug>), plus
  * their own website (067). One shape for the studio's previews (in the
  * browser, from the unsaved draft) and the downloads (on the server, from the
- * saved row), so what they see is what they get. Plain module.
+ * saved row), so what they see is what they get. The kit is white-label: it
+ * speaks for the contractor, with Crazy Seal only as a faint "Powered by"
+ * line (POWERED_BY). Plain module.
  */
 
 import { brandColors, initialsOf } from '@/lib/contractors/theme'
@@ -12,12 +14,11 @@ import type { ContractorRow, Segment } from '@/lib/contractors/types'
 /** Printed materials always point at the real site, wherever the portal runs. */
 export const PUBLIC_SITE = 'https://crazyseal.com'
 
-/**
- * What the kit calls the contractor. "Certified" only for a contractor Crazy Seal lists (its page
- * is on the finder, as the public page says); a Pro account's own company and a contractor not
- * listed yet get the plain line.
- */
-export const BADGE = { certified: 'Certified Crazy Seal installer', plain: 'Crazy Seal installer' } as const
+/** The one mention of Crazy Seal on a piece of the kit, small and faint. */
+export const POWERED_BY = 'Powered by Crazy Seal'
+
+/** What they do, under their name: "RV roofing", "Commercial roofing". */
+const WORK: Record<Segment, string> = { rv: 'RV roofing', commercial: 'Commercial roofing' }
 
 export interface StudioBrand {
   /** Their company, or their name when they have none (the public page's name). */
@@ -34,14 +35,14 @@ export interface StudioBrand {
   email: string | null
   /** Their own website, as printed ("yourcompany.com"). */
   website: string | null
-  /** Their Crazy Seal page, when it's public (https://crazyseal.com/contractor/<slug>/). */
+  /** Their page, when it's public (https://crazyseal.com/contractor/<slug>/). */
   pageUrl: string | null
   /** The page's address as printed ("crazyseal.com/contractor/<slug>"). */
   pageLabel: string | null
   /** "Tampa, FL" */
   place: string
-  /** "Certified Crazy Seal installer" when Crazy Seal lists them, else "Crazy Seal installer" (BADGE). */
-  badge: string
+  /** The line under their name: what they do and where ("RV roofing · Tampa, FL"). */
+  subline: string
 }
 
 export interface StudioBrandInput {
@@ -76,9 +77,10 @@ export function studioBrand(input: StudioBrandInput): StudioBrand {
   const colors = brandColors({ theme: input.theme, primary: input.primary, accent: input.accent })
   const name = input.name.trim() || 'Your company'
   const pageUrl = input.listed && input.slug ? pageUrlFor(input.slug) : null
+  const place = [input.city, input.state].filter(Boolean).join(', ')
   return {
     name,
-    initials: initialsOf(name) || 'CS',
+    initials: initialsOf(name) || name.slice(0, 1).toUpperCase(),
     segment: input.segment,
     logoUrl: input.logoUrl?.trim() || null,
     primary: colors.primary,
@@ -91,8 +93,8 @@ export function studioBrand(input: StudioBrandInput): StudioBrand {
     website: websiteLabel(input.website),
     pageUrl,
     pageLabel: pageUrl ? pageUrl.replace(/^https:\/\//, '').replace(/\/$/, '') : null,
-    place: [input.city, input.state].filter(Boolean).join(', '),
-    badge: input.listed ? BADGE.certified : BADGE.plain,
+    place,
+    subline: [WORK[input.segment], place].filter(Boolean).join('  ·  '),
   }
 }
 
@@ -119,9 +121,14 @@ export function brandOfRow(
   })
 }
 
-/** The web address printed on the kit: their own website first, else their Crazy Seal page. */
+/** The web address printed on the kit: their own website first, else their page (crazyseal.com/contractor/…). */
 export function webLine(brand: Pick<StudioBrand, 'website' | 'pageLabel'>): string | null {
   return brand.website ?? brand.pageLabel
+}
+
+/** What a shared link to their page says: "Summit Roofing: RV roofing in Tampa, FL. Ask us for a quote." */
+export function pageBlurb(brand: Pick<StudioBrand, 'name' | 'segment' | 'place'>): string {
+  return `${brand.name}: ${WORK[brand.segment]}${brand.place ? ` in ${brand.place}` : ''}. Ask us for a quote.`
 }
 
 /** A file name for a download: "summit-roofing-rv-before-after.png". */
@@ -132,5 +139,5 @@ export function downloadName(brand: Pick<StudioBrand, 'name'>, assetId: string, 
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
-  return `${company || 'crazy-seal'}-${assetId}.${ext}`
+  return `${company || 'marketing'}-${assetId}.${ext}`
 }

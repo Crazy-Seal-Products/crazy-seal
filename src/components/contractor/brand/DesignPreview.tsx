@@ -1,12 +1,10 @@
 'use client'
 
-/* eslint-disable @next/next/no-img-element -- Crazy Seal's brochure pictures, drawn under the stamp */
-
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { twMerge } from 'tailwind-merge'
 import type { StudioBrand } from '@/lib/brand-studio/brand'
-import type { BrochureAsset, DesignAsset } from '@/lib/brand-studio/catalog'
-import { designSize, renderDesign, renderStamp, type Renderer } from '@/lib/brand-studio/templates'
+import type { DesignAsset } from '@/lib/brand-studio/catalog'
+import { designSize, renderDesign, type Renderer } from '@/lib/brand-studio/templates'
 
 /** The site's display face in the browser (the server draws downloads with the same font's files). */
 const FONT = 'var(--font-jakarta), "Plus Jakarta Sans", var(--font-inter), sans-serif'
@@ -110,35 +108,6 @@ export function DesignPreview({ asset, brand, className, eager = false }: { asse
       {show && (
         <div className="pointer-events-none absolute left-0 top-0 origin-top-left select-none" style={{ width: size.width, height: size.height, transform: `scale(${scale})` }}>
           {renderDesign(asset, brand, ren)}
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** One side of a Crazy Seal brochure, with the contractor's details drawn into its "contact your dealer" box. */
-export function BrochurePreview({ brochure, brand, side, className, eager = false }: { brochure: BrochureAsset; brand: StudioBrand; side: number; className?: string; eager?: boolean }) {
-  const [ref, near] = useNearScreen<HTMLDivElement>()
-  const width = useWidth(ref)
-  const ren = useRenderer(brand)
-  const { page, stamp } = brochure
-  // Points to the preview's pixels.
-  const k = width ? width / page.width : 0
-  const show = eager || near
-  return (
-    <div
-      ref={ref}
-      className={twMerge('portal-own-colors relative w-full overflow-hidden bg-white', className)}
-      style={{ aspectRatio: `${page.width} / ${page.height}` }}
-      aria-hidden="true"
-    >
-      {show && <img src={brochure.sides[side]} alt="" className="absolute inset-0 h-full w-full object-cover" />}
-      {show && k > 0 && side === stamp.page && (
-        <div
-          className="pointer-events-none absolute origin-top-left"
-          style={{ left: stamp.x * k, top: (page.height - stamp.y - stamp.h) * k, width: stamp.w * 8, height: stamp.h * 8, transform: `scale(${k / 8})` }}
-        >
-          {renderStamp(brochure, brand, ren, 8)}
         </div>
       )}
     </div>
