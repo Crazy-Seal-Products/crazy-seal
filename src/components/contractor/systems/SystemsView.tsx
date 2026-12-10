@@ -10,6 +10,7 @@ import { ROOF_SYSTEMS, SYSTEM_FAMILY_LABEL, SYSTEM_WARRANTY, type RoofSystem, ty
 import { listUnitPrice, parseRoofInputs, priceQuote, round2, type PriceBasis, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { TAPE_ROLL_FT } from '@/lib/pricing/price-list-2027'
+import { predictSeams } from '@/lib/pricing/seam-prediction'
 import { discountLabel, usd, type Coverage } from '@/lib/pricing/types'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel } from '@/components/portal/ui'
@@ -41,7 +42,8 @@ const ROOF_TYPE_HELP = 'Pick the kind of roof you’re covering, like TPO or met
 const ESTIMATE_HELP: Help = {
   what: 'What the materials for a job like this cost you from Crazy Seal, with your discount.',
   points: [
-    'Type the roof size (or the RV’s length) and the feet of seams; the numbers change right away.',
+    'Type the roof size (or the RV’s length); the numbers change right away. Like quotes, it doesn’t ask for seams.',
+    'Systems on bare decking add Crazy Tape for the deck’s seams and edges, worked out from the size as if the deck is 4 by 8 ft sheets.',
     'The big number is the cost per square foot, and the total is on the right.',
     'Materials only: no shipping, tax or labor.',
     'The small note beside this title says which price the roof size gets: the small-roof price or a project price.',
@@ -297,7 +299,7 @@ function SystemCard({ system: s, pricing, coverage, canQuote }: { system: RoofSy
 
 type Estimate = { ok: true; result: PriceResult; sqft: number; materials: number; tapeRolls: number; tapeCost: number; total: number } | { ok: false; error: string }
 
-function estimate(system: RoofSystem, pricing: ClientPricing, size: string, seams: string): Estimate {
+function estimate(system: RoofSystem, pricing: ClientPricing, size: string): Estimate {
   const rv = system.application === 'rv'
   const parsed = parseRoofInputs({
     application: system.application,
@@ -305,7 +307,7 @@ function estimate(system: RoofSystem, pricing: ClientPricing, size: string, seam
     color: 'White',
     sqft: rv ? null : size,
     rvLengthFt: rv ? size : null,
-    seamsFt: seams,
+    seamsFt: '',
   })
   if ('error' in parsed) return { ok: false, error: parsed.error }
   const result = priceQuote({
@@ -321,9 +323,13 @@ function estimate(system: RoofSystem, pricing: ClientPricing, size: string, seam
     paymentTerms: pricing.paymentTerms,
   })
   const materials = round2(result.lines.reduce((sum, l) => sum + l.line_total, 0))
-  // Quotes don't include Crazy Tape; a deck system needs it on every seam, so the estimate adds it at the same price and discount.
+  // Quotes don't include Crazy Tape; a deck system needs it on every seam and edge, so the estimate adds it at the same price
+  // and discount. No one types the seams: the deck's seams and outline from its size (predictSeams), which comes within a roll
+  // of the Direct-to-Deck kits' tape at the top of each kit size (docs/pricing/seam-prediction.md).
   const hasTape = system.components.some((c) => c.product === 'tape')
-  const tapeRolls = hasTape && parsed.seamsFt > 0 ? Math.ceil(parsed.seamsFt / TAPE_ROLL_FT) : 0
+  const deck = hasTape ? predictSeams({ application: parsed.application, installMethod: parsed.installMethod, rvLengthFt: parsed.rvLengthFt ?? undefined, sqft: parsed.sqft ?? undefined }) : null
+  const tapeFt = (deck?.linearFt ?? 0) + (deck?.edgeFt ?? 0)
+  const tapeRolls = tapeFt > 0 ? Math.ceil(tapeFt / TAPE_ROLL_FT) : 0
   const tapeUnit = round2(listUnitPrice('tape', result.basis, pricing.priceList) * (1 - result.discount_pct / 100))
   const tapeCost = round2(tapeUnit * tapeRolls)
   return { ok: true, result, sqft: result.materials.sqft, materials, tapeRolls, tapeCost, total: round2(materials + tapeCost) }
@@ -342,8 +348,7 @@ function basisLabel(basis: PriceBasis): string {
 function Estimator({ system: s, pricing }: { system: RoofSystem; pricing: ClientPricing | null }) {
   const rv = s.application === 'rv'
   const [size, setSize] = useState(String(rv ? (s.sample.rvLengthFt ?? 30) : (s.sample.sqft ?? 1000)))
-  const [seams, setSeams] = useState(String(s.sample.seamsFt))
-  const est = useMemo(() => (pricing ? estimate(s, pricing, size, seams) : null), [s, pricing, size, seams])
+  const est = useMemo(() => (pricing ? estimate(s, pricing, size) : null), [s, pricing, size])
 
   return (
     <div className="relative mt-5 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/15 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
@@ -361,10 +366,6 @@ function Estimator({ system: s, pricing }: { system: RoofSystem; pricing: Client
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold text-[var(--p-muted,#9DA3AB)]">{rv ? 'RV length (ft)' : 'Roof (sq ft)'}</span>
               <input inputMode="numeric" value={size} onChange={(e) => setSize(e.target.value)} className={twMerge(portalInput, 'py-2 text-base tabular-nums sm:text-sm')} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-[11px] font-semibold text-[var(--p-muted,#9DA3AB)]">{s.installMethod === 'direct-to-deck' ? 'Deck seams (ft)' : 'Seams (ft)'}</span>
-              <input inputMode="numeric" value={seams} onChange={(e) => setSeams(e.target.value)} className={twMerge(portalInput, 'py-2 text-base tabular-nums sm:text-sm')} />
             </label>
           </div>
           {est && !est.ok ? (
@@ -404,7 +405,7 @@ function Estimator({ system: s, pricing }: { system: RoofSystem; pricing: Client
                   </li>
                 )}
               </ul>
-              {est.tapeRolls > 0 && <p className="mt-2 text-[11px] text-[var(--p-muted,#9DA3AB)]">Quotes don’t add Crazy Tape: order the rolls with the job’s materials.</p>}
+              {est.tapeRolls > 0 && <p className="mt-2 text-[11px] text-[var(--p-muted,#9DA3AB)]">About this much Crazy Tape for the deck’s seams and edges. Quotes don’t add it: order the rolls with the job’s materials.</p>}
               {est.result.unavailable.length > 0 && (
                 <p className="mt-2 text-[11px] text-[#FFC2B8]">Not in the store right now: {est.result.unavailable.join(', ')}. A quote with them goes to Crazy Seal staff.</p>
               )}

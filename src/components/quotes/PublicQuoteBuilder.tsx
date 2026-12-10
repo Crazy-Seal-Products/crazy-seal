@@ -35,7 +35,7 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * saved to the account. /quote/#rep starts on "Speak to a sales rep".
  * It asks what the roof is, what the coating goes over, its size and the
  * color, and never for seams: a rep asks if the job needs more than the
- * gallon of Crazy Patch every roof gets.
+ * minimum of Crazy Patch every roof gets (minPatchGallons).
  */
 
 export interface QuoteAccount {
@@ -48,7 +48,7 @@ export interface QuoteAccount {
 type Path = 'email' | 'rep'
 type StepKey = 'application' | 'method' | 'size' | 'color' | 'kit' | 'save'
 
-// No seams question: a sales rep asks for them if the job needs it (the engine gives every roof a gallon of Crazy Patch).
+// No seams question: a sales rep asks for them if the job needs it (the engine gives every roof a minimum of Crazy Patch).
 const QUESTIONS: StepKey[] = ['application', 'method', 'size', 'color']
 const ORDER: StepKey[] = [...QUESTIONS, 'kit', 'save']
 

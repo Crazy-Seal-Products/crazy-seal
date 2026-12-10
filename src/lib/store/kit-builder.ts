@@ -8,6 +8,8 @@
  * source of truth.
  */
 
+import { minPatchGallons } from '@/lib/pricing/engine'
+
 export type KitApplication = 'rv' | 'commercial' | 'residential' | 'transportation'
 export type KitInstallMethod = 'over-existing' | 'direct-to-deck'
 
@@ -251,12 +253,12 @@ function splitGallons(gallons: number): Array<{ container: string; count: number
  */
 export function buildCustomKit(
   catalog: KitBuilderCatalog,
-  params: { sqft: number; color: KitColor }
+  params: { sqft: number; installMethod: KitInstallMethod; color: KitColor }
 ): CustomKitBuild {
   const layersCount: number = 2
   const sealGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_SEAL_PER_LAYER) * layersCount
-  // No seams question: a gallon of Crazy Patch, as every Crazy Seal kit ships (the quote engine's MIN_PATCH_GALLONS).
-  const patchGallons = 1
+  // No seams question: the quote engine's minimum, what Crazy Seal's own kits ship.
+  const patchGallons = minPatchGallons(params.installMethod, params.sqft)
   const caulkTubes = Math.ceil(params.sqft / SQFT_PER_TUBE_CAULK)
   const cleanGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_CLEAN)
 

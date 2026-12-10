@@ -129,8 +129,8 @@ export function KitBuilder({ catalog }: { catalog: KitBuilderCatalog }) {
 
   const custom = useMemo(() => {
     if (!needsCustomKit || !sqftNum) return null
-    return buildCustomKit(catalog, { sqft: sqftNum, color })
-  }, [catalog, color, needsCustomKit, sqftNum])
+    return buildCustomKit(catalog, { sqft: sqftNum, installMethod: installMethod || 'over-existing', color })
+  }, [catalog, color, installMethod, needsCustomKit, sqftNum])
 
   const commercialKit = useMemo(
     () => (needsCustomKit && !isDeck ? findCommercialKit(catalog, sqftNum) : null),

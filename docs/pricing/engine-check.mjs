@@ -47,7 +47,8 @@ const product = (handle, title, variants, options) => ({ handle, title, featured
 const SIZE_COLOR = [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['White', 'Gray', 'Tan'] }]
 const catalog = {
   'crazy-seal': product('crazy-seal', 'Crazy Seal', [v('s5w', '5 Gallon', 'White', 1125), v('s3w', '3 Gallon', 'White', 675), v('s1w', '1 Gallon', 'White', 225), v('s5g', '5 Gallon', 'Gray', 1125)], SIZE_COLOR),
-  'crazy-patch': product('crazy-patch', 'Crazy Patch', [v('p1w', '1 Gallon', 'White', 225), v('pqw', '1 Quart', 'White', 75)], SIZE_COLOR),
+  // Gray and Tan gallons as on the live store (crazyseal.com/store/crazy-patch, 2026-12-09: all three in stock).
+  'crazy-patch': product('crazy-patch', 'Crazy Patch', [v('p1w', '1 Gallon', 'White', 225), v('pqw', '1 Quart', 'White', 75), v('p1g', '1 Gallon', 'Gray', 225), v('p1t', '1 Gallon', 'Tan', 225)], SIZE_COLOR),
   'crazy-caulk': product('crazy-caulk', 'Crazy Caulk', [v('c1w', '1 Tube', 'White', 25)], SIZE_COLOR),
   'crazy-clean': product('crazy-clean', 'Crazy Clean', [v('k1', '1 Gallon', 'Clear', 45)], [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['Clear'] }]),
   'crazy-tape': product('crazy-tape', 'Crazy Tape', [v('t1', '25 FT Roll', 'White', 88, 'Quantity')], [{ name: 'Quantity', values: [] }, { name: 'Color', values: ['White'] }]),
@@ -131,6 +132,33 @@ test('materials from coverage', () => {
   assert.equal(line(noSeams, 'p1w').quantity, 1)
   assert.equal(line(noSeams, 'p1w').detail, 'For flashing, caps and penetrations')
   assert.equal(line(quote(roof({ seamsFt: 100 })), 'p1w').detail, '2 gallons for 100 ft of seams')
+  // Seams the minimum already covers don't claim to set the amount.
+  assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').quantity, 2)
+  assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').detail, 'For flashing, caps, penetrations and 40 ft of seams')
+  // In the roof's colour: Gray and Tan quotes get their own Crazy Patch, not a handoff for a missing one.
+  for (const [color, id] of [['Gray', 'p1g'], ['Tan', 'p1t']]) {
+    const r = quote(roof({ color }))
+    assert.equal(line(r, id).quantity, 1, color)
+    assert.equal(r.unavailable.some((u) => /Patch/.test(u)), false, color)
+  }
+})
+
+test('freight: the gallon of Crazy Patch moves the line; where a quote with no seams skips staff', () => {
+  const ship = (sqft, installMethod = 'over-existing', extra = {}) => quote(roof({ sqft, installMethod }), extra).shipping
+  // Public (the 10% live offer): over an existing roof, freight from 701 sq ft (it was 801 with no Crazy Patch).
+  assert.equal(ship(700), 'free')
+  assert.equal(ship(701), 'freight')
+  // Direct to deck, freight from 526 sq ft (it was 601).
+  assert.equal(ship(525, 'direct-to-deck'), 'free')
+  assert.equal(ship(526, 'direct-to-deck'), 'freight')
+  // A contractor at 30% off (51+ orders): freight from 1,001 sq ft, but the project price at 1,500 sq ft
+  // brings 1,500 to 1,600 sq ft back under the line, straight to checkout.
+  const c51 = { audience: 'contractor', orderCount: 55 }
+  assert.equal(ship(1000, 'over-existing', c51), 'free')
+  assert.equal(ship(1001, 'over-existing', c51), 'freight')
+  assert.equal(ship(1500, 'over-existing', c51), 'free')
+  assert.equal(ship(1600, 'over-existing', c51), 'free')
+  assert.equal(ship(1601, 'over-existing', c51), 'freight')
 })
 
 test('retail below 1,500 sq ft and for RVs; each project band at its boundaries', () => {

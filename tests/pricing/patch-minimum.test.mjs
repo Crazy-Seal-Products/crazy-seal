@@ -1,0 +1,109 @@
+// Crazy Patch with no seams question (2026-12-09). The public and contractor-portal builders don't ask for
+// seams; a sales rep can type them in the admin builder. So the engine gives every roof the Crazy Patch
+// Crazy Seal's own kits ship: 1 gallon, and 2 on a bare deck from 240 sq ft (the Direct-to-Deck kits'
+// 30 ft size). Seams a rep types raise it once they need more. docs/pricing/engine-check.mjs checks the
+// priced lines (detail text, colours, the freight line) against a stand-in catalog.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+const { materialsFor, minPatchGallons, parseRoofInputs, DECK_TWO_GALLON_SQFT, MIN_PATCH_GALLONS } = await import('@/lib/pricing/engine')
+const { DEFAULT_COVERAGE } = await import('@/lib/pricing/types')
+const { defaultItems, defaultScope } = await import('@/lib/quotes/proposal')
+const { buildCustomKit } = await import('@/lib/store/kit-builder')
+
+const roof = (patch) => ({ application: 'commercial', installMethod: 'over-existing', sqft: 1000, rvLengthFt: null, seamsFt: 0, color: 'White', ...patch })
+const rv = (rvLengthFt, installMethod, seamsFt = 0) => ({ application: 'rv', installMethod, sqft: null, rvLengthFt, seamsFt, color: 'White' })
+const patch = (inputs) => materialsFor(inputs, DEFAULT_COVERAGE).patchGallons
+
+test('the minimum: 1 gallon, 2 on a bare deck from 240 sq ft, none for no roof', () => {
+  assert.equal(MIN_PATCH_GALLONS, 1)
+  assert.equal(DECK_TWO_GALLON_SQFT, 240)
+  assert.equal(minPatchGallons('over-existing', 100_000), 1)
+  assert.equal(minPatchGallons('direct-to-deck', 239), 1)
+  assert.equal(minPatchGallons('direct-to-deck', 240), 2)
+  assert.equal(minPatchGallons('direct-to-deck', 50_000), 2)
+  assert.equal(minPatchGallons('over-existing', 0), 0)
+  assert.equal(minPatchGallons('direct-to-deck', 0), 0)
+})
+
+test('no seams: every roof still gets Crazy Patch, RV or flat', () => {
+  assert.equal(patch(roof({})), 1)
+  assert.equal(patch(roof({ sqft: 20_000 })), 1)
+  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 200 })), 1)
+  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 600 })), 2)
+  assert.equal(patch(rv(32, 'over-existing')), 1)
+  assert.equal(patch(roof({ sqft: 0 })), 0)
+  // What the builders send: seams left out entirely.
+  const parsed = parseRoofInputs({ application: 'residential', installMethod: 'over-existing', color: 'Tan', sqft: '400' })
+  assert.equal(parsed.seamsFt, 0)
+  assert.equal(patch(parsed), 1)
+})
+
+test('RVs match Crazy Seal’s kits: 1 gallon over the old roof; on a bare deck 1 up to 29 ft and 2 from 30 ft', () => {
+  for (let len = 5; len <= 60; len++) {
+    assert.equal(patch(rv(len, 'over-existing')), 1, `${len} ft over existing`)
+    assert.equal(patch(rv(len, 'direct-to-deck')), len >= 30 ? 2 : 1, `${len} ft direct to deck`)
+  }
+})
+
+test('seams a rep types raise the amount once they need more than the minimum', () => {
+  assert.equal(patch(roof({ seamsFt: 70 })), 1)
+  assert.equal(patch(roof({ seamsFt: 71 })), 2)
+  assert.equal(patch(roof({ seamsFt: 400 })), 6)
+  // On a deck of 300 sq ft the minimum is 2: seams up to 140 ft don't add to it.
+  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 140 })), 2)
+  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 141 })), 3)
+})
+
+test('a contractor proposal with no seams: no seam line or seam wording, penetrations still covered', () => {
+  const none = roof({ sqft: 2400 })
+  const scope = defaultScope(none)
+  assert.doesNotMatch(scope, /seams and flashing/)
+  assert.match(scope, /seal every penetration and fastener/)
+  const items = defaultItems(none)
+  assert.equal(items.length, 3)
+  assert.deepEqual(
+    items.map((i) => [i.component, i.description, i.quantity, i.unit]),
+    [
+      ['prep', 'Power wash, clean and prep the roof', 2400, 'sq ft'],
+      ['repairs', 'Seal penetrations and fasteners', 1, 'lot'],
+      ['coating', 'Apply the Crazy Seal membrane', 2400, 'sq ft'],
+    ],
+  )
+  // With seams a rep typed, the proposal still names them.
+  const some = roof({ sqft: 2400, seamsFt: 120 })
+  assert.match(defaultScope(some), /reinforce 120 ft of seams and flashing/)
+  assert.deepEqual(defaultItems(some)[1].quantity, 120)
+})
+
+// ─── The old store kit builder's custom kit (shown only when the public builder is off) ───
+
+const variant = (id, size, color, price) => ({
+  id,
+  title: color ? `${size} / ${color}` : size,
+  price,
+  image: null,
+  availableForSale: true,
+  selectedOptions: [{ name: 'Container Size', value: size }, ...(color ? [{ name: 'Color', value: color }] : [])],
+  descriptionHtml: null,
+})
+const product = (handle, variants) => ({ handle, title: handle, featuredImage: null, options: [], variants })
+const catalog = {
+  'crazy-seal': product('crazy-seal', ['White', 'Tan'].flatMap((c) => ['5 Gallon', '3 Gallon', '1 Gallon'].map((s) => variant(`s-${s}-${c}`, s, c, 100)))),
+  'crazy-patch': product('crazy-patch', ['White', 'Tan'].map((c) => variant(`p-${c}`, '1 Gallon', c, 225))),
+  'crazy-caulk': product('crazy-caulk', ['White', 'Tan'].map((c) => variant(`c-${c}`, '1 Tube', c, 25))),
+  'crazy-clean': product('crazy-clean', [variant('k', '1 Gallon', null, 30)]),
+}
+
+test('old kit builder: a custom kit gets the same Crazy Patch minimum, in the roof’s colour', () => {
+  const over = buildCustomKit(catalog, { sqft: 2000, installMethod: 'over-existing', color: 'Tan' })
+  assert.equal(over.patchGallons, 1)
+  const line = over.lines.find((l) => l.product.handle === 'crazy-patch')
+  assert.equal(line.variant.id, 'p-Tan')
+  assert.equal(line.quantity, 1)
+  assert.equal(line.detail, 'For flashing, caps and penetrations')
+  assert.deepEqual(over.missing, [])
+  const deck = buildCustomKit(catalog, { sqft: 2000, installMethod: 'direct-to-deck', color: 'White' })
+  assert.equal(deck.patchGallons, 2)
+  assert.equal(deck.lines.find((l) => l.product.handle === 'crazy-patch').quantity, 2)
+})

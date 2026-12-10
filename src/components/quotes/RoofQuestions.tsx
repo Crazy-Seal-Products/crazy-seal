@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
+import { DECK_TWO_GALLON_SQFT, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 
@@ -133,7 +133,7 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
           <label className="block">
             <span className={t.label}>Seams (linear ft, optional)</span>
             <input className={t.input} inputMode="numeric" placeholder="Optional" value={draft.seamsFt} onChange={(e) => set({ seamsFt: e.target.value.replace(/[^\d,]/g, '') })} />
-            <span className={t.hint}>Only if the customer knows them. Left blank, the roof still gets 1 gallon of Crazy Patch.</span>
+            <span className={t.hint}>Only if the customer knows them. Left blank, the roof still gets 1 gallon of Crazy Patch (2 on bare decking from {DECK_TWO_GALLON_SQFT} sq ft).</span>
           </label>
         </div>
       )}

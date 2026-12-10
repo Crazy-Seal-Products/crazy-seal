@@ -231,7 +231,7 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
                   'Source is how the job found you. “Crazy Seal page” means a quote request from your page on the Crazy Seal website.',
                   'Start date fills in by itself when the job moves to Installing, if it’s empty.',
                   'Crew, Operations lead and Start date also show on the Jobs page.',
-                  'A new materials quote starts with this roof’s type, size, seams, color and site address.',
+                  'A new materials quote starts with this roof’s type, size, color and site address. The seams are for your records.',
                 ],
               }}
             >

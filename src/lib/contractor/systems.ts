@@ -45,7 +45,7 @@ export interface RoofSystem {
   notes: string[]
   guides: SystemGuide[]
   /** The sample job its cost is worked out on (editable on the page). */
-  sample: { sqft?: number; rvLengthFt?: number; seamsFt: number }
+  sample: { sqft?: number; rvLengthFt?: number }
 }
 
 const MEMBRANE_GUIDE: SystemGuide = { label: 'Membrane roof installation', href: '/installation/membrane-roof/' }
@@ -78,7 +78,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['RVs, motorhomes, 5th wheels, travel trailers, pop-ups, park models and semi-trailers', 'Aluminum and fiberglass roofs with dozens of penetrations'],
     notes: [NEW_TPO_SHORT],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { rvLengthFt: 30, seamsFt: 60 },
+    sample: { rvLengthFt: 30 },
   },
   {
     id: 'rv-direct-to-deck',
@@ -98,7 +98,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['RV roofs with the old membrane removed down to the wood', 'Every direct-to-deck RV kit includes Crazy Tape'],
     notes: [HYBRID],
     guides: [DECK_GUIDE, DECK_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { rvLengthFt: 30, seamsFt: 60 },
+    sample: { rvLengthFt: 30 },
   },
   {
     id: 'metal',
@@ -117,7 +117,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Screw-down metal roofs with aging washer gaskets', 'Rust at lap seams, ridge caps and penetrations', 'Shops, hangars and steel buildings of any footprint', 'Cutting summer heat gain with a reflective white finish'],
     notes: [],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 5000, seamsFt: 400 },
+    sample: { sqft: 5000 },
   },
   {
     id: 'flat-membrane',
@@ -136,7 +136,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Sunrooms, porch roofs, mobile homes and storage buildings', 'Flat residential roofs with living space right below'],
     notes: [NEW_TPO_SHORT],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 1200, seamsFt: 120 },
+    sample: { sqft: 1200 },
   },
   {
     id: 'commercial-flat',
@@ -155,7 +155,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Warehouses, plants and shops that can’t pause operations', 'Large roofs staged across budget cycles, section by section', 'Multi-building sites sealed one building at a time'],
     notes: [NEW_TPO_SHORT],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 15000, seamsFt: 800 },
+    sample: { sqft: 15000 },
   },
   {
     id: 'deck-buildings',
@@ -175,7 +175,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Residential flat roofs down to bare wood decking', 'Tiny home roofs, on or off wheels, down to the deck'],
     notes: [HYBRID],
     guides: [DECK_GUIDE, DECK_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 600, seamsFt: 120 },
+    sample: { sqft: 600 },
   },
 ]
 
