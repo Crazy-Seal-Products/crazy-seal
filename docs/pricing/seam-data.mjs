@@ -77,8 +77,11 @@ for (const r of lineItems) {
   kitSales[k] = (kitSales[k] ?? 0) + (r.quantity ?? 1)
 }
 // How each order was made (a rep's draft order or the web store), and its Crazy Seal, Crazy Patch and kits: no
-// names, addresses or notes.
-const orderSource = new Map((await all('shopify_orders', 'id, source_name')).map((o) => [o.id, o.source_name]))
+// names or addresses. A note is read only to record whether it mentions seams; its text isn't kept.
+const orderRows = await all('shopify_orders', 'id, source_name, note')
+const orderSource = new Map(orderRows.map((o) => [o.id, o.source_name]))
+const seamNote = new Map(orderRows.map((o) => [o.id, /\bseams?\b/i.test(o.note ?? '')]))
+const hasNote = new Map(orderRows.map((o) => [o.id, Boolean(o.note?.trim())]))
 const gal = (r) => {
   const v = String(r.variant_title ?? '')
   const each = Number(v.match(/(\d+)\s*Gallon/i)?.[1]) || (/quart/i.test(v) ? 0.25 : r.product_handle === 'crazy-seal-tote' ? 275 : 0)
@@ -86,7 +89,7 @@ const gal = (r) => {
 }
 const orderMix = {}
 for (const r of lineItems) {
-  const o = (orderMix[r.order_id] ??= { source: orderSource.get(r.order_id) ?? null, seal: 0, patch: 0, kit: false })
+  const o = (orderMix[r.order_id] ??= { source: orderSource.get(r.order_id) ?? null, note: hasNote.get(r.order_id) ?? false, seamNote: seamNote.get(r.order_id) ?? false, seal: 0, patch: 0, kit: false })
   if (r.product_handle === 'crazy-seal' || r.product_handle === 'crazy-seal-tote') o.seal += gal(r)
   if (r.product_handle === 'crazy-patch') o.patch += gal(r)
   if (/kit/.test(r.product_handle ?? '')) o.kit = true

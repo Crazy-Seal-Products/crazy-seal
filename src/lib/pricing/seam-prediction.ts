@@ -1,6 +1,6 @@
 // Seam prediction: a RESEARCH PROTOTYPE. Its only use so far is the contractor
-// Systems page's Crazy Tape estimate for deck systems with no seams typed
-// (deckTapeRolls in src/lib/contractor/systems.ts). It guesses
+// Systems page's Crazy Tape estimate for the RV deck system, which isn't asked
+// for seams (deckTapeRolls in src/lib/contractor/systems.ts). It guesses
 // a roof's seams from what the quote builders already ask (what's being
 // sealed, how it's installed, the RV's length or the roof's square feet,
 // and the roof type when there is one), so the "How many feet of seams?"

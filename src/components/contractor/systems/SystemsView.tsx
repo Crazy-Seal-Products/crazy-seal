@@ -323,9 +323,10 @@ function estimate(system: RoofSystem, pricing: ClientPricing, size: string, seam
   })
   const materials = round2(result.lines.reduce((sum, l) => sum + l.line_total, 0))
   // Quotes don't include Crazy Tape; a deck system needs it on every seam, so the estimate adds it at the same price and discount:
-  // a roll per 25 ft of the seams typed, or with none typed (always for an RV) the deck's seams and edges from its size.
+  // a roll per 25 ft of the seams typed on a flat roof, and on an RV (not asked for seams) the deck's seams and edges from its
+  // length (deckTapeRolls).
   const hasTape = system.components.some((c) => c.product === 'tape')
-  const tapeRolls = !hasTape ? 0 : parsed.seamsFt > 0 ? Math.ceil(parsed.seamsFt / TAPE_ROLL_FT) : deckTapeRolls(parsed)
+  const tapeRolls = !hasTape ? 0 : rv ? deckTapeRolls(parsed) : parsed.seamsFt > 0 ? Math.ceil(parsed.seamsFt / TAPE_ROLL_FT) : 0
   const tapeUnit = round2(listUnitPrice('tape', result.basis, pricing.priceList) * (1 - result.discount_pct / 100))
   const tapeCost = round2(tapeUnit * tapeRolls)
   return { ok: true, result, sqft: result.materials.sqft, materials, tapeRolls, tapeCost, total: round2(materials + tapeCost) }

@@ -50,7 +50,8 @@ const iq = snap.instantQuote
 const app = (e) => e.answers['What best describes your application type?']
 const rvs = iq.filter((e) => app(e) === 'RV')
 const d2d = rvs.filter((e) => /wood/i.test(e.answers['How will the kit be applied?'] ?? ''))
-say(`\nInstant quotes: ${iq.length}. RV: ${rvs.length}, of which direct to wood decking ${d2d.length} (${pct(d2d.length, rvs.length)}).`)
+const iqDates = iq.map((e) => e.submitted_at).filter(Boolean).sort()
+say(`\nInstant quotes: ${iq.length}, ${iqDates[0]?.slice(0, 10)} to ${iqDates.at(-1)?.slice(0, 10)}. RV: ${rvs.length}, of which direct to wood decking ${d2d.length} (${pct(d2d.length, rvs.length)}).`)
 const withSqft = iq.filter((e) => e.answers['Project Square Footage'])
 say('Entries with square feet, by type:', JSON.stringify(tally(withSqft.map(app))))
 const answered = withSqft.filter((e) => e.answers['Approximate Linear Footage of Seams'] != null)
@@ -138,7 +139,9 @@ if (custom.length) {
 if (snap.orders) {
   const reps = snap.orders.filter((o) => o.source === 'shopify_draft_order')
   say(`\nOrders: ${snap.orders.length}; rep draft orders ${reps.length}.`)
+  if ('seamNote' in snap.orders[0]) say(`  Orders with a note: ${snap.orders.filter((o) => o.note).length}; notes that mention seams: ${snap.orders.filter((o) => o.seamNote).length}.`)
   const loose = reps.filter((o) => !o.kit && o.seal > 0)
+  say(`  Rep orders with loose Crazy Seal and no kit: ${loose.length}.`)
   for (const [lo, hi] of [[0, 10], [10, 1e9]]) {
     const b = loose.filter((o) => o.seal >= lo && o.seal < hi)
     const p = b.filter((o) => o.patch > 0).map((o) => o.patch)

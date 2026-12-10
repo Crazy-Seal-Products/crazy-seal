@@ -95,25 +95,18 @@ const catalog = {
   'crazy-clean': product('crazy-clean', [variant('k', '1 Gallon', null, 30)]),
 }
 
-test('old kit builder: a custom kit’s seams size its Crazy Patch, with the same minimum, in the roof’s colour', () => {
-  const over = buildCustomKit(catalog, { sqft: 2000, seams: 0, installMethod: 'over-existing', color: 'Tan' })
-  assert.equal(over.patchGallons, 1)
-  const line = over.lines.find((l) => l.product.handle === 'crazy-patch')
-  assert.equal(line.variant.id, 'p-Tan')
-  assert.equal(line.quantity, 1)
-  assert.equal(line.detail, 'For flashing and penetrations')
-  assert.deepEqual(over.missing, [])
-  const deck = buildCustomKit(catalog, { sqft: 2000, seams: 0, installMethod: 'direct-to-deck', color: 'White' })
-  assert.equal(deck.patchGallons, 2)
-  assert.equal(deck.lines.find((l) => l.product.handle === 'crazy-patch').quantity, 2)
-  // The old website's calculator: a gallon per 70 ft of seams (it rounded; this rounds up, as the engine does).
-  const seamed = buildCustomKit(catalog, { sqft: 2000, seams: 400, installMethod: 'over-existing', color: 'White' })
+test('old kit builder (live while the public builder is off): unchanged, seams size Crazy Patch as on the old site', () => {
+  // This page keeps its behaviour from before: a gallon per 70 ft of seams (rounded up), in the roof's colour,
+  // and none when the seams are left blank, as the old website's calculator did. It has no minimum.
+  const seamed = buildCustomKit(catalog, { sqft: 2000, seams: 400, color: 'Tan' })
   assert.equal(seamed.patchGallons, 6)
-  assert.equal(seamed.lines.find((l) => l.product.handle === 'crazy-patch').detail, 'Covers 400 linear ft of seams')
-  // Seams the minimum already covers don't claim to set it.
-  const few = buildCustomKit(catalog, { sqft: 2000, seams: 40, installMethod: 'direct-to-deck', color: 'White' })
-  assert.equal(few.patchGallons, 2)
-  assert.equal(few.lines.find((l) => l.product.handle === 'crazy-patch').detail, 'For flashing and penetrations')
+  const line = seamed.lines.find((l) => l.product.handle === 'crazy-patch')
+  assert.equal(line.variant.id, 'p-Tan')
+  assert.equal(line.detail, 'Covers 400 linear ft of seams')
+  assert.deepEqual(seamed.missing, [])
+  const blank = buildCustomKit(catalog, { sqft: 2000, seams: 0, color: 'White' })
+  assert.equal(blank.patchGallons, 0)
+  assert.equal(blank.lines.some((l) => l.product.handle === 'crazy-patch'), false)
 })
 
 // ─── The contractor Systems page: Crazy Tape for deck systems, with no seams typed ───

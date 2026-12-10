@@ -157,6 +157,14 @@ test('freight: the minimum Crazy Patch moves the line; below it a contractor can
   // A contractor at 30% off (51+ orders): freight from 1,001 sq ft, but the project price at 1,500 sq ft
   // brings 1,500 to 1,600 sq ft back under the line, straight to checkout.
   const c51 = { audience: 'contractor', orderCount: 55 }
+  // 20% off (26+ orders): over an existing roof to 800 sq ft, direct to deck to 600; 30% off, direct to deck to 675.
+  const c26 = { audience: 'contractor', orderCount: 30 }
+  assert.equal(ship(800, 'over-existing', c26), 'free')
+  assert.equal(ship(801, 'over-existing', c26), 'freight')
+  assert.equal(ship(600, 'direct-to-deck', c26), 'free')
+  assert.equal(ship(601, 'direct-to-deck', c26), 'freight')
+  assert.equal(ship(675, 'direct-to-deck', c51), 'free')
+  assert.equal(ship(676, 'direct-to-deck', c51), 'freight')
   assert.equal(ship(1000, 'over-existing', c51), 'free')
   assert.equal(ship(1001, 'over-existing', c51), 'freight')
   assert.equal(ship(1500, 'over-existing', c51), 'free')

@@ -70,11 +70,16 @@ export function draftFromProject(p: QuoteProjectOption | null): RoofDraft {
     // An RV project's size is its roof area; the builder asks for the length, so work it back.
     sqft: application !== 'rv' && p.sqft ? String(p.sqft) : '',
     rvLengthFt: application === 'rv' && p.sqft ? String(Math.round(p.sqft / RV_ROOF_WIDTH_FT)) : '',
-    // An RV isn't asked for seams (its Crazy Patch is the engine's minimum), so an RV project's seams don't carry in.
-    seamsFt: application !== 'rv' && p.seams ? String(p.seams) : '',
+    seamsFt: p.seams ? String(p.seams) : '',
     color,
     roofType: p.roof_type,
   }
+}
+
+/** A project's roof for this builder: it doesn't ask an RV for seams (the minimum sets its Crazy Patch), so an RV project's seams stay on the project. The admin's builder, which asks any roof, uses draftFromProject. */
+export function portalDraftFromProject(p: QuoteProjectOption | null): RoofDraft {
+  const d = draftFromProject(p)
+  return d.application === 'rv' ? { ...d, seamsFt: '' } : d
 }
 
 /** A saved quote's answers, as the builder's fields hold them. */
@@ -314,7 +319,7 @@ export function PortalQuoteBuilder({
   const [first] = useState<Form>(() => {
     if (editing) return { projectId: editing.projectId ?? '', draft: draftFromInputs(editing.inputs), ship: { ...EMPTY_SHIP, ...(editing.shipTo ?? {}) }, notes: editing.notes ?? '' }
     const p = projects.find((x) => x.id === initialProjectId) ?? null
-    const draft = !p && initialSqft ? { ...EMPTY_ROOF, sqft: String(initialSqft) } : draftFromProject(p)
+    const draft = !p && initialSqft ? { ...EMPTY_ROOF, sqft: String(initialSqft) } : portalDraftFromProject(p)
     return { projectId: p?.id ?? '', draft, ship: { ...EMPTY_SHIP, ...(p?.site ?? {}) }, notes: '' }
   })
   const [projectId, setProjectId] = useState<string>(first.projectId)
@@ -362,7 +367,7 @@ export function PortalQuoteBuilder({
     const p = projects.find((x) => x.id === id) ?? null
     // A new quote takes the project's roof and site; a saved one keeps its own answers.
     if (p && !saved) {
-      setDraft(draftFromProject(p))
+      setDraft(portalDraftFromProject(p))
       setShip({ ...EMPTY_SHIP, ...(p.site ?? {}) })
     }
   }
@@ -471,7 +476,7 @@ export function PortalQuoteBuilder({
                 <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What are you sealing?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {APPLICATIONS.map((a) => (
-                    <ToggleCard key={a.key} stacked on={app === a.key} onClick={() => set(a.key === 'rv' ? { application: a.key, seamsFt: '' } : { application: a.key })} icon={APPLICATION_CARD[a.key].icon} title={a.label} sub={APPLICATION_CARD[a.key].sub} />
+                    <ToggleCard key={a.key} stacked on={app === a.key} onClick={() => set(a.key === 'rv' && app !== 'rv' ? { application: a.key, seamsFt: '' } : { application: a.key })} icon={APPLICATION_CARD[a.key].icon} title={a.label} sub={APPLICATION_CARD[a.key].sub} />
                   ))}
                 </div>
               </fieldset>

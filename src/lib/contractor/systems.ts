@@ -188,7 +188,7 @@ export const SYSTEM_WARRANTY = '50 year, fully transferable warranty'
  * Crazy Tape, in 25 ft rolls, for a roof going direct to deck, which quotes don't include: the deck's seams
  * and outline (predictSeams' linearFt + edgeFt, as if the deck is 4 by 8 ft sheets). That comes within a
  * roll of the Direct-to-Deck kits' tape at the top of each kit size (docs/pricing/seam-prediction.md).
- * For an RV, which isn't asked for seams, or a flat deck whose seams no one typed. 0 over an existing roof.
+ * The Systems page uses it for an RV deck, which isn't asked for seams. 0 over an existing roof.
  */
 export function deckTapeRolls(inputs: Pick<RoofInputs, 'application' | 'installMethod' | 'rvLengthFt' | 'sqft'>): number {
   if (inputs.installMethod !== 'direct-to-deck') return 0

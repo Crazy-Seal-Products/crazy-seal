@@ -8,8 +8,6 @@
  * source of truth.
  */
 
-import { minPatchGallons } from '@/lib/pricing/engine'
-
 export type KitApplication = 'rv' | 'commercial' | 'residential' | 'transportation'
 export type KitInstallMethod = 'over-existing' | 'direct-to-deck'
 
@@ -254,14 +252,11 @@ function splitGallons(gallons: number): Array<{ container: string; count: number
  */
 export function buildCustomKit(
   catalog: KitBuilderCatalog,
-  params: { sqft: number; seams: number; installMethod: KitInstallMethod; color: KitColor }
+  params: { sqft: number; seams: number; color: KitColor }
 ): CustomKitBuild {
   const layersCount: number = 2
   const sealGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_SEAL_PER_LAYER) * layersCount
-  // The seams size Crazy Patch, as the old website's calculator did, with the quote engine's minimum under it
-  // (what Crazy Seal's own kits ship) when they're left blank or need less.
-  const seamGallons = Math.ceil(Math.max(0, params.seams) / SEAM_FT_PER_GALLON_PATCH)
-  const patchGallons = Math.max(minPatchGallons(params.installMethod, params.sqft), seamGallons)
+  const patchGallons = Math.ceil(params.seams / SEAM_FT_PER_GALLON_PATCH)
   const caulkTubes = Math.ceil(params.sqft / SQFT_PER_TUBE_CAULK)
   const cleanGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_CLEAN)
 
@@ -295,7 +290,7 @@ export function buildCustomKit(
         product: patch,
         variant,
         quantity: patchGallons,
-        detail: params.seams > 0 && seamGallons >= patchGallons ? `Covers ${params.seams} linear ft of seams` : 'For flashing and penetrations',
+        detail: `Covers ${params.seams} linear ft of seams`,
       })
     } else {
       missing.push('Crazy Patch')
