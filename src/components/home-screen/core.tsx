@@ -27,6 +27,7 @@ import { StepPicture } from './StepPicture'
 import {
   closeSteps,
   currentHomeScreenInfo,
+  currentStepsRequest,
   deviceAnswer,
   finishedHere,
   installNow,
@@ -234,7 +235,7 @@ export function PhoneOffer({
   return (
     <div className="grid gap-4 text-[var(--hs-ink)]">
       <div className="flex flex-col items-center gap-4 sm:flex-row">
-        <QrCode text={link} label={`A code to scan with your phone. It opens ${address}.`} size={compact ? 'h-28 w-28' : 'h-36 w-36'} />
+        <QrCode text={link} label={`A code to scan with your phone. It opens ${a.labels.opens} on your phone.`} size={compact ? 'h-28 w-28' : 'h-36 w-36'} />
         <div className="grid min-w-0 gap-2">
           <p className={compact ? 'text-[13px] leading-snug' : 'text-[15px] leading-snug'}>
             Scan this with your phone’s camera. {opens} opens on your phone (sign in if it asks), and shows you how to add it to the home screen.
@@ -332,6 +333,17 @@ export function useHomeScreenItem(app: HomeScreenApp, { off = false }: { off?: b
  * lands on the home screen too is the phone's choice (Samsung's leaves new apps off it unless "Add new
  * apps to Home screen" is on), so this says how to put it there.
  */
+/** Added on a phone or tablet that may have left it in the apps list (not an iPhone or iPad, whose Add to Home Screen puts it there). */
+export function mayBeInAppsList(info: HomeScreenInfo): boolean {
+  return info.touch && !info.apple
+}
+
+/** After it was added on this device: the note on where it went where it may be in the apps list, otherwise the steps just close. */
+function afterAdded(app: HomeScreenApp) {
+  if (mayBeInAppsList(currentHomeScreenInfo())) showInstalled(app)
+  else closeSteps()
+}
+
 export function notOnHomeScreen(app: HomeScreenApp): string {
   const name = HOME_SCREEN_APPS[app].labels.iconName
   return `Not there? Some phones, Samsung Galaxy among them, put new apps only in the apps list. Swipe up on your home screen to see all your apps, then press and hold ${name} and tap Add to Home, or drag it onto your home screen.`
@@ -502,16 +514,21 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   )
 
   // The browser said it was installed (from its own menu, say) while the pop-up was open: it counts
-  // as added, and the pop-up and the steps go (below).
+  // as added, and the pop-up and the steps go (below). Installed while the pop-up or the steps were
+  // showing (following the steps through the browser's menu): the note on where it went, on a phone
+  // that may have left it in the apps list. Otherwise the note, if it's up, stays.
   const justAdded = Boolean(info?.justAdded)
   useEffect(() => {
     if (!justAdded) return
+    const asked = currentStepsRequest()
+    const showing = Boolean(state) || (asked?.app === app && asked.kind === 'steps')
     if (state) {
       const rec = readStored(key)
       if (rec) store(key, noteAnswer(rec, 'added', Date.now()))
       rememberAdded(app)
     }
-    closeSteps({ keepInstalled: true })
+    if (showing && mayBeInAppsList(currentHomeScreenInfo())) showInstalled(app)
+    else closeSteps({ keepInstalled: true })
     // Only when the browser says so, not again when the pop-up opens or closes later.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [justAdded])
@@ -535,7 +552,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
   const closeAsked = useCallback(() => closeSteps(), [])
   const addedAsked = useCallback(() => {
     rememberAdded(app)
-    closeSteps()
+    afterAdded(app)
   }, [app])
   const installedAsked = useCallback(() => {
     rememberAdded(app)
@@ -593,7 +610,9 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
           <div className="flex items-center gap-3.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={a.icons.apple} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-contain shadow-md ring-1 ring-[var(--hs-line)]" />
-            <p className="text-[15px] leading-snug">Look for {a.labels.iconName} on your home screen, and open it from there from now on.</p>
+            <p className="text-[15px] leading-snug">
+              Look for {a.labels.iconName} on your home screen (it can take a few seconds to appear), and open it from there from now on.
+            </p>
           </div>
           <p className="text-[13px] leading-snug text-[var(--hs-muted)]">{notOnHomeScreen(app)}</p>
           <div className={BUTTONS}>
@@ -668,7 +687,15 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
               <button type="button" onClick={() => answer('later')} className={skin.secondary}>
                 Close
               </button>
-              <button type="button" onClick={() => answer('added')} className={skin.primary} autoFocus>
+              <button
+                type="button"
+                onClick={() => {
+                  answer('added')
+                  afterAdded(app)
+                }}
+                className={skin.primary}
+                autoFocus
+              >
                 Done, I added it
               </button>
             </div>

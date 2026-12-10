@@ -204,13 +204,24 @@ test("the code on a computer's pop-up opens a page with the steps, and survives 
 test('the staff sign-in, opened from the code, notes the steps or goes on to the admin with them', () => {
   const page = readFileSync(path.resolve(import.meta.dirname, '../../src/app/portal/login/page.tsx'), 'utf8')
   assert.match(page, /const wantsSteps = \(await searchParams\)\[ADD_PARAM\] === '1'/)
-  assert.match(page, /redirect\(wantsSteps \? `\/portal\/admin\/\?\$\{ADD_PARAM\}=1` : '\/portal\/admin\/'\)/)
+  // Signed in: on to the first admin page their role opens, with the request (Overview would send a role
+  // without it on and lose it).
+  assert.match(page, /redirect\(wantsSteps \? `\$\{homeFor\(await getAdminSections\(\)\)\}\?\$\{ADD_PARAM\}=1` : '\/portal\/admin\/'\)/)
   assert.match(page, /<PortalLogin wantsSteps=\{wantsSteps\} \/>/)
   const form = readFileSync(path.resolve(import.meta.dirname, '../../src/components/portal/PortalLogin.tsx'), 'utf8')
   assert.match(form, /\{wantsSteps && <HomeScreenWantedNote app="admin" \/>\}/)
   const pro = readFileSync(path.resolve(import.meta.dirname, '../../src/app/pro/login/page.tsx'), 'utf8')
   assert.match(pro, /const wantsSteps = signInWantsSteps\(params\)/)
   assert.match(pro, /\{wantsSteps && <HomeScreenWantedNote app="portal" \/>\}/)
+})
+
+test("a signed-in staff member's first admin page takes the request as it is (no query of its own), whatever their sections", async () => {
+  const { homeFor } = await import('@/lib/portal/admin/permissions')
+  const { ADMIN_SECTIONS } = await import('@/lib/portal/admin/sections')
+  for (const home of [...ADMIN_SECTIONS.map((s) => homeFor([s.key])), homeFor([])]) {
+    assert.match(home, /^\/portal\/admin\/[a-z0-9\-/]*$/, home)
+    assert.ok(inScope(home, manifestFor('admin').scope), home)
+  }
 })
 
 test('what a sign-in page notes lasts through signing in, an hour at most, for its own app, and once', async () => {
@@ -223,7 +234,10 @@ test('what a sign-in page notes lasts through signing in, an hour at most, for i
   assert.equal(stepsWanted('admin', t + 5 * 60_000, store), true, 'signed in five minutes later')
   assert.equal(stepsWanted('portal', t + 5 * 60_000, store), false, "the other app's pop-up doesn't take it")
   assert.equal(stepsWanted('admin', t + WANTED_FOR_MS, store), false, 'an hour on, forgotten')
+  assert.equal(box.size, 0, 'and cleared from the device')
+  noteStepsWanted('admin', t, store)
   assert.equal(stepsWanted('admin', t - 1000, store), false, 'a clock that went back')
+  noteStepsWanted('admin', t, store)
   forgetStepsWanted('admin', store)
   assert.equal(stepsWanted('admin', t + 1000, store), false, 'shown once, then forgotten')
   // Storage that throws (private browsing, storage off): nothing noted, nothing breaks.

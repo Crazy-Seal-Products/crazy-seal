@@ -5,7 +5,7 @@ import { Check, Smartphone } from 'lucide-react'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { Modal } from '@/components/portal/admin/modal'
 import { BUTTON } from '@/components/portal/admin/styles'
-import { addLabel, homeScreenHelp, HomeScreenPopupView, notOnHomeScreen, offerFor, PhoneOffer, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
+import { addLabel, homeScreenHelp, HomeScreenPopupView, mayBeInAppsList, notOnHomeScreen, offerFor, PhoneOffer, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
 import { installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
 
 /**
@@ -59,12 +59,11 @@ export function useAdminHomeScreenOffer(): { info: HomeScreenInfo; label: string
  */
 export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
   const oneTap = info.way.kind === 'one-tap'
-  // 'one-tap': the browser installed it on this phone, which may have left it in the apps list.
-  const [done, setDone] = useState<false | 'added' | 'one-tap'>(false)
   const label = addLabel(info)
-  const finish = (how: 'added' | 'one-tap' = 'added') => {
+  const [done, setDone] = useState(false)
+  const finish = () => {
     rememberAdded('admin')
-    setDone(how)
+    setDone(true)
   }
 
   if (done) {
@@ -73,7 +72,8 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
         <p className="flex items-center gap-1.5 text-[12px] text-adm-green">
           <Check className="h-3.5 w-3.5" /> {info.touch ? 'Done. Open CS Admin from your home screen from now on.' : 'Done. CS Admin is installed on this computer.'}
         </p>
-        {done === 'one-tap' && <p className="text-[12px] leading-relaxed text-adm-muted">{notOnHomeScreen('admin')}</p>}
+        {/* An Android phone or tablet may have left it in the apps list (by the one tap or the browser's menu). */}
+        {mayBeInAppsList(info) && <p className="text-[12px] leading-relaxed text-adm-muted">{notOnHomeScreen('admin')}</p>}
       </div>
     )
   }
@@ -101,7 +101,7 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
             type="button"
             className={BUTTON.gold}
             onClick={async () => {
-              if ((await installNow()) === 'accepted') finish('one-tap')
+              if ((await installNow()) === 'accepted') finish()
             }}
           >
             <Smartphone className="h-3.5 w-3.5" />

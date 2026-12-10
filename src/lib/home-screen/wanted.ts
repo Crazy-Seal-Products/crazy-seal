@@ -28,11 +28,15 @@ export function noteStepsWanted(app: HomeScreenApp, now = Date.now(), store: Sto
   }
 }
 
-/** Whether the steps were asked for on this device within the last hour. */
+/** Whether the steps were asked for on this device within the last hour (an older note is cleared). */
 export function stepsWanted(app: HomeScreenApp, now = Date.now(), store: Store | null = deviceStore()): boolean {
   try {
-    const at = Number(store?.getItem(keyFor(app)) ?? NaN)
-    return Number.isFinite(at) && at <= now && now - at < WANTED_FOR_MS
+    const kept = store?.getItem(keyFor(app)) ?? null
+    if (kept === null) return false
+    const at = Number(kept)
+    if (Number.isFinite(at) && at <= now && now - at < WANTED_FOR_MS) return true
+    store?.removeItem(keyFor(app))
+    return false
   } catch {
     return false
   }
