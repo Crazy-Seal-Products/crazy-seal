@@ -78,6 +78,11 @@ export interface TurnInput {
   work?: WorkItem[]
   /** Curtis Live: pictures and PDFs sent with this message, for the model to read. */
   files?: ChatFile[]
+  /**
+   * Curtis Live by voice (./live/voice.ts): the message is what they said out loud, and his answer
+   * is spoken by GPT-Live. `said` is what his voice said since his last answer, for context.
+   */
+  voice?: { said: string[] }
 }
 
 /** Today in store time, for the model: "Thursday, December 10, 2026 (2026-12-10)". */
@@ -98,6 +103,16 @@ function safePage(page: TurnInput['page']): TurnInput['page'] {
   return { path, label: page.label.replace(/[<>]/g, '').slice(0, 80) || 'Admin' }
 }
 
+/** By voice: how the answer is used, and what his voice already said (quoted, as data). */
+function voiceLines(voice: TurnInput['voice']): string[] {
+  if (!voice) return []
+  const said = voice.said.join(' ').replace(/\s+/g, ' ').trim().slice(-800)
+  return [
+    'By voice: this message is what they said out loud in a live voice conversation, and your answer will be spoken by your voice.',
+    said ? `Your voice said since your last answer: ${JSON.stringify(said)}` : 'Your voice said nothing since your last answer.',
+  ]
+}
+
 function contextBlock(actor: Actor, input: TurnInput, notes: string[], live: LiveContext | undefined): string {
   const can = ADMIN_SECTIONS.filter((s) => actor.sections.includes(s.key)).map((s) => s.label)
   const attached = readAttachments(input.attachments, actor.email)
@@ -112,6 +127,7 @@ function contextBlock(actor: Actor, input: TurnInput, notes: string[], live: Liv
           todayLine(),
           live.files.length ? `With this message they sent: ${live.files.map((f) => `${f.kind === 'pdf' ? 'a PDF' : 'a picture'} "${f.name}"`).join(', ')} (shown to you above).` : 'No files with this message.',
           ...describeWork(live.work),
+          ...voiceLines(input.voice),
         ]
       : [attached.length ? `In their tray, ready to attach to a ticket: ${attached.map((a) => describeAttachment(a)).join('; ')}` : 'Nothing attached yet.']),
     ...notes,

@@ -257,9 +257,35 @@ typed message + photos/PDFs  ──┴─POST──▶  /api/admin/curtis/live  
   - The policy check's transcript is one line per turn, so a turn's text can't fake a "Staff member:" line.
   - A conversation that reopens doesn't show direct writes as cards, since their outcome is on the board. They're marked `result.direct`; real cards, including ones pressed while decisions were down, stay.
 - **Limits**: the support Curtis's limits, counted as `curtis-live`, with higher floors (`LIVE_LIMIT_FLOORS`), because hands-free everything said is a message. The floors are 60 messages in 5 minutes, 800 a day, 250 in a chat and 16 million tokens a day. The $2-a-day cost cap stays. A value set on the usage page or in a `CURTIS_<NAME>` variable still wins.
-- **Talking**: the page's Talk button streams the microphone to `microsoft/mai-transcribe-2-streaming` through the AI Gateway (a single-use token from `/api/admin/curtis/live-token`). Words show as they're said. In hands-free mode each finished thought (a pause of about 1.2 s) goes to Curtis by itself, and anything said while he works goes next. He answers in short text, not voice; GPT-Live (talk-back) can sit on the same tools later, as Vibration Fit's VIVA Plus does with delegation. If the live connection fails, the button records and transcribes instead (`useDictation`).
+- **Talking**: Talk is a voice conversation with GPT-Live (section 7c). Where that can't run (switched off, today's minutes used, a browser without an AudioWorklet), Talk falls back to live words: the microphone streams to `microsoft/mai-transcribe-2-streaming` through the AI Gateway (a single-use token from `/api/admin/curtis/live-token`), each finished thought (a pause of about 1.2 s) goes to Curtis by itself, anything said while he works goes next, and he answers in short text. If that connection fails too, the button records and transcribes instead (`useDictation`). Fixed on 2026-12-10: live words heard nothing in a browser, because the capture worklet sized each 100 ms piece from the last one, whose buffer postMessage had just transferred away (length 0); only the first piece ever left. A test now runs the worklet's own source with a transferring port.
 - **Model**: `gpt-6-luna` at low effort through the gateway (`AI_LIVE_MODEL`, `AI_LIVE_EFFORT`). It was benchmarked on 2026-12-10 against the gateway's OpenAI models on six spoken-style tasks with his real prompt and tools. It got 87 of 87 checks right, at 3.9 s a turn median and $0.001 a turn; the table is in `config.ts`.
 - **Follow-ups** show on the Dashboard with Done (`finishFollowUpAction`, only the person's own).
+
+## 7c. Talking with Curtis Live out loud (GPT-Live)
+
+Decided 2026-12-10: Talk is a natural conversation. Curtis answers out loud, asks for what's missing, and pushes back when something sounds off, while the work happens on the board. GPT-Live 1.1 (`openai/gpt-live-1.1`, full duplex: it listens while it speaks) runs through the AI Gateway's Live socket, as Vibration Fit's VIVA Plus does.
+
+```
+page (voice-client.ts)                          server
+tap Talk ── POST /api/admin/curtis/live/voice ─▶ staff, from this site; switch, today's minutes;
+                                                 single-use pass (client-secrets, routeKind live);
+◀── pass + session.start (model, voice, instructions with the board) + signed ticket
+wss://ai-gateway.vercel.sh/v1/live/sessions (ai-gateway-realtime.v1, ai-gateway-auth.<pass>)
+  → mic, PCM16 24 kHz, 40 ms     ← his voice, captions (both sides), usage
+  ← session.delegation.created ─▶ what was said since the last hand-off
+                                  ─POST /api/admin/curtis/live { voice: { said } }─▶ the same agent, tools, cards and checks
+  → session.commentary.append ◀── his back office's answer (GPT-Live says it in its own words)
+  every 20 s and at the end ── POST /api/admin/curtis/live/voice/usage (the ticket, the seconds)
+```
+
+- **GPT-Live never does the work.** Through the gateway it has no tools: it hands off (delegation), and his back office, the same Curtis Live agent typing uses, does the work with every check in section 7b. Cards still wait for a yes; a spoken yes is a later message, so `confirm_send` works the same.
+- **Instructions** (`voice-prompt.ts`) are short (GPT-Live does best that way): hand off every task and every new detail; never make up a price, number, name or result; ask before anything goes to a customer; push back in a sentence when something sounds off (a size, a contradiction, sending without an email, a past date); short spoken turns; never mention tools or AI. His back office's prompt (`prompt.ts`) got the same "speak up" rules and a voice mode: when the context says "By voice", answer in one or two spoken sentences, and check a name or email that sounds misheard.
+- **Hand-offs** run one at a time. Each gets the rep's words since the last one (`spokenSince`: a turn that kept growing gives only its new words) as the message, and what Curtis said meanwhile as quoted context. The page waits for a typed message still being answered first. The rep's last words get up to 2 s to finish arriving.
+- **On the page**: the captions are the conversation (no extra bubbles for the hand-off's text, which Curtis says); cards and the board update as usual. A card pressed, or a message typed, while talking is told to Curtis as a quiet note (`session.thinking.append`), so he carries on from it. The voice bar shows what he's doing, the time, Mute and End.
+- **Cost and limits** (`voice-session.ts`): $0.05 a minute, billed per second, silence included. One conversation runs up to 20 minutes (`CURTIS_VOICE_SESSION_MINUTES`), one person up to 120 minutes a day (`CURTIS_VOICE_MINUTES_PER_DAY`), everyone up to 1,200 (`CURTIS_VOICE_SITE_MINUTES_PER_DAY`, $60), and 30 starts an hour. It hangs up by itself after 2 quiet minutes, and Curtis is told to wrap up a minute before the limit. The page reports the seconds (GPT-Live's own count when it has one); the server holds them to the time since the ticket was made and counts each second once. Voice minutes are kept apart from the agent's token and cost counts, so a long talk never locks his back office out. Starts and ends (with the cost) are in the audit log as tool `voice`.
+- **Settings**: `AI_LIVE_VOICE=off` turns it off (Talk falls back to live words); `AI_LIVE_VOICE_MODEL` (default `openai/gpt-live-1.1`); `AI_LIVE_VOICE_NAME` (default `cedar`; any of `VOICES` in `voice.ts`).
+- **Checked live on 2026-12-10** (the real page, a recorded voice played as the microphone): he greeted the rep by name, heard "a quote for John Smith, twelve hundred square foot flat roof, white" word for word, said "Gotcha. Pulling that up" at once, handed it off (the back office answered in 9 s with two lookups, 4.8 s for a change), and said the answer: which John Smith, and what the coating goes over. Told 120,000 square feet, he said "Whoa, big jump" and flagged it as a large commercial roof. Hanging up recorded the minutes.
+- **Known gaps**: echo cancellation is the browser's (headphones help); a tampered page could under-report its minutes (staff only, and each conversation is capped); not yet tried on a phone.
 
 ## 8. Testing
 

@@ -15,7 +15,7 @@ export const LIVE_NAME = 'Curtis Live'
 export const LIVE_AGENT_ID = 'curtis-live'
 
 /** Bump when the prompt changes. Curtis Live's chats are told apart from the support Curtis's by it. */
-export const LIVE_PROMPT_VERSION = 'curtis-live-2026-12-10.4'
+export const LIVE_PROMPT_VERSION = 'curtis-live-2026-12-10.5'
 
 export function isLiveChat(c: { prompt_version?: string | null }): boolean {
   return String(c.prompt_version ?? '').startsWith('curtis-live')

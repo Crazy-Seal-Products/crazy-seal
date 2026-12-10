@@ -20,11 +20,18 @@ import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
  * their role can (his tools are filtered by it). The same switch and limits as
  * the support Curtis, counted separately. The answer streams as NDJSON (see
  * src/lib/agent/run.ts), with { t: 'work', item } whenever the board changes.
+ * By voice (src/lib/agent/live/voice.ts) the message is what was said out loud, `voice.said` is what
+ * GPT-Live said meanwhile, and the answer is handed back for it to speak.
  */
 
 export const maxDuration = 120
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
+
+/** By voice: what his voice said since his last answer (context only, cut short). */
+function saidFrom(raw: unknown): string[] {
+  return (Array.isArray(raw) ? raw : []).filter((s): s is string => typeof s === 'string').slice(-12).map((s) => s.slice(0, 400))
+}
 
 /** Their own Curtis Live chat, or null. */
 async function ownChat(id: unknown, email: string): Promise<Conversation | null> {
@@ -85,6 +92,7 @@ export async function POST(request: NextRequest) {
     browser: { userAgent: str(browser.userAgent, 400) || (request.headers.get('user-agent') ?? '').slice(0, 400), viewport: str(browser.viewport, 20), timeZone: str(browser.timeZone, 60) },
     work: cleanWork(body?.work),
     files,
+    ...(body?.voice && typeof body.voice === 'object' ? { voice: { said: saidFrom((body.voice as Record<string, unknown>).said) } } : {}),
   })
 }
 

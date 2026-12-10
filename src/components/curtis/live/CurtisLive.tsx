@@ -2,10 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ArrowUp, FileText, ImageIcon, Loader2, Mic, Paperclip, RotateCcw, Square, X } from 'lucide-react'
+import { ArrowUp, AudioLines, FileText, ImageIcon, Loader2, Mic, Paperclip, RotateCcw, Square, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { ProposalView } from '@/lib/agent/actions'
 import type { WorkItem } from '@/lib/agent/live/work'
+import type { VoiceTurn } from '@/lib/agent/live/voice'
 import { LIVE_NAME } from '@/lib/agent/live/config'
 import { MASCOT_HEAD } from '@/components/onboarding/mascot'
 import { markdownToHtml } from '@/components/assistant/markdown'
@@ -17,14 +18,21 @@ import { uploadAttachment, UploadRefused } from '../upload'
 import { DictateButton, DictationNote, useDictation } from '../useDictation'
 import { useLiveDictation } from '../useLiveDictation'
 import { readLive, saveLive } from './live-store'
+import { useCurtisVoice } from './useCurtisVoice'
+import type { VoiceHandOff } from './voice-client'
+import { VoiceBar } from './VoiceBar'
 import { WorkBoard } from './WorkBoard'
 
 /**
- * Curtis Live's page (docs/agents/architecture.md, section 7b): talk (or type)
- * on the left, and watch the work happen on the right. Hands-free, each thing
- * the person finishes saying goes to Curtis by itself; what they say while he
- * works waits and goes next. He answers in short text. Pictures and PDFs can
- * go with a message. Cards (sending a quote) wait for the person's yes.
+ * Curtis Live's page (docs/agents/architecture.md, sections 7b and 7c): talk
+ * (or type) on the left, and watch the work happen on the right. Talk is a
+ * live voice conversation (GPT-Live, ./voice-client.ts): he answers out loud,
+ * and each time he hands work off, what was said goes to his back office (the
+ * same agent typing uses) and he says what it did. Where that can't run (off,
+ * today's minutes used, no AudioWorklet), Talk falls back to hands-free words:
+ * each thing the person finishes saying goes to him as a message, and he
+ * answers in short text. Pictures and PDFs can go with a message. Cards
+ * (sending a quote) wait for the person's yes.
  */
 
 type Item =
@@ -32,6 +40,8 @@ type Item =
   | { id: number; kind: 'assistant'; text: string; failed?: boolean }
   | { id: number; kind: 'card'; card: ProposalView }
   | { id: number; kind: 'notice'; text: string; retry?: string }
+  /** Live captions of the voice conversation: what was said out loud, by whom. */
+  | { id: number; kind: 'spoken'; speaker: VoiceTurn['speaker']; turnId: string; text: string }
 
 type StreamEvent =
   | { t: 'meta'; conversationId: string }
@@ -94,6 +104,9 @@ export function CurtisLive({
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
   const [files, setFiles] = useState<PendingFile[]>([])
+  // The files as of now (a hand-off can wait for Curtis to be free; it must not send ones already sent).
+  const filesRef = useRef<PendingFile[]>([])
+  filesRef.current = files
   const [tab, setTab] = useState<'talk' | 'work'>('talk')
   const [workNews, setWorkNews] = useState(false)
   const [restoring, setRestoring] = useState(false)
@@ -110,7 +123,7 @@ export function CurtisLive({
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const sendRef = useRef<(text: string) => Promise<void>>(async () => {})
+  const sendRef = useRef<(text: string) => Promise<string>>(async () => '')
 
   const setBoard = useCallback(
     (next: WorkItem[]) => {
@@ -144,9 +157,36 @@ export function CurtisLive({
   const liveFailed = live.failure === 'live'
   const listening = live.state === 'listening' || live.state === 'starting' || live.state === 'finishing'
 
+  // Talking out loud. Each hand-off from his voice is a message to his back office; captions go in the chat.
+  const handOffRef = useRef<(h: VoiceHandOff) => Promise<string>>(async () => '')
+  const voice = useCurtisVoice({
+    onHandOff: (h) => handOffRef.current(h),
+    onTurn: (turn) =>
+      setItems((prev) => {
+        const at = prev.findIndex((i) => i.kind === 'spoken' && i.turnId === turn.id)
+        if (at < 0) return [...prev, { id: nextId(), kind: 'spoken', speaker: turn.speaker, turnId: turn.id, text: turn.text }]
+        const copy = [...prev]
+        copy[at] = { ...(copy[at] as Extract<Item, { kind: 'spoken' }>), text: turn.text }
+        return copy
+      }),
+    board: () => workRef.current,
+  })
+  // Refused for a reason trying again won't fix (switched off, today's minutes used): Talk falls back to live words.
+  const voiceUsable = voice.supported && !voice.snap.blocked
+  const talking = voice.active
+  // Waiting for Curtis to be free (a typed message still being answered) before a hand-off goes.
+  const idleWaiters = useRef<(() => void)[]>([])
+  const whenIdle = async () => {
+    while (busyRef.current || uploadingRef.current) await new Promise<void>((r) => idleWaiters.current.push(r))
+  }
+
   // Back after a reload: the conversation and the board this tab had (live-store.ts). Read after the
   // first render (the server has no sessionStorage), in a task of its own.
+  // Once: development's double mount would otherwise bring the conversation back twice.
+  const restored = useRef(false)
   useEffect(() => {
+    if (restored.current) return
+    restored.current = true
     queueMicrotask(restore)
     // Only on first load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -196,6 +236,7 @@ export function CurtisLive({
   const newConversation = () => {
     const unsaved = workRef.current.some((w) => w.kind === 'quote' && w.status === 'draft' && (w.draft.buyer.name || w.draft.roof.application))
     if (unsaved && !window.confirm('Start a new conversation? The quote being built isn’t saved, and it will be cleared from this page.')) return
+    voice.end('new_conversation')
     live.cancel()
     dictation.cancel()
     queue.current = []
@@ -226,15 +267,20 @@ export function CurtisLive({
     }
   }
 
-  /** Sends a message: what was typed (fromBox: the box is cleared) or said hands-free (the box is left alone). */
-  async function send(text: string, opts: { fromBox?: boolean } = {}) {
+  /**
+   * Sends a message: what was typed (fromBox: the box is cleared), said hands-free (the box is left
+   * alone), or handed off by his voice (voice: no bubbles, the captions show what was said and he
+   * says the answer; cards and the board still show). Resolves with his answer.
+   */
+  async function send(text: string, opts: { fromBox?: boolean; voice?: { said: string[] } } = {}): Promise<string> {
     const typed = text.trim()
-    const ready = files.filter((f) => f.handle)
-    if (!typed && !ready.length) return
+    if (opts.voice) await whenIdle()
+    const ready = filesRef.current.filter((f) => f.handle)
+    if (!typed && !ready.length) return ''
     // Busy, or a file still uploading: what was said waits and goes next (typed text stays in the box).
     if (busyRef.current || uploadingRef.current) {
       if (!opts.fromBox && typed) queue.current.push(typed)
-      return
+      return ''
     }
     busyRef.current = true
     setBusy(true)
@@ -242,8 +288,11 @@ export function CurtisLive({
     if (opts.fromBox) setInput('')
     setFiles([])
     let answer = ''
+    let failure: string | null = null
     let current = nextId()
-    setItems((prev) => [...prev, { id: nextId(), kind: 'user', text: typed || 'Here you go.', files: ready.map((f) => f.name) }, { id: current, kind: 'assistant', text: '' }])
+    const shown = !opts.voice
+    if (shown) setItems((prev) => [...prev, { id: nextId(), kind: 'user', text: typed || 'Here you go.', files: ready.map((f) => f.name) }, { id: current, kind: 'assistant', text: '' }])
+    else if (ready.length) setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: `Sent with what you said: ${ready.map((f) => f.name).join(', ')}` }])
     const patchCurrent = (fn: (i: Extract<Item, { kind: 'assistant' }>) => Extract<Item, { kind: 'assistant' }>) =>
       setItems((prev) => prev.map((i) => (i.id === current && i.kind === 'assistant' ? fn(i) : i)))
     try {
@@ -257,14 +306,16 @@ export function CurtisLive({
           files: ready.map((f) => f.handle),
           page: { path: '/portal/admin/live/', label: LIVE_NAME },
           browser: { userAgent: navigator.userAgent, viewport: `${window.innerWidth}×${window.innerHeight}`, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+          ...(opts.voice ? { voice: { said: opts.voice.said } } : {}),
         }),
       })
       if (!res.ok || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string; restart?: boolean }
         setItems((prev) => prev.filter((i) => i.id !== current))
         if (data.restart) conversationId.current = null
-        setItems((prev) => [...prev, { id: nextId(), kind: 'assistant', text: data.error ?? 'Something went wrong. Try again.', failed: true }])
-        return
+        failure = data.error ?? 'Something went wrong. Try again.'
+        setItems((prev) => [...prev, { id: nextId(), kind: 'assistant', text: failure!, failed: true }])
+        return failure
       }
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
@@ -295,6 +346,10 @@ export function CurtisLive({
             // where it is; a new one goes after what was said so far, and anything said after it is a new bubble.
             if (cardIds.current.has(ev.card.id)) {
               setItems((prev) => prev.map((i) => (i.kind === 'card' && i.card.id === ev.card.id ? { ...i, card: ev.card } : i)))
+            } else if (!shown) {
+              // By voice: the card goes at the end of the conversation, under what was just said.
+              cardIds.current.add(ev.card.id)
+              setItems((prev) => [...prev, { id: nextId(), kind: 'card', card: ev.card }])
             } else {
               cardIds.current.add(ev.card.id)
               const after = nextId()
@@ -313,19 +368,29 @@ export function CurtisLive({
             saveLive(sessionStore(), email, { id: conversationId.current, work: workRef.current })
             if (answer.trim()) setAnnounce(answer.trim())
           } else if (ev.t === 'error') {
-            patchCurrent((i) => (i.text ? i : { ...i, text: ev.message, failed: true }))
-            if (ev.retry) setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: 'Try again, or carry on: the pages’ own buttons work too.', retry: typed }])
+            failure = ev.message
+            if (shown) {
+              patchCurrent((i) => (i.text ? i : { ...i, text: ev.message, failed: true }))
+              if (ev.retry) setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: 'Try again, or carry on: the pages’ own buttons work too.', retry: typed }])
+            } else {
+              setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: `That didn’t go through: ${ev.message}` }])
+            }
             setAnnounce(ev.message)
           }
         }
       }
     } catch {
-      patchCurrent((i) => (i.text ? i : { ...i, text: 'The connection dropped. Try again.', failed: true }))
+      failure = 'The connection dropped.'
+      if (shown) patchCurrent((i) => (i.text ? i : { ...i, text: 'The connection dropped. Try again.', failed: true }))
+      else setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: 'The connection dropped while Curtis was working. Say it again, or use the page’s buttons.' }])
     } finally {
       busyRef.current = false
       setBusy(false)
       setStatus(null)
       setItems((prev) => prev.filter((i) => !(i.kind === 'assistant' && !i.text)))
+      const waiters = idleWaiters.current
+      idleWaiters.current = []
+      waiters.forEach((w) => w())
       // What they said meanwhile goes next, as one message.
       if (queue.current.length) {
         const waiting = queue.current.join(' ')
@@ -333,14 +398,22 @@ export function CurtisLive({
         void sendRef.current(waiting)
       }
     }
+    // Typed while talking: Curtis hears about it, so the conversation carries on from it.
+    if (shown && talking && typed) voice.note('thinking', `They typed instead of saying it: ${JSON.stringify(typed.slice(0, 400))}. Your answer on the screen: ${JSON.stringify((failure ?? answer).slice(0, 600))}`)
+    return failure ? `${failure} ${answer}`.trim() : answer
   }
   sendRef.current = send
+  handOffRef.current = (h) => send(h.rep, { voice: { said: h.curtis } })
 
   const uploading = files.some((f) => !f.handle && !f.error)
   uploadingRef.current = uploading
   // What was said during an upload goes once it's done (and Curtis isn't busy).
   useEffect(() => {
-    if (busy || uploading || !queue.current.length) return
+    if (busy || uploading) return
+    const waiters = idleWaiters.current
+    idleWaiters.current = []
+    waiters.forEach((w) => w())
+    if (!queue.current.length) return
     const waiting = queue.current.join(' ')
     queue.current = []
     void sendRef.current(waiting)
@@ -348,11 +421,11 @@ export function CurtisLive({
   const canSend = !busy && !uploading && (input.trim().length > 0 || files.some((f) => f.handle)) && !dictation.working
 
   const toggleTalk = () => {
-    if (listening) void live.stop()
-    else {
-      dictation.cancel()
-      live.start()
-    }
+    if (talking) return voice.end()
+    if (listening) return void live.stop()
+    dictation.cancel()
+    if (voiceUsable) voice.start()
+    else live.start()
   }
 
   const conversation = (
@@ -376,7 +449,7 @@ export function CurtisLive({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={MASCOT_HEAD} alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a]" />
               <div className="adm-glass rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-text">
-                Hi {firstName || 'there'}! Tap <strong>Talk</strong> and tell me what you need: a quote for someone, a call to log, a new lead. I’ll do it while you talk, and you’ll see it on the board (Work, on a phone).
+                Hi {firstName || 'there'}! Tap <strong>Talk</strong> and let’s talk it through: a quote for someone, a call to log, a new lead. I’ll do it while we talk, and you’ll see it on the board (Work, on a phone).
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5 pl-10">
@@ -413,13 +486,27 @@ export function CurtisLive({
                 />
               </div>
             ) : null
+          ) : item.kind === 'spoken' ? (
+            <div key={item.id} className={twMerge('flex', item.speaker === 'rep' ? 'justify-end' : 'justify-start')}>
+              <p
+                className={twMerge(
+                  'max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-[14px] leading-relaxed',
+                  item.speaker === 'rep' ? 'rounded-br-md bg-adm-gold/15 text-adm-ink ring-1 ring-inset ring-adm-gold/30' : 'adm-glass rounded-bl-md text-adm-text',
+                )}
+              >
+                <span className="sr-only">{item.speaker === 'rep' ? 'You said: ' : 'Curtis said: '}</span>
+                {item.text.trim()}
+              </p>
+            </div>
           ) : item.kind === 'card' ? (
             <ProposalCard
               key={item.id}
               card={item.card}
-              onDecided={(card, _message, changed) => {
+              onDecided={(card, message, changed) => {
                 setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, card } : i)))
                 if (changed) putWork(changed)
+                // Talking: Curtis hears what they pressed, so he doesn't ask for a yes that was already given.
+                if (talking) voice.note('thinking', `They pressed a button on the card "${card.title}" on the screen. Result: ${JSON.stringify(String(message ?? card.status).slice(0, 400))}`)
               }}
             />
           ) : (
@@ -449,8 +536,9 @@ export function CurtisLive({
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
-      {/* The composer: Talk (hands-free), or type, with pictures and PDFs. */}
+      {/* The composer: Talk (out loud with Curtis, or hands-free words), or type, with pictures and PDFs. */}
       <div className="border-t border-adm-line pt-3">
+        {talking && <VoiceBar voice={voice} busy={busy} />}
         {files.length > 0 && (
           <ul className="mb-2 flex flex-wrap gap-1.5">
             {files.map((f) => (
@@ -466,20 +554,20 @@ export function CurtisLive({
           </ul>
         )}
         <div className="flex min-w-0 items-end gap-1.5 sm:gap-2">
-          {live.supported && !liveFailed ? (
+          {talking ? null : voiceUsable || (live.supported && !liveFailed) ? (
             <button
               type="button"
               onClick={toggleTalk}
               disabled={Boolean(unavailable)}
               aria-pressed={listening}
-              aria-label={listening ? 'Stop talking' : 'Talk to Curtis Live'}
-              title={listening ? 'Stop talking' : 'Talk: say what you need, hands-free'}
+              aria-label={listening ? 'Stop talking' : voiceUsable ? 'Talk with Curtis Live' : 'Talk to Curtis Live'}
+              title={listening ? 'Stop talking' : voiceUsable ? 'Talk: a live conversation, he answers out loud' : 'Talk: say what you need, hands-free'}
               className={twMerge(
                 'relative grid h-12 w-12 shrink-0 place-items-center rounded-full text-adm-gold-ink shadow-[0_8px_22px_-8px_rgb(245_197_66/0.9)] transition disabled:opacity-50',
                 listening ? 'bg-red-500 text-white shadow-[0_8px_22px_-8px_rgb(239_68_68/0.9)]' : 'bg-gradient-to-b from-adm-gold-bright to-adm-gold hover:brightness-105',
               )}
             >
-              {live.state === 'starting' || live.state === 'finishing' ? <Loader2 className="h-5 w-5 animate-spin" /> : listening ? <Square className="h-4 w-4 fill-current" /> : <Mic className="h-5 w-5" />}
+              {live.state === 'starting' || live.state === 'finishing' ? <Loader2 className="h-5 w-5 animate-spin" /> : listening ? <Square className="h-4 w-4 fill-current" /> : voiceUsable ? <AudioLines className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
               {live.state === 'listening' && <span aria-hidden="true" className="absolute inset-0 animate-ping rounded-full bg-red-500/30" />}
             </button>
           ) : (
@@ -500,7 +588,7 @@ export function CurtisLive({
                 if (canSend) void send(input, { fromBox: true })
               }
             }}
-            placeholder={listening ? 'Listening… or type' : 'Talk or type'}
+            placeholder={talking ? 'Talking… or type' : listening ? 'Listening… or type' : 'Talk or type'}
             disabled={Boolean(unavailable)}
             className="min-h-[48px] min-w-0 flex-1 resize-none rounded-xl border border-adm-line bg-adm-input px-3 py-3 text-base text-adm-ink placeholder:text-adm-faint focus:border-adm-gold/60 focus:outline-none focus:ring-2 focus:ring-adm-gold/25 sm:text-[14px]"
           />
@@ -520,15 +608,23 @@ export function CurtisLive({
             help={{
               what: 'The buttons along the bottom.',
               points: [
-                'Gold microphone (Talk): tap it and just speak. Each thing you finish saying goes to him by itself. Tap ■ to stop.',
-                'If live talk can’t connect, the microphone records instead: tap, talk, tap again, and your words are written in the box. Then Send.',
+                'Gold button (Talk): a live conversation. Talk normally; Curtis answers out loud, asks what he needs, speaks up if something sounds off, and does the work on the board. End hangs up.',
+                'If talking out loud isn’t available (switched off, or today’s minutes are used), Talk listens instead: each thing you finish saying goes to him, and he answers in writing. Tap ■ to stop.',
+                'If that can’t connect either, the microphone records: tap, talk, tap again, and your words are written in the box. Then Send.',
                 'Paperclip: add a photo or a PDF (a measurement sheet, a picture of the roof). He reads it with your next message.',
                 'Blue arrow: send what you typed. Enter sends too; Shift and Enter starts a new line.',
               ],
             }}
           />
           <span className="min-w-0 flex-1">
-          {live.error ? (
+          {voice.snap.message && !talking && !listening ? (
+            <span className={voice.snap.phase === 'error' ? 'text-adm-red' : undefined}>
+              {voice.snap.message}
+              {voice.snap.blocked ? ' Talk now listens and writes instead.' : ''}
+            </span>
+          ) : talking ? (
+            'Talking with Curtis. Just talk; he answers out loud and works on the board. You can type too.'
+          ) : live.error ? (
             <span className="text-adm-red">
               {live.error}
               {liveFailed ? ' The microphone button now records instead: tap it, talk, tap again, then Send.' : ''}
@@ -556,7 +652,7 @@ export function CurtisLive({
         <div className="min-w-0">
           <h1 className="text-[18px] font-semibold leading-tight text-adm-ink">{LIVE_NAME}</h1>
           <p className="truncate text-[12px] text-adm-muted">
-            {listening ? 'Listening' : busy ? 'Working' : 'Ready'}
+            {talking ? 'Talking' : listening ? 'Listening' : busy ? 'Working' : 'Ready'}
             <span className="hidden sm:inline"> · builds quotes, logs calls and adds leads while you talk</span>
           </p>
         </div>
@@ -565,7 +661,7 @@ export function CurtisLive({
           help={{
             what: `${LIVE_NAME} does the work while you talk: quotes, notes and follow-ups, new leads, and lookups.`,
             points: [
-              'Tap Talk and just speak. Each thing you finish saying goes to him by itself; he answers in a line or two.',
+              'Tap Talk and just talk with him: he answers out loud, asks for what’s missing, and tells you when something sounds off. The words show as you go.',
               'The right side (Work on a phone) shows what he builds, live: the quote with its kit and price, notes, new leads.',
               'Quotes are saved when you say so, and go to the customer only when you tell him to send and say yes (or press Send quote on the card).',
               'Add a photo or PDF with the paperclip (a measurement sheet, a picture of the roof): he reads it.',

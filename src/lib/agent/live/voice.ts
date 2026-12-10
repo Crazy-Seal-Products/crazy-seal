@@ -1,0 +1,120 @@
+/**
+ * Talking with Curtis Live out loud (docs/agents/architecture.md, section 7c): a live voice
+ * conversation with GPT-Live through the Vercel AI Gateway, while his back office (Curtis Live's
+ * agent, the one typing uses) does the work on the board. Plain module: the browser and the
+ * server both use it.
+ *
+ *   browser ── mic (PCM16, 24 kHz) ──► GPT-Live (Live socket) ── speaks, listens, pushes back
+ *                                         │ session.delegation.created ("do this")
+ *                                         ▼
+ *            what was said since the last hand-off ──► POST /api/admin/curtis/live (voice)
+ *                                         │ the same agent, tools and checks as typing
+ *            ◄── his answer ── session.commentary.append (GPT-Live says it in its own words)
+ *
+ * GPT-Live never calls tools itself; it hands the work off and says what comes back.
+ */
+
+export const VOICE_SAMPLE_RATE = 24_000
+export const VOICE_SOCKET_URL = 'wss://ai-gateway.vercel.sh/v1/live/sessions'
+export const VOICE_START_PATH = '/api/admin/curtis/live/voice/'
+export const VOICE_USAGE_PATH = '/api/admin/curtis/live/voice/usage/'
+
+/** GPT-Live's list price: $3.00 an hour, billed per second, silence and mute included. */
+export const VOICE_CENTS_PER_MINUTE = 5
+/** How often the page reports the seconds so far (and once more at the end). */
+export const VOICE_HEARTBEAT_MS = 20_000
+/** Nobody has said anything for this long: the conversation ends by itself (it costs while open). */
+export const VOICE_IDLE_SECONDS = 120
+/** Curtis is told to wrap up this long before the conversation's limit. */
+export const VOICE_WRAP_UP_SECONDS = 60
+/** Shorter than this left today, and a conversation isn't started. */
+export const VOICE_MIN_SECONDS = 60
+
+/** The limits, in minutes, unless the environment sets others (voiceConfig, server side). */
+export const VOICE_DEFAULTS = { sessionMinutes: 20, personMinutesPerDay: 120, siteMinutesPerDay: 1200 }
+
+/** GPT-Live's English voices through the gateway (Vibration Fit tested all of them, 2026-11-15). */
+export const VOICES = ['cedar', 'ash', 'echo', 'verse', 'ballad', 'alloy', 'beacon', 'ripple', 'stone', 'cinder', 'meridian', 'vesper', 'marin', 'gleam', 'coral', 'sage', 'shimmer', 'willow', 'quartz', 'delta'] as const
+export type VoiceId = (typeof VOICES)[number]
+/** Curtis's voice: natural and grounded, a little deeper. AI_LIVE_VOICE_NAME picks another. */
+export const DEFAULT_VOICE: VoiceId = 'cedar'
+export const DEFAULT_VOICE_MODEL = 'openai/gpt-live-1.1'
+
+export function isVoiceId(v: unknown): v is VoiceId {
+  return typeof v === 'string' && (VOICES as readonly string[]).includes(v)
+}
+
+// ─── Captions ───
+
+export type VoiceSpeaker = 'rep' | 'curtis'
+
+export interface VoiceTurn {
+  /** Stable while the turn grows. */
+  id: string
+  speaker: VoiceSpeaker
+  text: string
+  startMs: number
+  endMs: number
+}
+
+/** A pause longer than this starts a new turn for the same speaker. */
+export const TURN_GAP_MS = 1600
+const LOOKBACK_TURNS = 4
+
+/**
+ * GPT-Live streams words for both speakers at once, each piece with its place on the session's
+ * timeline and no "turn done" event. A speaker's pieces join their latest turn while the gap stays
+ * short, so "I need a quote" + " for John" stay one line even when Curtis says "mm" in between.
+ */
+export function appendTranscriptDelta(turns: VoiceTurn[], speaker: VoiceSpeaker, delta: string, startMs: number, endMs: number): VoiceTurn[] {
+  if (!delta) return turns
+  const start = Number.isFinite(startMs) ? startMs : turns.length ? turns[turns.length - 1].endMs : 0
+  const end = Number.isFinite(endMs) && endMs >= start ? endMs : start
+  for (let i = turns.length - 1; i >= Math.max(0, turns.length - LOOKBACK_TURNS); i--) {
+    const turn = turns[i]
+    if (turn.speaker !== speaker) continue
+    if (start - turn.endMs <= TURN_GAP_MS) {
+      const next = turns.slice()
+      next[i] = { ...turn, text: turn.text + delta, endMs: Math.max(turn.endMs, end) }
+      return next
+    }
+    break
+  }
+  const next = turns.concat({ id: `${speaker}-${start}-${turns.length}`, speaker, text: delta, startMs: start, endMs: end })
+  // Timeline order: a piece can arrive after the other speaker's later words.
+  next.sort((a, b) => a.startMs - b.startMs)
+  return next
+}
+
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
+
+/**
+ * What was said since the last hand-off: the rep's new words (the message his back office gets)
+ * and what Curtis said meanwhile (context for it). `handed` is how much of each turn went before;
+ * a turn that kept growing after a hand-off gives only its new words next time.
+ */
+export function spokenSince(turns: VoiceTurn[], handed: Readonly<Record<string, number>>): { rep: string; curtis: string[]; handed: Record<string, number> } {
+  const rep: string[] = []
+  const curtis: string[] = []
+  const next: Record<string, number> = { ...handed }
+  for (const t of turns) {
+    const from = handed[t.id] ?? 0
+    const fresh = squash(t.text.slice(from))
+    next[t.id] = t.text.length
+    if (!fresh) continue
+    ;(t.speaker === 'rep' ? rep : curtis).push(fresh)
+  }
+  return { rep: rep.join(' '), curtis, handed: next }
+}
+
+/** The last thing the rep said (for a hand-off that came with no new words). */
+export function lastRepWords(turns: VoiceTurn[]): string {
+  for (let i = turns.length - 1; i >= 0; i--) if (turns[i].speaker === 'rep' && squash(turns[i].text)) return squash(turns[i].text)
+  return ''
+}
+
+/** "3:07" */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}

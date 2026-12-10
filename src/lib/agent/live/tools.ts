@@ -145,7 +145,9 @@ const findBuyer: AgentTool<{ query: string }> = {
     const repId = actor.role === 'sales_rep' ? (repForAdmin(actor, await getRepRoster())?.id ?? null) : undefined
     const hits = await searchQuoteCustomers(query, { customers: actor.sections.includes('customers'), repId })
     if (!hits.length) return `Nobody matches "${query}". Take their details as a new customer.`
-    return JSON.stringify(
+    // Several: the board shows the name they said at once; which record it is can wait for their answer.
+    const several = hits.length > 1 ? `${hits.length} match. Put the name they said on the quote now, then ask which one it is (or whether it's someone new).\n` : ''
+    return several + JSON.stringify(
       hits.map((h) => ({
         name: h.name,
         company: h.company,
