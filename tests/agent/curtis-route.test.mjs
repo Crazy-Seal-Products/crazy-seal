@@ -263,13 +263,45 @@ test('a turn that runs past its time limit is cut off and audited', async () => 
   assert.ok((await usageToday('curtis-staff', 'amber@crazyseal.com')).tokens > 1000, 'what was sent is charged, though the answer never came back')
 })
 
-test('the AI down: the error opens the ticket form, with what they typed', async () => {
+test('a failed answer stays in the chat with Try again (the chat opens the form after two in a row)', async () => {
   world({ model: [new Response(JSON.stringify({ error: { message: 'The model is unavailable.' } }), { status: 400, headers: { 'content-type': 'application/json' } })] })
   const ev = await events(await chat(request('/api/admin/curtis/chat/', { method: 'POST', body: BODY })))
   const last = ev.at(-1)
   assert.equal(last.t, 'error')
-  assert.equal(last.fallback, true)
-  assert.match(last.message, /File a ticket here/)
+  assert.equal(last.fallback, undefined, 'one failed answer isn’t the AI being down')
+  assert.equal(last.retry, true)
+  assert.match(last.message, /couldn’t answer that/)
+})
+
+test('the AI not set up: the ticket form takes over at once', async () => {
+  world()
+  delete process.env.AI_GATEWAY_API_KEY
+  try {
+    const res = await chat(request('/api/admin/curtis/chat/', { method: 'POST', body: BODY }))
+    const body = res.headers.get('content-type')?.includes('json') ? await res.json() : (await events(res)).at(-1)
+    assert.equal(body.fallback, true, JSON.stringify(body))
+  } finally {
+    process.env.AI_GATEWAY_API_KEY = 'gw-key'
+  }
+})
+
+test('through the AI Gateway, a round after a tool call resends the turn instead of chaining on the gateway’s id', async () => {
+  const { seen } = world({
+    model: [
+      modelTurn({ id: 7, call: { name: 'my_tickets', input: {} } }),
+      modelTurn({ id: 8, text: 'You have no tickets yet.' }),
+    ],
+  })
+  const ev = await events(await chat(request('/api/admin/curtis/chat/', { method: 'POST', body: { ...BODY, message: 'What tickets do I have?' } })))
+  assert.equal(ev.at(-1).t, 'done', JSON.stringify(ev))
+  const second = seen.model[1]
+  assert.equal(second.previous_response_id, undefined, 'gen_… ids are refused by OpenAI as previous_response_id')
+  const asked = second.input.findIndex((i) => i.role === 'user' && /What tickets do I have\?/.test(i.content))
+  const call = second.input.findIndex((i) => i.type === 'function_call')
+  const output = second.input.findIndex((i) => i.type === 'function_call_output')
+  assert.ok(asked >= 0 && asked < call && call < output, JSON.stringify(second.input.map((i) => i.type ?? i.role)))
+  assert.deepEqual([second.input[call].call_id, second.input[call].name, second.input[call].id], ['call_7', 'my_tickets', undefined])
+  assert.equal(second.input[output].call_id, 'call_7')
 })
 
 test('limits: environment variables, then the usage page’s values; nonsense is ignored', () => {

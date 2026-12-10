@@ -26,7 +26,8 @@ import type { Actor, AgentTool, ToolContext, Turn } from './types'
  *   { t: 'proposal', card }                 a card for the person to confirm
  *   { t: 'notice', kind, message }          e.g. offer the ticket form
  *   { t: 'done', messageId }                answer saved
- *   { t: 'error', message, fallback? }      the turn failed; fallback: show the ticket form
+ *   { t: 'error', message, fallback?, retry? }  the turn failed; fallback: show the ticket form;
+ *                                           retry: offer Try again (twice in a row, the form)
  */
 
 export interface AgentDefinition {
@@ -48,7 +49,7 @@ export type AgentEvent =
   | { t: 'proposal'; card: ProposalView }
   | { t: 'notice'; kind: 'escalate' | 'form'; message: string }
   | { t: 'done'; messageId: string | null }
-  | { t: 'error'; message: string; fallback?: boolean }
+  | { t: 'error'; message: string; fallback?: boolean; retry?: boolean }
 
 export interface TurnInput {
   message: string
@@ -58,7 +59,7 @@ export interface TurnInput {
 }
 
 // Shown above the ticket form, which opens with what they typed (the AI is down: the form needs none of it).
-const FAILED = 'Sorry, something went wrong on my side and I couldn’t answer that. File a ticket here and it goes straight to the developers.'
+const FAILED = 'Sorry, something went wrong on my side and I couldn’t answer that.'
 const TIMED_OUT = 'That took me too long. Try again, or file a ticket below.'
 const NOT_CONFIGURED = 'I can’t reach my AI right now. File a ticket below and it goes straight to the developers.'
 
@@ -114,7 +115,7 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
         await runAgentTurn(def, actor, conversation, input, send, audits)
       } catch (err) {
         console.error(`[agent/${def.id}] turn failed`, err)
-        send({ t: 'error', message: FAILED, fallback: true })
+        send({ t: 'error', message: FAILED, retry: true })
       } finally {
         await writeAudit(audits)
         try {
@@ -245,9 +246,11 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
     await chargeUsage({ agent: def.id, who: actor.email, tokens: sentTokens + backTokens + decisionTokens, costUsd: sentCost + decisionCost })
     if (timedOut) audits.push({ agent: def.id, conversationId: conversation.id, actor, tool: 'turn', risk: null, outcome: 'timeout', ms: limits.turnTimeoutMs })
     else if (!notConfigured) console.error(`[agent/${def.id}] provider error`, err)
-    // The AI down or not set up: the ticket form takes over, with what they typed. A turn that only
-    // took too long stays in the chat (asking again usually works), with the form a tap away.
-    send({ t: 'error', message: timedOut ? TIMED_OUT : notConfigured ? NOT_CONFIGURED : FAILED, fallback: !timedOut || undefined })
+    // Not set up: the ticket form takes over, with what they typed. Any other failure stays in the
+    // chat with Try again and File a ticket (one failed answer isn't the AI being down; the chat
+    // opens the form itself after two in a row). A turn that took too long stays in the chat too.
+    if (notConfigured) send({ t: 'error', message: NOT_CONFIGURED, fallback: true })
+    else send({ t: 'error', message: timedOut ? TIMED_OUT : FAILED, retry: !timedOut || undefined })
   } finally {
     clearTimeout(timer)
   }

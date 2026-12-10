@@ -32,7 +32,7 @@ type Item =
   | { id: string; kind: 'user'; text: string }
   | { id: string; kind: 'assistant'; text: string; failed?: boolean }
   | { id: string; kind: 'card'; card: ProposalView }
-  | { id: string; kind: 'notice'; text: string }
+  | { id: string; kind: 'notice'; text: string; /** What to ask again with Try again. */ retry?: string }
 
 type StreamEvent =
   | { t: 'meta'; conversationId: string }
@@ -41,7 +41,10 @@ type StreamEvent =
   | { t: 'proposal'; card: ProposalView }
   | { t: 'notice'; kind: string; message: string }
   | { t: 'done' }
-  | { t: 'error'; message: string; fallback?: boolean }
+  | { t: 'error'; message: string; fallback?: boolean; retry?: boolean }
+
+/** Two failed answers in a row: the AI is likely down, and the form takes over. */
+const DOWN = 'Crazy Curtis is having trouble answering right now. File a ticket below and it goes straight to the developers.'
 
 let seq = 0
 const nextId = () => `i${Date.now()}-${++seq}`
@@ -339,6 +342,8 @@ function CurtisChat({
   const [status, setStatus] = useState<string | null>(null)
   const [restoring, setRestoring] = useState(false)
   const conversationId = useRef<string | null>(null)
+  // Answers that failed in a row (a finished answer starts the count again).
+  const failures = useRef(0)
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
 
@@ -376,6 +381,7 @@ function CurtisChat({
 
   const newChat = () => {
     conversationId.current = null
+    failures.current = 0
     store(email, null)
     setItems([])
     setStatus(null)
@@ -453,9 +459,13 @@ function CurtisChat({
             })
           } else if (ev.t === 'notice') {
             setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: ev.message }])
+          } else if (ev.t === 'done') {
+            failures.current = 0
           } else if (ev.t === 'error') {
             patchCurrent((i) => (i.text ? i : { ...i, text: ev.message, failed: true }))
             if (ev.fallback) onFallback(ev.message, message)
+            else if (ev.retry && ++failures.current >= 2) onFallback(DOWN, message)
+            else if (ev.retry) setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: 'Try again, or file a ticket and it goes straight to the developers.', retry: message }])
           }
         }
       }
@@ -561,6 +571,19 @@ function CurtisChat({
           ) : (
             <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-adm-ink/[0.04] px-3 py-2 text-[12.5px] text-adm-text">
               <span className="min-w-0 flex-1">{item.text}</span>
+              {item.retry && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setItems((prev) => prev.filter((i) => i.id !== item.id))
+                    void send(item.retry!)
+                  }}
+                  className="inline-flex items-center gap-1 font-semibold text-adm-blue-bright hover:underline disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" /> Try again
+                </button>
+              )}
               <button type="button" onClick={onOpenForm} className="font-semibold text-adm-blue-bright hover:underline">
                 File a ticket
               </button>

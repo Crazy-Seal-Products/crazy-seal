@@ -245,6 +245,10 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
 
   let input: ResponseInput = opts.history.map((t) => ({ role: t.role, content: t.content }))
   let previous: string | undefined
+  // The AI Gateway answers with its own ids (gen_…), which OpenAI refuses as previous_response_id
+  // ("Expected an ID that begins with 'resp'"): through the gateway, each round after a tool call
+  // sends the turn so far again (what the model said and called, then the tools' answers).
+  const chain = openaiRoute() !== 'gateway'
 
   for (let round = 0; ; round++) {
     const stream = await client.responses.create({
@@ -300,8 +304,12 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
       toolCalls.push({ name: call.name, input: parsed, ok: r.ok })
       outputs.push({ type: 'function_call_output', call_id: call.call_id, output: r.text })
     }
-    input = outputs
-    previous = final.id
+    if (chain) {
+      input = outputs
+      previous = final.id
+    } else {
+      input = [...input, ...replayable(final.output), ...outputs]
+    }
     if (text && !text.endsWith('\n')) {
       text += '\n\n'
       opts.onText?.('\n\n')
@@ -311,6 +319,24 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
   function done(stop: RunChatResult['stop']): RunChatResult {
     return { text: text.trim(), toolCalls, usage, model: served, ttftMs: ttft, totalMs: Date.now() - started, stop }
   }
+}
+
+/**
+ * A round's output as input for the next round, for when it can't be referred to by id: the
+ * model's words and its tool calls, without ids (the gateway's aren't OpenAI's). Its reasoning
+ * isn't sent back: without stored responses there is nothing for it to point at.
+ */
+export function replayable(output: OpenAIResponse['output']): ResponseInput {
+  const items: ResponseInput = []
+  for (const o of output) {
+    if (o.type === 'function_call') {
+      items.push({ type: 'function_call', call_id: o.call_id, name: o.name, arguments: o.arguments })
+    } else if (o.type === 'message') {
+      const said = o.content.map((c) => (c.type === 'output_text' ? c.text : '')).join('')
+      if (said) items.push({ role: 'assistant', content: said })
+    }
+  }
+  return items
 }
 
 // ─── Structured JSON (the auto-screen) ───────────────────────────────────
