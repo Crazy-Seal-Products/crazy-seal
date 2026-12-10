@@ -292,7 +292,7 @@ export function buildCustomKit(
         product: patch,
         variant,
         quantity: patchGallons,
-        detail: 'For flashing, caps and penetrations',
+        detail: 'For flashing and penetrations',
       })
     } else {
       missing.push('Crazy Patch')

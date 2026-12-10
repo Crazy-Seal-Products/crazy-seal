@@ -3,6 +3,7 @@
 import React, { useActionState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
+import { DECK_TWO_GALLON_SQFT } from '@/lib/pricing/engine'
 import { savePricingSettings } from '@/lib/pricing/pricing-actions'
 import type { PricingSettings } from '@/lib/pricing/types'
 import { BUTTON, inputCls, labelCls } from '../styles'
@@ -100,7 +101,13 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
         <Field name="coats" label="Coats of Crazy Seal" value={c.coats} step="1" />
         <Field name="seal_over_existing" label="Seal over an existing roof" value={c.sealSqftPerGallonPerCoat['over-existing']} suffix="sq ft / gal / coat" />
         <Field name="seal_direct_to_deck" label="Seal direct to deck" value={c.sealSqftPerGallonPerCoat['direct-to-deck']} suffix="sq ft / gal / coat" />
-        <Field name="patchFtPerGallon" label="Crazy Patch" value={c.patchFtPerGallon} suffix="ft of seam / gal" />
+        <Field
+          name="patchFtPerGallon"
+          label="Crazy Patch"
+          value={c.patchFtPerGallon}
+          suffix="ft of seam / gal"
+          hint={`For seams a rep types. Every roof gets at least 1 gallon (2 on bare decking from ${DECK_TWO_GALLON_SQFT} sq ft), set in code.`}
+        />
         <Field name="caulkSqftPerTube" label="Crazy Caulk" value={c.caulkSqftPerTube} suffix="sq ft / tube" />
         <Field name="cleanSqftPerGallon" label="Crazy Clean" value={c.cleanSqftPerGallon} suffix="sq ft / gal" />
       </div>

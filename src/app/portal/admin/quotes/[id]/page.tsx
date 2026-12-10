@@ -88,7 +88,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
             '“Buyer’s page” opens the page the buyer sees. Your visit there doesn’t count as theirs.',
           ],
         }}
-        description={`${roofSummary(quote.inputs)} · revision ${quote.revision}, priced ${dateTime(quote.priced_at)}`}
+        description={`${roofSummary(quote.inputs)}${quote.inputs.seamsFt > 0 ? '' : ' · no seams given, so Crazy Patch is at the minimum'} · revision ${quote.revision}, priced ${dateTime(quote.priced_at)}`}
         actions={<ExternalButton href={quoteUrl(quote.token)}>Buyer’s page</ExternalButton>}
       />
 

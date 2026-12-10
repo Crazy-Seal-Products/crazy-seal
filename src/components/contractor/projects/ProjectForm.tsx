@@ -220,7 +220,7 @@ export function ProjectForm({
         <Field label="Roof area (sq ft)" help="How big the roof is, in square feet. A new materials quote for this job starts with it.">
           <input name="sqft" inputMode="numeric" min={0} type="number" defaultValue={project?.sqft ?? ''} className={portalInput} />
         </Field>
-        <Field label="Seams (ft)" help="How many feet of seams need sealing, for your records. Materials quotes don’t use it: they give every roof a minimum of Crazy Patch.">
+        <Field label="Seams (ft)" help="How many feet of seams need sealing. Your own materials quotes don’t use it (they give every roof a minimum of Crazy Patch), but a Crazy Seal rep quoting this job can.">
           <input name="seams" inputMode="numeric" min={0} type="number" defaultValue={project?.seams ?? ''} className={portalInput} />
         </Field>
         <Field

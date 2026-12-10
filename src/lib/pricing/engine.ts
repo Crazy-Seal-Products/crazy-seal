@@ -313,11 +313,13 @@ interface MaterialPick {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
-/** The Crazy Patch line's note: the seams when they set the amount, otherwise what the minimum is for. */
-function patchDetail(seamsFt: number, gallons: number, forSeams: number): string {
-  const seams = `${seamsFt.toLocaleString('en-US')} ft of seams`
-  if (seamsFt > 0 && forSeams >= gallons) return `${plural(gallons, 'gallon')} for ${seams}`
-  return seamsFt > 0 ? `For flashing, caps, penetrations and ${seams}` : 'For flashing, caps and penetrations'
+/** The Crazy Patch line's note: the seams when they set the amount, otherwise what the minimum is for (an RV's caps too). */
+function patchDetail(inputs: RoofInputs, gallons: number, forSeams: number): string {
+  const seams = `${inputs.seamsFt.toLocaleString('en-US')} ft of seams`
+  if (inputs.seamsFt > 0 && forSeams >= gallons) return `${plural(gallons, 'gallon')} for ${seams}`
+  const parts = inputs.application === 'rv' ? ['flashing', 'caps', 'penetrations'] : ['flashing', 'penetrations']
+  if (inputs.seamsFt > 0) parts.push(seams)
+  return `For ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
 }
 
 function pickMaterials(inputs: RoofInputs, coverage: Coverage, catalog: KitBuilderCatalog, prices: PriceMap, m: Materials) {
@@ -348,7 +350,7 @@ function pickMaterials(inputs: RoofInputs, coverage: Coverage, catalog: KitBuild
       product: 'patch',
       need: m.patchGallons,
       color: inputs.color,
-      detail: patchDetail(inputs.seamsFt, m.patchGallons, seamPatchGallons(inputs.seamsFt, coverage)),
+      detail: patchDetail(inputs, m.patchGallons, seamPatchGallons(inputs.seamsFt, coverage)),
     },
     { product: 'caulk', need: m.caulkTubes, color: inputs.color, detail: 'For penetrations and attachment points' },
     { product: 'clean', need: m.cleanGallons, color: null, detail: 'Preps the roof so the membrane bonds' },

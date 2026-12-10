@@ -26,23 +26,25 @@ After this research, the decision was simpler than any prediction: **the quote b
 - **Over an existing roof above 500 sq ft:** the kits stop at 500 sq ft. How much more such a roof needs depends on its seams and flashing, which no one asks.
 - **Direct to deck at 225 to 239 sq ft:** the kits sold by square feet ship 2 gallons from their 225–300 sq ft size; the engine starts at 240, the 30 ft RV.
 
-**Who sees those roofs.** Freight quotes go to staff, who can add Crazy Patch. Below the freight line ($3,500 after the discount), a quote goes straight to checkout with the minimum:
+**Who sees those roofs.**
+- **Public quotes always reach a sales rep.** A buyer's quote page has no checkout: the buyer orders by speaking to a rep (`src/components/quotes/BuyerQuoteActions.tsx`), who can ask about seams then.
+- **Contractors can place an order from the portal without staff**, below the freight line ($3,500 after the discount). Freight quotes go to staff, who can add Crazy Patch.
+- The admin quote page says "no seams given, so Crazy Patch is at the minimum" when a quote has none, so the rep knows to ask. The staff email doesn't say it: the site's email wording is pinned to what Crazy Seal approved (`tests/email/unchanged-wording.test.mjs`).
 
-| Discount | Over an existing roof, straight to checkout | Direct to deck, straight to checkout |
+| Contractor's discount | Over an existing roof, orderable without staff | Direct to deck, orderable without staff |
 |---|---|---|
-| 10% live offer (public) | up to 700 sq ft | up to 525 sq ft |
-| 20% (contractor, 26+ orders) | up to 800 sq ft | up to 600 sq ft |
-| 30% (contractor, 51+ orders) | up to 1,000 sq ft, and again 1,500 to 1,600 sq ft (the project price starts at 1,500) | up to 675 sq ft |
+| 10% live offer (no better discount) | up to 700 sq ft | up to 525 sq ft |
+| 20% (26+ orders) | up to 800 sq ft | up to 600 sq ft |
+| 30% (51+ orders) | up to 1,000 sq ft, and again 1,500 to 1,600 sq ft (the project price starts at 1,500) | up to 675 sq ft |
 
-So over-existing roofs of 501 to 700 sq ft (public), and up to 1,600 sq ft for some contractors, check out with 1 gallon of Crazy Patch without anyone looking at their seams. Asking a rep, or Mike and Amber, how much Crazy Patch a bigger roof really takes would settle it (question 8 is the same question for flat roofs).
+So a contractor can order an over-existing roof of 501 to 700 sq ft (up to 1,600 sq ft at 30% off) with 1 gallon of Crazy Patch and no one looking at its seams. Asking Mike and Amber how much Crazy Patch a bigger roof really takes would settle it (question 8 is the same question for flat roofs).
 
-**The gallon also moves the freight line.** It adds $202.50 to a public quote at the live offer, so some roofs that used to check out now go to staff:
-- Public quotes over an existing roof of 701 to 800 sq ft.
-- Public quotes direct to deck of 526 to 600 sq ft.
-- Contractor quotes at 20% off: 801 to 900 sq ft over an existing roof, and 601 to 675 sq ft direct to deck.
-- Contractor quotes at 30% off: 676 to 750 sq ft direct to deck.
+**The minimum also moves the freight line.** At the live offer it adds $202.50 over an existing roof (1 gallon), and $405 direct to deck from 240 sq ft (2 gallons). So some quotes that used to be under the line are now freight:
+- At the 10% live offer: 701 to 800 sq ft over an existing roof, and 526 to 600 sq ft direct to deck.
+- At 20% off: 801 to 900 sq ft over an existing roof, and 601 to 675 sq ft direct to deck.
+- At 30% off: 676 to 750 sq ft direct to deck.
 
-`docs/pricing/engine-check.mjs` pins these boundaries.
+For a contractor, freight means staff handle the order. A public quote reaches a rep either way; freight only changes its shipping label and the staff email's handoff line. `docs/pricing/engine-check.mjs` (run by `npm test`) pins these boundaries.
 
 Crazy Tape still isn't on quotes, so question 1 (section 8) still matters for direct-to-deck jobs. The rest of this report is the research as written on 2026-12-08.
 

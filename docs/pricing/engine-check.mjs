@@ -130,11 +130,12 @@ test('materials from coverage', () => {
   assert.equal(materialsFor(roof({ seamsFt: 71 }), DEFAULT_COVERAGE).patchGallons, 2)
   const noSeams = quote(roof({ seamsFt: 0 }))
   assert.equal(line(noSeams, 'p1w').quantity, 1)
-  assert.equal(line(noSeams, 'p1w').detail, 'For flashing, caps and penetrations')
+  assert.equal(line(noSeams, 'p1w').detail, 'For flashing and penetrations')
+  assert.equal(line(quote(roof({ application: 'rv', sqft: null, rvLengthFt: 32 })), 'p1w').detail, 'For flashing, caps and penetrations')
   assert.equal(line(quote(roof({ seamsFt: 100 })), 'p1w').detail, '2 gallons for 100 ft of seams')
   // Seams the minimum already covers don't claim to set the amount.
   assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').quantity, 2)
-  assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').detail, 'For flashing, caps, penetrations and 40 ft of seams')
+  assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').detail, 'For flashing, penetrations and 40 ft of seams')
   // In the roof's colour: Gray and Tan quotes get their own Crazy Patch, not a handoff for a missing one.
   for (const [color, id] of [['Gray', 'p1g'], ['Tan', 'p1t']]) {
     const r = quote(roof({ color }))
@@ -143,14 +144,16 @@ test('materials from coverage', () => {
   }
 })
 
-test('freight: the gallon of Crazy Patch moves the line; where a quote with no seams skips staff', () => {
+test('freight: the minimum Crazy Patch moves the line; below it a contractor can place the order without staff', () => {
   const ship = (sqft, installMethod = 'over-existing', extra = {}) => quote(roof({ sqft, installMethod }), extra).shipping
-  // Public (the 10% live offer): over an existing roof, freight from 701 sq ft (it was 801 with no Crazy Patch).
-  assert.equal(ship(700), 'free')
-  assert.equal(ship(701), 'freight')
-  // Direct to deck, freight from 526 sq ft (it was 601).
-  assert.equal(ship(525, 'direct-to-deck'), 'free')
-  assert.equal(ship(526, 'direct-to-deck'), 'freight')
+  // At the 10% live offer (public, or a contractor with no better discount): over an existing roof, freight
+  // from 701 sq ft (it was 801 with no Crazy Patch); direct to deck from 526 sq ft (it was 601).
+  for (const extra of [{}, { audience: 'contractor', orderCount: 0 }]) {
+    assert.equal(ship(700, 'over-existing', extra), 'free')
+    assert.equal(ship(701, 'over-existing', extra), 'freight')
+    assert.equal(ship(525, 'direct-to-deck', extra), 'free')
+    assert.equal(ship(526, 'direct-to-deck', extra), 'freight')
+  }
   // A contractor at 30% off (51+ orders): freight from 1,001 sq ft, but the project price at 1,500 sq ft
   // brings 1,500 to 1,600 sq ft back under the line, straight to checkout.
   const c51 = { audience: 'contractor', orderCount: 55 }

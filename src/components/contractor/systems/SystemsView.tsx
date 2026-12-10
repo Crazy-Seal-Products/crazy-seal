@@ -6,11 +6,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, ArrowUpRight, Calculator, Check, FileText, Layers, ShieldCheck, Truck } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { CRAZY_SEAL_LINE, productLine } from '@/lib/contractor/product-line'
-import { ROOF_SYSTEMS, SYSTEM_FAMILY_LABEL, SYSTEM_WARRANTY, type RoofSystem, type SystemComponent, type SystemFamily } from '@/lib/contractor/systems'
+import { deckTapeRolls, ROOF_SYSTEMS, SYSTEM_FAMILY_LABEL, SYSTEM_WARRANTY, type RoofSystem, type SystemComponent, type SystemFamily } from '@/lib/contractor/systems'
 import { listUnitPrice, parseRoofInputs, priceQuote, round2, type PriceBasis, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { TAPE_ROLL_FT } from '@/lib/pricing/price-list-2027'
-import { predictSeams } from '@/lib/pricing/seam-prediction'
 import { discountLabel, usd, type Coverage } from '@/lib/pricing/types'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel } from '@/components/portal/ui'
@@ -323,13 +322,10 @@ function estimate(system: RoofSystem, pricing: ClientPricing, size: string): Est
     paymentTerms: pricing.paymentTerms,
   })
   const materials = round2(result.lines.reduce((sum, l) => sum + l.line_total, 0))
-  // Quotes don't include Crazy Tape; a deck system needs it on every seam and edge, so the estimate adds it at the same price
-  // and discount. No one types the seams: the deck's seams and outline from its size (predictSeams), which comes within a roll
-  // of the Direct-to-Deck kits' tape at the top of each kit size (docs/pricing/seam-prediction.md).
+  // Quotes don't include Crazy Tape; a deck system needs it on every seam and edge, so the estimate adds it at the same
+  // price and discount, worked out from the size (deckTapeRolls).
   const hasTape = system.components.some((c) => c.product === 'tape')
-  const deck = hasTape ? predictSeams({ application: parsed.application, installMethod: parsed.installMethod, rvLengthFt: parsed.rvLengthFt ?? undefined, sqft: parsed.sqft ?? undefined }) : null
-  const tapeFt = (deck?.linearFt ?? 0) + (deck?.edgeFt ?? 0)
-  const tapeRolls = tapeFt > 0 ? Math.ceil(tapeFt / TAPE_ROLL_FT) : 0
+  const tapeRolls = hasTape ? deckTapeRolls(parsed) : 0
   const tapeUnit = round2(listUnitPrice('tape', result.basis, pricing.priceList) * (1 - result.discount_pct / 100))
   const tapeCost = round2(tapeUnit * tapeRolls)
   return { ok: true, result, sqft: result.materials.sqft, materials, tapeRolls, tapeCost, total: round2(materials + tapeCost) }

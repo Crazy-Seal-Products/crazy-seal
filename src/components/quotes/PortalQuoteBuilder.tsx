@@ -526,7 +526,9 @@ export function PortalQuoteBuilder({
                       {draft.seamsFt.trim() !== '' && (
                         // Only a saved quote can bring seams in (a rep's, or one saved before seams stopped being asked): show them, and let them go.
                         <p className="flex flex-wrap items-center gap-x-2 text-[11px] leading-relaxed text-[var(--p-muted)]">
-                          <span>This quote has {(toNum(draft.seamsFt) ?? 0).toLocaleString('en-US')} ft of seams, which set its Crazy Patch.</span>
+                          <span>
+                            A Crazy Seal rep added {(toNum(draft.seamsFt) ?? 0).toLocaleString('en-US')} ft of seams to this quote. Removing them sets its Crazy Patch to the minimum, and they can’t be added back here.
+                          </span>
                           <button type="button" onClick={() => set({ seamsFt: '' })} className="font-semibold text-[var(--p-ink)] underline underline-offset-2 hover:no-underline">
                             Remove
                           </button>

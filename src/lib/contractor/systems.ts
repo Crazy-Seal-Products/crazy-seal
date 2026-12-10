@@ -7,8 +7,9 @@
 // and prices come from pricing settings at render time. Plain module: safe to
 // import from client components.
 
-import type { ProductKey } from '@/lib/pricing/price-list-2027'
-import type { Application, InstallMethod } from '@/lib/pricing/types'
+import { TAPE_ROLL_FT, type ProductKey } from '@/lib/pricing/price-list-2027'
+import { predictSeams } from '@/lib/pricing/seam-prediction'
+import type { Application, InstallMethod, RoofInputs } from '@/lib/pricing/types'
 import { NEW_TPO_SHORT } from '@/lib/warranty/new-tpo'
 
 const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
@@ -181,3 +182,16 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
 
 /** What every system shares, from the site. */
 export const SYSTEM_WARRANTY = '50 year, fully transferable warranty'
+
+/**
+ * Crazy Tape, in 25 ft rolls, for a roof going direct to deck, which quotes don't include: the deck's seams
+ * and outline (predictSeams' linearFt + edgeFt, as if the deck is 4 by 8 ft sheets). That comes within a
+ * roll of the Direct-to-Deck kits' tape at the top of each kit size (docs/pricing/seam-prediction.md).
+ * No one types the seams, as quotes don't ask for them. 0 for a roof over an existing one.
+ */
+export function deckTapeRolls(inputs: Pick<RoofInputs, 'application' | 'installMethod' | 'rvLengthFt' | 'sqft'>): number {
+  if (inputs.installMethod !== 'direct-to-deck') return 0
+  const deck = predictSeams({ application: inputs.application, installMethod: 'direct-to-deck', rvLengthFt: inputs.rvLengthFt ?? undefined, sqft: inputs.sqft ?? undefined })
+  const ft = (deck.linearFt ?? 0) + (deck.edgeFt ?? 0)
+  return ft > 0 ? Math.ceil(ft / TAPE_ROLL_FT) : 0
+}

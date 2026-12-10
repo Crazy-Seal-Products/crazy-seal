@@ -101,9 +101,23 @@ test('old kit builder: a custom kit gets the same Crazy Patch minimum, in the ro
   const line = over.lines.find((l) => l.product.handle === 'crazy-patch')
   assert.equal(line.variant.id, 'p-Tan')
   assert.equal(line.quantity, 1)
-  assert.equal(line.detail, 'For flashing, caps and penetrations')
+  assert.equal(line.detail, 'For flashing and penetrations')
   assert.deepEqual(over.missing, [])
   const deck = buildCustomKit(catalog, { sqft: 2000, installMethod: 'direct-to-deck', color: 'White' })
   assert.equal(deck.patchGallons, 2)
   assert.equal(deck.lines.find((l) => l.product.handle === 'crazy-patch').quantity, 2)
+})
+
+// ─── The contractor Systems page: Crazy Tape for deck systems, with no seams typed ───
+
+test('Systems page: a deck system’s Crazy Tape comes from its size, within a roll of the Direct-to-Deck kits', async () => {
+  const { deckTapeRolls } = await import('@/lib/contractor/systems')
+  const rvDeck = (len) => deckTapeRolls({ application: 'rv', installMethod: 'direct-to-deck', rvLengthFt: len, sqft: null })
+  // The kits' tape at the top of each size (docs/pricing/seam-prediction.md section 1): 2, 4, 5, 7, 9, 10 rolls.
+  const kits = [[9, 2], [19, 4], [29, 5], [38, 7], [45, 9], [56, 10]]
+  for (const [len, kit] of kits) assert.ok(Math.abs(rvDeck(len) - kit) <= 1, `${len} ft: ${rvDeck(len)} rolls against the kit's ${kit}`)
+  assert.equal(rvDeck(30), 6)
+  assert.equal(deckTapeRolls({ application: 'residential', installMethod: 'direct-to-deck', rvLengthFt: null, sqft: 600 }), 11)
+  // Over an existing roof there's no deck to tape.
+  assert.equal(deckTapeRolls({ application: 'rv', installMethod: 'over-existing', rvLengthFt: 30, sqft: null }), 0)
 })
