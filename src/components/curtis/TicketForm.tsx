@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useTransition } from 'react'
+import React, { useId, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { Bug, CircleCheck, Lightbulb, LifeBuoy, Loader2, MapPin } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
@@ -10,6 +10,7 @@ import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { BUTTON, textareaCls } from '@/components/portal/admin/styles'
 import { AttachmentTray } from './AttachmentTray'
 import type { Attachments } from './useAttachments'
+import { DictateButton, DictationNote, useDictation } from './useDictation'
 
 /**
  * "Just file a ticket": the plain form. It needs nothing from the AI, so it
@@ -69,9 +70,12 @@ export function TicketForm({
   const [error, setError] = useState<string | null>(null)
   const [filed, setFiled] = useState<{ id: string; number: number } | null>(null)
   const [pending, start] = useTransition()
+  const dictation = useDictation({ value: details, onChange: setDetails, max: MAX })
+  const detailsId = useId()
 
   const submit = () => {
     if (pending) return
+    dictation.cancel()
     if (!type) return setError('Pick what kind of ticket this is.')
     if (!urgency) return setError('Pick Urgent or Wishlist.')
     if (!details.trim()) return setError('Say what happened or what you need first.')
@@ -187,11 +191,35 @@ export function TicketForm({
         </div>
       </fieldset>
 
-      <label className="grid gap-1">
-        <span className="text-[12px] font-semibold text-adm-ink">What happened, or what do you need?</span>
+      <div className="grid gap-1">
+        <div className="flex items-end justify-between gap-2">
+          <span className="flex items-center gap-1">
+            <label htmlFor={detailsId} className="text-[12px] font-semibold text-adm-ink">
+              What happened, or what do you need?
+            </label>
+            <InfoTip
+              label="What happened"
+              size="xs"
+              help={{
+                what: 'Say it in your own words, like you’d tell a coworker.',
+                points: [
+                  'For a problem: what you clicked, what you expected, and what happened instead.',
+                  'For an idea: what you want to be able to do, and why it would help.',
+                  'Tap the microphone to say it instead of typing. Your browser turns what you say into text here, and nothing is sent until you file the ticket.',
+                ],
+              }}
+            />
+          </span>
+          <DictateButton dictation={dictation} className="h-9 w-9" />
+        </div>
         <textarea
+          id={detailsId}
           value={details}
-          onChange={(e) => setDetails(e.target.value.slice(0, MAX))}
+          onChange={(e) => {
+            // Typing takes over from dictation (it would write over what they type).
+            if (dictation.listening) dictation.cancel()
+            setDetails(e.target.value.slice(0, MAX))
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault()
@@ -203,7 +231,8 @@ export function TicketForm({
           placeholder="e.g. I clicked Send on a quote and nothing happened. I expected the customer to get an email."
           className={twMerge(textareaCls, 'min-h-[7rem] resize-y rounded-lg px-3 py-2.5 text-base leading-relaxed sm:text-[13.5px]')}
         />
-      </label>
+        <DictationNote dictation={dictation} />
+      </div>
 
       <AttachmentTray attachments={attachments} pageLabel={pageLabel} />
 

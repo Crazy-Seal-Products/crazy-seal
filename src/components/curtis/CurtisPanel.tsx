@@ -11,6 +11,7 @@ import { MASCOT_HEAD, MASCOT_NAME } from '@/components/onboarding/mascot'
 import { markdownToHtml } from '@/components/assistant/markdown'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { AttachmentTray } from './AttachmentTray'
+import { FRESH_AFTER_MS, readChat, saveChat, sessionStore } from './chat-store'
 import { useCapture } from './capture-state'
 import { captureBlocked, needsPolicyReload } from './media'
 import { OPEN_CURTIS, type CurtisView } from './events'
@@ -18,6 +19,7 @@ import { ProposalCard } from './ProposalCard'
 import { TicketForm } from './TicketForm'
 import { useCurtisTray } from './tray-context'
 import type { Attachments } from './useAttachments'
+import { DictateButton, DictationNote, useDictation } from './useDictation'
 
 /**
  * Crazy Curtis in the admin: the round seal button in the bottom-right corner
@@ -56,25 +58,9 @@ const SUGGESTIONS = [
   'I have an idea for the back office',
 ]
 
-function storageKey(email: string) {
-  return `cs_curtis:${email}`
-}
-
-function readStored(email: string): string | null {
-  try {
-    return window.sessionStorage.getItem(storageKey(email))
-  } catch {
-    return null
-  }
-}
-
+/** Remembers (or forgets) the tab's chat, as used now. */
 function store(email: string, id: string | null) {
-  try {
-    if (id) window.sessionStorage.setItem(storageKey(email), id)
-    else window.sessionStorage.removeItem(storageKey(email))
-  } catch {
-    // Blocked storage: the chat just won't come back after a reload.
-  }
+  saveChat(sessionStore(), email, id)
 }
 
 export interface CurtisStatus {
@@ -238,6 +224,8 @@ export function CurtisLauncher({
                         'He can only see and do what your role allows, and he always shows you a card and waits for your OK before he changes or sends anything.',
                         'AI can make mistakes. Check anything important before you tell a customer.',
                         '“Just file a ticket” skips the chat and goes straight to the developers.',
+                        'Tap the microphone to say it instead of typing. Your browser turns what you say into text, and nothing is sent until you press send.',
+                        `A chat you haven’t used for ${FRESH_AFTER_MS / 3_600_000} hours starts fresh. Your tickets stay under My tickets.`,
                       ],
                     }}
                   />
@@ -344,16 +332,23 @@ function CurtisChat({
   const conversationId = useRef<string | null>(null)
   // Answers that failed in a row (a finished answer starts the count again).
   const failures = useRef(0)
+  // When the chat was last used (0: nothing to clear), and whether an answer is on its way.
+  const lastActive = useRef(0)
+  const answering = useRef(false)
+  const dictation = useDictation({ value: input, onChange: setInput, max: 2000 })
+  const stopDictation = dictation.cancel
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
 
-  // Back after a reload: the chat this tab had.
+  // Back after a reload, or the panel opened again: the chat this tab had, unless it has sat
+  // unused too long (chat-store.ts), when the panel opens fresh.
   useEffect(() => {
-    const stored = readStored(email)
+    const stored = readChat(sessionStore(), email)
     if (!stored || conversationId.current) return
-    conversationId.current = stored
+    conversationId.current = stored.id
+    lastActive.current = stored.at
     setRestoring(true)
-    fetch(`/api/admin/curtis/chat/?conversationId=${encodeURIComponent(stored)}`)
+    fetch(`/api/admin/curtis/chat/?conversationId=${encodeURIComponent(stored.id)}`)
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { messages: { role: 'user' | 'assistant'; content: string; failed: boolean; at: string }[]; cards: ProposalView[] } | null) => {
         if (!data) {
@@ -382,15 +377,41 @@ function CurtisChat({
   const newChat = () => {
     conversationId.current = null
     failures.current = 0
+    lastActive.current = 0
     store(email, null)
     setItems([])
     setStatus(null)
     box.current?.focus()
   }
 
+  // A chat left open and unused for FRESH_AFTER_MS starts fresh too (checked every minute, and
+  // when the tab comes back into view), but never while an answer is coming.
+  useEffect(() => {
+    const check = () => {
+      if (!lastActive.current || answering.current || Date.now() - lastActive.current < FRESH_AFTER_MS) return
+      lastActive.current = 0
+      conversationId.current = null
+      failures.current = 0
+      store(email, null)
+      stopDictation()
+      setItems([])
+      setInput('')
+      setStatus(null)
+    }
+    const timer = window.setInterval(check, 60_000)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [email, stopDictation])
+
   async function send(text: string) {
     const message = text.trim()
     if (!message || busy) return
+    dictation.cancel()
+    answering.current = true
+    lastActive.current = Date.now()
     setBusy(true)
     setStatus(null)
     setInput('')
@@ -461,6 +482,8 @@ function CurtisChat({
             setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: ev.message }])
           } else if (ev.t === 'done') {
             failures.current = 0
+            lastActive.current = Date.now()
+            if (conversationId.current) store(email, conversationId.current)
           } else if (ev.t === 'error') {
             patchCurrent((i) => (i.text ? i : { ...i, text: ev.message, failed: true }))
             if (ev.fallback) onFallback(ev.message, message)
@@ -472,6 +495,7 @@ function CurtisChat({
     } catch {
       patchCurrent((i) => (i.text ? i : { ...i, text: 'The connection dropped. Try again.', failed: true }))
     } finally {
+      answering.current = false
       setBusy(false)
       setStatus(null)
       setItems((prev) => prev.filter((i) => !(i.kind === 'assistant' && !i.text)))
@@ -610,7 +634,12 @@ function CurtisChat({
           <textarea
             ref={box}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              // Typing takes over from dictation (it would write over what they type).
+              if (dictation.listening) dictation.cancel()
+              lastActive.current = Date.now()
+              setInput(e.target.value)
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
@@ -624,10 +653,12 @@ function CurtisChat({
             aria-label={`Message ${MASCOT_NAME}`}
             className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-adm-line bg-adm-input px-3 py-2.5 text-base text-adm-ink placeholder:text-adm-muted focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:text-[14px]"
           />
+          <DictateButton dictation={dictation} disabled={Boolean(fallback)} className="h-[44px] w-[44px] rounded-xl" />
           <button type="submit" disabled={busy || !input.trim() || Boolean(fallback)} aria-label="Send" className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-xl bg-adm-blue-bright text-white transition hover:brightness-110 disabled:opacity-40">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
           </button>
         </div>
+        <DictationNote dictation={dictation} className="px-1" />
         <div className="flex items-center justify-between gap-2 text-[11px] text-adm-faint">
           <span>Curtis only sees what your role allows. AI can make mistakes.</span>
           {items.length > 0 && (
