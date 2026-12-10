@@ -127,44 +127,50 @@ export function TourProvider({
   const key = `${STORE}:${id}:${userKey}`
   const atHome = !home || trimSlash(pathname) === trimSlash(home)
 
+  // Opening: the shell puts its drawers away in the same update, so their focus goes back first and
+  // the card takes it after (the card's focus would otherwise go to a drawer's button behind the tour).
+  const onOpenRef = useRef(onOpen)
+  useEffect(() => {
+    onOpenRef.current = onOpen
+  })
+  const show = useCallback(() => {
+    onOpenRef.current?.()
+    setOpen(true)
+  }, [])
+
   // The first visit (or ?tour=1 in the address): open after the page has settled.
   useEffect(() => {
     if (open || !autoStart || !atHome) return
     const asked = new URLSearchParams(window.location.search).get('tour') === '1'
     if (closedHere.has(key) || (!asked && hasSeen(key))) return
     preloadMascot()
-    const t = window.setTimeout(() => setOpen(true), asked ? 300 : 1100)
+    const t = window.setTimeout(show, asked ? 300 : 1100)
     return () => window.clearTimeout(t)
-  }, [open, autoStart, atHome, key])
+  }, [open, autoStart, atHome, key, show])
 
   useEffect(() => {
     if (!pending || !atHome) return
     const t = window.setTimeout(() => {
       setPending(false)
-      setOpen(true)
+      show()
     }, 450)
     return () => window.clearTimeout(t)
-  }, [pending, atHome])
+  }, [pending, atHome, show])
 
   const start = useCallback(() => {
     preloadMascot()
     if (atHome || !home) {
-      setOpen(true)
+      show()
       return
     }
     setPending(true)
     router.push(home)
-  }, [atHome, home, router])
+  }, [atHome, home, router, show])
 
   const close = useCallback(() => {
     setOpen(false)
     markSeen(key)
   }, [key])
-
-  const opened = useEffectEvent(() => onOpen?.())
-  useEffect(() => {
-    if (open) opened()
-  }, [open])
 
   const api = useMemo(() => ({ start, open: open || pending }), [start, open, pending])
 
@@ -273,20 +279,58 @@ function pinned(el: Element): boolean {
   return false
 }
 
-/** How far the page's own bars reach down from the top of the window (a sticky top bar), not counting the tour. */
+/**
+ * How far the page's own bars reach down from the top of the window once the page has scrolled (a
+ * sticky top bar, where it sticks; not the tour). Looked for a little way down, since a bar that only
+ * sticks once the page scrolls (below View as's banner, say) may not be at the very top yet.
+ */
 function barsAtTop(): number {
+  const vh = window.innerHeight
   let bottom = 0
-  for (const el of document.elementsFromPoint(window.innerWidth / 2, 2)) {
-    if (el.closest('[data-tour-overlay]')) continue
-    for (let p: Element | null = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
-      const pos = getComputedStyle(p).position
-      if (pos !== 'fixed' && pos !== 'sticky') continue
-      const r = p.getBoundingClientRect()
-      if (r.top <= 2 && r.height < window.innerHeight / 3) bottom = Math.max(bottom, r.bottom)
-      break
+  const seen = new Set<Element>()
+  for (let y = 2; y < Math.min(160, vh / 3); y += 24) {
+    for (const el of document.elementsFromPoint(window.innerWidth / 2, y)) {
+      if (el.closest('[data-tour-overlay]')) continue
+      for (let p: Element | null = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const style = getComputedStyle(p)
+        if (style.position !== 'fixed' && style.position !== 'sticky') continue
+        if (!seen.has(p)) {
+          seen.add(p)
+          const r = p.getBoundingClientRect()
+          if (r.height < vh / 3) {
+            // A sticky bar ends up at its `top` once stuck; a fixed one stays where it is.
+            const stuck = style.position === 'sticky' ? (parseFloat(style.top) || 0) + r.height : r.bottom
+            if (style.position === 'fixed' ? r.top <= 2 : true) bottom = Math.max(bottom, stuck)
+          }
+        }
+        break
+      }
     }
   }
   return bottom
+}
+
+/** On a phone, and for a tall part on any screen: a part in the page goes up under the top bars. */
+function goesUnderBars(el: Element, box: Box): boolean {
+  return !pinned(el) && (window.innerWidth < PHONE || box.h > window.innerHeight * 0.4)
+}
+
+/** Scrolls the page to put the part just under the top bars; whether it had to move. */
+function underBars(el: Element, box: Box, behavior: ScrollBehavior): boolean {
+  const top = barsAtTop() + PAD + 4
+  const to = Math.max(0, Math.min(window.scrollY + box.y - top, document.documentElement.scrollHeight - window.innerHeight))
+  if (Math.abs(to - window.scrollY) <= 2) return false
+  window.scrollTo({ top: to, behavior })
+  return true
+}
+
+/**
+ * Once the first scroll has settled, the same again: a top bar that only sticks once the page scrolls
+ * (below View as's banner, say) wasn't at the top to be measured the first time.
+ */
+function settleUnderBars(el: Element, smooth: boolean): boolean {
+  const box = boxOf(el)
+  return Boolean(box && goesUnderBars(el, box) && underBars(el, box, smooth ? 'smooth' : 'auto'))
 }
 
 /**
@@ -300,12 +344,11 @@ function bringIntoView(el: Element, smooth: boolean) {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto'
-  if (!pinned(el) && (vw < PHONE || box.h > vh * 0.4)) {
+  if (goesUnderBars(el, box)) {
     // Along a row that scrolls sideways first (the portal's sections on a phone), then the page.
     const seen = visiblePart(el, box)
     if (!seen || seen.w < box.w - 2) solid(el).scrollIntoView({ block: 'nearest', inline: 'center', behavior })
-    const top = barsAtTop() + PAD + 4
-    if (Math.abs(box.y - top) > 2) window.scrollTo({ top: Math.max(0, window.scrollY + box.y - top), behavior })
+    underBars(el, box, behavior)
     return
   }
   const seen = visiblePart(el, box)
@@ -343,8 +386,10 @@ interface Placement {
   side: Side
   /** The tallest the card may be here; its words scroll inside past that. */
   maxH: number
-  /** Where the spotlight stops short of the card, when what's lit is too tall to leave it room. */
+  /** Where the spotlight stops short of the card, when what's lit runs under it. */
   hole: Box | null
+  /** Which edge of the spotlight was cut by the card (its ring fades there: the part goes on). */
+  cut: 'top' | 'bottom' | null
 }
 
 /**
@@ -355,16 +400,28 @@ interface Placement {
 function placeSheet(spot: Box, view: { w: number; h: number }, cardW: number, cardH: number, lift: number): Placement {
   const below = view.h - EDGE - (spot.y + spot.h + GAP + lift)
   const above = spot.y - GAP - EDGE - lift
+  const cramped = Math.max(below, above) < MIN_SHEET
   // Room on neither side (a part taller than the screen, scrolled up under the top bars): below, so its top stays lit.
-  const under = below >= above || Math.max(below, above) < MIN_SHEET
+  const under = below >= above || cramped
   const maxH = Math.max(MIN_SHEET, Math.min(under ? below : above, view.h - EDGE * 2 - lift))
   const h = Math.min(cardH, maxH)
-  const x = view.w < PHONE ? EDGE : Math.min(Math.max(EDGE, spot.x + spot.w / 2 - cardW / 2), view.w - cardW - EDGE)
+  // On a phone, across the screen. Wider: centred on the part, or, where it will cover some of it
+  // anyway (a short screen), off to the side away from it.
+  const x =
+    view.w < PHONE
+      ? EDGE
+      : cramped
+        ? spot.x + spot.w / 2 < view.w / 2
+          ? view.w - cardW - EDGE
+          : EDGE
+        : Math.min(Math.max(EDGE, spot.x + spot.w / 2 - cardW / 2), view.w - cardW - EDGE)
   const y = under ? view.h - EDGE - h : EDGE + lift
-  let hole: Box | null = null
-  if (under && spot.y + spot.h > y - lift - 4 && y - lift - 4 - spot.y >= 24) hole = { ...spot, h: y - lift - 4 - spot.y }
-  if (!under && spot.y < y + h + 6 && spot.y + spot.h - (y + h + 6) >= 24) hole = { ...spot, y: y + h + 6, h: spot.y + spot.h - (y + h + 6) }
-  return { x, y, side: 'sheet', maxH, hole }
+  // Lit only to the card's edge, where the part runs under it.
+  const overlaps = spot.x < x + cardW && spot.x + spot.w > x
+  if (overlaps && under && spot.y + spot.h > y - 6 && y - 6 - spot.y >= 24) return { x, y, side: 'sheet', maxH, hole: { ...spot, h: y - 6 - spot.y }, cut: 'bottom' }
+  if (overlaps && !under && spot.y < y + h + 6 && spot.y + spot.h - (y + h + 6) >= 24)
+    return { x, y, side: 'sheet', maxH, hole: { ...spot, y: y + h + 6, h: spot.y + spot.h - (y + h + 6) }, cut: 'top' }
+  return { x, y, side: 'sheet', maxH, hole: null, cut: null }
 }
 
 /**
@@ -376,7 +433,7 @@ function placeCard(spot: Box | null, view: { w: number; h: number }, cardW: numb
   const maxH = view.h - EDGE * 2 - lift
   const clampX = (x: number) => Math.min(Math.max(EDGE, x), view.w - cardW - EDGE)
   const clampY = (y: number) => Math.max(EDGE + lift, Math.min(y, view.h - Math.min(cardH, maxH) - EDGE))
-  if (!spot) return { x: (view.w - cardW) / 2, y: clampY((view.h - cardH - lift) / 2 + lift), side: 'center', maxH, hole: null }
+  if (!spot) return { x: (view.w - cardW) / 2, y: clampY((view.h - cardH - lift) / 2 + lift), side: 'center', maxH, hole: null, cut: null }
   if (view.w < PHONE) return placeSheet(spot, view, cardW, cardH, lift)
   const besideY = clampY(spot.y + spot.h / 2 - cardH / 2 + lift / 2)
   const underX = clampX(spot.x + spot.w / 2 - cardW / 2)
@@ -395,7 +452,7 @@ function placeCard(spot: Box | null, view: { w: number; h: number }, cardW: numb
   const order = nearTop ? below : sideColumn ? beside : spot.w > spot.h * 1.6 ? below : beside
   for (const side of order) {
     const p = tries[side]()
-    if (p) return { ...p, side, maxH, hole: null }
+    if (p) return { ...p, side, maxH, hole: null, cut: null }
   }
   // Nowhere beside it (a tablet, or a whole page lit up): above or below it, as on a phone.
   return placeSheet(spot, view, cardW, cardH, lift)
@@ -414,6 +471,8 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
   const [cardH, setCardH] = useState(320)
   const [avail, setAvail] = useState<boolean[]>(() => steps.map(isAvailable))
   const card = useRef<HTMLDivElement>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  const words = useRef<HTMLDivElement>(null)
   const primary = useRef<HTMLButtonElement>(null)
   const shake = useAnimationControls()
   const step = steps[index]
@@ -446,6 +505,10 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
     let raf = 0
     let el: Element | null = null
     let brought = false
+    let settles = 0
+    let movedAt = 0
+    let stillFrames = 0
+    let lastY = NaN
     let last = ''
     let frame = 0
     const loop = () => {
@@ -460,10 +523,25 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
       if (el && !brought) {
         bringIntoView(el, !reduce)
         brought = true
+        movedAt = performance.now()
+      } else if (el && settles < 2) {
+        // Once the scroll has finished (still for a few frames, and given time to start), line it up again
+        // (see settleUnderBars); twice at most.
+        const y = boxOf(el)?.y ?? NaN
+        stillFrames = Math.abs(y - lastY) < 0.5 ? stillFrames + 1 : 0
+        lastY = y
+        if (stillFrames >= 8 && performance.now() - movedAt > 350) {
+          stillFrames = 0
+          movedAt = performance.now()
+          settles = settleUnderBars(el, !reduce) ? settles + 1 : 2
+        }
       }
       const next = el ? spotFor(el) : null
       const sig = next ? `${Math.round(next.x)},${Math.round(next.y)},${Math.round(next.w)},${Math.round(next.h)}` : '-'
-      if (sig !== last) {
+      // Still being scrolled into view (along the portal's row of sections, say): the spotlight waits where
+      // it was rather than shrinking away and back.
+      const arriving = el && !next && performance.now() - since < 900
+      if (sig !== last && !arriving) {
         last = sig
         setSpot(next)
       }
@@ -483,12 +561,18 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  // The card's height decides where it fits.
+  // The card's height decides where it fits: its whole height, with the words it would scroll, so a
+  // card squeezed to fit doesn't then seem to fit somewhere else, and back again, every frame.
   useEffect(() => {
     const node = card.current
     if (!node) return
-    const ro = new ResizeObserver(() => setCardH(Math.round(node.offsetHeight)))
+    const measure = () => {
+      const sc = scroller.current
+      setCardH(Math.round(node.offsetHeight + (sc ? sc.scrollHeight - sc.clientHeight : 0)))
+    }
+    const ro = new ResizeObserver(measure)
     ro.observe(node)
+    if (words.current) ro.observe(words.current)
     return () => ro.disconnect()
   }, [])
 
@@ -553,6 +637,10 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
   const hole = welcome || !spot ? { x: view.w / 2, y: view.h / 2, w: 0, h: 0 } : (pos.hole ?? spot)
   const radius = hole.w > 0 && hole.w < 96 && Math.abs(hole.w - hole.h) < 10 ? hole.w / 2 : 16
   const lit = hole.w > 0
+  // Cut short by the card: the ring fades out on that edge, since the part carries on under the card.
+  const cut = welcome || !spot ? null : pos.cut
+  const fadeMask = cut ? `linear-gradient(to ${cut}, #000 calc(100% - 40px), transparent)` : undefined
+  const fade: React.CSSProperties = fadeMask ? { maskImage: fadeMask, WebkitMaskImage: fadeMask } : {}
 
   return (
     <motion.div
@@ -582,7 +670,7 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
       >
         <motion.span
           className="absolute -inset-[3px] rounded-[inherit]"
-          style={{ border: `2px solid ${YELLOW}`, boxShadow: `0 0 26px 2px rgba(249,234,28,0.42), inset 0 0 18px rgba(249,234,28,0.16)` }}
+          style={{ border: `2px solid ${YELLOW}`, boxShadow: `0 0 26px 2px rgba(249,234,28,0.42), inset 0 0 18px rgba(249,234,28,0.16)`, ...fade }}
           initial={false}
           animate={{ opacity: lit ? 1 : 0 }}
           transition={{ duration: 0.25 }}
@@ -591,7 +679,7 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
           <motion.span
             key={step.id}
             className="absolute rounded-[inherit]"
-            style={{ border: `2px solid ${YELLOW}` }}
+            style={{ border: `2px solid ${YELLOW}`, ...fade }}
             initial={{ top: -3, left: -3, right: -3, bottom: -3, opacity: 0.75 }}
             animate={{ top: -16, left: -16, right: -16, bottom: -16, opacity: 0 }}
             transition={{ duration: 1.6, ease: 'easeOut', repeat: Infinity, repeatDelay: 0.3, delay: 0.5 }}
@@ -646,7 +734,8 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
               </div>
             )}
 
-            <div className="relative overflow-y-auto px-5 pb-4 pt-4" style={{ maxHeight: Math.max(120, pos.maxH - CARD_CHROME) }}>
+            <div ref={scroller} className="relative overflow-y-auto px-5 pb-4 pt-4" style={{ maxHeight: Math.max(120, pos.maxH - CARD_CHROME) }}>
+              <div ref={words}>
               <AnimatePresence mode="wait" initial={false} custom={dir}>
                 <motion.div
                   key={step.id}
@@ -699,6 +788,7 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
                   )}
                 </motion.div>
               </AnimatePresence>
+              </div>
             </div>
 
             <div className={twMerge('relative flex items-center gap-2 border-t border-white/10 px-4 py-3', welcome && 'justify-center')}>
