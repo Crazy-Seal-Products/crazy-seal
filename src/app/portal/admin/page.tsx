@@ -64,7 +64,8 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
   const noLastYear = o.compare.some((c) => c.kind === 'lastYear' && !c.totals)
   const vs = (k: keyof Totals) => compared.map((c) => ({ delta: delta(t[k], c.totals[k]), label: c.brief, full: c.label, dates: datesLabel(c.window.from, c.window.to, today) }))
   const versus = comparedWith(compared, today)
-  const ordersHref = listed ? hrefWith('/portal/admin/orders/', periodParams(o.key, o.window), {}) : '/portal/admin/orders/'
+  // "View all" opens the same dates; month and year to date list the newest orders from any date, so "All orders" opens every date.
+  const ordersHref = hrefWith('/portal/admin/orders/', listed ? periodParams(period, o.window) : { range: 'all' }, {})
 
   const series = o.series.map((s) => ({
     key: s.key,

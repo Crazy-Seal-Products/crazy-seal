@@ -40,11 +40,12 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   // search's See all) ask for range=all: Custom from the first order.
   const period = parsePeriod(sp, { today })
   const data = await getOrdersPage({ q, tab, period, page: pageNum(sp.page) })
-  const params = { q, tab: tab === 'all' ? undefined : tab, ...periodParams(period.key, data.window) }
+  const params = { q, tab: tab === 'all' ? undefined : tab, ...periodParams(period, data.window) }
   // One day shows each order's time instead of its date.
   const daily = data.window.days === 1
-  // A search inside some of the dates offers the same search over every date (an older order is easy to miss).
-  const everyDate = q && data.firstDay && data.window.from > data.firstDay ? hrefWith(BASE, { q, tab: params.tab }, { range: 'all' }) : null
+  // A search inside some of the dates offers the same search over every date (an order outside them is easy to miss).
+  const someDates = data.firstDay != null && (data.window.from > data.firstDay || data.window.to < today)
+  const everyDate = q && someDates ? hrefWith(BASE, { q, tab: params.tab }, { range: 'all' }) : null
   const searchEvery = everyDate && (
     <CellLink href={everyDate} className="font-medium">
       Search every date
@@ -58,7 +59,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
         help={{
           what: 'Every order from Shopify (the system that runs our online store), newest first. It has website orders and orders our staff made for customers.',
           points: [
-            'Use the tabs to see one kind of order.',
+            'Use the tabs to see one kind of order. The numbers on the tabs count the orders in the dates picked; the number beside Orders in the menu counts every order still to ship.',
             'The list starts on Month to date: the orders since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
             'Searching looks in the dates picked. “Search every date” next to the count looks through every order.',
             'The sales amount at the top adds up the orders shown. It counts tax and shipping, and takes off refunds.',

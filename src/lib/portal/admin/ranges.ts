@@ -163,10 +163,15 @@ export function windowFor(p: Period, ctx: { today: string; firstDay?: string | n
   }
 }
 
-/** The URL params that reopen a period exactly (old keys come out as their new form). */
-export function periodParams(key: RangeKey, w: Pick<Window, 'from' | 'to'>): { range?: string; from?: string; to?: string } {
-  if (key === 'custom') return { range: 'custom', from: w.from, to: w.to }
-  return { range: key }
+/**
+ * The URL params that reopen a period exactly (old keys come out as their
+ * new form). `range=all` stays as it is, so a link or bookmark made from it
+ * keeps reaching today on later days.
+ */
+export function periodParams(p: Pick<Period, 'key' | 'sinceStart'>, w: Pick<Window, 'from' | 'to'>): { range?: string; from?: string; to?: string } {
+  if (p.sinceStart) return { range: 'all' }
+  if (p.key === 'custom') return { range: 'custom', from: w.from, to: w.to }
+  return { range: p.key }
 }
 
 // ─── Comparisons ──────────────────────────────────────────────────────────

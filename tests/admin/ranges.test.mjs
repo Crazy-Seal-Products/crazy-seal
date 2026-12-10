@@ -96,8 +96,10 @@ test('the AI review page’s old day counts map the same way', () => {
 })
 
 test('a period’s URL params reopen it exactly', () => {
-  assert.deepEqual(periodParams('mtd', win('2026-12-01', '2026-12-08')), { range: 'mtd' })
-  assert.deepEqual(periodParams('custom', win('2026-11-03', '2026-12-02')), { range: 'custom', from: '2026-11-03', to: '2026-12-02' })
+  assert.deepEqual(periodParams({ key: 'mtd' }, win('2026-12-01', '2026-12-08')), { range: 'mtd' })
+  assert.deepEqual(periodParams({ key: 'custom' }, win('2026-11-03', '2026-12-02')), { range: 'custom', from: '2026-11-03', to: '2026-12-02' })
+  // range=all stays range=all, so it still reaches today tomorrow.
+  assert.deepEqual(periodParams(parsePeriod({ range: 'all' }, { today: '2026-12-08' }), win('2026-06-15', '2026-12-08')), { range: 'all' })
 })
 
 test('month to date is compared with the same days last month', () => {

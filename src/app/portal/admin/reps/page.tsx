@@ -412,7 +412,7 @@ export default async function SalesRepsPage({ searchParams }: { searchParams: Se
   const versus = comparedWith(r.compare.filter((c) => c.covered), today)
   // One day (Today, or one day picked with Custom) lists times instead of dates.
   const daily = r.window.days === 1
-  const dates = periodParams(r.key, r.window)
+  const dates = periodParams(period, r.window)
   const params = {
     rep: locked ? undefined : selected ?? (me || repParam === 'all' ? 'all' : undefined),
     // Month to date is the default, so its links leave the range off.

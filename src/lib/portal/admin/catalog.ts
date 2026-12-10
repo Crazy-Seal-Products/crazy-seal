@@ -96,11 +96,16 @@ const emptyStats = (compareWith = 0): ProductStats => ({
   lastSoldAt: null,
 })
 
+const noneSold = (): Sold => ({ units: 0, sales: 0 })
+
+/** Each product's sales, plus every product's together in `picked` and each of `compareWith` (deleted products too). */
 async function productStatsMap(picked: Span, compareWith: Span[]) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const byId = new Map(orders.map((o) => [o.shopify_id, o]))
   const within = (day: string, w: Span) => day >= w.from && day <= w.to
   const stats = new Map<string, ProductStats & { orderIds: Set<string> }>()
+  const totals = noneSold()
+  const compared = compareWith.map(noneSold)
   for (const li of items) {
     const o = byId.get(li.order_shopify_id)
     if (!o || o.cancelled_at || !li.product_shopify_id) continue
@@ -114,35 +119,39 @@ async function productStatsMap(picked: Span, compareWith: Span[]) {
     if (within(day, picked)) {
       s.picked.units += units
       s.picked.sales += sales
+      totals.units += units
+      totals.sales += sales
     }
     compareWith.forEach((w, i) => {
       if (!within(day, w)) return
       s.compared[i].units += units
       s.compared[i].sales += sales
+      compared[i].units += units
+      compared[i].sales += sales
     })
     if (!s.lastSoldAt || o.shopify_created_at > s.lastSoldAt) s.lastSoldAt = o.shopify_created_at
     stats.set(li.product_shopify_id, s)
   }
-  return new Map([...stats].map(([k, { orderIds, ...s }]) => [k, { ...s, orders: orderIds.size }]))
+  return {
+    byProduct: new Map([...stats].map(([k, { orderIds, ...s }]) => [k, { ...s, orders: orderIds.size }])),
+    totals,
+    compared,
+  }
 }
 
 /**
  * The catalog with what each product sold: in `picked` (store-time days),
  * in each of `compareWith`, and all time. Best sellers in the dates picked
- * come first, then all time. `totals` and `compared` add up every product in
- * the catalog (a product deleted from Shopify isn't counted).
+ * come first, then all time. `totals` and `compared` add up every product
+ * sold, including ones since deleted from Shopify, so a product replaced by
+ * a new one doesn't drop out of the past it's compared with.
  */
 export async function getProductsWithStats(picked: Span, compareWith: Span[] = []) {
-  const [catalog, stats] = await Promise.all([getShopifyProducts(), productStatsMap(picked, compareWith)])
+  const [catalog, { byProduct, totals, compared }] = await Promise.all([getShopifyProducts(), productStatsMap(picked, compareWith)])
   const products = catalog
-    .map((p) => ({ ...p, stats: stats.get(p.id) ?? emptyStats(compareWith.length) }))
+    .map((p) => ({ ...p, stats: byProduct.get(p.id) ?? emptyStats(compareWith.length) }))
     .sort((a, b) => b.stats.picked.sales - a.stats.picked.sales || b.stats.sales - a.stats.sales || a.title.localeCompare(b.title))
-  const add = (list: Sold[]) => list.reduce((t, s) => ({ units: t.units + s.units, sales: t.sales + s.sales }), { units: 0, sales: 0 })
-  return {
-    products,
-    totals: add(products.map((p) => p.stats.picked)),
-    compared: compareWith.map((_, i) => add(products.map((p) => p.stats.compared[i]))),
-  }
+  return { products, totals, compared }
 }
 
 export const getProductDetail = cache(async (legacyId: string) => {

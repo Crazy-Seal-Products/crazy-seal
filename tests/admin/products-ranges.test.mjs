@@ -82,8 +82,9 @@ test('month to date: each product’s sales in the dates, the same days last mon
   // Tape: 5 of 10 units left on Dec 2 ($50) and 1 tonight ($10).
   assert.deepEqual(tape.stats.picked, { units: 6, sales: 60 })
   assert.deepEqual(coat.stats.picked, { units: 2, sales: 200 })
-  // The deleted product (9) isn't in the totals; the cancelled order isn't anywhere.
-  assert.deepEqual(r.totals, { units: 8, sales: 260 })
+  // The deleted product (9) counts in the totals but has no row; the cancelled order isn't anywhere.
+  assert.deepEqual(r.totals, { units: 11, sales: 560 })
+  assert.equal(r.products.length, 2)
   // Same days last month (Nov 1–8, Nov 30's late order is outside) and last year (Dec 1–8, 2025).
   assert.deepEqual(r.compared, [
     { units: 4, sales: 40 },
@@ -106,6 +107,6 @@ test('today: tonight’s late order counts, and the best seller today comes firs
     r.products.map((p) => p.title),
     ['Tape', 'Roof Coat'],
   )
-  // Yesterday (Dec 7) only had the deleted product.
-  assert.deepEqual(r.compared[0], { units: 0, sales: 0 })
+  // Yesterday (Dec 7) only had the deleted product, which still counts.
+  assert.deepEqual(r.compared[0], { units: 3, sales: 300 })
 })

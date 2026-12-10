@@ -68,7 +68,7 @@ export default async function AiReviewPage({ searchParams }: { searchParams: Sea
   const page = pageNum(sp.page)
   const params = {
     tab: tab === 'overview' ? undefined : tab,
-    ...periodParams(key, w),
+    ...periodParams(period, w),
     assistant: assistant === 'all' ? undefined : assistant,
   }
 

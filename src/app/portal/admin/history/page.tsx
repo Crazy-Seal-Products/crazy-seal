@@ -84,13 +84,14 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
   const dates = datesLabel(within.from, within.to, today)
   const capped = view === 'day' && all.length > periods.length
   const params = { view: asked }
-  const rangeParams = periodParams(period.key, picked)
+  const rangeParams = periodParams(period, picked)
   const label = (key: string) => (view === 'day' ? weekdayLabel(key) : view === 'week' ? `Week of ${dayLabel(key)}` : monthLabel(key))
   const tick = (key: string) => (view === 'day' ? dayLabel(key) : view === 'week' ? `Wk ${dayLabel(key)}` : monthLabel(key))
   const best = [...all].sort((a, b) => b.sales - a.sales)[0]
   const sales = all.reduce((n, m) => n + m.sales, 0)
   const orders = all.reduce((n, m) => n + m.orders, 0)
-  const months = new Set(all.map((m) => m.key.slice(0, 7))).size
+  // The calendar months the dates touch (a week is keyed by its Monday, which can fall in the month before).
+  const months = (Number(within.to.slice(0, 4)) - Number(within.from.slice(0, 4))) * 12 + Number(within.to.slice(5, 7)) - Number(within.from.slice(5, 7)) + 1
   const noun = NOUN[view]
   const since = dateLong(coverage.first)
   const chartMeta = capped ? `${dates}, latest ${MAX_DAILY_DAYS} days` : dates
@@ -149,7 +150,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             value={num(orders)}
             sub={`${money0(sales)} · ${months} month${months === 1 ? '' : 's'}`}
             tone="info"
-            help={`All orders placed from ${dateLong(`${within.from}T12:00:00Z`)} to ${dateLong(`${within.to}T12:00:00Z`)}. Cancelled and test orders are not counted. Underneath: their total sales and how many months they touch.`}
+            help={`All orders placed from ${dateLong(`${within.from}T12:00:00Z`)} to ${dateLong(`${within.to}T12:00:00Z`)}. Cancelled and test orders are not counted. Underneath: their total sales and how many calendar months the dates touch.`}
           />
           <Stat
             label={`Best ${noun.one}`}

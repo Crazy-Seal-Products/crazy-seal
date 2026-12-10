@@ -102,9 +102,9 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
             value={money0(totals.sales)}
             compare={vs('sales')}
             sub="line items, before order-level discounts"
-            help="What all items sold for in the dates picked, minus refunds. Tax, shipping and discounts on the whole order are not included."
+            help="What all items sold for in the dates picked, minus refunds. Products since removed from Shopify still count. Tax, shipping and discounts on the whole order are not included."
           />
-          <Stat label="Units sold" value={num(totals.units)} compare={vs('units')} help="How many items we sold in the dates picked. Refunded items are taken off." />
+          <Stat label="Units sold" value={num(totals.units)} compare={vs('units')} help="How many items we sold in the dates picked, including products since removed from Shopify. Refunded items are taken off." />
           <Stat
             label="Top seller"
             value={<span className="text-[15px]">{top?.stats.picked.sales ? top.title : '—'}</span>}
@@ -121,7 +121,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
             value={status}
             param="status"
             base={BASE}
-            params={periodParams(period.key, w)}
+            params={periodParams(period, w)}
           />
           <RangeControl value={period.key} window={w} today={today} min={firstDay} base={BASE} params={{ status: statusParam }} />
         </Toolbar>
