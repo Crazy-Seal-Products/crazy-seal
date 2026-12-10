@@ -39,6 +39,8 @@ export const TOPIC_LABEL: Record<string, string> = {
   'lead.auto_reply': 'Auto-reply to the customer',
   'lead.zoho': 'Lead to Zoho CRM',
   'lead.meta': 'Lead event to Meta',
+  'lead.rep_alert': 'New-lead alert to a sales rep',
+  'lead.assigned': 'Lead assigned email to a sales rep',
   'quote.buyer': 'Quote link to the buyer',
   'quote.staff': 'New quote email to staff',
   'quote.zoho': 'Quote lead to Zoho CRM',

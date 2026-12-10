@@ -72,7 +72,8 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
   // Leads opens on the same days as these numbers: the dates shown here when they start where visit tracking began
   // (a range moved there, or range=all, which starts there too).
   const leadDates = r.clamped || period.sinceStart ? { range: 'custom', from: r.window.from, to: r.window.to } : periodParams(period, r.window)
-  const leadsOf = (type: string) => hrefWith('/portal/admin/leads/', leadDates, { status: 'all', type: type === 'quote' || type === 'business' ? type : 'contact' })
+  // The list (not the board, which someone may have picked on Leads), with everyone's leads.
+  const leadsOf = (type: string) => hrefWith('/portal/admin/leads/', leadDates, { view: 'list', owner: 'all', status: 'all', type: type === 'quote' || type === 'business' ? type : 'contact' })
   const ads = await getMetaAds(r)
   const adsOn = ads.status === 'ok'
   const spend0 = adMoney(ads.status === 'ok' ? ads.account.currency : 'USD', 0)

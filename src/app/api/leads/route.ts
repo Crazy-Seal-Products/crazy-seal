@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { leadAutoReplyEmail, leadNotificationEmail } from '@/lib/email/gmail'
 import { emailAddress, honeypotFilled, jsonBody, text, tooManyPhotos, uploadUrls, uuidOrNull } from '@/lib/forms/input'
+import { newLeadAlertJobs, newLeadAlertRecipients } from '@/lib/leads/alerts'
 import { flush, saveWithJobs, type OutboxJob } from '@/lib/outbox'
 import { clientIp, ipOverLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -176,6 +177,8 @@ export async function POST(request: NextRequest) {
       business_type: business_type || undefined,
       message: message || undefined,
     }
+    // Sales reps' new-lead alert, when an admin has turned it on (Leads > Settings).
+    const alertTo = await newLeadAlertRecipients(lead_type)
     const jobsFor = (leadId: string): OutboxJob[] => {
       const subject = { table: 'leads' as const, id: leadId }
       const jobs: OutboxJob[] = [
@@ -263,6 +266,18 @@ export async function POST(request: NextRequest) {
           },
         })
       }
+
+      jobs.push(
+        ...newLeadAlertJobs(alertTo, {
+          id: leadId,
+          name,
+          email,
+          phone: phone || null,
+          leadType: lead_type,
+          interest: [business_name, project_type, rv_length ? `${rv_length} ft` : null, square_footage ? `${square_footage} sq ft` : null].filter(Boolean).join(' · ') || null,
+          source: source_page ? `Website form (${source_page})` : 'Website form',
+        }),
+      )
 
       return jobs
     }

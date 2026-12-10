@@ -79,7 +79,7 @@ interface Item {
   label: string
   icon: LucideIcon
   section: AdminSection
-  badge?: 'openOrders' | 'newApplications' | 'newTickets' | 'myTickets'
+  badge?: 'openOrders' | 'newApplications' | 'newTickets' | 'myTickets' | 'myLeads'
   /** One plain line on what the page is for, listed under its category's "?". */
   help: string
 }
@@ -105,6 +105,7 @@ const BADGE_WORDS: Record<NonNullable<Item['badge']>, string> = {
   newApplications: 'new applications',
   newTickets: 'new tickets',
   myTickets: 'tickets with news',
+  myLeads: 'leads assigned to you',
 }
 
 const OVERVIEW: Item = {
@@ -141,7 +142,7 @@ const GROUPS: Group[] = [
     items: [
       { href: '/portal/admin/orders/', label: 'Orders', icon: ShoppingBag, section: 'orders', badge: 'openOrders', help: 'All orders, online or entered by staff. The number counts ones still to ship.' },
       { href: '/portal/admin/customers/', label: 'Customers', icon: Users, section: 'customers', help: 'People who bought from us, made a store account, or joined our emails.' },
-      { href: '/portal/admin/leads/', label: 'Leads', icon: Inbox, section: 'leads', help: 'Website form requests from people who may buy or work with us.' },
+      { href: '/portal/admin/leads/', label: 'Leads', icon: Inbox, section: 'leads', badge: 'myLeads', help: 'People who may buy or work with us. Sales reps claim leads here. The number counts leads assigned to you that you haven’t opened yet.' },
       { href: '/portal/admin/reps/', label: 'Sales reps', icon: Trophy, section: 'sales_reps', help: 'Our sales people and how much each one has sold.' },
       { href: '/portal/admin/products/', label: 'Products', icon: Package, section: 'products', help: 'What we sell, and how much of each has sold.' },
       { href: '/portal/admin/history/', label: 'Sales history', icon: ChartColumn, section: 'history', help: 'Sales by day, week or month, to compare one time with another.' },
@@ -259,7 +260,7 @@ export interface AdminShellProps {
   admin: { name: string; email: string; role: string }
   /** Sections the admin's role can open; the sidebar only lists these. */
   sections: AdminSection[]
-  badges: { openOrders: number; newApplications: number; newTickets: number; myTickets: number }
+  badges: { openOrders: number; newApplications: number; newTickets: number; myTickets: number; myLeads?: number }
   sync: { lastSyncedAt: string | null; error: string | null }
   activity: Activity
   /** Activity rail shown on wide screens (remembered in a cookie). Its own button hides it; the top bar's shows it again. */
@@ -585,7 +586,7 @@ function Sidebar({
               item={item}
               on={norm(item.href) === active}
               collapsed={collapsed}
-              count={item.badge ? badges[item.badge] : 0}
+              count={item.badge ? (badges[item.badge] ?? 0) : 0}
               countTone={item.badge === 'openOrders' ? 'blue' : 'gold'}
             />
           ))
@@ -599,7 +600,7 @@ function Sidebar({
             )
           }
           // What the closed heading shows so nothing waiting gets hidden.
-          const waiting = g.items.flatMap((i) => (i.badge && badges[i.badge] > 0 ? [{ badge: i.badge, count: badges[i.badge] }] : []))
+          const waiting = g.items.flatMap((i) => (i.badge && (badges[i.badge] ?? 0) > 0 ? [{ badge: i.badge, count: badges[i.badge] ?? 0 }] : []))
           return (
             <FoldingGroup
               key={g.id}

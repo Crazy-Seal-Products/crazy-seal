@@ -67,7 +67,8 @@ function build(a, c = ctx(), tools = STAFF_TOOLS) {
 test('each role gets only the tools its sections allow; developers get all', async () => {
   world()
   const rep = names(visibleTools(STAFF_TOOLS, await actor('sales_rep'), null))
-  assert.deepEqual(rep, ['backoffice_help', 'comment_on_ticket', 'file_ticket', 'find_customers', 'find_leads', 'find_orders', 'find_quotes', 'get_order', 'get_ticket', 'my_tickets', 'resend_quote_link', 'search_knowledge', 'set_ticket_urgency'])
+  // Reps have Contractors and Warranties since main 899ad77 (2026-12-10), so their lookups and the warranty resend come with them.
+  assert.deepEqual(rep, ['backoffice_help', 'comment_on_ticket', 'file_ticket', 'find_contractors', 'find_customers', 'find_leads', 'find_orders', 'find_quotes', 'find_warranties', 'get_order', 'get_ticket', 'my_tickets', 'resend_quote_link', 'resend_warranty_email', 'search_knowledge', 'set_ticket_urgency'])
   const staff = names(visibleTools(STAFF_TOOLS, await actor('staff'), null))
   assert.ok(staff.includes('find_warranties') && staff.includes('resend_warranty_email') && staff.includes('find_contractors'))
   assert.ok(!staff.includes('find_tickets') && !staff.includes('set_ticket_status'), 'the Support inbox tools stay with developers')

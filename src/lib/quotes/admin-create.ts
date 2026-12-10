@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logContractorActivity } from '@/lib/contractor/activity'
+import { claimStaffQuoteLead } from '@/lib/leads/staff-quote-lead'
 import { adminCan, requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { parseRoofInputs, roofSummary } from '@/lib/pricing/engine'
@@ -150,6 +151,8 @@ export async function createAdminQuote(input: AdminQuoteInput): Promise<AdminQuo
         },
         actorOf(admin),
       )
+      // The lead is now Quoted, and a Sales rep's own (src/lib/leads/staff-quote-lead.ts).
+      await claimStaffQuoteLead(lead.id, admin)
     } else {
       const found = input?.contractorId ? await quoteContractorRecord(String(input.contractorId)) : null
       if (!found) return { ok: false, error: 'Pick the contractor this quote is for.' }

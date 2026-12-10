@@ -3,6 +3,8 @@ import { cookies } from 'next/headers'
 import { after } from 'next/server'
 import { getAdminSections, getStaffView, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getActivity, type Activity } from '@/lib/portal/admin/activity'
+import { countLeadNotices } from '@/lib/portal/admin/leads'
+import { getMyStaffId } from '@/lib/portal/admin/lead-owners'
 import { deliverDue } from '@/lib/outbox'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { roleLabel, type AdminSection } from '@/lib/portal/admin/sections'
@@ -37,6 +39,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const [sections, activity, jar, view, ended] = await Promise.all([getAdminSections(), getActivity(), cookies(), getStaffView(), hasEndedStaffView()])
   const shown = visibleActivity(activity, sections)
   const [newTickets, myTickets, curtis] = await Promise.all([sections.includes('support') ? countNewTickets() : 0, countMyUnread(admin.email), curtisStatus()])
+  // Leads an admin gave this person that they haven't opened yet (only Sales reps own leads).
+  const myStaffId = admin.role === 'sales_rep' && sections.includes('leads') ? await getMyStaffId().catch(() => null) : null
+  const myLeads = myStaffId ? await countLeadNotices(myStaffId) : 0
 
   // Top up the Shopify copy after the response is sent (skips if fresh).
   after(() => refreshIfStale().catch((err) => console.error('[portal/admin] refresh', err)))
@@ -48,7 +53,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <AdminShell
       admin={admin}
       sections={sections}
-      badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets, myTickets }}
+      badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets, myTickets, myLeads }}
       sync={{ lastSyncedAt: shown.sync.lastSyncedAt, error: shown.sync.error }}
       activity={shown}
       railOpen={jar.get(RAIL_COOKIE)?.value !== '0'}

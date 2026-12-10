@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { staffTools } from '@/lib/ai/tools'
 import { classifyTicket, CLASSIFY_CONFIDENCE } from '@/lib/ai/decisions/tasks'
 import { getOrderDetail } from '@/lib/portal/admin/details'
-import { getLeads, leadInterest, leadStatus, leadType } from '@/lib/portal/admin/leads'
+import { getLeads } from '@/lib/portal/admin/leads'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { listAdminContractors } from '@/lib/contractors/data'
 import { placeLabel } from '@/lib/contractors/types'
@@ -143,13 +143,15 @@ const findLeads: AgentTool<{ query: string }> = {
     const { rows } = await getLeads({ type: 'all', status: 'all', q: query, page: 1 })
     const list = rows.slice(0, 10).map((l) => ({
       name: l.name,
+      company: l.company,
       email: l.email,
       phone: l.phone,
-      type: leadType(l),
-      status: leadStatus(l),
-      interest: leadInterest(l),
+      type: l.type,
+      status: l.status,
+      interest: l.interest,
       place: l.location,
-      created: l.created_at.slice(0, 10),
+      owner: l.owner?.name ?? null,
+      created: l.createdAt.slice(0, 10),
       admin_link: `/portal/admin/leads/${l.id}/`,
     }))
     return list.length ? JSON.stringify(list) : `No leads match "${query}".`
