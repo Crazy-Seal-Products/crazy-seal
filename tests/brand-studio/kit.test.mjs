@@ -155,6 +155,8 @@ test('a shared link to the contractor’s page previews as theirs: its own title
     assert.deepEqual(m.robots, { index: false, follow: true })
     assert.doesNotMatch(JSON.stringify(m), /crazy ?seal(?!\.com)/i, `${segment}: never names Crazy Seal`)
     assert.equal(Boolean(m.openGraph.images), Boolean(logoUrl), `${segment}: their logo is the picture when they have one`)
+    // Its own icons replace the root layout's (Crazy Seal's icon.png and apple-icon.png).
+    assert.deepEqual(m.icons, { icon: [{ url: '/contractor/summit-roofing/icon/', type: 'image/png', sizes: '64x64' }] })
   }
 })
 
