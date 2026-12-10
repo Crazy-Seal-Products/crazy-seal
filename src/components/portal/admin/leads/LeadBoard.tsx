@@ -92,7 +92,7 @@ export function LeadBoard({
   // The board as it will be once the moves in flight land.
   const shown = useMemo(() => applyMoves(columns, moves, group, reps), [columns, moves, group, reps])
   const items = useMemo(() => new Map(shown.flatMap((c) => c.items.map((i) => [i.id, { item: i, col: c.key }] as const))), [shown])
-  const label = (key: string) => columns.find((c) => c.key === key)?.label ?? key
+  const label = (key: string) => columns.find((c) => c.key === key)?.label ?? targets.find((t) => t.key === key)?.label ?? key
   const activeKey = shown.some((c) => c.key === active) ? active : (shown[0]?.key ?? '')
 
   const mayWork = (item: LeadItem) => !perms.limitedToOwn || !item.owner || item.owner.id === perms.myStaffId
@@ -128,7 +128,8 @@ export function LeadBoard({
     if (!found || !allowed(found.item, found.col, to)) return
     const { item, col: from } = found
     const { go, back } = calls(item, from, to)
-    const closing = group === 'status' ? Boolean(columns.find((c) => c.key === to)?.closed) : true
+    // Any move to a closed stage, and every change of owner, can be undone.
+    const closing = group === 'status' ? isClosedStatus(to) : true
     setBusy(id)
     start(async () => {
       addMove({ id, to })
@@ -284,7 +285,8 @@ export function LeadBoard({
                 {col.count > col.items.length && seeAll[col.key] && (
                   <li className="pt-1 text-center">
                     <Link href={seeAll[col.key]} className="text-[11.5px] font-medium text-adm-blue-bright hover:underline">
-                      See all {col.count} in the list
+                      {/* A closed column holds the leads closed on the dates picked; the list opens every one of them. */}
+                      {col.closed ? 'See them in the list' : `See all ${col.count} in the list`}
                     </Link>
                   </li>
                 )}

@@ -120,12 +120,26 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   /** The same view over every date. */
   const allDates = (patch: Record<string, string | undefined> = {}) => link({ range: 'all', from: undefined, to: undefined, ...patch })
   const datesLabel = periodLabel(period.key, data.window, today)
-  // What the board's closed columns hold: the leads closed on the dates picked (named as the board names them).
+  // What the board's closed stages hold: the leads closed on the dates picked. Before 058 nothing records when a
+  // lead was closed, so they hold the closed leads that came in on those dates.
+  const closedStages = ready ? 'Won, Lost and Spam' : 'Closed and Spam'
+  const closedRule = ready ? 'the leads closed on the dates picked' : 'the leads that came in on the dates picked'
   const closedNames = data.columns.filter((c) => c.closed).map((c) => c.label)
+  const named = closedNames.join(', ').replace(/, ([^,]*)$/, ' and $1')
+  const openOnBoard = board === 'status' || !isClosedStatus(status)
   const closedOnBoard = board === 'status' ? closedNames.length > 0 : board === 'owner' && (status === 'all' || isClosedStatus(status))
-  const closedNote = closedOnBoard
-    ? ` ${board === 'status' ? closedNames.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'Closed leads'} show the leads closed on the dates picked (${datesLabel}).`
-    : ''
+  const boardLine = [
+    openOnBoard ? 'Every open lead, whatever day it came in.' : null,
+    closedOnBoard
+      ? board === 'status'
+        ? `${named} ${closedNames.length === 1 ? 'shows' : 'show'} ${closedRule} (${datesLabel}).`
+        : status === 'all'
+          ? `Closed leads: ${closedRule} (${datesLabel}).`
+          : `${LEAD_STATUS_FILTERS.find((f) => f.key === status)?.label ?? 'These'} leads: ${closedRule} (${datesLabel}).`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' ')
   const s = data.summary
   // The leads still marked New count every date (a to-do); "Show all" lists them all, whoever has them.
   const allNew = s.untouchedElsewhere > 0 && (
@@ -164,7 +178,9 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card.',
             'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
             'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
-            'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today.',
+            ready
+              ? 'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today.'
+              : 'The Board shows every lead still open (New, Contacted, Qualified), whatever day it came in, so nothing you’re working drops off. Its closed stages (Closed, Spam) show the closed leads that came in on the dates picked.',
             '“Never followed up”, “Unclaimed” and “Hot leads” count every date: they are your to-do list. “Show all” lists the leads still New.',
             'When leads from other dates match the same filters and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too.',
           ],
@@ -245,7 +261,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             tone="info"
             help={
               board
-                ? 'How many leads are on the board: every open lead, and those closed (Won, Lost, Spam) on the dates picked. When more match from other dates, the small line says how many, and “Show all” lists them with every date.'
+                ? `How many leads are on the board: open leads whatever day they came in, and closed ones (${closedStages}): ${closedRule}. When more match from other dates, the small line says how many, and “Show all” lists them with every date.`
                 : 'How many leads match the tabs, search and dates you picked. When leads from other dates match the same tabs and search, the small line says how many, and “Show all” lists them with every date.'
             }
           />
@@ -326,7 +342,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                 'Month to date: from the 1st of this month to today.',
                 'Year to date: from January 1 to today.',
                 'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
-                'On the Board, every lead still open shows whatever day it came in; Won, Lost and Spam show the leads closed on these dates.',
+                `On the Board, every lead still open shows whatever day it came in; ${closedStages} show ${closedRule.replace('the dates picked', 'these dates')}.`,
                 '“Never followed up”, “Unclaimed” and “Hot leads” always count every date.',
               ],
             }}
@@ -380,7 +396,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
       {board ? (
         <>
           <p className="mb-2 text-[12px] text-adm-muted">
-            Every open lead, whatever day it came in.{closedNote}
+            {boardLine}
             {elsewhere && <> {elsewhere}</>}
           </p>
           <LeadBoard

@@ -551,3 +551,17 @@ test('search finds a lead by the company or number on its quote (the staff build
   assert.deepEqual((await getLeads({ ...base, q: 'acme' })).rows.map((r) => [r.name, r.company]), [['Dana Lopez', 'Acme Roofing']])
   assert.equal((await getLeads({ ...base, q: 'q-1042' })).total, 1)
 })
+
+test('before 058 the board keeps its Closed column (the only way to close a lead then), even with none on the dates', async () => {
+  const db = world({ leads: [lead(), lead({ id: LEAD2, name: 'Old one', status: 'closed', created_at: '2025-01-05T15:00:00Z' })] })
+  // The database doesn't have 058's columns yet: a read that names them is refused, as PostgREST does.
+  db.hooks.before.push(({ table, op, query }) => {
+    if (table === 'leads' && op === 'select' && /owner_staff_id/.test(query.columns ?? '')) query.failWith = { code: '42703', message: 'column leads.owner_staff_id does not exist' }
+  })
+  const { parsePeriod } = await import('@/lib/portal/admin/ranges')
+  const r = await getLeads({ type: 'all', status: 'open', page: 1, board: 'status', period: parsePeriod({ range: 'today' }, { today: new Date().toISOString().slice(0, 10) }) })
+  assert.equal(r.ready, false)
+  assert.deepEqual(r.columns.map((c) => c.key), ['new', 'contacted', 'qualified', 'closed', 'spam'])
+  assert.equal(r.columns.find((c) => c.key === 'closed').count, 0)
+  assert.equal(r.elsewhere, 1, 'the old closed lead is counted under other dates')
+})

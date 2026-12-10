@@ -405,8 +405,9 @@ export async function getLeads(query: LeadQuery) {
       const inIt = filtered.filter((r) => leadStatus(r) === s.key).map(toItem)
       return { key: s.key, label: s.label, help: s.help, closed: !s.open, ...columnOf(inIt) }
     })
-    // "Closed" is only for older leads: no column for it once none are left.
-    columns = columns.filter((c) => c.key !== 'closed' || c.count > 0)
+    // Once 058 adds Won and Lost, "Closed" is only for older leads: no column for it once none are left.
+    // Before 058 it's the only way to close a lead (other than Spam), so it always shows.
+    columns = columns.filter((c) => !ready || c.key !== 'closed' || c.count > 0)
   } else if (opts.board === 'owner') {
     // Only the columns the "whose leads" choice shows: Mine + unclaimed is Unclaimed and your own
     // column, not every other rep's column standing empty.
