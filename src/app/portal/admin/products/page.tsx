@@ -129,7 +129,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
 
       <Panel
         title={`${products.length} products`}
-        meta={`${money0(salesAll)} product sales in the order history`}
+        meta={`${money0(salesAll)} all-time sales of the products in the catalog`}
         help={{
           what: 'The products in the tab you picked. The ones that sold the most in the dates picked come first, then the best sellers of all time.',
           points: ['Units and Sales are for the dates picked at the top. “All” means our whole order history.', 'Last sold is the date of the latest order with the product.'],

@@ -49,6 +49,7 @@ sold('2026-12-01T04:30:00Z', 2, 1, 7) // 11:30 PM Nov 30 in New York: last month
 sold('2026-12-01T15:00:00Z', 1, 2, 200) // this month
 sold('2026-12-02T15:00:00Z', 2, 10, 100, { left: 5 }) // half refunded: 5 units, $50
 sold('2026-12-03T15:00:00Z', 1, 1, 999, { cancelled: true }) // cancelled: not counted
+sold('2026-12-04T15:00:00Z', null, 1, 15) // a custom item on a staff order: no product id
 sold('2026-12-07T15:00:00Z', 9, 3, 300) // a product no longer in the catalog
 sold('2026-12-09T03:00:00Z', 2, 1, 10) // 10 PM on Dec 8 in New York: today
 
@@ -83,8 +84,8 @@ test('month to date: each product’s sales in the dates, the same days last mon
   // Tape: 5 of 10 units left on Dec 2 ($50) and 1 tonight ($10).
   assert.deepEqual(tape.stats.picked, { units: 6, sales: 60 })
   assert.deepEqual(coat.stats.picked, { units: 2, sales: 200 })
-  // The deleted product (9) counts in the totals but has no row; the cancelled order isn't anywhere.
-  assert.deepEqual(r.totals, { units: 11, sales: 560 })
+  // The deleted product (9) and the custom item count in the totals but have no row; the cancelled order isn't anywhere.
+  assert.deepEqual(r.totals, { units: 12, sales: 575 })
   assert.equal(r.products.length, 2)
   // Same days last month (Nov 1–8, Nov 30's late order is outside) and last year (Dec 1–8, 2025).
   // Last year includes the line that lost its product id.
