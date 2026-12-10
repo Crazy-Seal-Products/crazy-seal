@@ -12,7 +12,7 @@ process.env.SHOPIFY_CLIENT_ID = 'id'
 process.env.SHOPIFY_CLIENT_SECRET = 'secret'
 
 const { getLeads } = await import('@/lib/portal/admin/leads')
-const { getRegistrations } = await import('@/lib/portal/admin/warranty')
+const { getRegistrations, queuePosition } = await import('@/lib/portal/admin/warranty')
 const { getAbandonedCheckouts, ABANDONED_PAGES } = await import('@/lib/portal/admin/catalog')
 const { getCustomersPage } = await import('@/lib/portal/admin/sales')
 const { parsePeriod, windowFor } = await import('@/lib/portal/admin/ranges')
@@ -23,7 +23,7 @@ const mtd = () => parsePeriod({}, { today })
 
 function world(tables, fetch) {
   clearAdminCache()
-  setup({ tables, fetch })
+  return setup({ tables, fetch })
 }
 
 const lead = (id, created_at, extra = {}) => ({ id, created_at, name: id, email: `${id}@example.com`, lead_type: 'contact', status: null, zoho_lead_id: null, ...extra })
@@ -71,9 +71,10 @@ const REGISTRATIONS = [
   reg('tonight', '2026-12-09T03:00:00Z'),
 ]
 
-test('Warranties: registrations in the dates are listed; the ones to review count every date', async () => {
-  world({ warranty_registrations: REGISTRATIONS, warranty_review_events: [] })
-  const r = await getRegistrations({ queue: 'all', review: 'needs_review', install: 'all', page: 1, period: mtd() })
+test('Warranties, before migration 060: registrations in the dates are listed; the ones to classify count every date', async () => {
+  const db = world({ warranty_registrations: REGISTRATIONS })
+  delete db.functions.warranty_review_on
+  const r = await getRegistrations({ queue: 'review', review: 'needs_review', install: 'all', page: 1, period: mtd() })
   assert.deepEqual(
     r.rows.map((x) => x.id),
     ['tonight'],
@@ -91,8 +92,15 @@ test('Warranties: registrations in the dates are listed; the ones to review coun
   assert.equal(s.contractorShare, 1 / 4)
 })
 
-test('Warranties: the review queues that wait on someone list every date; Approved follows the dates', async () => {
-  world({ warranty_registrations: REGISTRATIONS, warranty_review_events: [] })
+test('Warranties under review: one still waiting shows whatever the dates, in every tab and search; Approved follows the day it was approved', async () => {
+  world({
+    warranty_registrations: [
+      ...REGISTRATIONS,
+      // Came in Nov 28, approved Dec 3: this month's approval.
+      reg('late', '2026-11-28T15:00:00Z', { status: 'approved', approved_at: '2026-12-03T15:00:00Z', review_required: true }),
+    ],
+    warranty_review_events: [],
+  })
   // Needs review: Nov 30's is waiting too, so the dates never hide it (oldest first).
   const waiting = await getRegistrations({ queue: 'review', review: 'all', install: 'all', page: 1, period: mtd() })
   assert.deepEqual(
@@ -102,16 +110,32 @@ test('Warranties: the review queues that wait on someone list every date; Approv
   assert.equal(waiting.everyDate, true)
   assert.equal(waiting.elsewhere, 0)
   assert.equal(waiting.summary.waiting, 2)
-  // The tab counts: the waiting queues over every date, Approved and All in the dates.
-  assert.deepEqual([waiting.queueCounts.review, waiting.queueCounts.approved, waiting.queueCounts.all], [2, 1, 2])
-  // Approved: Dec 2's in the dates; October's is on another date.
+  // Approved on Month to date: the two approved in December, whenever they came in; October's is elsewhere.
   const approved = await getRegistrations({ queue: 'approved', review: 'all', install: 'all', page: 1, period: mtd() })
   assert.deepEqual(
     approved.rows.map((x) => x.id),
-    ['dec2'],
+    ['late', 'dec2'],
   )
   assert.equal(approved.everyDate, false)
   assert.equal(approved.elsewhere, 1)
+  // All is every waiting one plus the rest on the dates: the tabs add up.
+  const all = await getRegistrations({ queue: 'all', review: 'all', install: 'all', page: 1, period: mtd() })
+  const c = all.queueCounts
+  assert.deepEqual([c.review, c.approved, c.all], [2, 2, 4])
+  assert.equal(c.all, c.review + c.info + c.resubmitted + c.approved + c.not_approved)
+  assert.equal(all.elsewhere, 1)
+  // "Came in" still counts the day they came in (Dec 2 and tonight).
+  assert.equal(all.summary.received, 2)
+  // A search from the default tab finds Nov 30's, still waiting, on Month to date.
+  const searched = await getRegistrations({ queue: 'all', review: 'all', install: 'all', q: 'nov30', page: 1, period: mtd() })
+  assert.deepEqual(
+    searched.rows.map((x) => x.id),
+    ['nov30'],
+  )
+  assert.equal(searched.elsewhere, 0)
+  // The review page's arrows walk the same Approved list as the dates gave.
+  assert.equal((await queuePosition('dec2', 'approved', undefined, mtd())).total, 2)
+  assert.equal((await queuePosition('dec2', 'approved')).total, 3, 'no dates: every approved one')
 })
 
 /** A stand-in Shopify answering each abandoned-checkouts request with the next of `pages`. */

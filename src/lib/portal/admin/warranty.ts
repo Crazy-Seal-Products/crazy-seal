@@ -215,25 +215,42 @@ export function inQueueOrder(rows: Registration[], queue: ReviewQueue, reviewOn:
 export const WORK_QUEUES: readonly ReviewQueue[] = ['review', 'info', 'resubmitted']
 
 /**
- * One page of a review queue. `period` picks the days registrations were sent (store time; no
- * period: every day). It narrows Approved, Not approved and All, their tab counts and
- * `summary.received`; Needs review, Needs more info and Resubmitted always list (and count) every
- * date, so nothing waiting is out of sight. `elsewhere` counts the registrations in the queue that
- * match the same filters and search on other dates. The rest of the summary counts every
- * registration; `notClassifiedElsewhere` and `needsEditsElsewhere` count those to-dos from outside
- * the dates.
+ * Which registrations the dates show. One still waiting (Needs review, Needs more info,
+ * Resubmitted) shows on every date, in every tab, All included, so the dates never hide a warranty
+ * still to review. The rest show by the date the list shows for them: approved or marked Not
+ * approved that day (queuedAt; one filed before the review, the day it came in). Before migration
+ * 060, by the day they came in, as every other admin list. `cameIn` is the day it came in, for the
+ * "Came in" tile.
  */
-export async function getRegistrations(opts: { queue: ReviewQueue; review: ReviewFilter; install: string; q?: string; page: number; period?: Period }) {
-  const [every, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+export function warrantyDates(every: Pick<Registration, 'created_at'>[], period: Period | undefined, reviewOn: boolean) {
   const today = dayKey(new Date())
   const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
   const firstDay = oldest ? dayKey(oldest) : null
-  const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
-  const inDates = (r: Registration) => !opts.period || inWindow(r.created_at, window)
+  const window = windowFor(period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
+  const inDates = (iso: string) => !period || inWindow(iso, window)
+  type Row = Parameters<typeof queuedAt>[0]
+  const waiting = (r: Row) => reviewOn && WORK_QUEUES.includes(reviewQueueOf(r, reviewOn))
+  return {
+    window,
+    firstDay,
+    shown: (r: Row) => waiting(r) || inDates(reviewOn ? queuedAt(r, reviewOn) : r.created_at),
+    cameIn: (r: Pick<Registration, 'created_at'>) => inDates(r.created_at),
+  }
+}
+
+/**
+ * One page of a review queue. `period` picks the dates (no period: every day): a registration still
+ * waiting shows whatever the dates (warrantyDates), the rest by the day they were approved or
+ * marked Not approved. `elsewhere` counts the registrations in the queue that match the same filters
+ * and search on other dates. `summary.received` counts the ones that came in on the dates; the rest
+ * of the summary counts every registration, and `notClassifiedElsewhere` and `needsEditsElsewhere`
+ * count those to-dos the dates leave out.
+ */
+export async function getRegistrations(opts: { queue: ReviewQueue; review: ReviewFilter; install: string; q?: string; page: number; period?: Period }) {
+  const [every, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+  const dates = warrantyDates(every, opts.period, reviewOn)
   // Before migration 060 there's no review queue: everything, newest first, in the dates picked.
   const queue: ReviewQueue = reviewOn ? opts.queue : 'all'
-  const datesFor = (key: ReviewQueue) => !reviewOn || !WORK_QUEUES.includes(key)
-  const shownIn = (key: ReviewQueue) => (r: Registration) => !datesFor(key) || inDates(r)
 
   const q = opts.q?.trim().toLowerCase().replace(/^#/, '')
   // Spacing and punctuation don't count, so "Aqua RV" finds "AquaRV" and "Aqua-RV".
@@ -249,8 +266,8 @@ export async function getRegistrations(opts: { queue: ReviewQueue; review: Revie
   // Every date, searched and filtered: each queue then takes its own dates.
   const base = every.filter((r) => matches(r) && byInstall(r))
   const classified = base.filter((r) => matchesReview(r, opts.review))
-  const filtered = inQueueOrder(classified.filter(shownIn(queue)), queue, reviewOn)
-  const elsewhere = datesFor(queue) ? classified.filter((r) => inQueue(r, queue) && !inDates(r)).length : 0
+  const filtered = inQueueOrder(classified.filter(dates.shown), queue, reviewOn)
+  const elsewhere = classified.filter((r) => inQueue(r, queue) && !dates.shown(r)).length
   const rated = every.filter((r) => r.rating != null)
 
   return {
@@ -259,28 +276,28 @@ export async function getRegistrations(opts: { queue: ReviewQueue; review: Revie
     total: filtered.length,
     elsewhere,
     /** This queue lists every date (it waits on someone), whatever dates are picked. */
-    everyDate: !datesFor(queue),
+    everyDate: reviewOn && WORK_QUEUES.includes(queue),
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
     /** The first registration in this queue, for "Start reviewing". */
     firstId: filtered[0]?.id ?? null,
-    queueCounts: Object.fromEntries(REVIEW_QUEUES.map((x) => [x.key, classified.filter((r) => inQueue(r, x.key) && shownIn(x.key)(r)).length])) as Record<ReviewQueue, number>,
-    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => inQueue(r, queue) && shownIn(queue)(r) && matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
+    queueCounts: Object.fromEntries(REVIEW_QUEUES.map((x) => [x.key, classified.filter((r) => inQueue(r, x.key) && dates.shown(r)).length])) as Record<ReviewQueue, number>,
+    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => inQueue(r, queue) && dates.shown(r) && matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
     summary: {
       total: every.length,
-      received: every.filter(inDates).length,
+      received: every.filter(dates.cameIn).length,
       waiting: every.filter((r) => ['review', 'resubmitted'].includes(reviewQueueOf(r, reviewOn))).length,
       needsInfo: every.filter((r) => reviewQueueOf(r, reviewOn) === 'info').length,
       notApproved: every.filter((r) => reviewQueueOf(r, reviewOn) === 'not_approved').length,
       notClassified: every.filter((r) => needsClassification(r)).length,
-      notClassifiedElsewhere: every.filter((r) => needsClassification(r) && !inDates(r)).length,
+      notClassifiedElsewhere: every.filter((r) => needsClassification(r) && !dates.shown(r)).length,
       marketing: every.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
       needsEdits: every.filter(needsEditedPhotos).length,
-      needsEditsElsewhere: every.filter((r) => needsEditedPhotos(r) && !inDates(r)).length,
+      needsEditsElsewhere: every.filter((r) => needsEditedPhotos(r) && !dates.shown(r)).length,
       avgRating: rated.length ? rated.reduce((n, r) => n + (r.rating ?? 0), 0) / rated.length : null,
       contractorShare: every.length ? every.filter((r) => r.install_type === 'contractor').length / every.length : 0,
     },
-    window,
-    firstDay,
+    window: dates.window,
+    firstDay: dates.firstDay,
   }
 }
 
@@ -294,6 +311,7 @@ export async function queuePosition(
   id: string,
   queue: ReviewQueue,
   current?: Pick<Registration, 'id' | 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at' | 'not_approved_at'>,
+  period?: Period,
 ): Promise<{ index: number; total: number; prevId: string | null; nextId: string | null }> {
   const [cached, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
   let rows = cached
@@ -309,7 +327,9 @@ export async function queuePosition(
     }
     rows = cached.some((r) => r.id === current.id) ? cached.map((r) => (r.id === current.id ? { ...r, ...fresh } : r)) : [...cached, { ...(current as Registration), ...fresh }]
   }
-  const list = inQueueOrder(rows, queue, reviewOn)
+  // The dates the list was opened with (Approved on Month to date, say): the same registrations as there.
+  const dates = warrantyDates(rows, period, reviewOn)
+  const list = inQueueOrder(rows.filter(dates.shown), queue, reviewOn)
   const at = list.findIndex((r) => r.id === id)
   if (at < 0) return { index: -1, total: list.length, prevId: null, nextId: list[0]?.id ?? null }
   return { index: at, total: list.length, prevId: list[at - 1]?.id ?? null, nextId: list[at + 1]?.id ?? null }

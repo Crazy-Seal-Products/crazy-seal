@@ -13,9 +13,10 @@ import { hasInstallerRecipient } from '@/lib/email/warranty'
 import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
 import { CERTIFICATE_TOPICS, latestApproval, readInfoRequest, registrationEmails, reviewEvents, reviewIsOn, undoBlocker } from '@/lib/warranty/review'
 import { IN_REVIEW, infoItem, isReviewStatus, readNotApproved, REVIEW_QUEUES, REVIEW_STATUS_LABEL, reviewStatusLabel } from '@/lib/warranty/review-shared'
-import { dateTime, money0, num } from '@/lib/portal/admin/format'
-import { pick, type SearchParams } from '@/lib/portal/admin/params'
-import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
+import { dateTime, dayKey, money0, num } from '@/lib/portal/admin/format'
+import { one, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { parsePeriod } from '@/lib/portal/admin/ranges'
+import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, hrefWith, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { DetailsForm, InstallerForm, ReviewLauncher } from '@/components/portal/admin/warranty-client'
 import { NoteBox, ReviewDesk, ReviewPhotos } from '@/components/portal/admin/warranty-review'
@@ -48,18 +49,28 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   const ownQueue = reviewQueueOf(r, reviewOn)
   const queue = reviewOn ? pick(sp.queue, REVIEW_QUEUES, ownQueue) : 'all'
   const queueLabel = REVIEW_QUEUES.find((x) => x.key === queue)?.label ?? 'All'
-  const [orderCheck, position, events, emails] = await Promise.all([recordedOrderCheck(r.id), queuePosition(r.id, queue, r), reviewEvents(r.id), registrationEmails(r.id)])
-  const href = (target: string | null) => (target ? `/portal/admin/warranties/${target}/${queue === 'all' ? '' : `?queue=${queue}`}` : null)
-  const listHref = `/portal/admin/warranties/${queue === 'review' || !reviewOn ? '' : `?queue=${queue}`}`
+  // The dates the list was on (Approved on Month to date, say): the arrows walk the same registrations,
+  // and every link back keeps them. None: every date.
+  const dateQs = { range: one(sp.range), from: one(sp.from), to: one(sp.to) }
+  const period = dateQs.range ? parsePeriod(sp, { today: dayKey(new Date()) }) : undefined
+  const [orderCheck, position, events, emails] = await Promise.all([
+    recordedOrderCheck(r.id),
+    queuePosition(r.id, queue, r, period),
+    reviewEvents(r.id),
+    registrationEmails(r.id),
+  ])
+  const BASE = '/portal/admin/warranties/'
+  const href = (target: string | null, inQueue: string = queue) => (target ? hrefWith(`${BASE}${target}/`, {}, { queue: inQueue === 'all' ? undefined : inQueue, ...dateQs }) : null)
+  const listHref = hrefWith(BASE, {}, { queue: queue === 'review' || !reviewOn ? undefined : queue, ...dateQs })
   // When this one has just left the queue (approved, say), "next" is the queue's first. At the end of
   // Needs review it carries on into Resubmitted (and the other way), the two that wait on a reviewer.
   let nextHref = href(position.nextId)
   let nextLabel: string | null = null
   if (!nextHref && (queue === 'review' || queue === 'resubmitted')) {
     const other = queue === 'review' ? 'resubmitted' : 'review'
-    const there = await queuePosition(r.id, other, r)
+    const there = await queuePosition(r.id, other, r, period)
     if (there.nextId) {
-      nextHref = `/portal/admin/warranties/${there.nextId}/?queue=${other}`
+      nextHref = href(there.nextId, other)
       nextLabel = `Next: ${REVIEW_QUEUES.find((x) => x.key === other)?.label}`
     }
   }

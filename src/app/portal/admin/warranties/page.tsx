@@ -207,7 +207,8 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
       </CellLink>
     </>
   )
-  const reviewHref = (id: string) => `${BASE}${id}/${shownQueue === 'all' ? '' : `?queue=${shownQueue}`}`
+  // Opens one for review, with the queue and dates it was listed in (the review page's arrows walk the same list).
+  const reviewHref = (id: string) => hrefWith(`${BASE}${id}/`, {}, { queue: shownQueue === 'all' ? undefined : shownQueue, ...dates })
   const working = data.reviewOn && (shownQueue === 'review' || shownQueue === 'resubmitted' || shownQueue === 'info')
 
   return (
@@ -222,7 +223,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             'Work the review queue from the left: Needs review first, oldest at the top. Open one, check the photos, then Approve it or Ask for more. One that won’t be approved (a repair, a duplicate, junk) can be marked Not approved.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
-            'The dates (Today, Month to date, Year to date or Custom) pick which registrations Approved, Not approved and All list; they start on Month to date. Needs review, Needs more info and Resubmitted always list every date, so nothing waiting is out of sight. Claims and Transfers list every date.',
+            'The dates (Today, Month to date, Year to date or Custom) start on Month to date. Approved and Not approved list the ones approved or marked Not approved on those dates. A registration still waiting (Needs review, Needs more info, Resubmitted) shows whatever the dates, in All too, so nothing waiting is out of sight. Claims and Transfers list every date.',
             'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under a tile lists those registrations from every date.',
             'The number on the Registrations tab counts the dates picked; Claims and Transfers count every date.',
             'When registrations from other dates match the same queue, filters and search, the list says how many, and “Show all” lists them too.',
@@ -300,7 +301,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                     'Resubmitted: the customer sent what we asked for. Review it again.',
                     'Approved: the customer has their certificate. Registrations from before the review began are here too.',
                     'Not approved: we won’t approve it (a repair, a duplicate, junk). No email goes out: the sales rep tells the customer. It stays here, out of the queue, and can still be approved later.',
-                    'Needs review, Needs more info and Resubmitted list every date, whatever dates you pick. Approved, Not approved and All list the dates picked.',
+                    'Needs review, Needs more info and Resubmitted list every date, whatever dates you pick. Approved and Not approved list the ones approved or marked Not approved on the dates picked. All lists both: everything still waiting, plus the rest on the dates picked.',
                   ],
                 }}
               />
@@ -324,7 +325,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                   '“Needs edited photos”: marked for marketing or good photos, but no edited photos are uploaded yet.',
                   '“Marketing-ready”: marked “Use For Marketing/Website”.',
                   '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
-                  'A search looks through every queue unless you pick one, in the dates picked (Approved, Not approved and All) or every date (the queues still waiting).',
+                  'A search looks through every queue unless you pick one. It always finds one still waiting, whatever the dates; approved and Not approved ones it finds on the dates picked, and “Show all” finds the rest.',
                 ],
               }}
             />
@@ -336,13 +337,14 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
               base={BASE}
               params={params}
               help={{
-                what: 'Pick which days of registrations to list, by the day they came in.',
+                what: 'Pick which days to list: for Approved and Not approved, the day it was approved or marked Not approved.',
                 points: [
                   'Today: today so far.',
                   'Month to date: from the 1st of this month to today.',
                   'Year to date: from January 1 to today.',
                   'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
-                  'The dates narrow Approved, Not approved and All, and the “Came in” tile. Needs review, Needs more info and Resubmitted always list every date, so nothing waiting is hidden.',
+                  'The “Came in” tile counts the registrations that came in on these dates.',
+                  'A registration still waiting (Needs review, Needs more info, Resubmitted) shows whatever the dates, in All too, so nothing waiting is hidden.',
                 ],
               }}
             />
@@ -502,7 +504,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                   shownQueue === 'review' && data.queueCounts.resubmitted > 0 ? (
                     <>
                       Nothing new to review.{' '}
-                      <Link href={`${BASE}?queue=resubmitted`} className="font-semibold text-adm-blue-bright hover:underline">
+                      <Link href={hrefWith(BASE, dates, { queue: 'resubmitted' })} className="font-semibold text-adm-blue-bright hover:underline">
                         {num(data.queueCounts.resubmitted)} resubmitted {data.queueCounts.resubmitted === 1 ? 'is' : 'are'} waiting
                       </Link>
                       .

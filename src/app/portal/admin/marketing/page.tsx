@@ -675,7 +675,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                   Marketing-ready photo sets
                 </HelpLabel>,
                 canWarranties ? (
-                  <Link href="/portal/admin/warranties/?review=marketing&range=all" className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
+                  <Link href="/portal/admin/warranties/?queue=all&review=marketing&range=all" className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
                     {num(w.marketing_ready)} in range · {num(r.marketingReadyAll)} total
                   </Link>
                 ) : (
