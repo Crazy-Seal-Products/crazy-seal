@@ -201,8 +201,14 @@ const WELCOME_W = 452
 const PHONE = 640
 /** The card's parts around its scrolling words: the progress bar, the buttons, the border. */
 const CARD_CHROME = 68
-/** The least a sheet is given, even when that means it covers part of what's lit. */
+/** The least a sheet is given, even when that means it covers part of what's lit (never more than the window). */
 const MIN_SHEET = 260
+/** The narrowest the card gets beside a part on a short, wide screen, rather than covering it. */
+const NARROW_W = 260
+/** How much of the part's width the card must cover before the spotlight is cut at the card's edge. */
+const CUT_SHARE = 0.6
+/** Room around the spotlight for its ring's glow and pulse (the layer that fades a cut edge reaches this far). */
+const RING_ROOM = 32
 const DIM = 'rgba(3, 14, 30, 0.74)'
 const YELLOW = '#F9EA1C'
 
@@ -310,9 +316,12 @@ function barsAtTop(): number {
   return bottom
 }
 
-/** On a phone, and for a tall part on any screen: a part in the page goes up under the top bars. */
+/** A screen too short for a card above or below most parts (a phone on its side). */
+const SHORT = 500
+
+/** On a phone or a short screen, and for a tall part on any screen: a part in the page goes up under the top bars. */
 function goesUnderBars(el: Element, box: Box): boolean {
-  return !pinned(el) && (window.innerWidth < PHONE || box.h > window.innerHeight * 0.4)
+  return !pinned(el) && (window.innerWidth < PHONE || window.innerHeight < SHORT || box.h > window.innerHeight * 0.4)
 }
 
 /** Scrolls the page to put the part just under the top bars; whether it had to move. */
@@ -345,22 +354,28 @@ function bringIntoView(el: Element, smooth: boolean) {
   const vh = window.innerHeight
   const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto'
   if (goesUnderBars(el, box)) {
-    // Along a row that scrolls sideways first (the portal's sections on a phone), then the page.
+    // Along a row that scrolls sideways first (the portal's sections on a phone), then the page. Centred
+    // on a phone (the card goes below it); wider, only as far as needed, leaving room beside it for the card.
     const seen = visiblePart(el, box)
-    if (!seen || seen.w < box.w - 2) solid(el).scrollIntoView({ block: 'nearest', inline: 'center', behavior })
+    if (!seen || seen.w < box.w - 2) solid(el).scrollIntoView({ block: 'nearest', inline: vw < PHONE ? 'center' : 'nearest', behavior })
     underBars(el, box, behavior)
     return
   }
+  const stays = pinned(el)
   const seen = visiblePart(el, box)
+  // Behind the page's own top bar (the page was scrolled, or Back from a step that scrolled it) isn't on screen.
+  const top = stays ? 0 : barsAtTop()
   const whole =
-    seen && Math.abs(seen.w - box.w) < 2 && Math.abs(seen.h - box.h) < 2 && box.y >= 0 && box.y + box.h <= vh && box.x >= 0 && box.x + box.w <= vw
+    seen && Math.abs(seen.w - box.w) < 2 && Math.abs(seen.h - box.h) < 2 && box.y >= top && box.y + box.h <= vh && box.x >= 0 && box.x + box.w <= vw
   if (whole) return
-  // In a bar that stays put (the portal's row of sections): along the row, without moving the page.
-  if (pinned(el)) {
-    solid(el).scrollIntoView({ block: 'nearest', inline: 'center', behavior })
+  // In a bar or sidebar that stays put (the top bar, a computer's sidebar): within it, without moving the page.
+  // Sideways only as far as needed (the portal's row of sections on a tablet), so the part ends near an
+  // edge and the card has room beside it.
+  if (stays) {
+    solid(el).scrollIntoView({ block: 'nearest', inline: 'nearest', behavior })
     return
   }
-  solid(el).scrollIntoView({ block: 'center', inline: 'center', behavior })
+  solid(el).scrollIntoView({ block: 'center', inline: 'nearest', behavior })
 }
 
 /** Where the spotlight goes: the part with a little room around it, kept inside the window. */
@@ -383,6 +398,8 @@ type Side = 'right' | 'left' | 'bottom' | 'top' | 'center' | 'sheet'
 interface Placement {
   x: number
   y: number
+  /** The card's width, when narrower than usual to fit beside the part. */
+  w?: number
   side: Side
   /** The tallest the card may be here; its words scroll inside past that. */
   maxH: number
@@ -394,34 +411,40 @@ interface Placement {
 
 /**
  * A sheet above or below the spotlight, whichever has more room, never over it: across the screen on a
- * phone, centred on the spotlight on a tablet that had no room beside it. What's lit too tall to leave
- * the card room is lit down to (or up from) the card.
+ * phone, centred on the spotlight on a tablet that had no room beside it. With no room either way (a
+ * short screen, or a part taller than it), the card covers what it must: where it spans most of the
+ * part, the spotlight is cut at its edge; otherwise it sits on the side that covers least.
  */
-function placeSheet(spot: Box, view: { w: number; h: number }, cardW: number, cardH: number, lift: number): Placement {
+function placeSheet(spot: Box, view: { w: number; h: number }, fullW: number, cardH: number, lift: number): Placement {
   const below = view.h - EDGE - (spot.y + spot.h + GAP + lift)
   const above = spot.y - GAP - EDGE - lift
   const cramped = Math.max(below, above) < MIN_SHEET
+  // Wider than a phone with no room above or below: the narrow card, so it covers as little as it can.
+  const cardW = cramped && view.w >= PHONE ? Math.min(fullW, NARROW_W) : fullW
   // Room on neither side (a part taller than the screen, scrolled up under the top bars): below, so its top stays lit.
   const under = below >= above || cramped
-  const maxH = Math.max(MIN_SHEET, Math.min(under ? below : above, view.h - EDGE * 2 - lift))
+  const maxH = Math.min(Math.max(MIN_SHEET, under ? below : above), view.h - EDGE * 2 - lift)
   const h = Math.min(cardH, maxH)
-  // On a phone, across the screen. Wider: centred on the part, or, where it will cover some of it
-  // anyway (a short screen), off to the side away from it.
+  const covers = (x: number) => Math.max(0, Math.min(spot.x + spot.w, x + cardW) - Math.max(spot.x, x))
+  const leftX = EDGE
+  const rightX = view.w - cardW - EDGE
   const x =
     view.w < PHONE
       ? EDGE
       : cramped
-        ? spot.x + spot.w / 2 < view.w / 2
-          ? view.w - cardW - EDGE
-          : EDGE
-        : Math.min(Math.max(EDGE, spot.x + spot.w / 2 - cardW / 2), view.w - cardW - EDGE)
+        ? covers(rightX) < covers(leftX)
+          ? rightX
+          : leftX
+        : Math.min(Math.max(EDGE, spot.x + spot.w / 2 - cardW / 2), rightX)
   const y = under ? view.h - EDGE - h : EDGE + lift
-  // Lit only to the card's edge, where the part runs under it.
-  const overlaps = spot.x < x + cardW && spot.x + spot.w > x
-  if (overlaps && under && spot.y + spot.h > y - 6 && y - 6 - spot.y >= 24) return { x, y, side: 'sheet', maxH, hole: { ...spot, h: y - 6 - spot.y }, cut: 'bottom' }
-  if (overlaps && !under && spot.y < y + h + 6 && spot.y + spot.h - (y + h + 6) >= 24)
-    return { x, y, side: 'sheet', maxH, hole: { ...spot, y: y + h + 6, h: spot.y + spot.h - (y + h + 6) }, cut: 'top' }
-  return { x, y, side: 'sheet', maxH, hole: null, cut: null }
+  const w = cardW === fullW ? undefined : cardW
+  // Lit only to the card's edge, where the card spans most of the part (else the rest of it stays lit).
+  if (covers(x) >= spot.w * CUT_SHARE) {
+    if (under && spot.y + spot.h > y - 6 && y - 6 - spot.y >= 24) return { x, y, w, side: 'sheet', maxH, hole: { ...spot, h: y - 6 - spot.y }, cut: 'bottom' }
+    if (!under && spot.y < y + h + 6 && spot.y + spot.h - (y + h + 6) >= 24)
+      return { x, y, w, side: 'sheet', maxH, hole: { ...spot, y: y + h + 6, h: spot.y + spot.h - (y + h + 6) }, cut: 'top' }
+  }
+  return { x, y, w, side: 'sheet', maxH, hole: null, cut: null }
 }
 
 /**
@@ -454,8 +477,19 @@ function placeCard(spot: Box | null, view: { w: number; h: number }, cardW: numb
     const p = tries[side]()
     if (p) return { ...p, side, maxH, hole: null, cut: null }
   }
-  // Nowhere beside it (a tablet, or a whole page lit up): above or below it, as on a phone.
-  return placeSheet(spot, view, cardW, cardH, lift)
+  // Nowhere beside it (a tablet, or a whole page lit up): above or below it, as on a phone, where there's
+  // room. Where there isn't (a phone on its side), a narrower card beside it, if that fits, before one over it.
+  const sheet = placeSheet(spot, view, cardW, cardH, lift)
+  const roomLeft = spot.x - GAP - EDGE
+  const roomRight = view.w - EDGE - (spot.x + spot.w + GAP)
+  if (sheet.hole === null && sheet.y >= spot.y + spot.h + GAP) return sheet
+  if (sheet.hole === null && sheet.y + Math.min(cardH, sheet.maxH) + GAP <= spot.y) return sheet
+  if (Math.max(roomLeft, roomRight) >= NARROW_W) {
+    const right = roomRight >= roomLeft
+    const w = Math.min(cardW, right ? roomRight : roomLeft)
+    return { x: right ? spot.x + spot.w + GAP : spot.x - GAP - w, y: besideY, w, side: right ? 'right' : 'left', maxH, hole: null, cut: null }
+  }
+  return sheet
 }
 
 /* ───────────────────────── the overlay ───────────────────────── */
@@ -623,6 +657,7 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
   const mascotH = welcome ? (mobile ? 118 : 150) : mobile ? 66 : 84
   const lift = welcome ? (mobile ? 76 : 94) : mobile ? 40 : 50
   const pos = placeCard(welcome ? null : spot, view, cardW, cardH, lift)
+  const width = pos.w ?? cardW
   // The seal sits on the corner nearest the lit-up part and leans towards it.
   const mascotLeft = pos.side === 'right'
   const toward: Toward = pos.side === 'right' ? 'left' : pos.side === 'left' ? 'right' : pos.side === 'bottom' ? 'up' : pos.side === 'top' ? 'down' : null
@@ -639,7 +674,9 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
   const lit = hole.w > 0
   // Cut short by the card: the ring fades out on that edge, since the part carries on under the card.
   const cut = welcome || !spot ? null : pos.cut
-  const fadeMask = cut ? `linear-gradient(to ${cut}, #000 calc(100% - 40px), transparent)` : undefined
+  // The mask is on a layer reaching RING_ROOM past the ring, so the ring's glow isn't clipped with it.
+  const fadeLength = Math.round(Math.min(40, hole.h / 3))
+  const fadeMask = cut ? `linear-gradient(to ${cut}, #000 calc(100% - ${RING_ROOM - 4 + fadeLength}px), transparent calc(100% - ${RING_ROOM - 4}px))` : undefined
   const fade: React.CSSProperties = fadeMask ? { maskImage: fadeMask, WebkitMaskImage: fadeMask } : {}
 
   return (
@@ -668,23 +705,25 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
         transition={move}
         style={{ boxShadow: `0 0 0 200vmax ${DIM}` }}
       >
-        <motion.span
-          className="absolute -inset-[3px] rounded-[inherit]"
-          style={{ border: `2px solid ${YELLOW}`, boxShadow: `0 0 26px 2px rgba(249,234,28,0.42), inset 0 0 18px rgba(249,234,28,0.16)`, ...fade }}
-          initial={false}
-          animate={{ opacity: lit ? 1 : 0 }}
-          transition={{ duration: 0.25 }}
-        />
-        {lit && !reduce && (
+        <span className="absolute rounded-[inherit]" style={{ inset: -RING_ROOM, ...fade }}>
           <motion.span
-            key={step.id}
             className="absolute rounded-[inherit]"
-            style={{ border: `2px solid ${YELLOW}`, ...fade }}
-            initial={{ top: -3, left: -3, right: -3, bottom: -3, opacity: 0.75 }}
-            animate={{ top: -16, left: -16, right: -16, bottom: -16, opacity: 0 }}
-            transition={{ duration: 1.6, ease: 'easeOut', repeat: Infinity, repeatDelay: 0.3, delay: 0.5 }}
+            style={{ inset: RING_ROOM - 3, border: `2px solid ${YELLOW}`, boxShadow: `0 0 26px 2px rgba(249,234,28,0.42), inset 0 0 18px rgba(249,234,28,0.16)` }}
+            initial={false}
+            animate={{ opacity: lit ? 1 : 0 }}
+            transition={{ duration: 0.25 }}
           />
-        )}
+          {lit && !reduce && (
+            <motion.span
+              key={step.id}
+              className="absolute rounded-[inherit]"
+              style={{ border: `2px solid ${YELLOW}` }}
+              initial={{ top: RING_ROOM - 3, left: RING_ROOM - 3, right: RING_ROOM - 3, bottom: RING_ROOM - 3, opacity: 0.75 }}
+              animate={{ top: RING_ROOM - 16, left: RING_ROOM - 16, right: RING_ROOM - 16, bottom: RING_ROOM - 16, opacity: 0 }}
+              transition={{ duration: 1.6, ease: 'easeOut', repeat: Infinity, repeatDelay: 0.3, delay: 0.5 }}
+            />
+          )}
+        </span>
       </motion.div>
 
       <p className="sr-only" aria-live="polite">
@@ -699,8 +738,8 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
         aria-labelledby={titleId}
         aria-describedby={bodyId}
         className="fixed left-0 top-0"
-        initial={reduce ? { opacity: 0, x: pos.x, y: pos.y, width: cardW } : { opacity: 0, scale: 0.9, x: pos.x, y: pos.y + 24, width: cardW }}
-        animate={{ opacity: 1, scale: 1, x: pos.x, y: pos.y, width: cardW }}
+        initial={reduce ? { opacity: 0, x: pos.x, y: pos.y, width } : { opacity: 0, scale: 0.9, x: pos.x, y: pos.y + 24, width }}
+        animate={{ opacity: 1, scale: 1, x: pos.x, y: pos.y, width }}
         exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.94, y: pos.y + 14, transition: { duration: 0.22 } }}
         transition={move}
       >
