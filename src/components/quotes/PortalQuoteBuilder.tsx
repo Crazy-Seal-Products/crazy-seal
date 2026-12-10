@@ -9,7 +9,7 @@ import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalInput } from '@/components/portal/portal-styles'
-import { hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
+import { DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT, hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { createPortalQuote, updatePortalQuote, type SavedQuote } from '@/lib/quotes/portal-actions'
@@ -23,8 +23,9 @@ import { deckHelp, EMPTY_ROOF, usePricePreview, withMethod, type RoofDraft } fro
  * The contractor portal's quote builder, for a new materials quote
  * (/portal/quotes/new/) or a saved one (/portal/quotes/<id>/edit/), laid out
  * like Thermo's quote builder: the roof questions on the left (project,
- * application and install method as toggle cards, size and seams as sliders
- * with a number, color swatches, ship-to), and on the right the live
+ * application and install method as toggle cards, size and (a flat roof's)
+ * seams as sliders with a number, color swatches, ship-to; an RV isn't asked
+ * for seams, and gets the engine's minimum of Crazy Patch), and on the right the live
  * "Material proposal" (the full price less the contractor's best discount:
  * the live offer, shown as "Sale", their order-count level or their tier)
  * with the save box (QuoteSavePanel). "Save quote" saves it and stays here,
@@ -75,6 +76,12 @@ export function draftFromProject(p: QuoteProjectOption | null): RoofDraft {
     color,
     roofType: p.roof_type,
   }
+}
+
+/** A project's roof for this builder: it doesn't ask an RV for seams (the minimum sets its Crazy Patch), so an RV project's seams stay on the project. The admin's builder, which asks any roof, uses draftFromProject. */
+export function portalDraftFromProject(p: QuoteProjectOption | null): RoofDraft {
+  const d = draftFromProject(p)
+  return d.application === 'rv' ? { ...d, seamsFt: '' } : d
 }
 
 /** A saved quote's answers, as the builder's fields hold them. */
@@ -330,7 +337,7 @@ export function PortalQuoteBuilder({
   const [first] = useState<Form>(() => {
     if (editing) return { projectId: editing.projectId ?? '', draft: draftFromInputs(editing.inputs), ship: { ...EMPTY_SHIP, ...(editing.shipTo ?? {}) }, notes: editing.notes ?? '' }
     const p = projects.find((x) => x.id === initialProjectId) ?? null
-    const draft = !p && initialSqft ? { ...EMPTY_ROOF, sqft: String(initialSqft) } : draftFromProject(p)
+    const draft = !p && initialSqft ? { ...EMPTY_ROOF, sqft: String(initialSqft) } : portalDraftFromProject(p)
     return { projectId: p?.id ?? '', draft, ship: { ...EMPTY_SHIP, ...(p?.site ?? {}) }, notes: '' }
   })
   const [projectId, setProjectId] = useState<string>(first.projectId)
@@ -385,7 +392,7 @@ export function PortalQuoteBuilder({
     const p = projects.find((x) => x.id === id) ?? null
     // A new quote takes the project's roof and site; a saved one keeps its own answers.
     if (p && !saved) {
-      setDraft(draftFromProject(p))
+      setDraft(portalDraftFromProject(p))
       setShip({ ...EMPTY_SHIP, ...(p.site ?? {}) })
     }
   }
@@ -501,7 +508,7 @@ export function PortalQuoteBuilder({
                 <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What are you sealing?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {APPLICATIONS.map((a) => (
-                    <ToggleCard key={a.key} stacked on={app === a.key} onClick={() => set({ application: a.key })} icon={APPLICATION_CARD[a.key].icon} title={a.label} sub={APPLICATION_CARD[a.key].sub} />
+                    <ToggleCard key={a.key} stacked on={app === a.key} onClick={() => set(a.key === 'rv' && app !== 'rv' ? { application: a.key, seamsFt: '' } : { application: a.key })} icon={APPLICATION_CARD[a.key].icon} title={a.label} sub={APPLICATION_CARD[a.key].sub} />
                   ))}
                 </div>
               </fieldset>
@@ -535,12 +542,14 @@ export function PortalQuoteBuilder({
                 >
                   <Step
                     n={3}
-                    title="Size and seams"
+                    title={isRv ? 'Size' : 'Size and seams'}
                     help={{
                       what: isRv ? `The RV’s length in feet. We figure the roof at ${RV_ROOF_WIDTH_FT} ft wide.` : 'The roof area to coat, in square feet (length × width).',
                       points: [
                         ...(hybrid ? [`Direct to deck: ${isRv ? 'the feet of the RV’s length' : 'the square feet'} where the old roof comes off down to the wood. The rest is coated over the existing roof.`] : []),
-                        'Seams and flashing: the feet of seams to patch first, or 0 if none. It sets how much Crazy Patch you need.',
+                        isRv
+                          ? `No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from ${DECK_TWO_GALLON_SQFT / RV_ROOF_WIDTH_FT} ft${hybrid ? ', counting only the direct-to-deck part' : ''}).`
+                          : `Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to ${FLAT_KIT_MAX_SQFT} sq ft still gets its kit’s Crazy Patch, and a bigger one gets none.`,
                         'Drag the slider, or type the exact number in the box.',
                       ],
                     }}
@@ -572,15 +581,29 @@ export function PortalQuoteBuilder({
                           hint={split ?? 'The rest goes over the existing roof'}
                         />
                       )}
-                      <RangeField
-                        label="Seams and flashing"
-                        unit="ft"
-                        placeholder="0"
-                        value={draft.seamsFt}
-                        onChange={(seamsFt) => set({ seamsFt })}
-                        range={SEAM_RANGE[app]}
-                        hint={isRv ? 'Front, back and side seams' : 'To patch first · 0 if none'}
-                      />
+                      {!isRv ? (
+                        <RangeField
+                          label="Seams and flashing"
+                          unit="ft"
+                          placeholder="0"
+                          value={draft.seamsFt}
+                          onChange={(seamsFt) => set({ seamsFt })}
+                          range={SEAM_RANGE[app]}
+                          hint="To patch first · optional"
+                        />
+                      ) : (
+                        draft.seamsFt.trim() !== '' && (
+                          // Only a saved RV quote can still have seams (a rep's, typed in the admin): show them, and let them go.
+                          <p className="flex flex-wrap items-center gap-x-2 text-[11px] leading-relaxed text-[var(--p-muted)]">
+                            <span>
+                              This quote has {(toNum(draft.seamsFt) ?? 0).toLocaleString('en-US')} ft of seams, which can raise its Crazy Patch. RV quotes don’t ask for seams, so once removed they can’t be added back here.
+                            </span>
+                            <button type="button" onClick={() => set({ seamsFt: '' })} className="font-semibold text-[var(--p-ink)] underline underline-offset-2 hover:no-underline">
+                              Remove
+                            </button>
+                          </p>
+                        )
+                      )}
                     </div>
                   </Step>
 

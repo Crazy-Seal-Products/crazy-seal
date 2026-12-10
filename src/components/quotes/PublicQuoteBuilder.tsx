@@ -10,7 +10,7 @@ import { EASE_OUT_EXPO } from '@/components/motion'
 import { REP_GOLD, REP_HOURS, REP_PHONE, REP_TEL } from '@/components/store/SpeakToRep'
 import { useTracking } from '@/components/tracking'
 import { useQuoteModal } from '@/contexts/QuoteModalContext'
-import { hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { FLAT_KIT_MAX_SQFT, hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { discountLabel, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofColor, type ShipTo } from '@/lib/pricing/types'
 import { BUYER_ROLES, TIMELINES } from '@/lib/quotes/types'
@@ -33,6 +33,9 @@ import { EMPTY_ROOF, usePricePreview, withMethod, type RoofDraft } from './RoofQ
  * ship-to address from capture_address_at, either way. A visitor signed in
  * to their Crazy Seal account has their details filled in and the quote
  * saved to the account. /quote/#rep starts on "Speak to a sales rep".
+ * A flat roof is asked for its seams (optional); an RV isn't (see
+ * questionsFor). A hybrid also gets how much goes direct to deck, after the
+ * size.
  */
 
 export interface QuoteAccount {
@@ -45,10 +48,18 @@ export interface QuoteAccount {
 type Path = 'email' | 'rep'
 type StepKey = 'application' | 'method' | 'size' | 'deck' | 'seams' | 'color' | 'kit' | 'save'
 
-// A hybrid has one more question: how much of the roof goes direct to deck.
-const QUESTIONS: StepKey[] = ['application', 'method', 'size', 'seams', 'color']
-const HYBRID_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'deck', 'seams', 'color']
-const questionsFor = (draft: RoofDraft): StepKey[] => (draft.installMethod === 'hybrid' ? HYBRID_QUESTIONS : QUESTIONS)
+// A flat roof is asked for its seams (optional): they size its Crazy Patch, as the old website's calculator did for
+// custom kits (over 500 sq ft, Crazy Patch comes from the seams alone). An RV isn't, as the old site never asked (its
+// kits went by length): it gets what Crazy Seal's RV kits ship (minPatchGallons). Until something's picked, the longer list.
+// A hybrid has one more question after the size: how much of the roof goes direct to deck.
+const questionsFor = (draft: RoofDraft): StepKey[] => [
+  'application',
+  'method',
+  'size',
+  ...(draft.installMethod === 'hybrid' ? (['deck'] as const) : []),
+  ...(draft.application === 'rv' ? [] : (['seams'] as const)),
+  'color',
+]
 const orderFor = (draft: RoofDraft): StepKey[] => [...questionsFor(draft), 'kit', 'save']
 
 const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [
@@ -348,9 +359,9 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
   const needsAddress = total >= pricing.settings.capture_address_at
   const priced = Boolean(result && result.lines.length)
   const step = nav.step
-  const questions = questionsFor(draft)
-  const order = orderFor(draft)
-  const qIndex = questions.indexOf(step)
+  const QUESTIONS = questionsFor(draft)
+  const ORDER = orderFor(draft)
+  const qIndex = QUESTIONS.indexOf(step)
   const isRv = draft.application === 'rv'
 
   // Keep the card in view as it changes: a long kit can leave its top above the screen.
@@ -367,12 +378,12 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
     setStepError(null)
     setError(null)
     if (target !== 'save') setToken(null)
-    setNav((prev) => ({ step: target, dir: order.indexOf(target) >= order.indexOf(prev.step) ? 1 : -1, moved: true }))
+    setNav((prev) => ({ step: target, dir: ORDER.indexOf(target) >= ORDER.indexOf(prev.step) ? 1 : -1, moved: true }))
   }
 
   function back() {
-    const i = order.indexOf(step)
-    if (i > 0) go(order[i - 1])
+    const i = ORDER.indexOf(step)
+    if (i > 0) go(ORDER[i - 1])
   }
 
   /** A choice answers its question: show it picked, then slide on. */
@@ -433,8 +444,8 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
     })
 
   const rvSqft = isRv && Number(draft.rvLengthFt) > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: Number(draft.rvLengthFt), seamsFt: 0, color: 'White' }) : null
-  const stepLabel = qIndex >= 0 ? `Question ${qIndex + 1} of ${questions.length}` : step === 'kit' ? 'Your kit' : 'Lock your price'
-  const progress = ((order.indexOf(step) + 1) / order.length) * 100
+  const stepLabel = qIndex >= 0 ? `Question ${qIndex + 1} of ${QUESTIONS.length}` : step === 'kit' ? 'Your kit' : 'Lock your price'
+  const progress = ((ORDER.indexOf(step) + 1) / ORDER.length) * 100
   // A hybrid's split in words once both numbers check out: "8 ft direct to deck, 30 ft over the existing roof".
   const deckChecked = draft.installMethod === 'hybrid' && draft.application ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
   const split = deckChecked && !('error' in deckChecked) ? hybridText(deckChecked) : null
@@ -450,7 +461,8 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
                 <Tile
                   key={t.key}
                   selected={draft.application === t.key}
-                  onClick={() => pick({ application: t.key }, 'method')}
+                  // An RV has no seams question, so it carries no seams from a flat roof picked before it.
+                  onClick={() => pick(t.key === 'rv' ? { application: t.key, seamsFt: '' } : { application: t.key }, 'method')}
                   title={t.title}
                   sub={t.sub}
                   art={<TileIcon icon={t.icon} on={draft.application === t.key} />}
@@ -498,7 +510,7 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               onNext={() => {
                 const err = roofError(draft, 'size')
                 if (err) setStepError(err)
-                else go(draft.installMethod === 'hybrid' ? 'deck' : 'seams')
+                else go(draft.installMethod === 'hybrid' ? 'deck' : isRv ? 'color' : 'seams')
               }}
             />
           </Ask>
@@ -529,7 +541,7 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               onNext={() => {
                 const err = roofError(draft, 'deck')
                 if (err) setStepError(err)
-                else go('seams')
+                else go(isRv ? 'color' : 'seams')
               }}
             />
           </Ask>
@@ -539,7 +551,7 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
           <Ask
             eyebrow="Build your kit"
             title="How many feet of seams?"
-            sub={isRv ? 'Front, back and side seams, in linear feet.' : 'Seams and flashing to patch first, in linear feet.'}
+            sub="Seams and flashing to patch first, in linear feet. They size your Crazy Patch."
             focusTitle={false}
           >
             <NumberAsk
@@ -551,7 +563,11 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               }}
               unit="ft"
               placeholder="0"
-              hint="Leave it at 0 if there aren’t any."
+              hint={
+                Number(draft.sqft.replace(/,/g, '')) > FLAT_KIT_MAX_SQFT
+                  ? 'Not sure? Skip it. Your Crazy Patch comes from the seams, so a sales rep can add it.'
+                  : 'Not sure? Skip it: your kit includes Crazy Patch either way.'
+              }
               error={stepError}
               onNext={() => {
                 const err = roofError(draft, 'seams')

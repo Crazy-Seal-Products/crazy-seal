@@ -45,6 +45,8 @@ import { PortalFeedbackButton } from './PortalFeedbackButton'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
+import { PortalAccountMenu, PortalHomeScreen } from '@/components/home-screen/portal'
+import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 
 const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-1000x800-400x320.png'
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -467,14 +469,8 @@ export function PortalFrame({
                 <LightToggle light={Boolean(t.content)} line={m.line} color={m.muted} />
                 {/* Phones: the menu with Sign out is hidden, so it sits here too. */}
                 {!viewer.viewAs && <SignOutIconButton line={m.line} color={m.muted} />}
-                <Link
-                  href="/portal/account/"
-                  title={`${viewer.name} · ${viewer.roleLabel}`}
-                  className="grid h-9 w-9 place-items-center rounded-full text-xs font-bold shadow-[0_8px_20px_-8px_rgba(249,234,28,0.7)]"
-                  style={{ background: t.accent, color: t.surface }}
-                >
-                  {initials(viewer.name)}
-                </Link>
+                {/* Your account, and Add to home screen where this phone or browser can (src/components/home-screen). */}
+                <PortalAccountMenu viewer={viewer} initials={initials(viewer.name)} />
               </div>
             </header>
 
@@ -521,6 +517,8 @@ export function PortalFrame({
       <div data-tour="portal-feedback" className="contents">
         <PortalFeedbackButton firstName={viewer.firstName} />
       </div>
+      {/* Add to home screen: the steps the account menu or a ?home-screen=1 link asks for, and the pop-up now and then (src/lib/home-screen/settings.ts). */}
+      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
     </div>
     </TourProvider>
   )
@@ -691,7 +689,9 @@ function portalHelp(viewer: FrameViewer): Help {
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
       'The Tour button, with the seal, walks you through the portal again.',
-      'The round button with your initials opens your account.',
+      viewer.viewAs
+        ? 'The round button with the initials opens the account.'
+        : 'The round button with your initials opens your account. It can also put the portal on your phone’s home screen, like an app.',
       viewer.viewAs
         ? 'To leave, click Back to admin in the yellow bar at the top.'
         : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
@@ -742,7 +742,7 @@ function useSignOut() {
   const signOut = async () => {
     setBusy(true)
     await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
-    router.replace('/pro/login/?next=/portal/')
+    router.replace(CONTRACTOR_SIGN_IN)
   }
   return { busy, signOut }
 }

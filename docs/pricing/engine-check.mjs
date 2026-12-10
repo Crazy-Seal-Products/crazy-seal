@@ -47,7 +47,8 @@ const product = (handle, title, variants, options) => ({ handle, title, featured
 const SIZE_COLOR = [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['White', 'Gray', 'Tan'] }]
 const catalog = {
   'crazy-seal': product('crazy-seal', 'Crazy Seal', [v('s5w', '5 Gallon', 'White', 1125), v('s3w', '3 Gallon', 'White', 675), v('s1w', '1 Gallon', 'White', 225), v('s5g', '5 Gallon', 'Gray', 1125)], SIZE_COLOR),
-  'crazy-patch': product('crazy-patch', 'Crazy Patch', [v('p1w', '1 Gallon', 'White', 225), v('pqw', '1 Quart', 'White', 75)], SIZE_COLOR),
+  // Gray and Tan gallons as on the live store (crazyseal.com/store/crazy-patch, 2026-12-09: all three in stock).
+  'crazy-patch': product('crazy-patch', 'Crazy Patch', [v('p1w', '1 Gallon', 'White', 225), v('pqw', '1 Quart', 'White', 75), v('p1g', '1 Gallon', 'Gray', 225), v('p1t', '1 Gallon', 'Tan', 225)], SIZE_COLOR),
   'crazy-caulk': product('crazy-caulk', 'Crazy Caulk', [v('c1w', '1 Tube', 'White', 25)], SIZE_COLOR),
   'crazy-clean': product('crazy-clean', 'Crazy Clean', [v('k1', '1 Gallon', 'Clear', 45)], [{ name: 'Container Size', values: [] }, { name: 'Color', values: ['Clear'] }]),
   'crazy-tape': product('crazy-tape', 'Crazy Tape', [v('t1', '25 FT Roll', 'White', 88, 'Quantity')], [{ name: 'Quantity', values: [] }, { name: 'Color', values: ['White'] }]),
@@ -122,6 +123,56 @@ test('materials from coverage', () => {
   assert.deepEqual(materialsFor(roof({ seamsFt: 100 }), DEFAULT_COVERAGE), { sqft: 1000, sealGallons: 20, patchGallons: 2, caulkTubes: 3, cleanGallons: 1 })
   assert.equal(materialsFor(roof({ installMethod: 'direct-to-deck' }), DEFAULT_COVERAGE).sealGallons, 28)
   assert.equal(materialsFor(roof({ application: 'rv', sqft: null, rvLengthFt: 30 }), DEFAULT_COVERAGE).sealGallons, 6)
+  // No seams (an RV isn't asked; a flat roof's are optional): an RV or a flat roof up to 500 sq ft still gets its
+  // kit's gallon; a bigger flat roof gets none, as the old website's custom kits (the user's decision, 2026-12-09).
+  assert.equal(materialsFor(roof({ seamsFt: 0 }), DEFAULT_COVERAGE).patchGallons, 0)
+  assert.equal(materialsFor(roof({ sqft: 500, seamsFt: 0 }), DEFAULT_COVERAGE).patchGallons, 1)
+  assert.equal(materialsFor(roof({ application: 'rv', sqft: null, rvLengthFt: 32, seamsFt: 0 }), DEFAULT_COVERAGE).patchGallons, 1)
+  assert.equal(materialsFor(roof({ seamsFt: 70 }), DEFAULT_COVERAGE).patchGallons, 1)
+  assert.equal(materialsFor(roof({ seamsFt: 71 }), DEFAULT_COVERAGE).patchGallons, 2)
+  assert.equal(quote(roof({ seamsFt: 0 })).lines.some((l) => l.product_handle === 'crazy-patch'), false)
+  const small = quote(roof({ sqft: 400, seamsFt: 0 }))
+  assert.equal(line(small, 'p1w').quantity, 1)
+  assert.equal(line(small, 'p1w').detail, 'For flashing and penetrations')
+  assert.equal(line(quote(roof({ application: 'rv', sqft: null, rvLengthFt: 32 })), 'p1w').detail, 'For flashing, caps and penetrations')
+  assert.equal(line(quote(roof({ seamsFt: 100 })), 'p1w').detail, '2 gallons for 100 ft of seams')
+  // Seams the kit amount already covers don't claim to set it.
+  assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').quantity, 2)
+  assert.equal(line(quote(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 40 })), 'p1w').detail, 'For flashing, penetrations and 40 ft of seams')
+  // In the roof's colour: Gray and Tan quotes get their own Crazy Patch, not a handoff for a missing one.
+  for (const [color, id] of [['Gray', 'p1g'], ['Tan', 'p1t']]) {
+    const r = quote(roof({ sqft: 400, color }))
+    assert.equal(line(r, id).quantity, 1, color)
+    assert.equal(r.unavailable.some((u) => /Patch/.test(u)), false, color)
+  }
+})
+
+test('freight: the kit amount of Crazy Patch never moves the line; a roof with no seams ships as before', () => {
+  const ship = (sqft, installMethod = 'over-existing', extra = {}) => quote(roof({ sqft, installMethod }), extra).shipping
+  // The kit amount applies only up to 500 sq ft, which stays under $3,500 at full retail less the live offer.
+  for (const sqft of [500]) for (const im of ['over-existing', 'direct-to-deck']) assert.equal(ship(sqft, im), 'free')
+  assert.ok(quote(roof({ sqft: 500, installMethod: 'direct-to-deck' })).total < 3500)
+  // Where a quote with no seams goes to freight: at the 10% live offer (public, or a contractor with no better
+  // discount) from 801 sq ft over an existing roof and 601 direct to deck; at 20% off from 901 and 676; at 30% off
+  // from 1,001 and 751, with 1,500 to 1,600 sq ft over an existing roof back under the line (the project price
+  // starts at 1,500).
+  const c26 = { audience: 'contractor', orderCount: 30 }
+  const c51 = { audience: 'contractor', orderCount: 55 }
+  const rows = [
+    [{}, 800, 600],
+    [{ audience: 'contractor', orderCount: 0 }, 800, 600],
+    [c26, 900, 675],
+    [c51, 1000, 750],
+  ]
+  for (const [extra, over, deck] of rows) {
+    assert.equal(ship(over, 'over-existing', extra), 'free')
+    assert.equal(ship(over + 1, 'over-existing', extra), 'freight')
+    assert.equal(ship(deck, 'direct-to-deck', extra), 'free')
+    assert.equal(ship(deck + 1, 'direct-to-deck', extra), 'freight')
+  }
+  assert.equal(ship(1500, 'over-existing', c51), 'free')
+  assert.equal(ship(1600, 'over-existing', c51), 'free')
+  assert.equal(ship(1601, 'over-existing', c51), 'freight')
 })
 
 test('retail below 1,500 sq ft and for RVs; each project band at its boundaries', () => {
@@ -353,7 +404,7 @@ test('hybrid: each part at its own rate, added, then rounded up per coat', () =>
   // A saved part bigger than the roof is kept within it.
   assert.deepEqual(hybridSplit(rvHybrid(38, 50)), { deckSqft: 304, overSqft: 0, deckFt: 38, overFt: 0 })
   assert.deepEqual(hybridSplit(flatHybrid(1000, null)), { deckSqft: 0, overSqft: 1000, deckFt: null, overFt: null })
-  // Patch, caulk and cleaner are for the whole roof, whatever the method.
+  // Caulk and cleaner are for the whole roof, whatever the method; Crazy Patch here comes from the seams (a big flat roof).
   const m = materialsFor(flatHybrid(4000, 1000, { seamsFt: 200 }), DEFAULT_COVERAGE)
   assert.deepEqual([m.patchGallons, m.caulkTubes, m.cleanGallons], [3, 10, 4])
 })
@@ -391,18 +442,47 @@ test('hybrid: the summary and the sealant line say how it splits', () => {
   assert.equal(line(quote(roof({ sqft: 1000 })), 's5w').detail, '20 gallons: 2 coats at 100 sq ft per gallon', 'unchanged for the other methods')
 })
 
-test('example 4: the meeting\'s 38 ft RV hybrid, 8 ft direct to deck, 40 ft of seams, public: as example 1', () => {
+test('example 4: the meeting\'s 38 ft RV hybrid, 8 ft direct to deck (no seams: an RV isn\'t asked), public', () => {
   // 64 sq ft / 75 + 240 sq ft / 100 = 3.25 gallons a coat -> 4 x 2 coats = 8 gallons, the same as all over the
   // existing roof (3.04 -> 4) because the deck part's extra 0.21 gallons a coat fits in the round-up.
   // All direct to deck would be 304 / 75 = 4.05 -> 5 x 2 = 10 gallons.
-  const r = quote(rvHybrid(38, 8, { seamsFt: 40 }))
+  // Crazy Patch: the RV kit's gallon (the 64 sq ft deck part is under a Direct-to-Deck kit's 2-gallon 240 sq ft).
+  const r = quote(rvHybrid(38, 8))
   assert.equal(r.basis.kind, 'retail')
   assert.deepEqual(qty(r), { s5w: 1, s3w: 1, p1w: 1, c1w: 1, k1: 1 })
+  assert.equal(line(r, 'p1w').detail, 'For flashing, caps and penetrations')
   assert.equal(r.subtotal_full, 2080)
   assert.equal(r.total, 1872)
   assert.equal(r.cost_total, 561)
-  // All direct to deck: 10 gallons (2 x 5) at $225 = $2,250 of seal.
-  assert.deepEqual(qty(quote(roof({ application: 'rv', sqft: null, rvLengthFt: 38, seamsFt: 40, installMethod: 'direct-to-deck' }))), { s5w: 2, p1w: 1, c1w: 1, k1: 1 })
+  // The same RV all over the existing roof: the same kit and price.
+  assert.deepEqual(qty(quote(roof({ application: 'rv', sqft: null, rvLengthFt: 38 }))), qty(r))
+  // All direct to deck: 10 gallons (2 x 5) of seal, and the Direct-to-Deck kit's 2 gallons of Crazy Patch.
+  assert.deepEqual(qty(quote(roof({ application: 'rv', sqft: null, rvLengthFt: 38, installMethod: 'direct-to-deck' }))), { s5w: 2, p1w: 2, c1w: 1, k1: 1 })
+})
+
+test('hybrid: Crazy Patch with no seams counts the direct-to-deck part as a Direct-to-Deck kit of its own size', () => {
+  const patch = (inputs) => materialsFor(inputs, DEFAULT_COVERAGE).patchGallons
+  // An RV: the kit's gallon, 2 once the deck part alone is 240 sq ft (30 ft), as the Direct-to-Deck kits ship.
+  assert.equal(patch(rvHybrid(38, 29)), 1)
+  assert.equal(patch(rvHybrid(38, 30)), 2)
+  assert.equal(patch(rvHybrid(60, 30)), 2)
+  // A flat roof up to 500 sq ft: the same, by the deck part's square feet.
+  assert.equal(patch(flatHybrid(500, 239)), 1)
+  assert.equal(patch(flatHybrid(500, 240)), 2)
+  // A bigger flat roof gets none without seams, whatever its deck part, as for the other methods (the old website).
+  assert.equal(patch(flatHybrid(501, 400)), 0)
+  assert.equal(patch(flatHybrid(2400, 400)), 0)
+  // Seams raise it once they need more (a flat roof's are optional): 120 ft = 2 gallons, 300 ft = 5.
+  assert.equal(patch(flatHybrid(2400, 400, { seamsFt: 120 })), 2)
+  assert.equal(patch(flatHybrid(400, 300, { seamsFt: 300 })), 5)
+  assert.equal(patch(flatHybrid(400, 300, { seamsFt: 40 })), 2)
+  // A part of 0 or of the whole (only from an odd saved row) floors like the other method.
+  assert.equal(patch(rvHybrid(38, 0)), patch(roof({ application: 'rv', sqft: null, rvLengthFt: 38 })))
+  assert.equal(patch(rvHybrid(38, 38)), patch(roof({ application: 'rv', sqft: null, rvLengthFt: 38, installMethod: 'direct-to-deck' })))
+  // The minimum alone, as the admin's quote page asks it.
+  assert.equal(engine.minPatchGallons('rv', 'hybrid', 304, 240), 2)
+  assert.equal(engine.minPatchGallons('rv', 'hybrid', 304), 1)
+  assert.equal(engine.minPatchGallons('commercial', 'hybrid', 600, 400), 0)
 })
 
 test('example 5: 12,000 sq ft contractor hybrid, 3,000 direct to deck, 55 orders: band $120, 260 gallons in pails, 30% off', () => {

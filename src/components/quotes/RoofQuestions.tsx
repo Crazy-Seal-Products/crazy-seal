@@ -3,15 +3,20 @@
 import React, { useId, useMemo } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
-import { hybridText, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
+import { FLAT_KIT_MAX_SQFT, hybridText, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, HYBRID_EXPLAINER, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 
 /**
- * The roof questions the builders ask (the public /quote/, the contractor
- * portal's new quote and the admin's), and the live price preview: the pure
- * engine run in the browser on the prices the page was given (no costs,
- * except in the admin for roles that can open Pricing). The server prices the quote again when it's saved.
+ * The roof draft and live price preview the builders share (the public
+ * /quote/, the contractor portal's new quote and the admin's), and the roof
+ * questions the admin's builder asks. The preview is the pure engine run in
+ * the browser on the prices the page was given (no costs, except in the admin
+ * for roles that can open Pricing). The server prices the quote again when
+ * it's saved. Seams are optional everywhere: the public and portal builders
+ * ask them only for a flat roof, the admin's for any roof, and the engine gives
+ * an RV or a flat roof up to 500 sq ft its kit's Crazy Patch when there are
+ * none (minPatchGallons).
  */
 
 export interface RoofDraft {
@@ -187,9 +192,9 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
             </div>
           )}
           <label className="block">
-            <span className={t.label}>Seams (linear ft)</span>
-            <input className={t.input} inputMode="numeric" placeholder="0" value={draft.seamsFt} onChange={(e) => set({ seamsFt: e.target.value.replace(/[^\d,]/g, '') })} />
-            <span className={t.hint}>{isRv ? 'Front, back and side seams. Leave 0 if you’re not sure.' : 'Seams and flashing to patch first. 0 if none.'}</span>
+            <span className={t.label}>Seams (linear ft, optional)</span>
+            <input className={t.input} inputMode="numeric" placeholder="Optional" value={draft.seamsFt} onChange={(e) => set({ seamsFt: e.target.value.replace(/[^\d,]/g, '') })} />
+            <span className={t.hint}>Only if the customer knows them. Left blank, an RV or a flat roof up to {FLAT_KIT_MAX_SQFT} sq ft gets its kit’s Crazy Patch, and a bigger flat roof gets none.</span>
           </label>
         </div>
       )}

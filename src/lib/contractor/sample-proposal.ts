@@ -38,7 +38,7 @@ export function sampleProposal(segment: Segment, pricing: ClientPricing | null, 
   if (!pricing) return null
   const inputs = parseRoofInputs(
     segment === 'rv'
-      ? { application: 'rv', installMethod: 'over-existing', color: 'White', rvLengthFt: 30, seamsFt: 60 }
+      ? { application: 'rv', installMethod: 'over-existing', color: 'White', rvLengthFt: 30 }
       : { application: 'commercial', installMethod: 'over-existing', color: 'White', sqft: 5000, seamsFt: 400 },
   )
   if ('error' in inputs) return null
