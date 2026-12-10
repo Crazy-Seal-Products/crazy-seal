@@ -12,7 +12,8 @@ import { allCustomers, allOrders } from './sales'
  *
  * Registrations are reviewed before the certificate goes out (migration 060,
  * src/lib/warranty/review.ts): each waits in the review queue as Needs review,
- * Needs more info or Resubmitted until a reviewer approves it. They're also
+ * Needs more info or Resubmitted until a reviewer approves it (or marks it Not
+ * approved). They're also
  * classified for marketing: an image type and a "reviews for marketing" value.
  */
 
@@ -69,12 +70,15 @@ export interface Registration {
   reviewed_at?: string | null
   reviewed_by_email?: string | null
   reviewed_by_name?: string | null
+  not_approved_at?: string | null
+  not_approved_reason?: unknown
 }
 
 const REG_COLS =
   'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, favorite_photo_urls, edited_photo_urls, rating, experience_notes, contractor_notes, photo_display_consent, status, image_type, reviews_for_marketing, lucid_link, gf_entry_id, source, filed_by_pro_user_id'
 /** The review's columns (migration 060). Read only once it is applied. */
-const REVIEW_COLS = 'review_required, status_before_review, approved_at, info_requested_at, info_request, resubmitted_at, reviewed_at, reviewed_by_email, reviewed_by_name'
+const REVIEW_COLS =
+  'review_required, status_before_review, approved_at, info_requested_at, info_request, resubmitted_at, reviewed_at, reviewed_by_email, reviewed_by_name, not_approved_at, not_approved_reason'
 
 /**
  * A select with the review's columns, or without them until migration 060 is applied (the rest of
@@ -140,7 +144,7 @@ function matchesReview(r: Registration, f: ReviewFilter): boolean {
 /** Columns the list filters and table need; long text is loaded only for the rows on screen. */
 const LIST_COLS =
   'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_email, photo_urls, before_photo_urls, after_photo_urls, edited_photo_urls, rating, status, image_type, reviews_for_marketing, gf_entry_id, source'
-const LIST_REVIEW_COLS = 'review_required, approved_at, info_requested_at, resubmitted_at'
+const LIST_REVIEW_COLS = 'review_required, approved_at, info_requested_at, resubmitted_at, not_approved_at, not_approved_reason'
 
 export function allRegistrations(): Promise<Registration[]> {
   return memo('warranty-registrations', 60_000, async () => {
@@ -151,7 +155,7 @@ export function allRegistrations(): Promise<Registration[]> {
       return await fetchAllRows<Registration>(page(`${LIST_COLS}, ${LIST_REVIEW_COLS}`))
     } catch (err) {
       // Before migration 060 the review's columns aren't there: the list without them.
-      if (!/review_required|approved_at|info_requested_at|resubmitted_at|column/i.test(String((err as Error)?.message))) throw err
+      if (!/review_required|approved_at|info_requested_at|resubmitted_at|not_approved|column/i.test(String((err as Error)?.message))) throw err
       return fetchAllRows<Registration>(page(LIST_COLS))
     }
   })
@@ -180,18 +184,22 @@ export function shownStatus(r: Pick<Registration, 'status' | 'review_required'>,
   return reviewQueueOf(r, reviewOn) === 'approved' ? 'approved' : r.status
 }
 
-/** When a registration joined the queue it's in: resubmitted, asked for more, approved, or registered. */
-export function queuedAt(r: Pick<Registration, 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>, reviewOn: boolean): string {
+/** When a registration joined the queue it's in: resubmitted, asked for more, approved, not approved, or registered. */
+export function queuedAt(
+  r: Pick<Registration, 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at' | 'not_approved_at'>,
+  reviewOn: boolean,
+): string {
   const q = reviewQueueOf(r, reviewOn)
   if (q === 'resubmitted') return r.resubmitted_at ?? r.created_at
   if (q === 'info') return r.info_requested_at ?? r.created_at
   if (q === 'approved') return r.approved_at ?? r.created_at
+  if (q === 'not_approved') return r.not_approved_at ?? r.created_at
   return r.created_at
 }
 
 /**
  * A queue's registrations in the order a reviewer works them: what's waiting on us, and what's
- * waiting on the customer, oldest first; approved (and everything) newest first.
+ * waiting on the customer, oldest first; approved, not approved (and everything) newest first.
  */
 export function inQueueOrder(rows: Registration[], queue: ReviewQueue, reviewOn: boolean): Registration[] {
   const status = REVIEW_QUEUES.find((q) => q.key === queue)?.status ?? null
@@ -238,6 +246,7 @@ export async function getRegistrations(opts: { queue: ReviewQueue; review: Revie
       last30: rows.filter((r) => r.created_at >= since30).length,
       waiting: rows.filter((r) => ['review', 'resubmitted'].includes(reviewQueueOf(r, reviewOn))).length,
       needsInfo: rows.filter((r) => reviewQueueOf(r, reviewOn) === 'info').length,
+      notApproved: rows.filter((r) => reviewQueueOf(r, reviewOn) === 'not_approved').length,
       notClassified: rows.filter((r) => needsClassification(r)).length,
       marketing: rows.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
       needsEdits: rows.filter(needsEditedPhotos).length,
@@ -256,12 +265,20 @@ export async function getRegistrations(opts: { queue: ReviewQueue; review: Revie
 export async function queuePosition(
   id: string,
   queue: ReviewQueue,
-  current?: Pick<Registration, 'id' | 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at'>,
+  current?: Pick<Registration, 'id' | 'status' | 'review_required' | 'created_at' | 'resubmitted_at' | 'info_requested_at' | 'approved_at' | 'not_approved_at'>,
 ): Promise<{ index: number; total: number; prevId: string | null; nextId: string | null }> {
   const [cached, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
   let rows = cached
   if (current) {
-    const fresh = { status: current.status, review_required: current.review_required, created_at: current.created_at, resubmitted_at: current.resubmitted_at, info_requested_at: current.info_requested_at, approved_at: current.approved_at }
+    const fresh = {
+      status: current.status,
+      review_required: current.review_required,
+      created_at: current.created_at,
+      resubmitted_at: current.resubmitted_at,
+      info_requested_at: current.info_requested_at,
+      approved_at: current.approved_at,
+      not_approved_at: current.not_approved_at,
+    }
     rows = cached.some((r) => r.id === current.id) ? cached.map((r) => (r.id === current.id ? { ...r, ...fresh } : r)) : [...cached, { ...(current as Registration), ...fresh }]
   }
   const list = inQueueOrder(rows, queue, reviewOn)

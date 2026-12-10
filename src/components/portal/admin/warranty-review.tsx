@@ -4,14 +4,16 @@ import React, { useEffect, useEffectEvent, useRef, useState, useTransition } fro
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, MailQuestion, Maximize2, RotateCcw, Send, ShieldCheck, Star, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { Ban, Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, MailQuestion, Maximize2, RotateCcw, Send, ShieldCheck, Star, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { IMAGE_TYPES, REVIEW_CLASSIFICATIONS } from '@/lib/warranty/classification'
-import { DEFAULT_INFO_ITEMS, INFO_ITEMS, INFO_NOTE_MAX, STAFF_NOTE_MAX, type InfoItem } from '@/lib/warranty/review-shared'
+import { DEFAULT_INFO_ITEMS, INFO_ITEMS, INFO_NOTE_MAX, NOT_APPROVED_REASONS, STAFF_NOTE_MAX, type InfoItem, type NotApprovedReason } from '@/lib/warranty/review-shared'
 import {
   addInternalNote,
   approveRegistration,
   classifyRegistration,
+  markNotApproved,
+  reopenRegistration,
   requestMoreInfo,
   resendCertificate,
   resendInfoRequest,
@@ -294,13 +296,13 @@ export function ReviewPhotos({
 
 export interface DeskProps {
   id: string
-  /** The registration's status (submitted, flagged, resubmitted, approved). */
+  /** The registration's status (submitted, flagged, resubmitted, approved, not_approved). */
   status: string
   reviewOn: boolean
   /** Filed under the review (false: from before it began; its certificate went out then). */
   reviewRequired: boolean
   email: string
-  /** Who else gets the certificate (the installer's copy), if anyone. */
+  /** Who else gets the certificate (the installer's copy, a portal contractor's too), if anyone. */
   installerCopyTo: string | null
   /** Who else gets a request for more (the installer), if anyone. */
   installerRequestTo: string | null
@@ -308,6 +310,8 @@ export interface DeskProps {
   /** The request for more that's out, if it's waiting on the customer. */
   request: { items: InfoItem[]; note: string | null } | null
   approvedLine: string | null
+  /** While it's Not approved: when, who, why, and the queue it goes back to if that's taken back. */
+  notApproved?: { line: string; reason: string | null; note: string | null; backTo: string } | null
   /** The approval can still be taken back (its certificate email hasn't gone). */
   canUndo: boolean
   nextHref: string | null
@@ -329,7 +333,8 @@ const KBD = 'inline-grid h-[18px] min-w-[18px] place-items-center rounded border
 
 /**
  * The review's controls: the marketing classification (Amber's first steps: what kind of job, and
- * what we can use), then Approve or Ask for more. Approving saves the classification too. Keyboard:
+ * what we can use), then Approve or Ask for more, or, for one that won't be approved, Not approved
+ * (no email: the sales rep tells the customer). Approving saves the classification too. Keyboard:
  * 1–6 pick the review type, A approves, R asks for more, S saves the classification, N and P (or
  * J and K) go to the next and previous registration in the queue.
  */
@@ -344,6 +349,9 @@ export function ReviewDesk(props: DeskProps) {
   const [items, setItems] = useState<InfoItem[]>(props.request?.items.length ? props.request.items : DEFAULT_INFO_ITEMS)
   const [note, setNote] = useState(props.request?.note ?? '')
   const noteRef = useRef<HTMLTextAreaElement>(null)
+  const [declining, setDeclining] = useState(false)
+  const [reason, setReason] = useState<NotApprovedReason | null>(null)
+  const [declineNote, setDeclineNote] = useState('')
   const reviewable = reviewOn && reviewRequired && status !== 'approved'
   const dirty = v.image_type !== props.classification.image_type || v.reviews_for_marketing !== props.classification.reviews_for_marketing || v.lucid_link !== props.classification.lucid_link
 
@@ -367,6 +375,9 @@ export function ReviewDesk(props: DeskProps) {
     setConfirming(false)
     setItems(props.request?.items.length ? props.request.items : DEFAULT_INFO_ITEMS)
     setNote(props.request?.note ?? '')
+    setDeclining(false)
+    setReason(null)
+    setDeclineNote('')
   }
 
   function run(action: () => Promise<ActionResult>, then?: (r: ActionResult) => void) {
@@ -396,6 +407,17 @@ export function ReviewDesk(props: DeskProps) {
         if (r.ok) setAsking(false)
       },
     )
+  const decline = () =>
+    run(
+      () => markNotApproved(id, { reason: reason ?? '', note: declineNote, ...(dirty ? { image_type: v.image_type, reviews_for_marketing: v.reviews_for_marketing, lucid_link: v.lucid_link } : {}) }),
+      (r) => {
+        if (r.ok) {
+          setDeclining(false)
+          setReason(null)
+          setDeclineNote('')
+        }
+      },
+    )
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || typing(e.target) || pending || confirming || document.querySelector('[role="dialog"]')) return
@@ -410,6 +432,7 @@ export function ReviewDesk(props: DeskProps) {
     } else if (key === 'r' && reviewable) {
       e.preventDefault()
       setAsking(true)
+      setDeclining(false)
       setTimeout(() => noteRef.current?.focus(), 50)
     } else if (key === 's' && dirty) {
       e.preventDefault()
@@ -498,13 +521,32 @@ export function ReviewDesk(props: DeskProps) {
           </p>
         ) : reviewable ? (
           <div className="grid gap-2">
-            <p className="text-[12px] leading-snug text-adm-muted">
-              {status === 'flagged'
-                ? 'We asked the customer for more. You can still approve it, or send another request.'
-                : status === 'resubmitted'
-                  ? 'The customer sent what we asked for. Check it, then approve it or ask again.'
-                  : 'Nobody has approved this yet. The customer is waiting for their certificate.'}
-            </p>
+            {status === 'not_approved' && props.notApproved ? (
+              <div className="grid gap-1 rounded-lg border border-adm-line bg-adm-ink/[0.03] px-2.5 py-2 text-[12.5px] leading-snug text-adm-text">
+                <p className="flex items-start gap-1.5">
+                  <Ban className="mt-0.5 h-3.5 w-3.5 shrink-0 text-adm-soft" />
+                  <span>
+                    {props.notApproved.line}
+                    {props.notApproved.reason ? (
+                      <>
+                        {' '}
+                        Reason: <strong className="text-adm-ink">{props.notApproved.reason}</strong>.
+                      </>
+                    ) : null}
+                  </span>
+                </p>
+                {props.notApproved.note && <p className="whitespace-pre-line rounded-md bg-adm-ink/[0.04] px-2 py-1.5 text-[12px]">{props.notApproved.note}</p>}
+                <p className="text-[11.5px] text-adm-muted">No email went out: the sales rep tells the customer. You can still approve it or ask for more.</p>
+              </div>
+            ) : (
+              <p className="text-[12px] leading-snug text-adm-muted">
+                {status === 'flagged'
+                  ? 'We asked the customer for more. You can still approve it, or send another request.'
+                  : status === 'resubmitted'
+                    ? 'The customer sent what we asked for. Check it, then approve it or ask again.'
+                    : 'Nobody has approved this yet. The customer is waiting for their certificate.'}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <button type="button" onClick={() => setConfirming(true)} disabled={pending} className={twMerge(BUTTON.gold, 'h-10 justify-center text-[13px]')}>
                 {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
@@ -515,6 +557,7 @@ export function ReviewDesk(props: DeskProps) {
                 type="button"
                 onClick={() => {
                   setAsking((x) => !x)
+                  setDeclining(false)
                   setTimeout(() => noteRef.current?.focus(), 50)
                 }}
                 disabled={pending}
@@ -545,6 +588,89 @@ export function ReviewDesk(props: DeskProps) {
                   help="Emails the same list and note again, with the same link to add photos. Use it when they lost the email or never got it. To ask for something different, use Ask for more instead."
                 />
               </span>
+            )}
+            {status === 'not_approved' ? (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm(`Take back Not approved? It goes back to ${props.notApproved?.backTo ?? 'Needs review'}. Nobody is emailed.`)) run(() => reopenRegistration(id))
+                  }}
+                  disabled={pending}
+                  className={twMerge(BUTTON.default, 'w-fit')}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Put back in {props.notApproved?.backTo ?? 'Needs review'}
+                </button>
+                <InfoTip
+                  label="Put back"
+                  size="xs"
+                  help="Takes back Not approved: the registration goes back to where it was in the review queue, to decide again. Nobody is emailed. To approve it or ask for more straight away, use the buttons above instead."
+                />
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeclining((x) => !x)
+                    setAsking(false)
+                  }}
+                  disabled={pending}
+                  aria-expanded={declining}
+                  className={twMerge(BUTTON.default, 'w-fit', declining && 'border-adm-red/60 text-adm-ink')}
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  Not approved
+                </button>
+                <InfoTip
+                  label="Not approved"
+                  size="xs"
+                  help={{
+                    what: 'For a registration we won’t approve: a repair, a duplicate, a test or junk.',
+                    points: [
+                      'It moves to the Not approved tab, out of the review queue.',
+                      'No email goes out. Let the customer (and the contractor, if there is one) know yourself.',
+                      'The reason and note are for staff only.',
+                      'You can still approve it, ask for more, or put it back in the queue later.',
+                    ],
+                  }}
+                />
+              </span>
+            )}
+            {declining && status !== 'not_approved' && (
+              <div className="grid gap-2 rounded-lg border border-adm-line bg-adm-input/60 p-2.5">
+                <p className="text-[12px] font-semibold text-adm-ink">Why isn’t it approved?</p>
+                <div className="grid gap-1 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2" role="radiogroup" aria-label="Why it isn’t approved">
+                  {NOT_APPROVED_REASONS.map((r) => (
+                    <label key={r.key} className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-[12.5px] text-adm-text hover:bg-adm-ink/[0.04]">
+                      <input type="radio" name={`not-approved-${id}`} checked={reason === r.key} onChange={() => setReason(r.key)} className="h-4 w-4 accent-adm-blue-bright" />
+                      {r.label}
+                    </label>
+                  ))}
+                </div>
+                <label className={labelCls}>
+                  <HelpLabel help="Optional, unless you picked Other. For staff only: it shows on this page and the timeline. The customer never sees it.">Internal note</HelpLabel>
+                  <textarea
+                    value={declineNote}
+                    maxLength={STAFF_NOTE_MAX}
+                    onChange={(e) => setDeclineNote(e.target.value)}
+                    rows={2}
+                    placeholder="For example: a patch repair on one seam, not a full coating. Called the customer."
+                    className={textareaCls}
+                  />
+                </label>
+                <p className="text-[11.5px] leading-snug text-adm-muted">No email goes out. Let {email} know yourself. It moves to the Not approved tab.</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={decline} disabled={pending || !reason || (reason === 'other' && !declineNote.trim())} className={BUTTON.danger}>
+                    {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
+                    Mark not approved
+                  </button>
+                  <button type="button" onClick={() => setDeclining(false)} className={BUTTON.default}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
             )}
             {asking && (
               <div className="grid gap-2 rounded-lg border border-adm-line bg-adm-input/60 p-2.5">

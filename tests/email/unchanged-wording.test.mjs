@@ -1,11 +1,12 @@
 // The wording and layout of the site's emails belong to Crazy Seal, not to whoever is fixing a bug.
-// This renders every email the site sends (55 of them: lead, public and portal warranty, quote,
+// This renders every email the site sends (56 of them: lead, public and portal warranty, quote,
 // contractor quote request, team invite, sign-in and set-password, the site chat's and support
 // desk's emails, and the warranty review's) and compares each, character for character, with how it
 // was written (golden-emails.json, rendered by the same scenarios in render-scenarios.mjs). The 40
 // from before the production-readiness work were rendered from that commit; the warranty review's
-// 15 (received, approved, "we need a little more", the update, "being reviewed", as asked on 2026-12-08)
-// from the review's own work. Whitespace counts.
+// 16 (received, approved, "we need a little more", the update, "being reviewed", as asked on 2026-12-08,
+// and the contractor's copy of a portal registration's approval, asked on 2026-12-10) from the review's
+// own work. Whitespace counts.
 //
 // What may differ, and nothing else:
 //   - a special character is written as its HTML entity (escaping; it displays the same),
@@ -62,5 +63,5 @@ test('every existing email has the sender, recipients, subject and body it had b
       compared++
     })
   }
-  assert.equal(compared, 55)
+  assert.equal(compared, 56)
 })

@@ -12,7 +12,7 @@ import { certificateUrl } from '@/lib/warranty/certificate'
 import { hasInstallerRecipient } from '@/lib/email/warranty'
 import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
 import { CERTIFICATE_TOPICS, latestApproval, readInfoRequest, registrationEmails, reviewEvents, reviewIsOn, undoBlocker } from '@/lib/warranty/review'
-import { infoItem, REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
+import { IN_REVIEW, infoItem, readNotApproved, REVIEW_QUEUES, REVIEW_STATUS_LABEL, reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
 import { pick, type SearchParams } from '@/lib/portal/admin/params'
 import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
@@ -28,12 +28,13 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   return { title: found ? `Warranty · ${found.reg.name}` : 'Warranty' }
 }
 
-const STATUS_TONE: Record<string, 'warn' | 'bad' | 'gold' | 'good'> = { review: 'warn', info: 'bad', resubmitted: 'gold', approved: 'good' }
+const STATUS_TONE: Record<string, 'warn' | 'bad' | 'gold' | 'good' | 'neutral'> = { review: 'warn', info: 'bad', resubmitted: 'gold', approved: 'good', not_approved: 'neutral' }
 
 /**
  * One warranty registration, laid out for reviewing it (the 2026-12-08 meeting): the before and
  * after photos large, what the customer said and the job's order, the classification, then Approve
- * (which emails the certificate) or Ask for more. The arrows and "Next in queue" walk the queue it
+ * (which emails the certificate) or Ask for more, or Not approved (no email: the sales rep tells
+ * the customer). The arrows and "Next in queue" walk the queue it
  * was opened from, oldest first; the timeline shows everything that has happened to it.
  */
 export default async function AdminWarrantyPage({ params, searchParams }: { params: Params; searchParams: SearchParams }) {
@@ -81,6 +82,20 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
           lastSent ? `Certificate emailed ${dateTime(lastSent.sentAt ?? lastSent.at)}.` : anyWaiting ? 'The certificate email is on its way.' : allFailed ? 'The certificate email failed: resend it.' : 'Certificate emailed.'
         }`
       : null
+  // Not approved: when, by whom and why, and where "Put back" returns it (where it was before).
+  const lastNo = [...(events ?? [])].reverse().find((e) => e.kind === 'not_approved') ?? null
+  const noWhy = readNotApproved(r.not_approved_reason)
+  const noFrom = lastNo?.detail?.from
+  const noBy = lastNo?.actor_name ?? r.reviewed_by_name
+  const notApproved =
+    r.review_required && r.status === 'not_approved'
+      ? {
+          line: `Not approved ${dateTime(lastNo?.created_at ?? r.not_approved_at)}${noBy ? ` by ${noBy}` : ''}.`,
+          reason: noWhy?.label ?? null,
+          note: noWhy?.note ?? null,
+          backTo: REVIEW_STATUS_LABEL[typeof noFrom === 'string' && (IN_REVIEW as string[]).includes(noFrom) ? (noFrom as (typeof IN_REVIEW)[number]) : 'submitted'],
+        }
+      : null
 
   // The photos the customer added after a request for more, tagged on the page.
   const added = (events ?? [])
@@ -95,8 +110,9 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   const other = (r.photo_urls ?? []).filter((u) => u && !before.includes(u) && !after.includes(u))
   const hasPhotos = !!(before.length || after.length || other.length)
   const request = readInfoRequest(r.info_request)
-  const installerCopyTo = r.source !== 'portal' && hasInstallerRecipient(r.installer_email, r.email) ? r.installer_email : null
-  const installerRequestTo = hasInstallerRecipient(r.installer_email, r.email) ? r.installer_email : null
+  // The installer (a portal contractor too) gets a copy of the certificate and of any request for more.
+  const installerCopyTo = hasInstallerRecipient(r.installer_email, r.email) ? r.installer_email : null
+  const installerRequestTo = installerCopyTo
   const timeline = buildTimeline({ createdAt: r.created_at, source: r.source, gfEntryId: r.gf_entry_id, customerName: r.name, events: events ?? [], emails })
 
   return (
@@ -122,6 +138,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
           points: [
             'Look at the before and after photos. Click one to see it full screen and zoom in.',
             'Pick the image type and review type, then click Approve (the customer gets their certificate by email) or Ask for more (they get an email asking for what’s missing).',
+            'One we won’t approve (a repair, a duplicate, junk): click Not approved and pick why. No email goes out, so let the customer know yourself.',
             '“Next in queue” opens the next one waiting, so you can work through the list. The ? next to it lists the keyboard shortcuts.',
             '“Certificate” opens the customer’s certificate in a new tab. Until it’s approved, the customer’s link shows “being reviewed” instead.',
             'The timeline shows everything that happened to it, every email, and staff’s internal notes.',
@@ -266,8 +283,9 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
                 points: [
                   'Image type: the kind of job, like RV.',
                   'Review type: what we can use for marketing (good photos, good review, use for website…). Press 1 to 6 to pick one.',
-                  'Approve: emails the customer their certificate (and the installer a copy when they registered on our website). Your choices above are saved with it.',
+                  'Approve: emails the customer their certificate, and the installer (or the contractor who filed it) a copy. Your choices above are saved with it.',
                   'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted. While it waits, “Send the same request again” re-sends that email.',
+                  'Not approved: for one we won’t approve (a repair, a duplicate, junk). Pick why. No email goes out: let the customer know yourself. It moves to the Not approved tab and can still be approved later.',
                   'Save review: saves the image type and review type only. It never approves or emails anyone.',
                 ],
               }}
@@ -283,6 +301,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
                 classification={{ image_type: r.image_type, reviews_for_marketing: r.reviews_for_marketing, lucid_link: r.lucid_link }}
                 request={r.status === 'flagged' && request ? request : null}
                 approvedLine={approvedLine}
+                notApproved={notApproved}
                 canUndo={canUndo}
                 nextHref={nextHref}
                 nextLabel={nextLabel}

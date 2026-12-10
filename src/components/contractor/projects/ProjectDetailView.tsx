@@ -73,6 +73,7 @@ const WARRANTY_TONE: Record<string, 'neutral' | 'good' | 'warn' | 'bad' | 'info'
   resubmitted: 'warn',
   approved: 'good',
   flagged: 'bad',
+  not_approved: 'neutral',
   in_review: 'info',
   resolved: 'good',
   denied: 'bad',

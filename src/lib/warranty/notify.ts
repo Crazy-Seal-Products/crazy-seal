@@ -69,13 +69,14 @@ export function reviewReceivedJobs(id: string, notification: Notification, mail:
 }
 
 /**
- * The approval: the customer's certificate email, plus the installer's copy when `installerCopy`
- * (the public form's registrations, which always sent one) and there's a separate installer address.
+ * The approval: the customer's certificate email, plus the installer's copy when there's a separate
+ * installer address. That includes a contractor who filed it in the portal (their account's email
+ * is the installer's unless they typed another): decided 2026-12-10.
  */
-export function approvedJobs(id: string, mail: WarrantyRegistrationMailInput, opts: { installerCopy: boolean; tag: string }): OutboxJob[] {
-  const jobs = [emailJob('warranty.approved', registration(id), approvedCustomerEmail(mail), opts.tag)]
-  const installer = opts.installerCopy ? approvedInstallerEmail(mail) : null
-  if (installer) jobs.push(emailJob('warranty.approved_installer', registration(id), installer, opts.tag))
+export function approvedJobs(id: string, mail: WarrantyRegistrationMailInput, tag: string): OutboxJob[] {
+  const jobs = [emailJob('warranty.approved', registration(id), approvedCustomerEmail(mail), tag)]
+  const installer = approvedInstallerEmail(mail)
+  if (installer) jobs.push(emailJob('warranty.approved_installer', registration(id), installer, tag))
   return jobs
 }
 

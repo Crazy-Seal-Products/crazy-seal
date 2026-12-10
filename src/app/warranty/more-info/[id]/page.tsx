@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { FileSearch, Phone, ShieldCheck } from 'lucide-react'
+import { FileSearch, MessageCircle, Phone, ShieldCheck } from 'lucide-react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { certificatePath, verifyMoreInfoToken } from '@/lib/warranty/certificate'
 import { readInfoRequest, requestAsks, reviewIsOn } from '@/lib/warranty/review'
@@ -79,7 +79,13 @@ export default async function WarrantyMoreInfoPage({ params, searchParams }: { p
       <div className="mx-auto mb-4 max-w-xl text-center sm:mb-6">
         <p className="mb-1 text-xs font-bold uppercase tracking-[0.2em] text-accent">50 Year Warranty</p>
         <h1 className="text-2xl font-bold text-primary sm:text-3xl">
-          {data.status === 'flagged' ? 'Add photos and details' : data.status === 'approved' ? 'Your warranty is approved' : 'Thank you, we have it'}
+          {data.status === 'flagged'
+            ? 'Add photos and details'
+            : data.status === 'approved'
+              ? 'Your warranty is approved'
+              : data.status === 'not_approved'
+                ? 'About your warranty registration'
+                : 'Thank you, we have it'}
         </h1>
       </div>
 
@@ -134,6 +140,18 @@ export default async function WarrantyMoreInfoPage({ params, searchParams }: { p
           >
             View the warranty certificate
           </Link>
+          <CallUs />
+        </Card>
+      ) : data.status === 'not_approved' ? (
+        // The team won't approve it. No reason here: the sales rep talks it through with them.
+        <Card>
+          <div className="flex items-start gap-3 rounded-xl bg-primary/[0.05] p-4 text-[15px] leading-relaxed text-gray-700">
+            <MessageCircle className="mt-0.5 h-6 w-6 shrink-0 text-primary" aria-hidden="true" />
+            <p>
+              Hi {first}. Our warranty team reviewed the registration{order} and couldn’t approve it for the 50-year warranty, so there’s nothing more to send. If we
+              haven’t talked about it yet, or you have questions, please give us a call.
+            </p>
+          </div>
           <CallUs />
         </Card>
       ) : (

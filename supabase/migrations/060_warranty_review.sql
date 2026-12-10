@@ -13,8 +13,10 @@
 -- warranty_registrations
 --   status               submitted (needs review) | flagged (needs more info,
 --                        waiting on the customer) | resubmitted (the customer
---                        added what was asked for) | approved. The certificate
---                        opens only when approved.
+--                        added what was asked for) | approved | not_approved
+--                        (the team won't approve it: a repair, a duplicate,
+--                        junk; no email goes out, the sales rep tells the
+--                        customer). The certificate opens only when approved.
 --   review_required      true for a registration filed under this review. The
 --                        app sets it; everything filed before stays false.
 --   status_before_review the status a registration had before this migration
@@ -22,7 +24,10 @@
 --                        old value isn't lost.
 --   approved_at, info_requested_at, resubmitted_at   when each last happened
 --   info_request         what the reviewer asked for: {"items": [...], "note": "..."}
---   reviewed_by_email, reviewed_by_name   who last approved it or asked for more
+--   not_approved_at, not_approved_reason   when it was marked Not approved, and
+--                        why: {"reason": "repair" | "duplicate" | ..., "note": "..."}.
+--                        Staff only.
+--   reviewed_by_email, reviewed_by_name   who last approved it, asked for more or marked it Not approved
 --                        (reviewed_at, from 003, says when). Text rather than
 --                        the staff id: the backup admin logins have no staff row.
 --
@@ -48,7 +53,8 @@
 -- warranty_review_events: the registration's timeline. Who approved it or
 --   asked for more and what they asked, when the customer added photos, each
 --   email sent (with its outbox ids), undone approvals, re-sent certificates,
---   and staff's internal notes. Never shown to customers.
+--   Not approved (and put back), and staff's internal notes. Never shown to
+--   customers.
 --
 -- warranty_review_on(): true. The app calls it to know this migration is
 --   applied. Until it is, registrations work as they always have (the
@@ -83,6 +89,8 @@ ALTER TABLE public.warranty_registrations ADD COLUMN IF NOT EXISTS info_request 
 ALTER TABLE public.warranty_registrations ADD COLUMN IF NOT EXISTS resubmitted_at TIMESTAMPTZ;
 ALTER TABLE public.warranty_registrations ADD COLUMN IF NOT EXISTS reviewed_by_email TEXT;
 ALTER TABLE public.warranty_registrations ADD COLUMN IF NOT EXISTS reviewed_by_name TEXT;
+ALTER TABLE public.warranty_registrations ADD COLUMN IF NOT EXISTS not_approved_at TIMESTAMPTZ;
+ALTER TABLE public.warranty_registrations ADD COLUMN IF NOT EXISTS not_approved_reason JSONB;
 
 -- Everything filed before the review counts as approved (its certificate was emailed when it came in).
 UPDATE public.warranty_registrations
@@ -120,7 +128,8 @@ CREATE INDEX IF NOT EXISTS idx_warranty_reg_review_queue
 CREATE TABLE IF NOT EXISTS public.warranty_review_events (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   registration_id UUID NOT NULL REFERENCES public.warranty_registrations(id) ON DELETE CASCADE,
-  -- submitted | approved | info_requested | resubmitted | approval_undone | certificate_resent | request_resent | note | email
+  -- submitted | approved | info_requested | resubmitted | approval_undone | certificate_resent | request_resent
+  -- | not_approved | reopened | note | email
   kind TEXT NOT NULL,
   -- staff | customer | system
   actor_type TEXT NOT NULL DEFAULT 'staff',
@@ -166,7 +175,7 @@ BEGIN
   -- Only the review's own columns, the classification saved with an approval, and what a customer can add when asked for more.
   FOR k IN SELECT jsonb_object_keys(COALESCE(p_patch, '{}'::jsonb)) LOOP
     IF k NOT IN ('status', 'reviewed_at', 'reviewed_by_email', 'reviewed_by_name', 'approved_at', 'info_requested_at',
-                 'info_request', 'resubmitted_at', 'image_type', 'reviews_for_marketing', 'lucid_link', 'before_photo_urls', 'after_photo_urls',
+                 'info_request', 'resubmitted_at', 'not_approved_at', 'not_approved_reason', 'image_type', 'reviews_for_marketing', 'lucid_link', 'before_photo_urls', 'after_photo_urls',
                  'photo_urls', 'order_number', 'order_check', 'order_checked_at', 'order_shopify_id') THEN
       RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = format('warranty_review_step: %s is not a review column', k);
     END IF;

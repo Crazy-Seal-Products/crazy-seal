@@ -81,6 +81,7 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
         email={view.reg.email}
         orderNumber={view.reg.order_number}
         needsMore={view.needsMore}
+        notApproved={view.notApproved}
         asks={view.asks}
         note={view.note}
         moreInfoHref={view.moreInfoHref}

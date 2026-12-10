@@ -495,6 +495,18 @@ ok(staffCol.n === 1, 'staff has sessions_valid_from')
   const queuedRace = await one(`select count(*)::int n from outbox where dedupe_key like 'w-race-%'`)
   ok(first.ok && secondResult.ok === false && secondResult.reason === 'status' && queuedRace.n === 1, '060 step: two reviewers approving at once queue one certificate', JSON.stringify({ second: secondResult, queued: queuedRace.n }))
   await r1.end(); await r2.end()
+  // Not approved (2026-12-10): its reason saved with the status, nothing queued, and it can be put back.
+  await db.query(`update warranty_registrations set status = 'submitted' where id = $1`, [REG])
+  const outboxBefore = (await one(`select count(*)::int n from outbox`)).n
+  const no = await step(['submitted', 'resubmitted', 'flagged'], { status: 'not_approved', not_approved_at: new Date().toISOString(), not_approved_reason: { reason: 'repair', note: 'Patch on one seam' } }, '[]', { kind: 'not_approved', detail: { reason: 'repair' } })
+  const noEv = await one(`select kind, detail from warranty_review_events where registration_id = $1 order by created_at desc limit 1`, [REG])
+  ok(
+    no.ok && no.row.status === 'not_approved' && no.row.not_approved_reason.reason === 'repair' && (await one(`select count(*)::int n from outbox`)).n === outboxBefore && noEv.kind === 'not_approved' && noEv.detail.from === 'submitted',
+    '060 step: Not approved saves its reason, queues no email and writes its timeline line',
+    JSON.stringify({ no, noEv }),
+  )
+  const reopened = await step(['not_approved'], { status: 'submitted' }, '[]', { kind: 'reopened', detail: { back_to: 'submitted' } })
+  ok(reopened.ok && reopened.row.status === 'submitted', '060 step: Not approved can be put back in the queue', JSON.stringify(reopened))
   const onAnon = await (async () => { await db.query('set role anon'); try { await db.query('select warranty_review_on()'); return 'callable' } catch { return 'denied' } finally { await db.query('reset role') } })()
   ok(onAnon === 'denied' && (await one('select warranty_review_on() v')).v === true, '060: warranty_review_on() answers the service role only')
 }

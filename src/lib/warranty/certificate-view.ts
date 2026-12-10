@@ -4,7 +4,8 @@ import { certificateOpens, readInfoRequest, requestAsks, reviewIsOn } from './re
 
 /**
  * What a certificate link (/print/warranty-certificate/<id>?t=…) shows: the certificate, a
- * "being reviewed" page while the warranty review (migration 060) hasn't approved it, or nothing.
+ * "being reviewed" page while the warranty review (migration 060) hasn't approved it (or a "couldn't
+ * approve it, call us" page once it's marked Not approved), or nothing.
  * Staff whose role opens Warranties may view any certificate without the link's signature, and see
  * an unapproved one as a preview.
  */
@@ -30,7 +31,7 @@ export interface CertificateRegistration {
 export type CertificateView =
   | { kind: 'not_found' }
   | { kind: 'certificate'; reg: CertificateRegistration; staffPreview: boolean }
-  | { kind: 'pending'; reg: CertificateRegistration; needsMore: boolean; asks: string[]; note: string | null; moreInfoHref: string | null }
+  | { kind: 'pending'; reg: CertificateRegistration; needsMore: boolean; notApproved: boolean; asks: string[]; note: string | null; moreInfoHref: string | null }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -62,5 +63,14 @@ export async function certificateView(id: string, token: string | undefined | nu
       note = request.note
     }
   }
-  return { kind: 'pending', reg: data, needsMore: data.status === 'flagged', asks, note, moreInfoHref: data.status === 'flagged' ? moreInfoPath(data.id) : null }
+  return {
+    kind: 'pending',
+    reg: data,
+    needsMore: data.status === 'flagged',
+    // The team won't approve it. The page says so plainly, with no reason (the sales rep tells them).
+    notApproved: data.status === 'not_approved',
+    asks,
+    note,
+    moreInfoHref: data.status === 'flagged' ? moreInfoPath(data.id) : null,
+  }
 }

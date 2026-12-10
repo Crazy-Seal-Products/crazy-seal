@@ -234,6 +234,17 @@ export async function renderEmails() {
     return { status: `${res.status}/${asked.ok ? 'asked' : asked.error}/${approved.ok ? 'approved' : approved.error}`, emails: await settle() }
   })
 
+  await scenario('warranty review: marked Not approved (nobody is emailed; the sales rep tells the customer)', async () => {
+    const db = world(reviewTables)
+    const { POST } = await import('@/app/api/warranty/register/route')
+    const res = await post(POST, '/api/warranty/register/', RUTH_FORM)
+    await settle()
+    globalThis.__cs.mail.length = 0
+    const actions = await reviewer()
+    const r = await actions.markNotApproved(db.tables.warranty_registrations[0].id, { reason: 'repair', note: 'A patch on one seam.' })
+    return { status: `${res.status}/${r.ok ? 'not approved' : r.error}`, emails: await settle() }
+  })
+
   await scenario('warranty review: certificate asked for while it is still being reviewed', async () => {
     const db = world(reviewTables)
     const { POST } = await import('@/app/api/warranty/register/route')

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { Camera, FileSearch, Phone } from 'lucide-react'
+import { Camera, FileSearch, MessageCircle, Phone } from 'lucide-react'
 
 /** "r•••@example.com": enough to recognise the address without showing it whole to whoever has the link. */
 function maskEmail(email: string): string {
@@ -11,13 +11,15 @@ function maskEmail(email: string): string {
 /**
  * What a certificate link shows while the warranty is under review (migration 060): that the team
  * is reviewing it, and, when the reviewer asked for more, what and where to add it. No time is
- * given: the meeting chose "once the team reviews it" over a stated time.
+ * given: the meeting chose "once the team reviews it" over a stated time. Once the team has marked
+ * it Not approved: that it couldn't be approved, and to call. No reason: the sales rep explains it.
  */
 export function PendingReview({
   name,
   email,
   orderNumber,
   needsMore,
+  notApproved = false,
   asks,
   note,
   moreInfoHref,
@@ -26,6 +28,7 @@ export function PendingReview({
   email: string
   orderNumber: string | null
   needsMore: boolean
+  notApproved?: boolean
   asks: string[]
   note: string | null
   moreInfoHref: string | null
@@ -39,11 +42,21 @@ export function PendingReview({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png" alt="Crazy Seal" className="mx-auto mb-4 h-12" />
           <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.25em] text-blue-200">50-Year Warranty</p>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{needsMore ? 'We need a little more' : 'Your warranty is being reviewed'}</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+            {notApproved ? 'About your warranty registration' : needsMore ? 'We need a little more' : 'Your warranty is being reviewed'}
+          </h1>
         </div>
 
         <div className="space-y-5 px-6 py-7 text-[15px] leading-relaxed text-gray-700 sm:px-8">
-          {needsMore ? (
+          {notApproved ? (
+            <div className="flex items-start gap-3 rounded-xl bg-[#003365]/[0.05] p-4">
+              <MessageCircle className="mt-0.5 h-6 w-6 shrink-0 text-[#003365]" aria-hidden="true" />
+              <p>
+                Thanks, {first}. Our warranty team reviewed the registration{order} and couldn’t approve it for the 50-year warranty. If we haven’t talked about it yet, or
+                you have questions, please give us a call.
+              </p>
+            </div>
+          ) : needsMore ? (
             <>
               <p>
                 Thanks, {first}. Our warranty team reviewed the registration{order} and needs a little more before it can be approved:

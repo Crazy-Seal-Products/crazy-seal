@@ -30,7 +30,13 @@ export default async function OrdersPage() {
       orders={orders.map((o) => {
         const reg = registrationForOrder(o.name, registrations)
         // Under the warranty review a registered order has no certificate yet: it shows where it stands.
-        return { ...o, hasWarranty: Boolean(reg), certificateUrl: reg?.certificateUrl ?? null, moreInfoUrl: reg?.moreInfoUrl ?? null }
+        return {
+          ...o,
+          hasWarranty: Boolean(reg),
+          certificateUrl: reg?.certificateUrl ?? null,
+          moreInfoUrl: reg?.moreInfoUrl ?? null,
+          warrantyNotApproved: !reg?.certificateUrl && reg?.status === 'not_approved',
+        }
       })}
       quotes={quotes}
       projects={projects}

@@ -18,6 +18,7 @@ const REG_PILL: Record<string, string> = {
   resubmitted: 'processing',
   approved: 'registered',
   flagged: 'denied',
+  not_approved: 'draft',
 }
 
 /** Transfers have their own statuses (TRANSFER_STATUSES in lib/portal/admin/warranty.ts); processed is done. */
@@ -362,7 +363,7 @@ export function WarrantiesView({
                           <Camera className="h-3.5 w-3.5" /> Add photos
                         </a>
                       ) : (
-                        <span className="whitespace-nowrap text-xs text-[var(--p-muted)]">{r.moreInfoUrl ? 'Needs more info' : 'After approval'}</span>
+                        <span className="whitespace-nowrap text-xs text-[var(--p-muted)]">{r.moreInfoUrl ? 'Needs more info' : r.status === 'not_approved' ? 'Not approved' : 'After approval'}</span>
                       )}
                     </td>
                   </Row>

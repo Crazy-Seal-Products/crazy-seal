@@ -1,14 +1,14 @@
 import React from 'react'
-import { CircleCheck, CornerDownLeft, FileInput, Mail, MailQuestion, MessageSquareText, RotateCcw, Send, Undo2, type LucideIcon } from 'lucide-react'
+import { Ban, CircleCheck, CornerDownLeft, FileInput, Mail, MailQuestion, MessageSquareText, RotateCcw, Send, Undo2, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { dateTime } from '@/lib/portal/admin/format'
 import { EMAIL_TOPIC_LABEL, type ReviewEvent, type SentEmail } from '@/lib/warranty/review'
-import { infoItem, isInfoItem } from '@/lib/warranty/review-shared'
+import { infoItem, isInfoItem, isReviewStatus, readNotApproved, REVIEW_STATUS_LABEL } from '@/lib/warranty/review-shared'
 
 /**
  * A registration's timeline in the admin, newest first: when it came in, each email sent (and
  * whether it went), who approved it or asked for more and what for, what the customer added, undone
- * approvals, re-sent certificates, and staff's internal notes. Built from warranty_review_events
+ * approvals, re-sent certificates, Not approved (and put back), and staff's internal notes. Built from warranty_review_events
  * (migration 060) and the outbox's own record of each email.
  */
 
@@ -107,6 +107,19 @@ export function buildTimeline(input: {
         return { ...base, icon: Undo2, tone: 'bad', title: 'Approval undone', lines: ['The certificate email was taken back before it went.'] }
       case 'certificate_resent':
         return { ...base, icon: Send, tone: 'info', title: 'Certificate sent again' }
+      case 'not_approved': {
+        const why = readNotApproved({ reason: d.reason })
+        return {
+          ...base,
+          icon: Ban,
+          tone: 'bad',
+          title: 'Not approved',
+          lines: [why?.label ? `Reason: ${why.label}` : null, 'No email went to the customer.'].filter(Boolean) as string[],
+          note: ev.note ? { label: 'Internal note', text: ev.note } : null,
+        }
+      }
+      case 'reopened':
+        return { ...base, icon: RotateCcw, tone: 'info', title: `Put back in ${isReviewStatus(d.back_to) ? REVIEW_STATUS_LABEL[d.back_to] : 'the review queue'}`, lines: ['Not approved was taken back.'] }
       case 'note':
         return { ...base, icon: MessageSquareText, tone: 'note', title: 'Internal note', note: ev.note ? { label: '', text: ev.note } : null }
       default:

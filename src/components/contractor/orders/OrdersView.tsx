@@ -78,6 +78,8 @@ export interface OrderWithWarranty extends PortalOrder {
   certificateUrl: string | null
   /** Where to add what Crazy Seal asked for, while its warranty is waiting on that. */
   moreInfoUrl?: string | null
+  /** Crazy Seal's team marked its warranty Not approved. */
+  warrantyNotApproved?: boolean
 }
 
 /** The company's and the signed-in account's Shopify orders, and the quotes waiting at checkout (Thermo's orders table). */
@@ -483,7 +485,7 @@ function OrderRow({
             </a>
           ) : o.hasWarranty ? (
             <span className={twMerge(PILL_BTN, PILL_GLASS, 'hover:translate-y-0')}>
-              <ShieldCheck className="h-3.5 w-3.5" /> {o.moreInfoUrl ? 'Needs more info' : 'Pending review'}
+              <ShieldCheck className="h-3.5 w-3.5" /> {o.moreInfoUrl ? 'Needs more info' : o.warrantyNotApproved ? 'Not approved' : 'Pending review'}
             </span>
           ) : (
             canRegister &&

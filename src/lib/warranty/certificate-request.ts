@@ -116,7 +116,8 @@ function linkEmail(to: string, rows: Row[], reviewing = 0): EmailMessage {
  * address; when it doesn't (a mistyped link, or someone else's), the address
  * still gets its own certificates and nothing about the number. When every
  * registration on the address is still under the warranty review, the email
- * says so instead (and links to add what a reviewer asked for). Returns how
+ * says so instead (and links to add what a reviewer asked for). One marked Not
+ * approved is left out (the sales rep tells the customer). Returns how
  * many registrations were in the email (0 when the address has none, or has
  * had its emails for today). Never throws.
  */
@@ -144,7 +145,9 @@ export async function sendCertificateLinks({ email, entryId }: { email: string; 
     let found = entryId ? await registrations(entryId) : []
     if (!found.length) found = await registrations(null)
     const rows = found.filter((r) => certificateOpens(r.status, reviewOn, r.review_required))
-    const reviewing = found.filter((r) => !certificateOpens(r.status, reviewOn, r.review_required))
+    // One marked Not approved isn't mentioned at all: the sales rep tells the customer (decided
+    // 2026-12-10). An address with nothing else gets no email, as one with no registration.
+    const reviewing = found.filter((r) => !certificateOpens(r.status, reviewOn, r.review_required) && r.status !== 'not_approved')
     if (!rows.length && !reviewing.length) return 0
 
     // At most two emails a day to an address, counted only for addresses that do have a

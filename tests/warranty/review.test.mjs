@@ -405,3 +405,112 @@ test('undo is refused when the approval email was already tried once (a timed-ou
   assert.equal(undo.ok, false)
   assert.equal(row.status, 'approved')
 })
+
+test('Not approved: no email, out of the queue into its own tab, and the customer’s links say to call', async () => {
+  const db = await world()
+  const row = await registered(db)
+  assert.equal((await actions.markNotApproved(row.id, { reason: '' })).ok, false, 'a reason is required')
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'other' })).ok, false, 'Other needs a note')
+  const r = await actions.markNotApproved(row.id, { reason: 'repair', note: 'A patch on one seam, not a full coating.' })
+  assert.equal(r.ok, true, r.error)
+  assert.equal(row.status, 'not_approved')
+  assert.deepEqual(row.not_approved_reason, { reason: 'repair', note: 'A patch on one seam, not a full coating.' })
+  assert.ok(row.not_approved_at)
+  assert.equal(row.reviewed_by_name, 'Amber Zep')
+  await runAfter()
+  // Nobody is emailed: the sales rep tells the customer.
+  assert.equal(mail().length, 0)
+  assert.deepEqual(db.tables.outbox.map((o) => o.topic).sort(), ['warranty.notification', 'warranty.received'])
+  const ev = db.tables.warranty_review_events.find((e) => e.kind === 'not_approved')
+  assert.equal(ev.detail.reason, 'repair')
+  assert.equal(ev.detail.from, 'submitted')
+  assert.equal(ev.note, 'A patch on one seam, not a full coating.')
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'duplicate' })).ok, false, 'already marked')
+
+  // Out of the queue and the sidebar count, into its own tab.
+  clearAdminCache()
+  assert.equal(await countWaitingReviews(), 0)
+  const tab = await getRegistrations({ queue: 'not_approved', review: 'all', install: 'all', page: 1 })
+  assert.deepEqual(tab.rows.map((x) => x.id), [row.id])
+  assert.equal(tab.queueCounts.review, 0)
+  assert.equal(tab.queueCounts.not_approved, 1)
+  assert.equal(tab.summary.notApproved, 1)
+
+  // The certificate link says it couldn't be approved (no reason given), and nothing can be added.
+  const page = await certificate(row.id)
+  assert.equal(page.kind, 'pending')
+  assert.equal(page.notApproved, true)
+  assert.equal(page.needsMore, false)
+  assert.equal(page.moreInfoHref, null)
+  const res = await sendMore({ id: row.id, t: moreInfoToken(row.id), details: 'More photos coming' })
+  assert.equal(res.status, 409)
+  assert.equal(row.status, 'not_approved')
+  // "Email me my certificate" doesn't mention it: an address with nothing else gets no email.
+  const { sendCertificateLinks } = await import('@/lib/warranty/certificate-request')
+  assert.equal(await sendCertificateLinks({ email: 'kelly@example.com' }), 0)
+  await runAfter()
+  assert.equal(mail().length, 0)
+})
+
+test('Not approved can be put back where it was, or approved later', async () => {
+  const db = await world()
+  const row = await registered(db)
+  assert.equal((await actions.reopenRegistration(row.id)).ok, false, 'only a Not approved one')
+  // From Needs review, back to Needs review.
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'junk' })).ok, true)
+  const back = await actions.reopenRegistration(row.id)
+  assert.equal(back.ok, true, back.error)
+  assert.equal(row.status, 'submitted')
+  assert.equal(db.tables.warranty_review_events.at(-1).kind, 'reopened')
+  // From Needs more info, back to Needs more info: the customer's add-photos link works again.
+  assert.equal((await actions.requestMoreInfo(row.id, { items: ['after_photos'] })).ok, true)
+  await runAfter()
+  globalThis.__cs.mail.length = 0
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'other', note: 'Customer stopped answering.' })).ok, true)
+  assert.equal((await actions.reopenRegistration(row.id)).ok, true)
+  assert.equal(row.status, 'flagged')
+  assert.equal((await certificate(row.id)).needsMore, true)
+  await runAfter()
+  assert.equal(mail().length, 0, 'putting it back emails nobody')
+  // Approved straight from Not approved: the certificate goes out as usual.
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'not_eligible' })).ok, true)
+  const ok = await actions.approveRegistration(row.id)
+  assert.equal(ok.ok, true, ok.error)
+  assert.equal(row.status, 'approved')
+  await runAfter()
+  assert.deepEqual(mail().map((m) => m.to).sort(), ['chase@roofs.example.com', 'kelly@example.com'])
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'junk' })).ok, false, 'not once it is approved')
+})
+
+test('approving a warranty a contractor filed in the portal sends the contractor a copy', async () => {
+  const db = await world()
+  const id = '34343434-3434-4434-8434-343434343434'
+  db.tables.warranty_registrations.push({
+    id, name: 'Dana Owner', email: 'dana@example.com', order_number: '#7001', status: 'submitted', review_required: true, source: 'portal',
+    install_type: 'contractor', installer_name: 'Rita Crew', installer_email: 'rita@crew.example.com', created_at: '2026-12-09T00:00:00Z',
+    before_photo_urls: [PHOTO('pb')], after_photo_urls: [PHOTO('pa')], photo_urls: [PHOTO('pb'), PHOTO('pa')],
+  })
+  const r = await actions.approveRegistration(id)
+  assert.equal(r.ok, true, r.error)
+  assert.match(r.message, /and the installer/)
+  await runAfter()
+  const copy = mail().find((m) => m.to === 'rita@crew.example.com')
+  assert.equal(copy.subject, 'Warranty approved for your Crazy Seal installation — Dana Owner')
+  assert.match(copy.html, /, on a project you installed, has been approved/)
+  assert.match(copy.html, new RegExp(`/print/warranty-certificate/${id}/`))
+  assert.ok(mail().some((m) => m.to === 'dana@example.com'))
+  // Resending the certificate sends the contractor's copy again too.
+  globalThis.__cs.mail.length = 0
+  assert.equal((await actions.resendCertificate(id)).ok, true)
+  await runAfter()
+  assert.deepEqual(mail().map((m) => m.to).sort(), ['dana@example.com', 'rita@crew.example.com'])
+})
+
+test('Sales reps start with Warranties and Projects (they review warranties), still without Pricing', async () => {
+  const { DEFAULT_PERMISSIONS } = await import('@/lib/portal/admin/sections')
+  const { sectionsForRole } = await import('@/lib/portal/admin/permissions')
+  for (const s of ['warranties', 'projects', 'quotes', 'view_as']) assert.ok(DEFAULT_PERMISSIONS.sales_rep.includes(s), s)
+  assert.ok(!DEFAULT_PERMISSIONS.sales_rep.includes('pricing'))
+  await world()
+  assert.ok((await sectionsForRole('sales_rep')).includes('warranties'), 'with nothing saved on Users & roles')
+})

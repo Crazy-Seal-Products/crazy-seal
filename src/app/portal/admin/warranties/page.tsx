@@ -17,7 +17,7 @@ import {
   TRANSFER_STATUSES,
 } from '@/lib/portal/admin/warranty'
 import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails } from '@/lib/portal/admin/warranty-actions'
-import { REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
+import { readNotApproved, REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { dateShort, dateTime, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
 import {
@@ -70,8 +70,8 @@ const CLAIM_TONE: Record<string, Tone> = { submitted: 'warn', in_review: 'gold',
 const TRANSFER_TONE: Record<string, Tone> = { submitted: 'warn', processed: 'good', denied: 'bad' }
 
 /** A registration's review status as a badge, in the admin's words. */
-const QUEUE_TONE: Record<string, Tone> = { review: 'warn', info: 'bad', resubmitted: 'gold', approved: 'good' }
-const QUEUED_WORD: Record<string, string> = { review: 'Registered', info: 'Asked', resubmitted: 'Resubmitted', approved: 'Approved' }
+const QUEUE_TONE: Record<string, Tone> = { review: 'warn', info: 'bad', resubmitted: 'gold', approved: 'good', not_approved: 'neutral' }
+const QUEUED_WORD: Record<string, string> = { review: 'Registered', info: 'Asked', resubmitted: 'Resubmitted', approved: 'Approved', not_approved: 'Not approved' }
 
 function orderLabel(order: string | null) {
   return order ? `Order #${order.replace(/^#/, '')}` : null
@@ -190,7 +190,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
           what: 'Warranty forms people send us after a roof job. Here you review each one before the customer gets their certificate, and sort the photos for marketing.',
           points: [
             '“Registrations” are warranty sign-ups. The customer gets their certificate only after someone here approves it.',
-            'Work the review queue from the left: Needs review first, oldest at the top. Open one, check the photos, then Approve it or Ask for more.',
+            'Work the review queue from the left: Needs review first, oldest at the top. Open one, check the photos, then Approve it or Ask for more. One that won’t be approved (a repair, a duplicate, junk) can be marked Not approved.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
             'The tiles at the top count every registration, whatever filters you pick below.',
@@ -263,6 +263,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                     'Needs more info: we asked the customer for more photos or details. It waits here until they send them.',
                     'Resubmitted: the customer sent what we asked for. Review it again.',
                     'Approved: the customer has their certificate. Registrations from before the review began are here too.',
+                    'Not approved: we won’t approve it (a repair, a duplicate, junk). No email goes out: the sales rep tells the customer. It stays here, out of the queue, and can still be approved later.',
                   ],
                 }}
               />
@@ -421,6 +422,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                         </Td>
                         <Td>
                           <Badge tone={QUEUE_TONE[queueKey] ?? 'neutral'}>{data.reviewOn ? reviewStatusLabel(shownStatus(r, true)) : 'Certificate sent'}</Badge>
+                          {queueKey === 'not_approved' && readNotApproved(r.not_approved_reason)?.label && (
+                            <span className="mt-0.5 block max-w-[10rem] truncate text-[11px] text-adm-muted">{readNotApproved(r.not_approved_reason)!.label}</span>
+                          )}
                         </Td>
                       </Tr>
                     )

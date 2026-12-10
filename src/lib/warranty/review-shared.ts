@@ -6,10 +6,13 @@
 //   flagged      the reviewer asked for more             admin: Needs more info  portal: Needs more info
 //   resubmitted  the customer added what was asked for  admin: Resubmitted      portal: Pending review
 //   approved     approved; the certificate opens        admin: Approved         portal: Approved
+//   not_approved the team won't approve it (a repair, a  admin: Not approved     portal: Not approved
+//                duplicate, junk). No email goes out: the sales rep tells the customer (decided
+//                2026-12-10, until the owners say otherwise).
 // Registrations filed before the review began were counted approved by 060 (their certificate was
 // emailed when they came in).
 
-export const REVIEW_STATUSES = ['submitted', 'flagged', 'resubmitted', 'approved'] as const
+export const REVIEW_STATUSES = ['submitted', 'flagged', 'resubmitted', 'approved', 'not_approved'] as const
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number]
 
 /** What staff call each status. */
@@ -18,10 +21,13 @@ export const REVIEW_STATUS_LABEL: Record<ReviewStatus, string> = {
   flagged: 'Needs more info',
   resubmitted: 'Resubmitted',
   approved: 'Approved',
+  not_approved: 'Not approved',
 }
 
-/** Statuses a reviewer can approve from, or ask for more from. */
-export const REVIEWABLE: ReviewStatus[] = ['submitted', 'resubmitted', 'flagged']
+/** Still being reviewed: a reviewer can approve these, ask for more, or mark them Not approved. */
+export const IN_REVIEW: ReviewStatus[] = ['submitted', 'resubmitted', 'flagged']
+/** Statuses a reviewer can approve from, or ask for more from: in review, or Not approved (changing their mind). */
+export const REVIEWABLE: ReviewStatus[] = [...IN_REVIEW, 'not_approved']
 /** Statuses that are waiting on Crazy Seal (the admin's count and sidebar badge). */
 export const WAITING_ON_US: ReviewStatus[] = ['submitted', 'resubmitted']
 
@@ -44,6 +50,7 @@ export const REVIEW_QUEUES = [
   { key: 'info', label: 'Needs more info', status: 'flagged' as ReviewStatus | null },
   { key: 'resubmitted', label: 'Resubmitted', status: 'resubmitted' as ReviewStatus | null },
   { key: 'approved', label: 'Approved', status: 'approved' as ReviewStatus | null },
+  { key: 'not_approved', label: 'Not approved', status: 'not_approved' as ReviewStatus | null },
   { key: 'all', label: 'All', status: null as ReviewStatus | null },
 ] as const
 export type ReviewQueue = (typeof REVIEW_QUEUES)[number]['key']
@@ -53,6 +60,7 @@ export function queueOf(status: string | null | undefined): Exclude<ReviewQueue,
   if (status === 'flagged') return 'info'
   if (status === 'resubmitted') return 'resubmitted'
   if (status === 'approved') return 'approved'
+  if (status === 'not_approved') return 'not_approved'
   return 'review'
 }
 
@@ -93,6 +101,33 @@ export function readInfoRequest(value: unknown): InfoRequest | null {
 
 export function infoItem(key: InfoItem) {
   return INFO_ITEMS.find((i) => i.key === key)!
+}
+
+/**
+ * Why a registration isn't approved. Staff only: no email goes out, and the customer is never shown
+ * the reason (the sales rep tells them).
+ */
+export const NOT_APPROVED_REASONS = [
+  { key: 'repair', label: 'Repair, not a warranty job' },
+  { key: 'duplicate', label: 'Duplicate registration' },
+  { key: 'not_eligible', label: 'Not eligible' },
+  { key: 'junk', label: 'Spam or test' },
+  { key: 'other', label: 'Other' },
+] as const
+export type NotApprovedReason = (typeof NOT_APPROVED_REASONS)[number]['key']
+
+export function isNotApprovedReason(value: unknown): value is NotApprovedReason {
+  return typeof value === 'string' && NOT_APPROVED_REASONS.some((r) => r.key === value)
+}
+
+/** A stored Not approved reason ({reason, note}), read defensively. */
+export function readNotApproved(value: unknown): { reason: NotApprovedReason | null; label: string | null; note: string | null } | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as { reason?: unknown; note?: unknown }
+  const reason = isNotApprovedReason(v.reason) ? v.reason : null
+  const note = typeof v.note === 'string' && v.note.trim() ? v.note.trim() : null
+  if (!reason && !note) return null
+  return { reason, label: reason ? NOT_APPROVED_REASONS.find((r) => r.key === reason)!.label : null, note }
 }
 
 /** The longest note a reviewer can send with a request. */

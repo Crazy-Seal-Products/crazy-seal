@@ -28,7 +28,17 @@ import {
   undoBlocker,
   type StepResult,
 } from '@/lib/warranty/review'
-import { INFO_NOTE_MAX, isInfoItem, isReviewStatus, REVIEWABLE, STAFF_NOTE_MAX, type InfoItem } from '@/lib/warranty/review-shared'
+import {
+  IN_REVIEW,
+  INFO_NOTE_MAX,
+  isInfoItem,
+  isNotApprovedReason,
+  isReviewStatus,
+  REVIEW_STATUS_LABEL,
+  REVIEWABLE,
+  STAFF_NOTE_MAX,
+  type InfoItem,
+} from '@/lib/warranty/review-shared'
 import type { ActionResult } from '@/components/portal/admin/controls'
 import { requirePortalAdmin, type PortalAdmin } from './auth'
 import { clearAdminCache } from './cache'
@@ -114,9 +124,9 @@ async function reviewable(id: string): Promise<{ reg: Registration } | { error: 
 
 /**
  * Approve: the customer gets the official "your warranty is approved" email with the certificate,
- * and the installer a copy (for the website form's registrations, as before). The classification
- * picked on the page is saved with it. Only from Needs review, Resubmitted or Needs more info, so
- * two reviewers approving at once send one certificate.
+ * and the installer a copy (a contractor who filed it in the portal too: decided 2026-12-10). The
+ * classification picked on the page is saved with it. Only from Needs review, Resubmitted, Needs
+ * more info or Not approved, so two reviewers approving at once send one certificate.
  */
 export async function approveRegistration(id: string, input?: ClassificationInput): Promise<ActionResult> {
   const admin = await requirePortalAdmin('warranties')
@@ -128,7 +138,7 @@ export async function approveRegistration(id: string, input?: ClassificationInpu
   if ('error' in extra) return { ok: false, error: String(extra.error) }
 
   const now = new Date().toISOString()
-  const jobs = approvedJobs(id, { ...mailInputOf(reg), certificate_url: certificateUrl(id) }, { installerCopy: reg.source !== 'portal', tag: randomUUID().slice(0, 8) })
+  const jobs = approvedJobs(id, { ...mailInputOf(reg), certificate_url: certificateUrl(id) }, randomUUID().slice(0, 8))
   const step = await reviewStep({
     id,
     from: REVIEWABLE,
@@ -138,7 +148,7 @@ export async function approveRegistration(id: string, input?: ClassificationInpu
   })
   if (!step.ok) return stepError(step)
   deliver(step.outboxIds)
-  return done(`Approved. The certificate is on its way to ${reg.email}.`)
+  return done(`Approved. The certificate is on its way to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}.`)
 }
 
 /**
@@ -173,6 +183,66 @@ export async function requestMoreInfo(id: string, input: { items: string[]; note
   if (!step.ok) return stepError(step)
   deliver(step.outboxIds)
   return done(`Sent to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}. It waits in Needs more info until they add it.`)
+}
+
+/**
+ * Not approved: the team won't approve it (a repair, a duplicate, junk). It leaves the review queue
+ * for the Not approved tab, and no email goes out: the sales rep tells the customer themselves
+ * (decided 2026-12-10, until the owners say otherwise). The reason and note are for staff only. It
+ * can still be approved, or asked for more, later.
+ */
+export async function markNotApproved(id: string, input: { reason: string; note?: string | null } & ClassificationInput): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  if (!isNotApprovedReason(input.reason)) return { ok: false, error: 'Pick why it isn’t approved.' }
+  const note = String(input.note ?? '').trim().slice(0, STAFF_NOTE_MAX) || null
+  if (input.reason === 'other' && !note) return { ok: false, error: 'You picked Other: add a note that says why.' }
+  const found = await reviewable(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg } = found
+  if (reg.status === 'approved') return { ok: false, error: 'This warranty is already approved, and its certificate has gone out.' }
+  if (reg.status === 'not_approved') return { ok: false, error: 'This registration is already marked Not approved.' }
+  const extra = classification(input)
+  if ('error' in extra) return { ok: false, error: String(extra.error) }
+
+  const now = new Date().toISOString()
+  const step = await reviewStep({
+    id,
+    from: IN_REVIEW,
+    patch: {
+      status: 'not_approved',
+      not_approved_at: now,
+      not_approved_reason: { reason: input.reason, note },
+      reviewed_at: now,
+      reviewed_by_email: admin.email,
+      reviewed_by_name: admin.name,
+      ...extra,
+    },
+    event: { kind: 'not_approved', ...actor(admin), note, detail: { reason: input.reason, ...(Object.keys(extra).length ? { classification: extra } : {}) } },
+  })
+  if (!step.ok) return stepError(step)
+  return done('Marked Not approved. No email went out: let the customer know.')
+}
+
+/**
+ * Takes a Not approved back: the registration returns to where it was before (Needs review,
+ * Needs more info or Resubmitted). Nothing is emailed.
+ */
+export async function reopenRegistration(id: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const found = await reviewable(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  if (found.reg.status !== 'not_approved') return { ok: false, error: 'This registration isn’t marked Not approved.' }
+  const events = await reviewEvents(id)
+  const from = [...(events ?? [])].reverse().find((e) => e.kind === 'not_approved')?.detail?.from
+  const back = typeof from === 'string' && (IN_REVIEW as string[]).includes(from) ? (from as (typeof IN_REVIEW)[number]) : 'submitted'
+  const step = await reviewStep({
+    id,
+    from: ['not_approved'],
+    patch: { status: back },
+    event: { kind: 'reopened', ...actor(admin), detail: { back_to: back } },
+  })
+  if (!step.ok) return stepError(step)
+  return done(`Back in ${REVIEW_STATUS_LABEL[back]}.`)
 }
 
 /** Sends the last request for more again, unchanged (they lost the email, say). */
@@ -235,7 +305,7 @@ export async function resendCertificate(id: string): Promise<ActionResult> {
   const tag = randomUUID().slice(0, 8)
   let jobs: OutboxJob[]
   if (reg.review_required) {
-    jobs = approvedJobs(id, mail, { installerCopy: reg.source !== 'portal', tag })
+    jobs = approvedJobs(id, mail, tag)
   } else {
     const subject = { table: 'warranty_registrations' as const, id }
     const installer = installerConfirmationEmail(mail)

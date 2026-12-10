@@ -320,7 +320,7 @@ export function approvedInstallerHtml(data: WarrantyRegistrationMailInput): stri
     subheading: 'A Crazy Seal 50-year warranty you installed',
     body: `
       <p>Hi ${greeting},</p>
-      <p>The Crazy Seal 50-year warranty <strong>${escapeHtml(data.name)}</strong> registered for a project you installed has been approved. A copy of the certificate is below so you have it on file. Your customer received the same certificate.</p>
+      <p>The Crazy Seal 50-year warranty for <strong>${escapeHtml(data.name)}</strong>, on a project you installed, has been approved. Here’s a copy of the certificate so you have it on file. Your customer received the same certificate.</p>
       ${certificateButton(data.certificate_url, 'View Warranty Certificate')}
       ${DETAILS_HEADING('Project details')}
       ${detailsTable(installerDetailRows(data))}
@@ -412,7 +412,7 @@ export function infoRequestInstallerHtml(data: WarrantyMailInput, request: InfoR
     subheading: 'A Crazy Seal 50-year warranty you installed',
     body: `
       <p>Hi ${greeting},</p>
-      <p>The Crazy Seal 50-year warranty <strong>${escapeHtml(data.name)}</strong> registered for a project you installed${forOrder(data)} needs a little more before we can approve it. We emailed your customer too, and either of you can send it:</p>
+      <p>The Crazy Seal 50-year warranty for <strong>${escapeHtml(data.name)}</strong>, on a project you installed${forOrder(data)}, needs a little more before we can approve it. We emailed your customer too, and either of you can send it:</p>
       ${infoRequestBlock(request)}
       <p>Once it's sent, our team reviews the warranty again. When it's approved, we'll email your customer their warranty certificate.</p>
       ${QUESTIONS}

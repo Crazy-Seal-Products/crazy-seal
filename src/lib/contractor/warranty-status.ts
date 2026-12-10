@@ -5,7 +5,7 @@
 // src/lib/warranty/review-shared.ts).
 // Plain module: server and client components both use it.
 
-export type RegistrationStatus = 'submitted' | 'resubmitted' | 'approved' | 'flagged'
+export type RegistrationStatus = 'submitted' | 'resubmitted' | 'approved' | 'flagged' | 'not_approved'
 
 export const REGISTRATION_STATUS_LABEL: Record<RegistrationStatus, string> = {
   submitted: 'Pending review',
@@ -14,6 +14,8 @@ export const REGISTRATION_STATUS_LABEL: Record<RegistrationStatus, string> = {
   approved: 'Approved',
   // The reviewer asked for more photos or details.
   flagged: 'Needs more info',
+  // The team won't approve it (a repair, a duplicate…). Crazy Seal's sales rep talks it through.
+  not_approved: 'Not approved',
 }
 
 /** The label for any registration status, with the stored word as a fallback. */
@@ -29,5 +31,6 @@ export const REGISTRATION_STATUS_HELP = {
     'Pending review: the team is reviewing it. Your customer gets their certificate by email once it’s approved.',
     'Needs more info: the team needs more photos or details. Tap “Add photos” to send them. Your customer got the same request by email.',
     'Approved: your customer has their certificate. Tap View to open it.',
+    'Not approved: the team couldn’t approve it for the 50-year warranty. Questions? Call (800) 963-0131.',
   ],
 } as const
