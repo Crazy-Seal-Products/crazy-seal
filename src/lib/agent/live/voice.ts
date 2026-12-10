@@ -91,26 +91,27 @@ const squash = (s: string) => s.replace(/\s+/g, ' ').trim()
 /**
  * What was said since the last hand-off: the rep's new words (the message his back office gets)
  * and what Curtis said meanwhile (context for it). `handed` is how much of each turn went before;
- * a turn that kept growing after a hand-off gives only its new words next time.
+ * a turn that kept growing after a hand-off gives only its new words next time. `repFromMs` is
+ * where the earliest turn with new rep words began on the session's timeline (the whole turn, not
+ * just its new words: a "yes" that continues a sentence begun earlier counts from the beginning).
+ * Words never go twice: with nothing new, `rep` is empty.
  */
-export function spokenSince(turns: VoiceTurn[], handed: Readonly<Record<string, number>>): { rep: string; curtis: string[]; handed: Record<string, number> } {
+export function spokenSince(turns: VoiceTurn[], handed: Readonly<Record<string, number>>): { rep: string; curtis: string[]; handed: Record<string, number>; repFromMs: number | null } {
   const rep: string[] = []
   const curtis: string[] = []
   const next: Record<string, number> = { ...handed }
+  let repFromMs: number | null = null
   for (const t of turns) {
     const from = handed[t.id] ?? 0
     const fresh = squash(t.text.slice(from))
     next[t.id] = t.text.length
     if (!fresh) continue
-    ;(t.speaker === 'rep' ? rep : curtis).push(fresh)
+    if (t.speaker === 'rep') {
+      rep.push(fresh)
+      repFromMs = repFromMs === null ? t.startMs : Math.min(repFromMs, t.startMs)
+    } else curtis.push(fresh)
   }
-  return { rep: rep.join(' '), curtis, handed: next }
-}
-
-/** The last thing the rep said (for a hand-off that came with no new words). */
-export function lastRepWords(turns: VoiceTurn[]): string {
-  for (let i = turns.length - 1; i >= 0; i--) if (turns[i].speaker === 'rep' && squash(turns[i].text)) return squash(turns[i].text)
-  return ''
+  return { rep: rep.join(' '), curtis, handed: next, repFromMs }
 }
 
 /** "3:07" */

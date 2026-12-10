@@ -19,7 +19,7 @@ import { DictateButton, DictationNote, useDictation } from '../useDictation'
 import { useLiveDictation } from '../useLiveDictation'
 import { readLive, saveLive } from './live-store'
 import { useCurtisVoice } from './useCurtisVoice'
-import type { VoiceHandOff } from './voice-client'
+import { HandOffFailed, type VoiceHandOff } from './voice-client'
 import { VoiceBar } from './VoiceBar'
 import { WorkBoard } from './WorkBoard'
 
@@ -64,6 +64,12 @@ interface PendingFile {
 
 let counter = 0
 const nextId = () => ++counter
+
+/** How a message went: his answer, or what went wrong. */
+interface TurnResult {
+  ok: boolean
+  text: string
+}
 
 export const LIVE_STARTERS: Record<string, string> = {
   quote: 'I want to build a quote.',
@@ -120,10 +126,16 @@ export function CurtisLive({
   const uploadingRef = useRef(false)
   // The cards already in the chat, so a card shown again (a spoken yes confirmed it) replaces its old self.
   const cardIds = useRef<Set<string>>(new Set())
+  // When each card first appeared on this screen: by voice, a yes counts only for a card shown before the words began.
+  const cardShownAt = useRef<Map<string, number>>(new Map())
+  const showCard = (id: string) => {
+    cardIds.current.add(id)
+    if (!cardShownAt.current.has(id)) cardShownAt.current.set(id, Date.now())
+  }
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const sendRef = useRef<(text: string) => Promise<string>>(async () => '')
+  const sendRef = useRef<(text: string) => Promise<TurnResult>>(async () => ({ ok: true, text: '' }))
 
   const setBoard = useCallback(
     (next: WorkItem[]) => {
@@ -171,8 +183,8 @@ export function CurtisLive({
       }),
     board: () => workRef.current,
   })
-  // Refused for a reason trying again won't fix (switched off, today's minutes used): Talk falls back to live words.
-  const voiceUsable = voice.supported && !voice.snap.blocked
+  // Refused for a reason trying again won't fix (switched off, today's minutes used), or failing to connect: Talk falls back to live words.
+  const voiceUsable = voice.usable
   const talking = voice.active
   // Waiting for Curtis to be free (a typed message still being answered) before a hand-off goes.
   const idleWaiters = useRef<(() => void)[]>([])
@@ -213,7 +225,7 @@ export function CurtisLive({
               ...data.messages.map((m) => ({ at: m.at, item: (m.role === 'user' ? { id: nextId(), kind: 'user', text: m.content } : { id: nextId(), kind: 'assistant', text: m.content || 'Sorry, that answer didn’t come through.', failed: m.failed }) as Item })),
               ...data.cards.map((c) => ({ at: c.createdAt, item: { id: nextId(), kind: 'card', card: c } as Item })),
             ].sort((a, b) => a.at.localeCompare(b.at))
-            for (const c of data.cards) cardIds.current.add(c.id)
+            for (const c of data.cards) showCard(c.id)
             // Anything sent while this loaded stays after what came back.
             setItems((prev) => [...merged.map((m) => m.item), ...prev])
           })
@@ -242,6 +254,7 @@ export function CurtisLive({
     queue.current = []
     conversationId.current = null
     cardIds.current = new Set()
+    cardShownAt.current = new Map()
     setItems([])
     setInput('')
     setFiles([])
@@ -272,15 +285,15 @@ export function CurtisLive({
    * alone), or handed off by his voice (voice: no bubbles, the captions show what was said and he
    * says the answer; cards and the board still show). Resolves with his answer.
    */
-  async function send(text: string, opts: { fromBox?: boolean; voice?: { said: string[] } } = {}): Promise<string> {
+  async function send(text: string, opts: { fromBox?: boolean; voice?: { said: string[]; cardsSeen: string[] } } = {}): Promise<TurnResult> {
     const typed = text.trim()
     if (opts.voice) await whenIdle()
     const ready = filesRef.current.filter((f) => f.handle)
-    if (!typed && !ready.length) return ''
+    if (!typed && !ready.length) return { ok: true, text: '' }
     // Busy, or a file still uploading: what was said waits and goes next (typed text stays in the box).
     if (busyRef.current || uploadingRef.current) {
       if (!opts.fromBox && typed) queue.current.push(typed)
-      return ''
+      return { ok: true, text: '' }
     }
     busyRef.current = true
     setBusy(true)
@@ -306,8 +319,10 @@ export function CurtisLive({
           files: ready.map((f) => f.handle),
           page: { path: '/portal/admin/live/', label: LIVE_NAME },
           browser: { userAgent: navigator.userAgent, viewport: `${window.innerWidth}×${window.innerHeight}`, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
-          ...(opts.voice ? { voice: { said: opts.voice.said } } : {}),
+          ...(opts.voice ? { voice: opts.voice } : {}),
         }),
+        // A turn the server never finishes mustn't hold the page (or a paid voice call) forever.
+        signal: AbortSignal.timeout(130_000),
       })
       if (!res.ok || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string; restart?: boolean }
@@ -315,7 +330,7 @@ export function CurtisLive({
         if (data.restart) conversationId.current = null
         failure = data.error ?? 'Something went wrong. Try again.'
         setItems((prev) => [...prev, { id: nextId(), kind: 'assistant', text: failure!, failed: true }])
-        return failure
+        return { ok: false, text: failure }
       }
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
@@ -348,10 +363,10 @@ export function CurtisLive({
               setItems((prev) => prev.map((i) => (i.kind === 'card' && i.card.id === ev.card.id ? { ...i, card: ev.card } : i)))
             } else if (!shown) {
               // By voice: the card goes at the end of the conversation, under what was just said.
-              cardIds.current.add(ev.card.id)
+              showCard(ev.card.id)
               setItems((prev) => [...prev, { id: nextId(), kind: 'card', card: ev.card }])
             } else {
-              cardIds.current.add(ev.card.id)
+              showCard(ev.card.id)
               const after = nextId()
               const prevCurrent = current
               current = after
@@ -366,7 +381,8 @@ export function CurtisLive({
             setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: ev.message }])
           } else if (ev.t === 'done') {
             saveLive(sessionStore(), email, { id: conversationId.current, work: workRef.current })
-            if (answer.trim()) setAnnounce(answer.trim())
+            // By voice he says it himself; a screen reader reading it too would talk over him.
+            if (answer.trim() && shown) setAnnounce(answer.trim())
           } else if (ev.t === 'error') {
             failure = ev.message
             if (shown) {
@@ -400,10 +416,22 @@ export function CurtisLive({
     }
     // Typed while talking: Curtis hears about it, so the conversation carries on from it.
     if (shown && talking && typed) voice.note('thinking', `They typed instead of saying it: ${JSON.stringify(typed.slice(0, 400))}. Your answer on the screen: ${JSON.stringify((failure ?? answer).slice(0, 600))}`)
-    return failure ? `${failure} ${answer}`.trim() : answer
+    return failure ? { ok: false, text: `${failure} ${answer}`.trim() } : { ok: true, text: answer }
   }
   sendRef.current = send
-  handOffRef.current = (h) => send(h.rep, { voice: { said: h.curtis } })
+  const voiceActive = useRef(false)
+  useEffect(() => {
+    voiceActive.current = voice.snap.phase === 'live'
+  })
+  handOffRef.current = async (h) => {
+    // The cards on screen before these words began: only those can take a spoken yes.
+    const cardsSeen = [...cardShownAt.current].filter(([, at]) => at < h.wordsAt).map(([id]) => id)
+    const r = await send(h.rep, { voice: { said: h.curtis, cardsSeen } })
+    if (!r.ok) throw new HandOffFailed(r.text)
+    // Hung up while he was working: nobody will hear the answer, so it goes in the chat.
+    if (!voiceActive.current && r.text.trim()) setItems((prev) => [...prev, { id: nextId(), kind: 'assistant', text: r.text }])
+    return r.text
+  }
 
   const uploading = files.some((f) => !f.handle && !f.error)
   uploadingRef.current = uploading

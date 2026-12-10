@@ -100,6 +100,9 @@ test('a signed-in rep gets a single-use GPT-Live pass and what to send first; th
   assert.equal(ticket.email, 'amber@crazyseal.com')
   assert.equal(ticket.maxSeconds, 1200)
   assert.equal(session.readVoiceTicket(data.session, 'ben@crazyseal.com'), null)
+  // Its first minute is counted at once: starting is never free.
+  assert.equal(ticket.charged, 60)
+  assert.equal((await session.voiceSecondsToday('amber@crazyseal.com')).person, 60)
   // The start is in the audit log.
   assert.equal(db.tables.agent_audit.length, 1)
   assert.equal(db.tables.agent_audit[0].tool, 'voice')
@@ -158,11 +161,12 @@ test('today’s minutes: a conversation is cut to what’s left, and none starts
   world()
   await withEnv({ CURTIS_VOICE_MINUTES_PER_DAY: '30' }, async () => {
     // 25 minutes used today.
-    const t = { id: 'v-earlier', email: 'amber@crazyseal.com', startedAt: Date.now() - 31 * 60_000, maxSeconds: 1800 }
-    await session.chargeVoice(t, 25 * 60)
+    const t = { id: 'v-earlier', email: 'amber@crazyseal.com', startedAt: Date.now() - 31 * 60_000, maxSeconds: 1800, charged: 0 }
+    const { ticket: after25 } = await session.chargeVoice(t, 25 * 60)
     const data = await (await start()).json()
     assert.equal(data.maxSeconds, 5 * 60, 'five minutes left today')
-    await session.chargeVoice(t, 29.5 * 60)
+    // That start counted its first minute: 26 used. Three and a half more leaves half a minute.
+    await session.chargeVoice(after25, 28.5 * 60)
     const res = await start()
     assert.equal(res.status, 429)
     const body = await res.json()
@@ -177,7 +181,7 @@ test('today’s minutes: a conversation is cut to what’s left, and none starts
 test('everyone’s minutes for the day: when they’re used up, nobody starts', async () => {
   world()
   await withEnv({ CURTIS_VOICE_SITE_MINUTES_PER_DAY: '10' }, async () => {
-    await session.chargeVoice({ id: 'v-ben', email: 'ben@crazyseal.com', startedAt: Date.now() - 11 * 60_000, maxSeconds: 1200 }, 10 * 60)
+    await session.chargeVoice({ id: 'v-ben', email: 'ben@crazyseal.com', startedAt: Date.now() - 11 * 60_000, maxSeconds: 1200, charged: 0 }, 10 * 60)
     const res = await start()
     assert.equal(res.status, 429)
     assert.equal((await res.json()).code, 'site_day')
@@ -188,19 +192,25 @@ test('everyone’s minutes for the day: when they’re used up, nobody starts', 
 
 test('minutes: only the owner’s signed ticket counts, each second once, held to the time that really passed', async () => {
   const { db } = world()
-  const ticket = { id: 'v-1', email: 'amber@crazyseal.com', startedAt: Date.now() - 40_000, maxSeconds: 1200 }
-  const signed = session.signVoiceTicket(ticket)
+  const ticket = { id: 'v-1', email: 'amber@crazyseal.com', startedAt: Date.now() - 40_000, maxSeconds: 1200, charged: 0 }
+  let signed = session.signVoiceTicket(ticket)
+  const step = async (seconds) => {
+    const data = await (await report({ session: signed, seconds })).json()
+    signed = data.session
+    return data.seconds
+  }
 
-  assert.deepEqual(await (await report({ session: signed, seconds: 30 })).json(), { ok: true, seconds: 30 })
+  assert.equal(await step(30), 30)
+  assert.equal(session.readVoiceTicket(signed, 'amber@crazyseal.com').charged, 30, 'the answer carries the new total')
   // The same or an older figure adds nothing.
-  assert.equal((await (await report({ session: signed, seconds: 25 })).json()).seconds, 30)
+  assert.equal(await step(25), 30)
   // More than could have passed is held to the time since it started (40 s, plus 5 for the clock).
-  assert.equal((await (await report({ session: signed, seconds: 100_000 })).json()).seconds, 45)
+  assert.equal(await step(100_000), 45)
   assert.equal((await session.voiceSecondsToday('amber@crazyseal.com')).person, 45)
   assert.equal((await session.voiceSecondsToday('amber@crazyseal.com')).site, 45)
 
   // A changed ticket, or someone else's, counts nothing.
-  const forged = signed.replace(/^[^.]+/, Buffer.from(JSON.stringify({ ...ticket, maxSeconds: 99_999 })).toString('base64url'))
+  const forged = signed.replace(/^[^.]+/, Buffer.from(JSON.stringify({ ...ticket, charged: 99_999 })).toString('base64url'))
   assert.equal((await report({ session: forged, seconds: 60 })).status, 403)
   globalThis.__cs.staffUserId = 'auth-ben'
   assert.equal((await report({ session: signed, seconds: 60 })).status, 403)
@@ -217,7 +227,7 @@ test('minutes: only the owner’s signed ticket counts, each second once, held t
 })
 
 test('a ticket is good only while its conversation could still be running (plus ten minutes)', () => {
-  const t = { id: 'v-2', email: 'amber@crazyseal.com', startedAt: 1_000_000, maxSeconds: 600 }
+  const t = { id: 'v-2', email: 'amber@crazyseal.com', startedAt: 1_000_000, maxSeconds: 600, charged: 60 }
   const signed = session.signVoiceTicket(t)
   assert.ok(session.readVoiceTicket(signed, 'AMBER@crazyseal.com', 1_000_000 + 1_199_000))
   assert.equal(session.readVoiceTicket(signed, 'amber@crazyseal.com', 1_000_000 + 1_201_000), null)
@@ -245,15 +255,21 @@ test('a hand-off carries only what was said since the last one, even from a turn
   const first = voice.spokenSince(turns, {})
   assert.equal(first.rep, 'Quote for John Smith,')
   assert.deepEqual(first.curtis, ['On it.'])
+  assert.equal(first.repFromMs, 0)
   // He keeps talking within the same turn; then says something new.
   turns = voice.appendTranscriptDelta(turns, 'rep', ' twelve hundred square feet, white.', 1050, 2500)
   turns = voice.appendTranscriptDelta(turns, 'curtis', 'Got it.', 3000, 3300)
   const second = voice.spokenSince(turns, first.handed)
   assert.equal(second.rep, 'twelve hundred square feet, white.')
   assert.deepEqual(second.curtis, ['Got it.'])
+  // The new words continue a turn begun at 0 ms: they count from there (a "yes" mid-sentence is as old as the sentence).
+  assert.equal(second.repFromMs, 0)
+  // Nothing new: nothing to send (old words are never sent again).
   const third = voice.spokenSince(turns, second.handed)
   assert.equal(third.rep, '')
-  assert.equal(voice.lastRepWords(turns), 'Quote for John Smith, twelve hundred square feet, white.')
+  assert.equal(third.repFromMs, null)
+  turns = voice.appendTranscriptDelta(turns, 'rep', 'Yes, send it.', 9000, 9600)
+  assert.equal(voice.spokenSince(turns, second.handed).repFromMs, 9000)
   assert.equal(voice.clock(0), '0:00')
   assert.equal(voice.clock(1199), '19:59')
 })

@@ -15,6 +15,9 @@ import type { CurtisVoice } from './useCurtisVoice'
 export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean }) {
   const { snap } = voice
   const ring = useRef<HTMLSpanElement>(null)
+  const endButton = useRef<HTMLButtonElement>(null)
+  // Talk is replaced by this bar: keyboard focus moves to End rather than falling to the page.
+  useEffect(() => endButton.current?.focus(), [])
   const levels = useRef(voice.levels)
   useEffect(() => {
     levels.current = voice.levels
@@ -59,8 +62,9 @@ export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean })
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={MASCOT_HEAD} alt="" className="relative h-9 w-9 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a] ring-2 ring-adm-gold/70" />
       </span>
-      <div className="min-w-0 flex-1" aria-live="polite">
-        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium text-adm-ink">
+      <div className="min-w-0 flex-1">
+        {/* Only what he's doing is announced, not the clock every second. */}
+        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium text-adm-ink" aria-live="polite">
           {(snap.phase === 'connecting' || (working && snap.activity !== 'speaking')) && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden="true" />}
           {label}
         </p>
@@ -78,8 +82,9 @@ export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean })
           points: [
             'Talk over him any time: he stops and listens.',
             'He tells you if something sounds off (a size, a missing email) and asks before anything goes to a customer.',
-            'Mute keeps him from hearing you (he stays on the line). End hangs up.',
-            `One conversation runs up to ${snap.maxSeconds ? Math.round(snap.maxSeconds / 60) : 20} minutes, and hangs up by itself after ${Math.round(VOICE_IDLE_SECONDS / 60)} quiet minutes.`,
+            `Mute keeps him from hearing you. End hangs up. Muted or not, he hangs up after ${Math.round(VOICE_IDLE_SECONDS / 60)} quiet minutes (the line costs while it’s open).`,
+            `One conversation runs up to ${snap.maxSeconds ? Math.round(snap.maxSeconds / 60) : 20} minutes.`,
+            'Before he sends anything to a customer he tells you what and to whom; say yes after the card is on your screen (or press its button).',
             'You can still type, or add a photo or PDF, while you talk.',
           ],
         }}
@@ -96,6 +101,7 @@ export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean })
         {snap.muted ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
       </button>
       <button
+        ref={endButton}
         type="button"
         onClick={() => voice.end()}
         disabled={snap.phase === 'ending'}

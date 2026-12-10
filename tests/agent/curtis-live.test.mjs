@@ -431,3 +431,32 @@ test('by voice: the model is told its answer will be spoken, and what its voice 
   await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Quote for Dana') })))
   assert.ok(!/By voice/.test(typed.seen.model[0].input.at(-1).content))
 })
+
+test('by voice, a yes presses a send card only if the card was on screen before the words began', async () => {
+  const saved = { kind: 'quote', id: 'q-1', status: 'saved', draft: { audience: 'public', buyer: { name: 'Dana Lopez', email: 'dana@example.com' }, roof: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 28, color: 'White' } }, saved: { quoteId: QUOTE, number: 'Q-1042', total: 812 } }
+  const { db, seen } = world({
+    model: [
+      modelTurn({ id: 1, call: { name: 'send_quote', input: {} } }),
+      modelTurn({ id: 2, text: 'Want me to send it to Dana?' }),
+      // "…yes, go ahead" began before the card appeared: not a yes to it.
+      modelTurn({ id: 3, call: { name: 'confirm_send', input: {} } }),
+      modelTurn({ id: 4, text: 'Say yes now that you see it.' }),
+      // A yes begun after the card was on screen.
+      modelTurn({ id: 5, call: { name: 'confirm_send', input: {} } }),
+      modelTurn({ id: 6, text: 'Sent.' }),
+    ],
+  })
+  const first = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Send it to Dana', { work: [saved], voice: { said: [], cardsSeen: [] } }) })))
+  const card = first.find((e) => e.t === 'proposal').card
+  const conversationId = first[0].conversationId
+
+  const early = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('yes, go ahead', { conversationId, work: [saved], voice: { said: ['Want me to send it to Dana?'], cardsSeen: [] } }) })))
+  assert.ok(!early.some((e) => e.t === 'work' && e.item.status === 'sent'))
+  assert.equal(db.tables.agent_actions.find((a) => a.id === card.id).status, 'proposed', 'the card still waits')
+  const refusal = seen.model[3].input.find((i) => i.type === 'function_call_output')
+  assert.match(refusal.output, /before the card was on their screen/)
+
+  const later = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Yes, send it', { conversationId, work: [saved], voice: { said: ['Say yes now.'], cardsSeen: [card.id, 'not-a-uuid'] } }) })))
+  assert.equal(later.find((e) => e.t === 'proposal')?.card.status, 'done')
+  assert.equal(db.tables.agent_actions.find((a) => a.id === card.id).status, 'done')
+})

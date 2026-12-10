@@ -28,9 +28,18 @@ export const maxDuration = 120
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '')
 
-/** By voice: what his voice said since his last answer (context only, cut short). */
-function saidFrom(raw: unknown): string[] {
-  return (Array.isArray(raw) ? raw : []).filter((s): s is string => typeof s === 'string').slice(-12).map((s) => s.slice(0, 400))
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * By voice: what his voice said since his last answer (context only, cut short), and the cards that
+ * were on screen before the person started saying this (a spoken yes may press only one of those).
+ */
+function voiceFrom(v: Record<string, unknown>): { said: string[]; cardsSeen: string[] } {
+  const list = (raw: unknown) => (Array.isArray(raw) ? raw : []).filter((s): s is string => typeof s === 'string')
+  return {
+    said: list(v.said).slice(-12).map((s) => s.slice(0, 400)),
+    cardsSeen: list(v.cardsSeen).filter((id) => UUID_RE.test(id)).slice(-20),
+  }
 }
 
 /** Their own Curtis Live chat, or null. */
@@ -92,7 +101,7 @@ export async function POST(request: NextRequest) {
     browser: { userAgent: str(browser.userAgent, 400) || (request.headers.get('user-agent') ?? '').slice(0, 400), viewport: str(browser.viewport, 20), timeZone: str(browser.timeZone, 60) },
     work: cleanWork(body?.work),
     files,
-    ...(body?.voice && typeof body.voice === 'object' ? { voice: { said: saidFrom((body.voice as Record<string, unknown>).said) } } : {}),
+    ...(body?.voice && typeof body.voice === 'object' ? { voice: voiceFrom(body.voice as Record<string, unknown>) } : {}),
   })
 }
 

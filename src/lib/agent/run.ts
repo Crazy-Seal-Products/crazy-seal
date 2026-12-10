@@ -82,7 +82,7 @@ export interface TurnInput {
    * Curtis Live by voice (./live/voice.ts): the message is what they said out loud, and his answer
    * is spoken by GPT-Live. `said` is what his voice said since his last answer, for context.
    */
-  voice?: { said: string[] }
+  voice?: { said: string[]; cardsSeen: string[] }
 }
 
 /** Today in store time, for the model: "Thursday, December 10, 2026 (2026-12-10)". */
@@ -244,6 +244,7 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
       },
       card: (card) => send({ t: 'proposal', card }),
       proposedThisTurn,
+      ...(input.voice ? { voice: { cardsSeen: input.voice.cardsSeen } } : {}),
     }
   }
   const ctx: ToolContext = { agent: def.id, conversationId: conversation.id, page: input.page, attachments: input.attachments, turns, browser: input.browser, limits, logDecision, live }

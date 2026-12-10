@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { getVercelOidcToken } from '@vercel/oidc'
 import { hit, peek } from '@/lib/security/rate-limit'
-import { DEFAULT_VOICE, DEFAULT_VOICE_MODEL, isVoiceId, VOICE_CENTS_PER_MINUTE, VOICE_DEFAULTS, type VoiceId } from './voice'
+import { DEFAULT_VOICE, DEFAULT_VOICE_MODEL, isVoiceId, VOICE_CENTS_PER_MINUTE, VOICE_DEFAULTS, VOICE_MIN_SECONDS, type VoiceId } from './voice'
 
 /**
  * The server's side of talking with Curtis Live (./voice.ts): the settings, the gateway pass for
@@ -15,8 +15,11 @@ import { DEFAULT_VOICE, DEFAULT_VOICE_MODEL, isVoiceId, VOICE_CENTS_PER_MINUTE, 
  *   CURTIS_VOICE_SITE_MINUTES_PER_DAY=1200  everyone together, a day ($60 at list price)
  *
  * Minutes are counted from what the page reports (every 20 s and at the end), held to the time
- * that really passed since the conversation started and to its limit. They're kept apart from the
- * agent's own token and cost counts, so a long talk never locks the back office out of its turns.
+ * that really passed since the conversation started and to its limit. The first minute is counted
+ * when it starts (so starting costs something even if the page never reports). What a conversation
+ * has been charged so far travels in its signed ticket, re-signed with each report, so no
+ * server-side counter has to outlive the day. They're kept apart from the agent's own token and cost
+ * counts, so a long talk never locks the back office out of its turns.
  */
 
 export interface VoiceConfig {
@@ -29,8 +32,6 @@ export interface VoiceConfig {
 }
 
 const DAY = 86_400
-/** A conversation's own counter: long enough that no conversation crosses its window. */
-const SESSION_WINDOW = 30 * DAY
 
 function minutes(name: string, fallback: number, max: number): number {
   const n = Number(process.env[name]?.trim())
@@ -90,15 +91,24 @@ export async function mintVoicePass(model: string, cred: { token: string; method
 
 // ─── The conversation's ticket ───
 
-/** Who a conversation belongs to, when it started and how long it may run. Signed, so the page can't change it. */
+/**
+ * Who a conversation belongs to, when it started, how long it may run, and the seconds charged for it
+ * so far. Signed, so the page can't change it; each report answers with the ticket re-signed.
+ */
 export interface VoiceTicket {
   id: string
   email: string
   startedAt: number
   maxSeconds: number
+  charged: number
 }
 
-const secret = () => createHmac('sha256', process.env.SUPABASE_SECRET_KEY ?? 'dev-only').update('cs-curtis-voice:v1').digest()
+function secret(): Buffer {
+  const key = process.env.SUPABASE_SECRET_KEY
+  // Without the key anyone could make tickets: never fall back to a known one in production.
+  if (!key && process.env.NODE_ENV === 'production') throw new Error('SUPABASE_SECRET_KEY is not set')
+  return createHmac('sha256', key ?? 'dev-only').update('cs-curtis-voice:v1').digest()
+}
 const sign = (payload: string) => createHmac('sha256', secret()).update(payload).digest('base64url')
 
 export function signVoiceTicket(t: VoiceTicket): string {
@@ -120,7 +130,7 @@ export function readVoiceTicket(raw: unknown, email: string, now = Date.now()): 
   } catch {
     return null
   }
-  if (typeof t?.id !== 'string' || typeof t.email !== 'string' || typeof t.startedAt !== 'number' || typeof t.maxSeconds !== 'number') return null
+  if (typeof t?.id !== 'string' || typeof t.email !== 'string' || typeof t.startedAt !== 'number' || typeof t.maxSeconds !== 'number' || typeof t.charged !== 'number') return null
   if (t.email !== email.toLowerCase()) return null
   if (now - t.startedAt > (t.maxSeconds + 600) * 1000) return null
   return t
@@ -129,7 +139,6 @@ export function readVoiceTicket(raw: unknown, email: string, now = Date.now()): 
 // ─── Minutes ───
 
 const PERSON = 'curtis-voice-sec-day'
-const SESSION = 'curtis-voice-session'
 
 /** Seconds of talk today: this person's, and everyone's. */
 export async function voiceSecondsToday(email: string): Promise<{ person: number; site: number }> {
@@ -137,20 +146,35 @@ export async function voiceSecondsToday(email: string): Promise<{ person: number
   return { person, site }
 }
 
+async function add(email: string, seconds: number) {
+  if (seconds > 0) await Promise.all([hit(PERSON, email.toLowerCase(), DAY, seconds), hit(PERSON, 'all', DAY, seconds)])
+}
+
+/** A new conversation's ticket, with its first minute already counted for the person and the site. */
+export async function openVoiceTicket(t: Omit<VoiceTicket, 'charged'>): Promise<VoiceTicket> {
+  const charged = Math.min(VOICE_MIN_SECONDS, t.maxSeconds)
+  await add(t.email, charged)
+  return { ...t, charged }
+}
+
 /**
- * Counts what a conversation used so far. `reported` is the page's figure (GPT-Live's own count
- * when it has one); it's held to the time since the ticket was made and to the conversation's
- * limit, and only what's new since the last report is added. Returns the conversation's total.
+ * Counts what a conversation used so far. `reported` is the page's figure; it's held to the time
+ * since the ticket was made and to the conversation's limit, and only what's new since the ticket's
+ * `charged` is added. Returns the ticket to use next (re-signed with the new total). A report sent
+ * twice with the same ticket (a heartbeat racing the last report) can count its seconds twice; it
+ * never counts fewer.
  */
-export async function chargeVoice(ticket: VoiceTicket, reported: unknown, now = Date.now()): Promise<{ added: number; total: number; costUsd: number }> {
+export async function chargeVoice(ticket: VoiceTicket, reported: unknown, now = Date.now()): Promise<{ ticket: VoiceTicket; added: number; total: number; costUsd: number }> {
   const elapsed = (now - ticket.startedAt) / 1000
   const asked = typeof reported === 'number' && Number.isFinite(reported) ? reported : 0
   const seconds = Math.floor(Math.max(0, Math.min(asked, elapsed + 5, ticket.maxSeconds + 60)))
-  const already = await peek(SESSION, ticket.id, SESSION_WINDOW)
-  const added = Math.max(0, seconds - already)
-  if (added > 0) {
-    await Promise.all([hit(SESSION, ticket.id, SESSION_WINDOW, added), hit(PERSON, ticket.email, DAY, added), hit(PERSON, 'all', DAY, added)])
-  }
-  const total = already + added
-  return { added, total, costUsd: Math.round(total * VOICE_CENTS_PER_MINUTE * 100 / 60) / 10_000 }
+  const added = Math.max(0, seconds - ticket.charged)
+  await add(ticket.email, added)
+  const total = ticket.charged + added
+  return { ticket: { ...ticket, charged: total }, added, total, costUsd: voiceCostUsd(total) }
+}
+
+/** List price for so many seconds, in dollars. */
+export function voiceCostUsd(seconds: number): number {
+  return Math.round((seconds * VOICE_CENTS_PER_MINUTE * 100) / 60) / 10_000
 }

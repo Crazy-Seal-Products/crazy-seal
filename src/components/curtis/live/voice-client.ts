@@ -2,7 +2,6 @@
 
 import {
   appendTranscriptDelta,
-  lastRepWords,
   spokenSince,
   VOICE_HEARTBEAT_MS,
   VOICE_IDLE_SECONDS,
@@ -48,6 +47,8 @@ export interface VoiceSnapshot {
   message: string | null
   /** The start was refused for a reason that won't change by trying again now (off, today's minutes). */
   blocked: boolean
+  /** What kind of failure `message` is: the microphone (live words would fail too) or anything else. */
+  failure: 'microphone' | 'other' | null
 }
 
 export interface VoiceHandOff {
@@ -55,7 +56,15 @@ export interface VoiceHandOff {
   rep: string
   /** What Curtis said meanwhile. */
   curtis: string[]
+  /**
+   * When those words began, by this browser's clock (with a margin, so never later than they did):
+   * a card shown before then was on screen when they spoke.
+   */
+  wordsAt: number
 }
+
+/** onHandOff throws this when his back office didn't do it (the words are kept for the next hand-off). */
+export class HandOffFailed extends Error {}
 
 export interface VoiceClientOptions {
   /** Runs a hand-off through his back office and resolves with what to say. */
@@ -95,6 +104,12 @@ const SPEAKING_LEVEL = 0.01
 /** Before a hand-off, the rep's last words get this long to finish arriving. */
 const SETTLE_MS = 600
 const SETTLE_MAX_MS = 2000
+/** A hand-off that hasn't answered by now has failed (the agent's route stops at 120 s). */
+const HAND_OFF_TIMEOUT_MS = 130_000
+/** The session's timeline starts a little after session.started arrives; words are dated this much earlier to be safe. */
+const WORDS_MARGIN_MS = 1500
+/** With no new words, a hand-off is answered here, never by sending old words again. */
+const NOTHING_NEW = 'Nothing new was said for you to do. Carry on the conversation; if they asked for something, ask them to say it again.'
 const BLOCKING = new Set(['off', 'person_day', 'site_day', 'not_configured', 'rate_limited', 'env_off'])
 
 const WORKLET = `
@@ -162,13 +177,29 @@ function rms(analyser: AnalyserNode | null, buffer: Float32Array<ArrayBuffer> | 
   return Math.sqrt(sum / buffer.length)
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = window.setTimeout(() => reject(new HandOffFailed('timed out')), ms)
+    p.then(
+      (v) => {
+        window.clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        window.clearTimeout(t)
+        reject(e)
+      },
+    )
+  })
+}
+
 /** This browser can hold a voice conversation (a microphone, an AudioWorklet, WebSockets). */
 export function canTalkLive(w: Window): boolean {
   return w.isSecureContext !== false && typeof w.navigator?.mediaDevices?.getUserMedia === 'function' && typeof w.AudioWorkletNode === 'function' && typeof w.WebSocket === 'function'
 }
 
 export class CurtisVoiceClient {
-  private snap: VoiceSnapshot = { phase: 'idle', activity: 'listening', muted: false, elapsedSeconds: 0, maxSeconds: 0, working: 0, message: null, blocked: false }
+  private snap: VoiceSnapshot = { phase: 'idle', activity: 'listening', muted: false, elapsedSeconds: 0, maxSeconds: 0, working: 0, message: null, blocked: false, failure: null }
   private listeners = new Set<(s: VoiceSnapshot) => void>()
 
   private ws: WebSocket | null = null
@@ -195,8 +226,12 @@ export class CurtisVoiceClient {
   private wrapUpSent = false
   private finalized = false
   private disposed = false
+  /** Why it was stopped before it finished starting (End, a new conversation, leaving the page). */
+  private stopReason = 'left_page'
   private closeResolve: (() => void) | null = null
   private onPageHide = () => this.beaconFinal('left_page')
+  /** Minute reports go one at a time, each with the ticket the last one answered with. */
+  private reporting: Promise<void> = Promise.resolve()
 
   private turns: VoiceTurn[] = []
   private handed: Record<string, number> = {}
@@ -237,7 +272,7 @@ export class CurtisVoiceClient {
 
   async start(): Promise<void> {
     if (this.snap.phase !== 'idle') return
-    this.set({ phase: 'connecting', message: null, blocked: false })
+    this.set({ phase: 'connecting', message: null, blocked: false, failure: null })
     try {
       // The audio context inside the tap (Safari starts audio only from a gesture), then the microphone.
       const Ctx: typeof AudioContext = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
@@ -262,9 +297,10 @@ export class CurtisVoiceClient {
     } catch (err) {
       if (this.disposed) {
         await this.teardown()
-        if (this.ticket) void this.sendFinal('left_page', null)
+        if (this.ticket) void this.sendFinal(this.stopReason, null)
         return
       }
+      const microphone = err instanceof DOMException && ['NotAllowedError', 'SecurityError', 'NotFoundError', 'NotReadableError'].includes(err.name)
       const message =
         err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
           ? 'Curtis needs your microphone to hear you. Allow it in your browser’s settings for this site, then try again.'
@@ -277,7 +313,7 @@ export class CurtisVoiceClient {
       if (this.ticket) void this.sendFinal('start_failed', message)
       const phase = this.snap.phase as VoicePhase
       if (phase === 'ending' || phase === 'ended') return
-      this.set({ phase: 'error', message, blocked: Boolean((err as { blocked?: boolean }).blocked) })
+      this.set({ phase: 'error', message, blocked: Boolean((err as { blocked?: boolean }).blocked), failure: microphone ? 'microphone' : 'other' })
     }
   }
 
@@ -331,6 +367,12 @@ export class CurtisVoiceClient {
         }
         if (e.type === 'session.started' && !this.started) {
           window.clearTimeout(timer)
+          // Stopped while it was connecting: hang up at once (the catch in start() tidies up).
+          if (this.disposed) {
+            this.send({ type: 'session.close' })
+            reject(new Error('Stopped while connecting.'))
+            return
+          }
           this.onStarted()
           resolve()
           return
@@ -401,6 +443,8 @@ export class CurtisVoiceClient {
   }
 
   private handle(e: LiveEvent) {
+    // Hanging up: words still arriving belong to a conversation that's over (and maybe a cleared chat).
+    if (this.snap.phase !== 'live' && e.type !== 'session.closed' && e.type !== 'session.usage.updated') return
     switch (e.type) {
       case 'session.output_audio.delta':
         if (typeof e.delta === 'string') this.play(e.delta)
@@ -494,14 +538,22 @@ export class CurtisVoiceClient {
           // Their last words may still be arriving.
           const until = Date.now() + SETTLE_MAX_MS
           while (Date.now() - this.lastRepDeltaAt < SETTLE_MS && Date.now() < until) await new Promise((r) => window.setTimeout(r, 100))
+          if (this.snap.phase !== 'live') break
           const since = spokenSince(this.turns, this.handed)
-          this.handed = since.handed
-          const rep = since.rep || lastRepWords(this.turns) || 'Carry on.'
           let answer: string
-          try {
-            answer = (await this.opts.onHandOff({ rep, curtis: since.curtis })).trim() || 'Done.'
-          } catch {
-            answer = VOICE_HANDOFF_FAILED
+          if (!since.rep) {
+            // Never send old words again: a "yes" said before a card appeared must not become a new yes.
+            this.handed = since.handed
+            answer = NOTHING_NEW
+          } else {
+            const wordsAt = this.startedAtMs + (since.repFromMs ?? 0) - WORDS_MARGIN_MS
+            try {
+              answer = (await withTimeout(this.opts.onHandOff({ rep: since.rep, curtis: since.curtis, wordsAt }), HAND_OFF_TIMEOUT_MS)).trim() || 'Done.'
+              // Only now are these words done with; after a failure they go again with the next hand-off.
+              this.handed = since.handed
+            } catch {
+              answer = VOICE_HANDOFF_FAILED
+            }
           }
           if (this.snap.phase === 'live') this.send({ type: 'session.commentary.append', delegation_id: id, content: answer.slice(0, 1500) })
         } finally {
@@ -523,8 +575,16 @@ export class CurtisVoiceClient {
   /** They hang up (or start a new conversation). */
   async end(reason: 'ended' | 'new_conversation' = 'ended'): Promise<void> {
     if (this.snap.phase === 'connecting') {
+      // Still connecting: stop it where it is (start() sees `disposed` and tidies up). A socket that's
+      // open but not started is closed now; one that starts anyway hangs up on session.started.
       this.disposed = true
-      this.set({ phase: 'ended' })
+      this.stopReason = reason
+      try {
+        if (this.ws && this.ws.readyState <= WebSocket.OPEN) this.ws.close()
+      } catch {
+        /* closing anyway */
+      }
+      this.set({ phase: 'ended', message: null })
       return
     }
     if (this.snap.phase === 'live') await this.finish(reason, null)
@@ -550,21 +610,27 @@ export class CurtisVoiceClient {
     this.set({ phase: 'ended', message, activity: 'listening', working: 0 })
   }
 
+  /** The larger of GPT-Live's own count and the time on this clock: never fewer seconds than it ran. */
   private seconds(): number {
-    if (this.usageSeconds > 0) return this.usageSeconds
-    return this.startedAtMs ? (Date.now() - this.startedAtMs) / 1000 : 0
+    const local = this.startedAtMs ? (Date.now() - this.startedAtMs) / 1000 : 0
+    return Math.max(this.usageSeconds, local)
   }
 
-  private report(final: boolean, reason: string, error: string | null) {
-    if (!this.ticket) return Promise.resolve()
-    return fetch(VOICE_USAGE_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      keepalive: final,
-      body: JSON.stringify({ session: this.ticket, seconds: this.seconds(), final, reason, ...(error ? { error } : {}) }),
-    })
-      .then(() => undefined)
-      .catch(() => undefined)
+  /** One report at a time, each with the ticket the last answered with (it carries what's been counted). */
+  private report(final: boolean, reason: string, error: string | null): Promise<void> {
+    const send = async () => {
+      if (!this.ticket) return
+      const res = await fetch(VOICE_USAGE_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        keepalive: final,
+        body: JSON.stringify({ session: this.ticket, seconds: this.seconds(), final, reason, ...(error ? { error } : {}) }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { session?: unknown }
+      if (typeof data.session === 'string') this.ticket = data.session
+    }
+    this.reporting = this.reporting.then(send).catch(() => undefined)
+    return this.reporting
   }
 
   private async sendFinal(reason: string, error: string | null) {
@@ -574,12 +640,16 @@ export class CurtisVoiceClient {
     await this.report(true, reason, error)
   }
 
-  /** The tab is going away mid-conversation: close and report in one go. */
+  /** The tab is going away mid-conversation: close and report in one go (no waiting for a report in flight). */
   private beaconFinal(reason: string) {
     if (this.finalized || !this.ticket || !this.started) return
     this.finalized = true
     this.send({ type: 'session.close' })
-    void this.report(true, reason, null)
+    try {
+      void fetch(VOICE_USAGE_PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ session: this.ticket, seconds: this.seconds(), final: true, reason }) }).catch(() => undefined)
+    } catch {
+      /* nothing more to do while unloading */
+    }
   }
 
   private clearTimers() {
@@ -620,13 +690,11 @@ export class CurtisVoiceClient {
     if (this.disposed) throw new Error('Closed while connecting.')
   }
 
-  /** Leaving the page: never leave a connection or the microphone open. */
+  /** Leaving the page (or a new conversation replacing this one): never leave a connection or the microphone open. */
   dispose() {
     this.disposed = true
-    if (this.snap.phase === 'live' || this.snap.phase === 'connecting') {
-      this.beaconFinal('left_page')
-      void this.teardown()
-    }
+    if (this.started) this.beaconFinal('left_page')
+    if (this.ws || this.stream || this.ctx) void this.teardown()
     this.listeners.clear()
   }
 }

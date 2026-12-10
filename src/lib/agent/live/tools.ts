@@ -481,6 +481,9 @@ const confirmSend: AgentTool<{ action_id?: string }> = {
     if (!row) return 'There’s no card waiting (it may have expired, been pressed, or been replaced). If they still want it, call send_quote (to email it) or save_quote (to save it) again.'
     // A card made in this same message hasn't been seen yet: the yes has to come after it.
     if (ctx.live?.proposedThisTurn.has(row.id)) return `They haven’t seen that card yet. Tell them to check it and say yes (or press ${row.summary.confirmLabel}); don’t press it for them now.`
+    // By voice, the yes has to start after the card was on their screen: words begun before it (or a
+    // customer on speaker, or an echo) can't count as a yes to it.
+    if (ctx.live?.voice && !ctx.live.voice.cardsSeen.includes(row.id)) return `They started saying that before the card was on their screen, so it can’t count as a yes to it. Tell them what it will do in a sentence and ask them to say yes now (or press ${row.summary.confirmLabel}).`
     // The card's copy of the quote must still be the board's: otherwise it would send something else.
     const card = itemOf(row.input)
     const now = card ? (ctx.live?.work.find((w) => w.id === card.id) as LiveQuoteItem | undefined) : undefined

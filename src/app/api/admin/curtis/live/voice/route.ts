@@ -8,7 +8,7 @@ import { LIVE_AGENT_ID, LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
 import { cleanWork, describeWork } from '@/lib/agent/live/work'
 import { VOICE_MIN_SECONDS, VOICE_SAMPLE_RATE, VOICE_SOCKET_URL } from '@/lib/agent/live/voice'
 import { buildVoiceInstructions } from '@/lib/agent/live/voice-prompt'
-import { gatewayCredential, mintVoicePass, signVoiceTicket, voiceConfig, voiceSecondsToday } from '@/lib/agent/live/voice-session'
+import { gatewayCredential, mintVoicePass, openVoiceTicket, signVoiceTicket, voiceConfig, voiceSecondsToday } from '@/lib/agent/live/voice-session'
 import { roleLabel } from '@/lib/portal/admin/sections'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 import { hit } from '@/lib/security/rate-limit'
@@ -17,13 +17,14 @@ import { hit } from '@/lib/security/rate-limit'
  * Starts a voice conversation with Curtis Live (src/lib/agent/live/voice.ts): checks the person and
  * today's minutes, makes a single-use gateway pass for GPT-Live, and answers with what the page
  * sends first (session.start: the model, his voice, his instructions with the board as it is) and
- * the conversation's signed ticket for reporting minutes (./usage). Any signed-in staff member,
+ * the conversation's signed ticket for reporting minutes (./usage). The first minute is counted at
+ * once. Two tabs can each hold a conversation; each is held to what was left when it started. Any signed-in staff member,
  * from this site only. The work itself still goes through /api/admin/curtis/live, with its checks.
  */
 
 export const maxDuration = 15
 
-const STARTS_PER_HOUR = 30
+const STARTS_PER_HOUR = 20
 
 const json = (body: Record<string, unknown>, status = 200) => NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 
@@ -78,7 +79,8 @@ export async function POST(request: NextRequest) {
     return json({ error: `${LIVE_NAME} couldn’t pick up just now. Try again in a moment, or type to him.` }, 502)
   }
 
-  const ticket = { id: randomUUID(), email: who, startedAt: now.getTime(), maxSeconds }
+  // Its first minute is counted now: starting is never free, even if the page never reports.
+  const ticket = await openVoiceTicket({ id: randomUUID(), email: who, startedAt: now.getTime(), maxSeconds })
   await writeAudit([{ agent: LIVE_AGENT_ID, conversationId: null, actor, tool: 'voice', risk: null, outcome: 'ok', detail: `started ${ticket.id}: up to ${Math.round(maxSeconds / 60)} min, ${cfg.model}, voice ${cfg.voice}`, model: cfg.model }])
   return json({
     session: signVoiceTicket(ticket),

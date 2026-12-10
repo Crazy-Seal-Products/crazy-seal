@@ -63,6 +63,11 @@ export interface LiveContext {
   card: (card: ProposalView) => void
   /** Cards proposed in this very message: a spoken yes can't press one (the person hasn't seen it yet). */
   proposedThisTurn: Set<string>
+  /**
+   * By voice (./live/voice.ts): the cards that were on the person's screen before they started saying
+   * this message's words. A spoken yes may press only one of those (the yes must come after the card).
+   */
+  voice?: { cardsSeen: string[] }
 }
 
 /** A choice the person can change on a confirm card (a ticket's type and urgency). */
