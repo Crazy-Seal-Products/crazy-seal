@@ -66,7 +66,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
       }
     : 'A preview of the top of your page, in your logo and colors. Crazy Seal turns your page on; until then, the public can’t see it.'
   const brandHelp: Help = {
-    what: 'Your logo, colors and tagline, as they show on your Crazy Seal page.',
+    what: 'Your logo, colors and tagline, as they show on your page.',
     points: [
       'The code under each color (like #003365) is that color’s exact code.',
       'Your logo and tagline also go on the proposals you print.',
@@ -314,7 +314,7 @@ function PagePreview({ name, segment, brand, phone, place }: Pick<CustomerViewPr
           <BrandMark name={name} logoUrl={brand.logoUrl} size="sm" />
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[15px] font-extrabold tracking-tight">{name}</span>
-            {brand.tagline && <span className="block truncate text-[10.5px] font-semibold opacity-70">{brand.tagline}</span>}
+            {brand.tagline && <span className="line-clamp-2 text-[10.5px] font-semibold leading-snug opacity-70">{brand.tagline}</span>}
           </span>
           <span className={twMerge(BTN, 'ml-auto hidden bg-(--cb-accent) px-4 py-2 text-(--cb-on-accent) shadow-md sm:inline-flex')}>Get a quote</span>
         </div>
@@ -336,7 +336,6 @@ function PagePreview({ name, segment, brand, phone, place }: Pick<CustomerViewPr
               <span className="block">{copy.heroLines[0]}</span>
               <span className="block text-(--cb-accent)">{copy.heroLines[1]}</span>
             </h3>
-            {brand.tagline && <p className="mt-4 font-[family-name:var(--font-display)] text-base font-semibold opacity-90">{brand.tagline}</p>}
             <p className="mt-3 max-w-lg text-sm leading-relaxed opacity-80 sm:text-base">{copy.lead(name)}</p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               {phone && (

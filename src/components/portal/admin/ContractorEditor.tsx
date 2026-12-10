@@ -286,7 +286,7 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
               <span className="min-w-0">
                 <span className="block truncate text-[13px] font-extrabold">{name}</span>
                 {/* As their page's header shows it (white-label: their tagline, never a Crazy Seal badge). */}
-                {form.tagline.trim() && <span className="block truncate text-[9.5px] font-semibold opacity-70">{form.tagline.trim()}</span>}
+                {form.tagline.trim() && <span className="line-clamp-2 text-[9.5px] font-semibold leading-snug opacity-70">{form.tagline.trim()}</span>}
               </span>
             </div>
             <div className="px-3.5 pb-4 pt-5">
@@ -294,7 +294,6 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
                 {SEGMENT_COPY[form.segment].heroLines[0]}
                 <span className="block text-(--cb-accent)">{SEGMENT_COPY[form.segment].heroLines[1]}</span>
               </p>
-              {form.tagline && <p className="mt-2 text-[12px] font-semibold opacity-90">{form.tagline}</p>}
               <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-(--cb-accent) px-3 py-1.5 text-[11px] font-bold text-(--cb-on-accent)">
                 <Phone className="h-3 w-3" /> Call {form.phone || 'them'}
               </span>

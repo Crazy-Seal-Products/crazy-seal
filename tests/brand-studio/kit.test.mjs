@@ -315,6 +315,15 @@ test('the flyer’s footer keeps a long page address readable beside a long phon
   assert.ok(size >= 24 * 0.75, `the address is ${size}px (at least 18)`)
 })
 
+test('a contractor page’s tab icon is their initials on their accent color, or a plain tile when the page isn’t found', async () => {
+  const { pageIconElement } = await import('@/lib/contractors/page-icon')
+  const html = renderToStaticMarkup(pageIconElement({ name: 'Ébano & Sons Roofing', brand: { theme: 'forest', primary: null, accent: '#f4a259', logoUrl: null, tagline: null } }))
+  assert.match(html, />ES</)
+  assert.match(html, /background-color:#f4a259/)
+  assert.doesNotMatch(renderToStaticMarkup(pageIconElement(null)), />[A-Z]/, 'no letters for a page that isn’t there')
+  assert.match(renderToStaticMarkup(pageIconElement({ name: '!!!', brand: { theme: 'seal', primary: null, accent: null, logoUrl: null, tagline: null } })), />!</, 'never Crazy Seal’s CS')
+})
+
 test('an accented name gets its letters as initials', async () => {
   const { initialsOf } = await import('@/lib/contractors/theme')
   assert.equal(initialsOf('Ébano & Sons'), 'ES')

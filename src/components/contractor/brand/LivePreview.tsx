@@ -56,7 +56,7 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
               {brand.name}
             </span>
             {brand.tagline && (
-              <span className="block truncate text-[11px] font-semibold" style={{ color: soft }}>
+              <span className="line-clamp-2 text-[11px] font-semibold leading-snug" style={{ color: soft }}>
                 {brand.tagline}
               </span>
             )}
@@ -68,11 +68,6 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
             {copy.heroLines[1]}
           </motion.span>
         </h3>
-        {brand.tagline && (
-          <p className="relative mt-2 text-sm font-semibold" style={{ color: soft }}>
-            {brand.tagline}
-          </p>
-        )}
         <motion.span
           className="relative mt-6 inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold"
           initial={false}

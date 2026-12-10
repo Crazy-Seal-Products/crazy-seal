@@ -93,6 +93,19 @@ test('the kit is for signed-in team members, and only for pieces it has, in the 
   assert.equal(flyer.headers.get('content-type'), 'application/pdf')
 })
 
+test('a contractor page’s tab icon is drawn from their row (their initials), and a page that isn’t there gets the plain tile', async () => {
+  const { default: Icon, size, contentType } = await import('@/app/contractor/[slug]/icon')
+  assert.deepEqual(size, { width: 64, height: 64 })
+  assert.equal(contentType, 'image/png')
+  await world()
+  for (const slug of ['roadside-rv-repair', 'no-such-page']) {
+    const res = await Icon({ params: Promise.resolve({ slug }) })
+    const png = Buffer.from(await res.arrayBuffer())
+    assert.equal(png.subarray(1, 4).toString(), 'PNG', slug)
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [64, 64], slug)
+  }
+})
+
 test('each company gets 120 files every ten minutes', async () => {
   await world()
   globalThis.__cs.db.tables.rate_limits = []

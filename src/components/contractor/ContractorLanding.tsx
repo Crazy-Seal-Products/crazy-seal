@@ -106,7 +106,8 @@ function TopBar({ c }: { c: PublicContractor }) {
           <BrandMark name={c.name} logoUrl={c.brand.logoUrl} />
           <span className="min-w-0 leading-tight">
             <span className="block truncate font-[family-name:var(--font-display)] text-[15px] font-extrabold tracking-tight sm:text-base">{c.name}</span>
-            {c.brand.tagline && <span className="block truncate text-[11px] font-semibold opacity-70">{c.brand.tagline}</span>}
+            {/* Their tagline shows here only (not again under the headline), on up to two lines. */}
+            {c.brand.tagline && <span className="line-clamp-2 text-[11px] font-semibold leading-snug opacity-70">{c.brand.tagline}</span>}
           </span>
         </a>
         <div className="ml-auto flex items-center gap-2">
@@ -172,12 +173,6 @@ function Hero({ c, copy }: { c: PublicContractor; copy: SegmentCopy }) {
               </span>
             ))}
           </h1>
-
-          {c.brand.tagline && (
-            <p {...enter(380)} className="mt-5 animate-fade-up font-[family-name:var(--font-display)] text-lg font-semibold opacity-90">
-              {c.brand.tagline}
-            </p>
-          )}
 
           <p {...enter(420)} className="mt-5 max-w-xl animate-fade-up text-base leading-relaxed opacity-80 sm:text-lg">
             {copy.lead(c.name)}
