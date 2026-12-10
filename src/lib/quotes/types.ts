@@ -18,7 +18,13 @@ export const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
 export type QuoteAudience = 'public' | 'contractor'
 export type QuoteSource = 'builder' | 'portal' | 'admin'
 
-export const QUOTE_EVENT_KINDS = ['created', 'priced', 'viewed', 'checkout', 'handoff', 'reminder', 'offer', 'ordered', 'lost', 'cancelled', 'note', 'duplicate_order', 'order_cancelled'] as const
+/**
+ * 'sent': staff emailed the buyer their quote (with its pay link when it has one), from the staff
+ * builder or the quote's page. 'order_confirmation': the buyer was emailed their order confirmation
+ * (warranty and tracking links) once the quote was paid. quote_events.kind is plain text, so these
+ * need no migration.
+ */
+export const QUOTE_EVENT_KINDS = ['created', 'priced', 'viewed', 'checkout', 'handoff', 'reminder', 'offer', 'ordered', 'lost', 'cancelled', 'note', 'duplicate_order', 'order_cancelled', 'sent', 'order_confirmation'] as const
 export type QuoteEventKind = (typeof QUOTE_EVENT_KINDS)[number]
 
 /** quotes.price_override: a staff price and why. */
@@ -147,6 +153,14 @@ export function isActive(q: Pick<QuoteRow, 'status'>): boolean {
 export function repSeesQuote(q: Pick<QuoteRow, 'rep_id' | 'audience'>, repId: string | null): boolean {
   if (q.rep_id) return q.rep_id === repId
   return q.audience === 'public'
+}
+
+/**
+ * Whether staff can change this quote in the staff builder (Edit on its page): open or at
+ * checkout, not paid, and not a contractor's own portal quote (they change those in the portal).
+ */
+export function staffCanEdit(q: Pick<QuoteRow, 'status' | 'source' | 'shopify_order_id'>): boolean {
+  return isActive(q) && !q.shopify_order_id && q.source !== 'portal'
 }
 
 export const BUYER_ROLES = ['Homeowner', 'RV owner', 'Business owner', 'Property manager', 'Contractor', 'Other'] as const

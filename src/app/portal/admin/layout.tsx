@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { after } from 'next/server'
-import { getAdminSections, requirePortalAdmin } from '@/lib/portal/admin/auth'
+import { getAdminSections, getStaffView, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getActivity, type Activity } from '@/lib/portal/admin/activity'
 import { deliverDue } from '@/lib/outbox'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
-import type { AdminSection } from '@/lib/portal/admin/sections'
+import { roleLabel, type AdminSection } from '@/lib/portal/admin/sections'
+import { hasEndedStaffView } from '@/lib/portal/admin/staff-view'
 import { countNewTickets } from '@/lib/support/admin'
 import { countMyUnread } from '@/lib/support/staff'
 import { curtisStatus } from '@/lib/agent/limits'
@@ -33,7 +34,7 @@ function visibleActivity(activity: Activity, sections: AdminSection[]): Activity
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const admin = await requirePortalAdmin()
-  const [sections, activity, jar] = await Promise.all([getAdminSections(), getActivity(), cookies()])
+  const [sections, activity, jar, view, ended] = await Promise.all([getAdminSections(), getActivity(), cookies(), getStaffView(), hasEndedStaffView()])
   const shown = visibleActivity(activity, sections)
   const [newTickets, myTickets, curtis] = await Promise.all([sections.includes('support') ? countNewTickets() : 0, countMyUnread(admin.email), curtisStatus()])
 
@@ -56,6 +57,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       // Light unless this browser picked dark.
       theme={jar.get(THEME_COOKIE)?.value === 'dark' ? 'dark' : 'light'}
       curtis={{ available: curtis.available, message: curtis.message }}
+      // A Developer looking at the admin as a staff member (Users & roles → View as), or a view
+      // that has ended but still sits in this browser (src/proxy.ts refuses API changes until cleared).
+      viewing={view ? { name: view.admin.name, role: roleLabel(view.admin.role) } : ended ? { ended: true } : null}
     >
       {children}
     </AdminShell>

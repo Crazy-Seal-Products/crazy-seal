@@ -248,3 +248,50 @@ test('holds: in View as, staff can\'t set or change the viewed account\'s passwo
   assert.equal(res.status, 403)
   assert.equal(db.tables.pro_users.find((u) => u.id === 'pro-1').password_hash ?? null, before)
 })
+
+// The staff View as of 2026-12-10 (StaffView in the model; staff-view-unguarded.cfg breaks
+// OnlyTheStarterSees in 6 steps without the fix): A opens Kirk Roofing's portal and signs out, leaving
+// the cookie; B, a Developer, signs in on the same browser and looks at the admin as A. getPortalAdmin
+// then answers as A, which the contractor cookie names, so before the fix B saw A's view.
+test('OnlyTheStarterSees holds: a Developer looking at the admin as a Sales rep sees no View as the rep left in the browser', async () => {
+  const { endAdminSession } = await import('@/lib/portal/admin/auth')
+  const { startStaffView } = await import('@/lib/portal/admin/staff-view-actions')
+  const { POST: exitStaffView } = await import('@/app/api/admin/staff-view/exit/route')
+  const { STAFF_VIEW_COOKIE, STAFF_VIEW_REFUSED } = await import('@/lib/portal/admin/staff-view-cookie')
+  const db = setup()
+  const A_ID = 'a0000000-0000-4000-8000-00000000000a'
+  db.tables.staff[0].id = A_ID
+  db.tables.staff.push({ id: 'b0000000-0000-4000-8000-00000000000b', auth_user_id: 'auth-b', name: 'Dana Dev', email: 'dana@crazyseal.com', role: 'developer', is_active: true })
+  db.tables.admin_access_log = []
+  // 1-2. A signs in and opens Kirk Roofing's portal.
+  signInA()
+  assert.equal((await openPortal(KIRK)).status, 303)
+  assert.equal((await getViewerState()).viewer.contractor.id, KIRK)
+  // 3. A signs out of the admin; the View as cookie stays in the browser.
+  await endAdminSession()
+  assert.ok(globalThis.__vs.jar.has(VIEW_AS_COOKIE))
+  // 4-5. B, a Developer, signs in here and looks at the admin as A.
+  globalThis.__vs.staffUserId = 'auth-b'
+  const started = await startStaffView(A_ID).catch((err) => err)
+  assert.match(String(started?.digest), /^NEXT_REDIRECT/, 'off to A’s start page')
+  assert.ok(globalThis.__vs.jar.has(STAFF_VIEW_COOKIE))
+  const asA = await getPortalAdmin()
+  assert.equal(asA.email, A.email)
+  assert.equal(asA.viewedBy.email, 'dana@crazyseal.com')
+  // 6. A portal page loads: A's view doesn't show to B.
+  assert.equal((await getViewerState()).status, 'signed_out')
+  // And a change from the portal tab is refused: a server action stops before it acts.
+  globalThis.__vs.headers = new Headers({ 'next-action': 'abc123' })
+  const acted = await accountAction().catch((err) => err)
+  assert.match(String(acted?.digest), new RegExp(`^NEXT_REDIRECT;[a-z]*;${STAFF_VIEW_REFUSED.replace(/[?]/g, '\\?')}`))
+  // B presses Back to my view: still not B's view to see.
+  globalThis.__vs.headers = undefined
+  const ended = await exitStaffView(new Request('https://crazyseal.com/api/admin/staff-view/exit/', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin' } }))
+  assert.equal(ended.status, 303)
+  assert.equal(globalThis.__vs.jar.has(STAFF_VIEW_COOKIE), false)
+  assert.equal((await getViewerState()).status, 'signed_out')
+  assert.deepEqual(db.tables.admin_access_log.map((l) => [l.action, l.actor_email, l.target_email]), [
+    ['staff_view', 'dana@crazyseal.com', A.email],
+    ['staff_view_end', 'dana@crazyseal.com', A.email],
+  ])
+})

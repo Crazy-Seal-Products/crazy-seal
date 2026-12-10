@@ -380,12 +380,64 @@ async function dropUnsavedDraft(quote: Pick<QuoteRow, 'id' | 'number' | 'revisio
 
 const money = (n: number) => ({ amount: n.toFixed(2), currencyCode: 'USD' })
 
-function draftInput(q: QuoteRow): Record<string, unknown> {
+/**
+ * The tags a staff quote's order carries so it counts the way reps' own Shopify drafts do (the
+ * Sales reps page credits a rep with orders tagged with their name, and reads "Dealer",
+ * "Commercial" and "Residential" as the kind of sale): the rep's name, and the kind. Only quotes
+ * staff made (source 'admin') and website quotes a rep took by sending them: a contractor's own
+ * portal order isn't a rep's sale.
+ */
+export async function staffOrderTags(q: Pick<QuoteRow, 'source' | 'rep_id' | 'audience' | 'inputs'>): Promise<string[]> {
+  // A website quote a rep sent (and so took: rep_id set) is their sale too.
+  if (q.source !== 'admin' && !(q.source === 'builder' && q.rep_id)) return []
+  const tags: string[] = []
+  if (q.rep_id) {
+    const { data } = await createAdminClient().from('sales_reps').select('name').eq('id', q.rep_id).maybeSingle()
+    const name = data?.name ? String(data.name).trim() : ''
+    if (name && !/[,\n]/.test(name)) tags.push(name)
+  }
+  if (q.audience === 'contractor') tags.push('Dealer')
+  else if (q.inputs.application === 'commercial') tags.push('Commercial')
+  else if (q.inputs.application === 'residential') tags.push('Residential')
+  return tags
+}
+
+const TAGS_ADD = /* GraphQL */ `
+  mutation QuoteDraftTagsAdd($id: ID!, $tags: [String!]!) {
+    tagsAdd(id: $id, tags: $tags) {
+      node {
+        id
+      }
+      userErrors {
+        message
+      }
+    }
+  }
+`
+
+/**
+ * Adds tags to a draft already made (a website quote a rep took by sending it, whose buyer had
+ * opened checkout before): its order carries them as a new draft's would. Best effort: false, and
+ * logged, when Shopify refuses or can't be reached.
+ */
+export async function addDraftTags(draftId: string, tags: string[]): Promise<boolean> {
+  if (!tags.length) return true
+  try {
+    const data = await shopifyAdminGraphql<{ tagsAdd: { userErrors: { message: string }[] } }>(TAGS_ADD, { id: draftId, tags })
+    if (data.tagsAdd.userErrors.length) throw new Error(data.tagsAdd.userErrors.map((e) => e.message).join('; '))
+    return true
+  } catch (err) {
+    console.error(`[quotes] tagging draft ${draftId} failed`, err)
+    return false
+  }
+}
+
+function draftInput(q: QuoteRow, extraTags: string[] = []): Record<string, unknown> {
   const [firstName, ...rest] = (q.ship_to?.name || q.name).trim().split(/\s+/)
   const input: Record<string, unknown> = {
     email: q.email,
     note: `Crazy Seal quote ${q.number} (revision ${q.revision})`,
-    tags: ['quote', q.number],
+    tags: ['quote', q.number, ...extraTags],
     // cs_quote_rev: which revision's prices this invoice carries, so the order that pays it can be
     // checked against the quote as it stands then (link_quote_order, 043_quote_rules.sql).
     customAttributes: [
@@ -563,7 +615,11 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
   let draft: { id: string; name: string; invoiceUrl: string | null } | null = null
   let failure: string | null = null
   try {
-    const data = await shopifyAdminGraphql<DraftOrderCreateResult>(DRAFT_ORDER_CREATE, { input: draftInput(claimed) })
+    const tags = await staffOrderTags(claimed).catch((err) => {
+      console.error(`[quotes] order tags for ${claimed!.number}`, err)
+      return [] as string[]
+    })
+    const data = await shopifyAdminGraphql<DraftOrderCreateResult>(DRAFT_ORDER_CREATE, { input: draftInput(claimed, tags) })
     const errors = data.draftOrderCreate.userErrors
     if (errors.length) failure = errors.map((e) => e.message).join('; ')
     else draft = data.draftOrderCreate.draftOrder
@@ -632,7 +688,8 @@ export async function createCheckout(quote: QuoteRow, opts: { actor: string; sta
   }
   await addQuoteEvent(claimed.id, 'checkout', `Checkout opened: Shopify draft ${draft.name} for revision ${claimed.revision}`, {
     actor: opts.actor,
-    data: { draft_order_id: draft.id, draft_name: draft.name, revision: claimed.revision },
+    // staff: opened by staff (Send, Create checkout), who hold its pay link: confirmation.ts reads it.
+    data: { draft_order_id: draft.id, draft_name: draft.name, revision: claimed.revision, ...(opts.staff ? { staff: true } : {}) },
   })
   return { ok: true, url: draft.invoiceUrl, reused: false }
 }

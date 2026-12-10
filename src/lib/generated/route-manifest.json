@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T06:44:27.102Z",
+  "generatedAt": "2026-12-10T11:29:12.763Z",
   "routes": [
     {
       "path": "/",
@@ -502,6 +502,11 @@
       "admin": false
     },
     {
+      "path": "/portal/admin/quotes/[id]/edit/",
+      "dynamic": true,
+      "admin": false
+    },
+    {
       "path": "/portal/admin/quotes/new/",
       "dynamic": false,
       "admin": false
@@ -542,7 +547,17 @@
       "admin": false
     },
     {
+      "path": "/portal/admin/today/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
       "path": "/portal/admin/users/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/admin/viewing-as/",
       "dynamic": false,
       "admin": false
     },
@@ -768,6 +783,11 @@
     },
     {
       "path": "/print/proposal/[id]/",
+      "dynamic": true,
+      "admin": false
+    },
+    {
+      "path": "/print/staff-quote-preview/[screen]/",
       "dynamic": true,
       "admin": false
     },

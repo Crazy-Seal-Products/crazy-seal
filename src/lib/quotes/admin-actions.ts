@@ -12,6 +12,7 @@ import { CheckoutNotClosed, QuoteError, repriceQuote } from './create'
 import { getQuote } from './data'
 import { emailQuoteToBuyer } from './emails'
 import { addQuoteEvent } from './events'
+import { sendQuoteToBuyer, tagReusedDraft, takeForRep } from './send'
 import { isActive, repSeesQuote, type PriceOverride, type QuoteRow } from './types'
 
 /**
@@ -182,13 +183,27 @@ export async function reopenQuote(id: string): Promise<ActionResult> {
   return done(id, 'Reopened')
 }
 
+/**
+ * Email the quote to the buyer again. A contractor's own portal quote is emailed as it always was
+ * (its link, and its invoice if one is open): the contractor orders it from their portal, so no
+ * checkout is opened for them here. Every other quote goes through the staff send (./send), the
+ * same as the staff builder's Send: its open pay link, or a new one when there's none, and the
+ * 72-hour price lock; a quote whose lock has ended isn't sent (Reprice and send does both).
+ */
 export async function resendQuoteLink(id: string): Promise<ActionResult> {
   const f = await staffQuote(id)
   if (!f.ok) return f
-  const sent = await emailQuoteToBuyer(f.quote)
-  if (!sent) return { ok: false, error: 'The email didn’t send. Try again.' }
-  await addQuoteEvent(id, 'reminder', `Quote link emailed again to ${f.quote.email}`, { actor: actorOf(f.admin), data: { manual: true } })
-  return done(id, `Sent to ${f.quote.email}`)
+  if (f.quote.source === 'portal') {
+    const sent = await emailQuoteToBuyer(f.quote)
+    if (!sent) return { ok: false, error: 'The email didn’t send. Try again.' }
+    await addQuoteEvent(id, 'reminder', `Quote link emailed again to ${f.quote.email}`, { actor: actorOf(f.admin), data: { manual: true } })
+    return done(id, `Sent to ${f.quote.email}`)
+  }
+  const out = await sendQuoteToBuyer(f.quote, { actor: actorOf(f.admin), repId: repForAdmin(f.admin, await getRepRoster())?.id ?? null })
+  revalidatePath(`/portal/admin/quotes/${id}`)
+  revalidatePath('/portal/admin/quotes')
+  if (!out.emailed) return { ok: false, error: out.message }
+  return { ok: true, message: out.noPayLink ? `${out.message} ${out.noPayLink}` : out.message }
 }
 
 /** Staff open checkout for a quote that went to them (freight, terms, a failed checkout, missing details filled by phone). */
@@ -196,8 +211,18 @@ export async function createQuoteCheckout(id: string): Promise<ActionResult> {
   const f = await staffQuote(id)
   if (!f.ok) return f
   const started = new Date().toISOString()
-  const result = await createCheckout(f.quote, { actor: actorOf(f.admin), staff: true })
+  const actor = actorOf(f.admin)
+  // A rep opening checkout on a website quote no rep has takes it, as Send does (its order is theirs).
+  const take = await takeForRep(f.quote, repForAdmin(f.admin, await getRepRoster())?.id ?? null, actor)
+  const result = await createCheckout(take.quote, { actor, staff: true })
   if (!result.ok) return { ok: false, error: result.error }
+  if (result.reused) {
+    const now = await getQuote(id)
+    if (now) await tagReusedDraft(now, take.taggedDraft)
+    // Staff now hold the buyer's own pay link to send them: its order gets the order confirmation
+    // (confirmation.ts). A new draft's 'checkout' line says so itself (data.staff).
+    await addQuoteEvent(id, 'note', `Create checkout: the open pay link went to ${f.admin.name} to send to the buyer`, { actor, data: { pay_link_to_staff: true } })
+  }
   // Staff have acted on the buyer's request for a specialist, unless the buyer asked again meanwhile.
   const db = createAdminClient()
   const { data: again } = await db.from('quote_events').select('id, data').eq('quote_id', id).eq('kind', 'handoff').gte('at', started)

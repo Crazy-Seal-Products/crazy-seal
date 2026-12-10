@@ -17,7 +17,6 @@ import {
   overrideQuotePrice,
   reopenQuote,
   repriceQuoteAsStaff,
-  resendQuoteLink,
 } from '@/lib/quotes/admin-actions'
 import type { PriceOverride, QuoteStatus } from '@/lib/quotes/types'
 
@@ -153,16 +152,15 @@ export function QuoteStaffActions({
           <ActionButton action={repriceQuoteAsStaff.bind(null, id)} confirm="Reprice from today’s price list, costs and discounts? This makes a new revision with a new live offer.">
             Reprice
           </ActionButton>
-          <ActionButton action={resendQuoteLink.bind(null, id)}>Email the link again</ActionButton>
           <InfoTip
             label="these buttons"
             className="self-center"
             help={{
               what: 'What each button does.',
               points: [
-                'Create checkout: makes a Shopify link where the buyer can pay this price. It shows in the Checkout row above. It doesn’t email the buyer.',
+                'Create checkout: makes a Shopify link where the buyer can pay this price. It shows in the Checkout row above. It doesn’t email the buyer: use Send or Resend at the top for that.',
+                'When they pay through it, they get our order confirmation with the tracking and warranty links. A website quote with no sales rep becomes yours when you open its checkout.',
                 'Reprice: prices the quote again with today’s prices and discounts, and starts a new offer time. Any checkout link already sent stops working.',
-                'Email the link again: emails the buyer their quote and a link to their quote page. If a checkout link is open, they can pay from there.',
               ],
             }}
           />
@@ -201,7 +199,7 @@ export function QuoteStaffActions({
           </button>
           <InfoTip
             label="Link order"
-            help="Connects a Shopify order to this quote by hand, for example when the buyer ordered without the quote’s link. Type the order number, like #1234. The quote turns Ordered, and this can’t be undone here."
+            help="Connects a Shopify order to this quote by hand, for example when the buyer ordered without the quote’s link. Type the order number, like #1234. The quote turns Ordered, and this can’t be undone here. We don’t email our order confirmation for an order linked by hand."
           />
           <Result r={result} />
         </div>

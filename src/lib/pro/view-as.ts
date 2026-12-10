@@ -249,7 +249,9 @@ export const getViewAs = cache(async (): Promise<ViewAs | null> => {
   const p = readCookie(raw)
   if (!p || !raw) return null
   const admin = await getPortalAdmin()
-  if (!admin || admin.email !== p.a || !(await adminCan('view_as'))) return null
+  // A Developer looking at the admin as a staff member (viewedBy) sees no portal through View as:
+  // not that person's view (a cookie they left in this browser), and not their own.
+  if (!admin || admin.viewedBy || admin.email !== p.a || !(await adminCan('view_as'))) return null
   const viewed = await viewedUser(p)
   // A view started before the tag existed has none: the portal then skips the stale-tab check.
   const mark = jar.has(VIEW_AS_MARK_COOKIE) ? markOf(raw.split('.')[0]) : null

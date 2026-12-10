@@ -64,6 +64,7 @@ import { InfoTip, type Help } from './InfoTip'
 import { CurtisLauncher, type CurtisStatus } from '@/components/curtis/CurtisPanel'
 import { CurtisTrayProvider } from '@/components/curtis/tray-context'
 import { RowLinks } from './RowLinks'
+import { StaffViewBar, type StaffViewing } from './StaffViewBar'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { adminTourSteps } from '@/components/onboarding/admin-tour'
@@ -122,6 +123,14 @@ const HELP: Item = {
   section: 'help',
   badge: 'myTickets',
   help: 'Ask Crazy Curtis for help, report a problem or an idea, and see the tickets you filed. The number counts tickets with news.',
+}
+
+const TODAY: Item = {
+  href: '/portal/admin/today/',
+  label: 'Your day',
+  icon: Sun,
+  section: 'today',
+  help: 'Your start page: a new quote, your quotes and your leads.',
 }
 
 const GROUPS: Group[] = [
@@ -238,9 +247,11 @@ function crumbs(pathname: string): [string, string] {
     const item = g.items.find((i) => norm(i.href) === active)
     if (item) return [g.label, item.label]
   }
+  if (pathname.startsWith('/portal/admin/today')) return ['Admin', 'Your day']
   if (pathname.startsWith('/portal/admin/search')) return ['Admin', 'Search']
   if (pathname.startsWith('/portal/admin/help')) return ['Admin', 'Support']
   if (pathname.startsWith('/portal/admin/no-access')) return ['Admin', 'No access']
+  if (pathname.startsWith('/portal/admin/viewing-as')) return ['Admin', 'View as']
   return ['Admin', 'Overview']
 }
 
@@ -262,6 +273,8 @@ export interface AdminShellProps {
   theme: AdminTheme
   /** Whether Crazy Curtis is on for this person, or the plain ticket form is all they get (and why). */
   curtis: CurtisStatus
+  /** A Developer viewing the admin as this staff member (the bar under the top bar), or null. */
+  viewing?: StaffViewing | null
   children: React.ReactNode
 }
 
@@ -285,7 +298,7 @@ function useDrawerFocus(open: boolean) {
   return panel
 }
 
-export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, curtis, children }: AdminShellProps) {
+export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, curtis, viewing, children }: AdminShellProps) {
   const pathname = norm(usePathname())
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
   const [activityPath, setActivityPath] = useState<string | null>(null)
@@ -426,6 +439,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
             onToggleTheme={toggleTheme}
             onOpenActivity={() => setActivityPath(pathname)}
           />
+          {viewing && <StaffViewBar viewing={viewing} />}
           <main id="adm-main" className="flex-1 px-3 py-3 sm:px-4 lg:px-5 lg:py-4">
             <RowLinks root="#adm-main" />
             <div className="mx-auto w-full max-w-[1500px]">{children}</div>
@@ -562,6 +576,7 @@ function Sidebar({
 
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
         {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
+        {can('today') && <NavLink item={TODAY} on={pathname === '/portal/admin/today'} collapsed={collapsed} big />}
 
         {groups.map((g, gi) => {
           const links = g.items.map((item) => (

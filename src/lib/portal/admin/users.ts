@@ -260,6 +260,8 @@ const ACCESS_TEXT: Record<string, string> = {
   lead_sent_to_zoho: 'Sent a lead to Zoho',
   leads_sent_to_zoho: 'Sent the leads missing from Zoho',
   curtis_settings: 'Changed Crazy Curtis’s switch or limits',
+  staff_view: 'View as started',
+  staff_view_end: 'View as ended',
 }
 
 export function accessText(row: AccessLogRow): string {

@@ -205,3 +205,107 @@ export async function emailReoffer(q: QuoteRow, hours: number): Promise<boolean>
   const message = quoteReofferEmail(q, hours)
   return send(message.to, message.subject, message.html)
 }
+
+// ─── Staff send and order confirmation (the phone-call flow) ─────────────
+
+/** "Dec 10": a short date for subjects, Crazy Seal's time. */
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' })
+
+/**
+ * How the buyer of a sent quote orders: pay its invoice (`pay`), or, with no invoice, Crazy Seal
+ * invoices them (`terms`, a contractor on payment terms) or their rep places the order (`rep`).
+ */
+export type SentHow = 'pay' | 'terms' | 'rep'
+
+/** The price lock when staff send the quote: the same gold box as a public buyer's, saying how to order before it ends. */
+function sentLockBlock(q: QuoteRow, how: SentHow): string {
+  const order =
+    how === 'pay'
+      ? 'Pay by then to keep this price. The button below takes you to secure checkout.'
+      : how === 'terms'
+        ? 'Crazy Seal will invoice you for this order, at this price.'
+        : `To order at this price, call your Crazy Seal sales rep at ${SUPPORT_PHONE} or reply to this email before then.`
+  return (
+    `<div style="background:#fff8dc;border:2px solid #f5c542;border-radius:14px;padding:14px 16px;margin:14px 0;max-width:600px;">` +
+    `<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#8a5a00;">${lockHours(q)}-hour price lock</p>` +
+    `<p style="margin:4px 0 0;font-size:18px;font-weight:700;color:#002043;">Your price of ${esc(usd(q.total))} is locked until ${esc(expiry(q.expires_at))}.</p>` +
+    `<p style="margin:4px 0 0;color:#333;">${esc(order)}</p>` +
+    `</div>`
+  )
+}
+
+/**
+ * The quote a sales rep sends (Admin > Quotes > New quote, and Resend on
+ * the quote's page): the 72-hour price lock first, the materials, then the
+ * pay link (the Shopify invoice of the quote's current revision) and a link
+ * to the quote's own page. Without an invoice (payment terms, or one staff
+ * still have to finish) it says how they'll order instead. Replies go to the
+ * rep when the quote has one.
+ */
+export function quoteSentEmail(q: QuoteRow, opts: { payUrl: string | null; how: SentHow; repName?: string | null; replyTo?: string | null }): EmailMessage {
+  const first = q.name.split(/\s+/)[0] || 'there'
+  const rep = opts.repName?.trim().split(/\s+/)[0]
+  const pay = opts.how === 'pay' && opts.payUrl
+  const body =
+    `<p>Hi ${esc(first)},</p>` +
+    `<p>Here’s your Crazy Seal quote ${esc(q.number)} for ${esc(roofSummary(q.inputs))}.${rep ? ` ${esc(rep)} from Crazy Seal put it together for you.` : ''}</p>` +
+    sentLockBlock(q, pay ? 'pay' : opts.how === 'terms' ? 'terms' : 'rep') +
+    linesTable(q) +
+    (pay
+      ? button(opts.payUrl!, `Pay now · ${usd(q.total)}`) + `<p style="margin:-8px 0 16px;font-size:13px;"><a href="${esc(quoteUrl(q.token))}" style="color:#125F97;">Or view your quote online</a></p>`
+      : button(quoteUrl(q.token), 'View your quote'))
+  const subject = `Your Crazy Seal quote ${q.number}: ${usd(q.total)}, price locked until ${shortDay(q.expires_at)}`
+  return { to: q.email, subject, html: wrap(body), ...(opts.replyTo ? { replyTo: opts.replyTo } : {}) }
+}
+
+/** Sends quoteSentEmail now (not through the outbox): the rep is told at once whether it went. */
+export async function emailQuoteSent(q: QuoteRow, opts: Parameters<typeof quoteSentEmail>[1]): Promise<boolean> {
+  const message = quoteSentEmail(q, opts)
+  return send(message.to, message.subject, message.html, message.replyTo)
+}
+
+/** The rep's name and login, to sign a sent quote and take the buyer's replies. */
+export async function quoteRep(repId: string | null): Promise<{ name: string | null; email: string | null }> {
+  if (!repId) return { name: null, email: null }
+  const { data } = await createAdminClient().from('sales_reps').select('name, staff_email, is_active').eq('id', repId).maybeSingle()
+  if (!data?.is_active) return { name: null, email: null }
+  return { name: data.name ? String(data.name) : null, email: data.staff_email ? String(data.staff_email) : null }
+}
+
+/**
+ * The notice that an order can come in pieces, in bold (the 2026-12-08 meeting: FedEx often
+ * delivers one order in several boxes on different days). The words are thread 6's shared copy
+ * (SEPARATE_BOXES_HEADLINE in src/lib/orders/notice.ts on its branch); after both are merged this
+ * can be its separateBoxesNoticeHtml().
+ */
+export const SEPARATE_BOXES_HEADLINE = 'Your order may arrive in more than one box, on different days.'
+
+function separateBoxesBlock(): string {
+  return `<p style="margin:14px 0;padding:12px 14px;border-left:4px solid #125F97;background:#f4f6f8;font-size:15px;font-weight:700;color:#002043;max-width:600px;">${esc(SEPARATE_BOXES_HEADLINE)}</p>`
+}
+
+/** The public warranty form (the Register card on /warranty/ opens from this address). */
+export const WARRANTY_REGISTER_URL = () => `${SITE()}/warranty/#warranty-form`
+
+/**
+ * Sent once when a quote staff sent is paid (src/lib/quotes/confirmation):
+ * thanks, the order number, a link to follow the order and its tracking
+ * (`trackUrl`, from orderStatusLink), the separate-boxes notice, and how to
+ * register the roof's warranty once it's done, with the order number the
+ * warranty form asks for.
+ */
+export function quoteOrderConfirmationEmail(q: QuoteRow, order: { name: string; trackUrl: string | null }, opts: { replyTo?: string | null } = {}): EmailMessage {
+  const first = q.name.split(/\s+/)[0] || 'there'
+  const body =
+    `<p>Hi ${esc(first)},</p>` +
+    `<p>Thank you for your order! We’ve received your payment for Crazy Seal order <strong>${esc(order.name)}</strong> (quote ${esc(q.number)}).</p>` +
+    separateBoxesBlock() +
+    (order.trackUrl
+      ? `<p>Follow your order and every tracking number here:</p>` + button(order.trackUrl, 'Track your order')
+      : `<p>We’ll email your tracking numbers as soon as your order ships.</p>`) +
+    `<p style="margin-top:22px;"><strong>Register your warranty.</strong> Once your roof is done, register it with your before and after photos. The form asks for your order number: <strong>${esc(order.name)}</strong>.</p>` +
+    button(WARRANTY_REGISTER_URL(), 'Register your warranty') +
+    `<p style="margin-top:22px;color:#555;">What you ordered:</p>` +
+    linesTable(q)
+  return { to: q.email, subject: `Thank you! Your Crazy Seal order ${order.name} is confirmed`, html: wrap(body), ...(opts.replyTo ? { replyTo: opts.replyTo } : {}) }
+}

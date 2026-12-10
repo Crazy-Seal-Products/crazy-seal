@@ -1,5 +1,6 @@
 // The wording and layout of the site's emails belong to Crazy Seal, not to whoever is fixing a bug.
-// This renders every email the site already sent (40 of them: lead, public and portal warranty,
+// This renders every email the site already sent (45 of them: the 40 below, plus the sales rep's sent
+// quote and its order confirmation from Wave 1; lead, public and portal warranty,
 // quote, contractor quote request, team invite, sign-in and set-password, and the site chat's and
 // support desk's emails) and compares each, character for character, with how it was written
 // before the production-readiness work (golden-emails.json, rendered from that commit by the same
@@ -60,5 +61,6 @@ test('every existing email has the sender, recipients, subject and body it had b
       compared++
     })
   }
-  assert.equal(compared, 40)
+  // 40 from before the production-readiness work, and 5 from Wave 1's phone-call flow (2026-12-08).
+  assert.equal(compared, 45)
 })

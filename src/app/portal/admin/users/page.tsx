@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { X } from 'lucide-react'
+import { Eye, X } from 'lucide-react'
 import { adminCan, requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { recentAccess } from '@/lib/portal/admin/access-log'
 import { ago, dateShort, dateTime, money0, num } from '@/lib/portal/admin/format'
@@ -16,6 +16,7 @@ import {
   TOP_ROLE,
 } from '@/lib/portal/admin/sections'
 import { resetStaffPassword, setStaffActive, setStaffRole } from '@/lib/portal/admin/staff-actions'
+import { startStaffView } from '@/lib/portal/admin/staff-view-actions'
 import {
   ACCOUNT_TYPE_LABEL,
   accessText,
@@ -323,6 +324,8 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
   ])
   const self = row.email === me.email
   const manageable = row.type === 'staff' && row.role !== null && !self && canManageRole(me.role, row.role)
+  // A Developer (not already looking as someone) can look at the admin as active staff below them.
+  const viewable = me.role === TOP_ROLE && !me.viewedBy && row.type === 'staff' && row.staffId && row.status !== 'off' && row.role && row.role !== TOP_ROLE && !self && !row.backup
   const roles = assignableRoles(me.role)
   const dealer = row.dealer
 
@@ -456,6 +459,27 @@ async function UserPanel({ me, row, users, closeHref }: { me: PortalAdmin; row: 
             </p>
           )}
           {self && <p className="mt-1.5 text-[11.5px] text-adm-muted">You can’t change your own role or access. Ask another {roleLabel(TOP_ROLE)}.</p>}
+        </Section>
+      )}
+
+      {viewable && (
+        <Section
+          title="View as"
+          help={{
+            what: `See this admin the way ${row.name} sees it: only the parts their role opens, and their own start page, quotes and numbers.`,
+            points: [
+              'Only Developers can do this. It’s for checking what someone sees, not for working as them.',
+              'Nothing can be saved or sent while you look. A button that would change something takes you to a page that says nothing was saved.',
+              'A bar at the top of every page shows who you’re viewing as. Press “Back to my view” to stop. It also stops by itself after 2 hours, or when you sign out.',
+              'Each start and stop is written in the access log, under Roles & permissions.',
+            ],
+          }}
+        >
+          <ActionButton action={startStaffView.bind(null, row.staffId!)}>
+            <Eye className="h-3.5 w-3.5" />
+            View as {row.name.split(' ')[0] || row.name}
+          </ActionButton>
+          <p className="mt-1.5 text-[11.5px] leading-snug text-adm-muted">Look at the admin as {roleLabel(row.role)} {row.name} sees it. Nothing can be saved or sent while you look.</p>
         </Section>
       )}
 

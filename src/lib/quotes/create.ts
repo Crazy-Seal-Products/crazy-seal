@@ -61,6 +61,10 @@ export interface NewQuote {
   createdByProUser?: string | null
   createdByStaff?: string | null
   notes?: string | null
+  /** A staff price set while building the quote (Admin > Quotes > New quote): saved with the price made with it. */
+  override?: PriceOverride | null
+  /** More for the 'created' line's data (the staff builder marks its quotes: flow 'staff_builder'). */
+  createdData?: Record<string, unknown>
 }
 
 function price(
@@ -130,7 +134,8 @@ export function sameShipTo(a: ShipTo | null | undefined, b: ShipTo | null | unde
 
 export async function createQuote(input: NewQuote, actor: string): Promise<QuoteRow> {
   const { ctx, orderCount } = await pricingFor(input.contractor)
-  const r = price(ctx, { audience: input.audience, inputs: input.inputs, phone: input.buyer.phone, shipTo: input.buyer.shipTo, contractor: input.contractor, orderCount })
+  const override = input.override ?? null
+  const r = price(ctx, { audience: input.audience, inputs: input.inputs, phone: input.buyer.phone, shipTo: input.buyer.shipTo, contractor: input.contractor, orderCount, override })
   if (!r.lines.length) throw new QuoteError('We couldn’t price materials for this roof. Call us and we’ll quote it.')
 
   const now = new Date()
@@ -160,6 +165,8 @@ export async function createQuote(input: NewQuote, actor: string): Promise<Quote
       priced_at: now.toISOString(),
       expires_at: new Date(offerExpiresAt(now.getTime(), ctx.settings.offer_hours)).toISOString(),
       notes: clip(input.notes, 3000),
+      // Only written when there is one, so an insert without a staff price is the same as before.
+      ...(override ? { price_override: override } : {}),
       status: 'open',
     })
     .select('*')
@@ -169,9 +176,12 @@ export async function createQuote(input: NewQuote, actor: string): Promise<Quote
     throw new QuoteError(movedCompanyMessage(error) ?? 'The quote couldn’t be saved. Try again.')
   }
   const quote = toQuote(data as Record<string, unknown>)
-  await addQuoteEvent(quote.id, 'created', `${quote.number} created: ${roofSummary(quote.inputs)}, ${usd(quote.total)} (${discountText(quote)}, ${r.basis.label.toLowerCase()}), offer good ${ctx.settings.offer_hours} hours`, {
+  const staffPrice = override
+    ? `. Staff price${override.discountPct != null ? `: ${override.discountPct}% off` : ''}${override.freight != null ? `${override.discountPct != null ? ',' : ':'} freight ${usd(override.freight)}` : ''}. ${override.reason}`
+    : ''
+  await addQuoteEvent(quote.id, 'created', `${quote.number} created: ${roofSummary(quote.inputs)}, ${usd(quote.total)} (${discountText(quote)}, ${r.basis.label.toLowerCase()}), offer good ${ctx.settings.offer_hours} hours${staffPrice}`, {
     actor,
-    data: { total: quote.total, tier: quote.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, source: quote.source },
+    data: { total: quote.total, tier: quote.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, source: quote.source, ...(override ? { override } : {}), ...input.createdData },
   })
   if (r.unavailable.length) await addQuoteEvent(quote.id, 'handoff', `The store had nothing to price for: ${r.unavailable.join(', ')}`, { actor: 'Quote builder', data: { unavailable: r.unavailable } })
   else if (quote.handoff) await addQuoteEvent(quote.id, 'handoff', `Goes to staff: ${HANDOFF_LABEL[quote.handoff]}`, { actor: 'Quote builder', data: { handoff: quote.handoff } })
@@ -279,16 +289,29 @@ export async function repriceQuote(
   return next
 }
 
+/** A buyer email as quotes store it (lowercased), or null for none. */
+const cleanEmail = (v: string | null | undefined) => (v ?? '').trim().toLowerCase().slice(0, 160) || null
+
 /** Whether saving these details would change what the quote's draft carries. */
-function detailsWouldChange(quote: QuoteRow, info: { name?: string | null; phone?: string | null; company?: string | null; shipTo?: ShipTo | null }): boolean {
+function detailsWouldChange(quote: QuoteRow, info: BuyerInfo): boolean {
   const phone = info.phone !== undefined ? clip(info.phone, 40) : quote.phone
   const shipTo = info.shipTo !== undefined ? info.shipTo : quote.ship_to
   return (
     phone !== quote.phone ||
     !sameShipTo(shipTo, quote.ship_to) ||
     Boolean(info.name?.trim() && clip(info.name, 120) !== quote.name) ||
-    (info.company !== undefined && clip(info.company, 160) !== quote.company)
+    (info.company !== undefined && clip(info.company, 160) !== quote.company) ||
+    Boolean(cleanEmail(info.email) && cleanEmail(info.email) !== quote.email)
   )
+}
+
+/** Details a buyer (or staff for them) can fill in or correct. `email` only from staff (the staff builder's Edit). */
+export interface BuyerInfo {
+  name?: string | null
+  email?: string | null
+  phone?: string | null
+  company?: string | null
+  shipTo?: ShipTo | null
 }
 
 /**
@@ -301,11 +324,7 @@ function detailsWouldChange(quote: QuoteRow, info: { name?: string | null; phone
  * open; if that draft was just paid, or Shopify can't close it, nothing is
  * saved.
  */
-export async function updateBuyerInfo(
-  quote: QuoteRow,
-  info: { name?: string | null; phone?: string | null; company?: string | null; shipTo?: ShipTo | null },
-  actor: string,
-): Promise<QuoteRow> {
+export async function updateBuyerInfo(quote: QuoteRow, info: BuyerInfo, actor: string): Promise<QuoteRow> {
   if (!isActive(quote)) throw new QuoteError(`This quote is ${quote.status}.`)
   if (quote.shopify_draft_order_id && detailsWouldChange(quote, info)) {
     const ready = await closeCheckoutFirst(quote, { actor, reason: 'the buyer’s details changed' })
@@ -325,12 +344,14 @@ export async function updateBuyerInfo(
   const patch: Record<string, unknown> = { phone, ship_to: shipTo, missing, handoff, updated_at: new Date().toISOString() }
   if (info.name?.trim()) patch.name = clip(info.name, 120)
   if (info.company !== undefined) patch.company = clip(info.company, 160)
+  if (cleanEmail(info.email)) patch.email = cleanEmail(info.email)
   if (shipTo?.zip) patch.zip = clip(shipTo.zip, 10)
   const detailsChanged =
     phone !== quote.phone ||
     !sameShipTo(shipTo, quote.ship_to) ||
     ('name' in patch && patch.name !== quote.name) ||
-    ('company' in patch && patch.company !== quote.company)
+    ('company' in patch && patch.company !== quote.company) ||
+    ('email' in patch && patch.email !== quote.email)
   let update = createAdminClient()
     .from('quotes')
     .update(patch)
@@ -344,5 +365,6 @@ export async function updateBuyerInfo(
   const next = toQuote(data as Record<string, unknown>)
   const filled = [phone !== quote.phone && phone ? 'phone' : null, !sameShipTo(shipTo, quote.ship_to) && shipTo ? 'ship-to address' : null].filter(Boolean)
   if (filled.length) await addQuoteEvent(next.id, 'note', `Added ${filled.join(' and ')}`, { actor })
+  if (next.email !== quote.email) await addQuoteEvent(next.id, 'note', `Email changed from ${quote.email} to ${next.email}`, { actor })
   return next
 }

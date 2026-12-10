@@ -29,7 +29,8 @@ async function myStaffRow(email: string): Promise<StaffRow | null> {
 }
 
 export async function getMyAccount(): Promise<MyAccount> {
-  const admin = await requirePortalAdmin()
+  // Only reads (the account menu), so it also works while a Developer views the admin as someone.
+  const admin = await requirePortalAdmin(undefined, { readOnly: true })
   const staff = await myStaffRow(admin.email)
   let lastSignInAt: string | null = null
   if (staff?.auth_user_id) {

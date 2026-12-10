@@ -1,21 +1,22 @@
 'use client'
 
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { animate, AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type TurnstileInstance } from '@marsidev/react-turnstile'
-import { ArrowLeft, ArrowRight, Caravan, Check, Hammer, Headset, House, Layers, Loader2, Mail, Phone, ShieldCheck, Sparkles, Truck, UserRound, Warehouse } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Headset, Loader2, Mail, Phone, ShieldCheck, Sparkles, Truck, UserRound } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/components/forms/FormTurnstile'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { REP_GOLD, REP_HOURS, REP_PHONE, REP_TEL } from '@/components/store/SpeakToRep'
 import { useTracking } from '@/components/tracking'
 import { useQuoteModal } from '@/contexts/QuoteModalContext'
-import { FLAT_KIT_MAX_SQFT, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { roofSummary } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
-import { discountLabel, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofColor, type ShipTo } from '@/lib/pricing/types'
+import { discountLabel, stripCosts, usd, type ShipTo } from '@/lib/pricing/types'
 import { BUYER_ROLES, TIMELINES } from '@/lib/quotes/types'
 import { HoursSeal, PriceLockBanner } from './PriceLock'
 import { QuoteLines } from './QuoteLines'
+import { AnimatedUsd, FlowProgress, GOLD_BTN, GREEN_BTN, Heading, RoofQuestionScreen, roofStepsFor, StepScreens, type RoofStepKey } from './QuoteFlow'
 import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
 
 /**
@@ -33,8 +34,8 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * ship-to address from capture_address_at, either way. A visitor signed in
  * to their Crazy Seal account has their details filled in and the quote
  * saved to the account. /quote/#rep starts on "Speak to a sales rep".
- * A flat roof is asked for its seams (optional); an RV isn't (see
- * FLAT_QUESTIONS).
+ * A flat roof is asked for its seams (optional); an RV isn't (roofStepsFor
+ * in ./QuoteFlow).
  */
 
 export interface QuoteAccount {
@@ -45,36 +46,11 @@ export interface QuoteAccount {
 }
 
 type Path = 'email' | 'rep'
-type StepKey = 'application' | 'method' | 'size' | 'seams' | 'color' | 'kit' | 'save'
-
-// A flat roof is asked for its seams (optional): they size its Crazy Patch, as the old website's calculator did for
-// custom kits (over 500 sq ft, Crazy Patch comes from the seams alone). An RV isn't, as the old site never asked (its
-// kits went by length): it gets what Crazy Seal's RV kits ship (minPatchGallons). Until something's picked, the longer list.
-const FLAT_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'seams', 'color']
-const RV_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'color']
-const questionsFor = (draft: RoofDraft): StepKey[] => (draft.application === 'rv' ? RV_QUESTIONS : FLAT_QUESTIONS)
-const orderFor = (draft: RoofDraft): StepKey[] => [...questionsFor(draft), 'kit', 'save']
-
-const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [
-  { key: 'rv', title: 'RV', sub: 'Motorhomes, campers and trailers', icon: Caravan },
-  { key: 'commercial', title: 'Commercial flat roof', sub: 'Warehouses, offices and metal buildings', icon: Warehouse },
-  { key: 'residential', title: 'Residential flat roof', sub: 'Flat and low-slope home roofs', icon: House },
-]
-const METHOD_TILES: { key: InstallMethod; title: string; sub: string; icon: typeof Caravan }[] = [
-  { key: 'over-existing', title: 'An existing roof', sub: 'Seal right over the roof you have', icon: Layers },
-  { key: 'direct-to-deck', title: 'Bare wood decking', sub: 'New, or stripped down to the wood', icon: Hammer },
-]
-const SWATCH: Record<RoofColor, string> = { White: '#f8fafc', Gray: '#9ca3af', Tan: '#d6c3a0' }
+type StepKey = RoofStepKey | 'kit' | 'save'
 
 const INPUT =
   'h-12 w-full rounded-xl border border-gray-200 bg-slate-50/80 px-3.5 text-base text-gray-900 shadow-[inset_0_1px_2px_rgb(0_32_67/0.06)] outline-none transition placeholder:text-gray-400 focus-visible:outline-none focus:border-accent focus:bg-white focus:ring-4 focus:ring-accent/15 sm:text-sm'
 const LABEL = 'block space-y-1.5 text-left text-[13px] font-semibold text-gray-800'
-const GREEN_BTN =
-  'inline-flex cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-b from-accent-light to-accent px-7 font-extrabold text-white shadow-[0_14px_30px_-12px_rgb(91_164_17/0.85),inset_0_1px_0_rgb(255_255_255/0.3)] transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_20px_38px_-12px_rgb(91_164_17/0.95),inset_0_1px_0_rgb(255_255_255/0.3)] active:translate-y-0 disabled:pointer-events-none disabled:opacity-60'
-const GOLD_BTN = twMerge(
-  REP_GOLD,
-  'inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-7 font-extrabold transition duration-300 hover:-translate-y-0.5 active:translate-y-0 disabled:pointer-events-none disabled:opacity-60',
-)
 
 /** "Thursday, Dec 10 at 9:41 PM": when a quote saved now stops holding its price, in the visitor's own time. */
 function lockedUntil(hours: number): string {
@@ -82,217 +58,6 @@ function lockedUntil(hours: number): string {
   const day = end.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
   const time = end.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
   return `${day} at ${time}`
-}
-
-/** The size or seams question's error, checking only what's been asked so far. */
-function roofError(draft: RoofDraft, upTo: 'size' | 'seams'): string | null {
-  const parsed = parseRoofInputs(upTo === 'size' ? { ...draft, seamsFt: '' } : draft)
-  return 'error' in parsed ? parsed.error : null
-}
-
-// ─── Motion ──────────────────────────────────────────────────────────────
-
-const slide: Variants = {
-  enter: (dir: number) => ({ opacity: 0, x: dir * 56, filter: 'blur(6px)' }),
-  center: { opacity: 1, x: 0, filter: 'blur(0px)' },
-  exit: (dir: number) => ({ opacity: 0, x: dir * -56, filter: 'blur(6px)', transition: { duration: 0.22, ease: [0.4, 0, 1, 1] } }),
-}
-const fade: Variants = { enter: { opacity: 0 }, center: { opacity: 1 }, exit: { opacity: 0 } }
-
-/** Grows and shrinks smoothly to fit whichever screen is showing. */
-function AutoHeight({ children }: { children: React.ReactNode }) {
-  const inner = useRef<HTMLDivElement>(null)
-  const [height, setHeight] = useState<number | 'auto'>('auto')
-  const [moving, setMoving] = useState(false)
-  const reduce = useReducedMotion()
-  useLayoutEffect(() => {
-    const el = inner.current
-    if (!el) return
-    const ro = new ResizeObserver(() => setHeight(el.offsetHeight))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return (
-    <motion.div
-      initial={false}
-      animate={{ height }}
-      transition={reduce ? { duration: 0 } : { duration: 0.5, ease: EASE_OUT_EXPO }}
-      onAnimationStart={() => setMoving(true)}
-      onAnimationComplete={() => setMoving(false)}
-      style={{ overflow: moving ? 'hidden' : 'visible' }}
-    >
-      <div ref={inner}>{children}</div>
-    </motion.div>
-  )
-}
-
-/** Counts up to the kit's total. */
-function AnimatedUsd({ value, className }: { value: number; className?: string }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const from = useRef(0)
-  const [first] = useState(value)
-  const reduce = useReducedMotion()
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    if (reduce) {
-      el.textContent = usd(value)
-      from.current = value
-      return
-    }
-    el.textContent = usd(from.current)
-    const run = animate(from.current, value, { duration: 1.2, ease: EASE_OUT_EXPO, onUpdate: (v) => (el.textContent = usd(v)) })
-    from.current = value
-    return () => run.stop()
-  }, [value, reduce])
-  return (
-    <span ref={ref} className={twMerge('tabular-nums', className)}>
-      {usd(first)}
-    </span>
-  )
-}
-
-// ─── Pieces ──────────────────────────────────────────────────────────────
-
-/** A screen's title. Screen readers and keyboards land on it when the screen changes (focus). */
-function Heading({ focus, className, children }: { focus: boolean; className?: string; children: React.ReactNode }) {
-  const ref = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    if (focus) ref.current?.focus({ preventScroll: true })
-  }, [focus])
-  return (
-    <h2 ref={ref} tabIndex={-1} className={twMerge('text-balance text-[1.65rem] font-extrabold leading-tight tracking-tight text-primary outline-none sm:text-[2rem]', className)}>
-      {children}
-    </h2>
-  )
-}
-
-function Ask({ eyebrow, title, sub, focusTitle, children }: { eyebrow: string; title: React.ReactNode; sub?: React.ReactNode; focusTitle: boolean; children: React.ReactNode }) {
-  return (
-    <div className="text-center">
-      <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-accent-dark">{eyebrow}</p>
-      <Heading focus={focusTitle} className="mt-2">
-        {title}
-      </Heading>
-      {sub && <p className="mx-auto mt-2 max-w-md text-pretty text-[14.5px] leading-relaxed text-gray-500">{sub}</p>}
-      <div className="mt-6">{children}</div>
-    </div>
-  )
-}
-
-function Tile({ selected, onClick, title, sub, art }: { selected: boolean; onClick: () => void; title: string; sub?: string; art: React.ReactNode }) {
-  const reduce = useReducedMotion()
-  return (
-    <motion.button
-      type="button"
-      aria-pressed={selected}
-      onClick={onClick}
-      whileHover={reduce ? undefined : { y: -4 }}
-      whileTap={reduce ? undefined : { scale: 0.97 }}
-      transition={{ type: 'spring', stiffness: 400, damping: 28 }}
-      className={twMerge(
-        'group relative flex w-full cursor-pointer items-center rounded-2xl border bg-gradient-to-b transition-[box-shadow,border-color,background-color] duration-300 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-secondary/30',
-        // With a line under the title: a row on phones (icon, then words), a card from sm up.
-        sub ? 'flex-row gap-4 px-4 py-3.5 text-left sm:flex-col sm:gap-3 sm:py-5 sm:text-center' : 'flex-col gap-3 px-3 py-4 text-center sm:py-5',
-        selected
-          ? 'border-accent from-accent/[0.10] to-white shadow-[0_18px_40px_-18px_rgb(91_164_17/0.6)] ring-4 ring-accent/15'
-          : 'border-gray-200 from-white to-slate-50 shadow-[0_1px_2px_rgb(0_32_67/0.06)] hover:border-secondary/40 hover:shadow-[0_24px_44px_-24px_rgb(0_32_67/0.45)]',
-      )}
-    >
-      <AnimatePresence>
-        {selected && (
-          <motion.span
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-accent text-white shadow-[0_6px_14px_-6px_rgb(91_164_17/0.9)]"
-          >
-            <Check className="h-3.5 w-3.5" strokeWidth={3} />
-          </motion.span>
-        )}
-      </AnimatePresence>
-      {art}
-      <span className={twMerge('flex min-w-0 flex-col gap-1 pr-6 sm:pr-0', !sub && 'pr-0')}>
-        <span className="text-[15px] font-extrabold leading-tight text-primary">{title}</span>
-        {sub && <span className="text-[12.5px] leading-snug text-gray-500">{sub}</span>}
-      </span>
-    </motion.button>
-  )
-}
-
-function TileIcon({ icon: Icon, on }: { icon: typeof Caravan; on: boolean }) {
-  return (
-    <span
-      className={twMerge(
-        'grid h-12 w-12 shrink-0 place-items-center rounded-2xl text-white sm:h-14 sm:w-14 shadow-[0_12px_24px_-12px_rgb(0_32_67/0.7),inset_0_1px_0_rgb(255_255_255/0.2)] transition-colors duration-300',
-        on ? 'bg-gradient-to-br from-accent-light to-accent-dark' : 'bg-gradient-to-br from-secondary to-primary',
-      )}
-    >
-      <Icon className="h-7 w-7" strokeWidth={1.75} />
-    </span>
-  )
-}
-
-function NumberAsk({
-  label,
-  value,
-  onChange,
-  unit,
-  placeholder,
-  hint,
-  error,
-  onNext,
-  skip,
-}: {
-  label: string
-  value: string
-  onChange: (v: string) => void
-  unit: string
-  placeholder: string
-  hint: React.ReactNode
-  error: string | null
-  onNext: () => void
-  skip?: { label: string; onClick: () => void }
-}) {
-  return (
-    <form
-      noValidate
-      onSubmit={(e) => {
-        e.preventDefault()
-        onNext()
-      }}
-      className="mx-auto max-w-sm"
-    >
-      <div className="relative">
-        <input
-          // A one-question screen: the visitor came here to type this number.
-          autoFocus
-          inputMode="numeric"
-          aria-label={label}
-          aria-invalid={Boolean(error)}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          className={twMerge(
-            'h-[4.25rem] w-full rounded-2xl border bg-slate-50/80 px-20 text-center text-[2rem] font-extrabold tabular-nums text-primary shadow-[inset_0_2px_6px_rgb(0_32_67/0.07)] outline-none transition focus-visible:outline-none placeholder:font-bold placeholder:text-gray-300 focus:bg-white focus:ring-4',
-            error ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : 'border-gray-200 focus:border-accent focus:ring-accent/15',
-          )}
-        />
-        <span className="pointer-events-none absolute right-5 top-1/2 -translate-y-1/2 text-sm font-bold text-gray-400">{unit}</span>
-      </div>
-      <p className={twMerge('mt-2.5 min-h-5 text-[13px]', error ? 'font-medium text-red-600' : 'text-gray-500')} role={error ? 'alert' : undefined}>
-        {error ?? hint}
-      </p>
-      <button type="submit" className={twMerge(GREEN_BTN, 'mt-5 h-[3.25rem] w-full text-[15px]')}>
-        Continue <ArrowRight className="h-4 w-4" />
-      </button>
-      {skip && (
-        <button type="button" onClick={skip.onClick} className="mt-3 cursor-pointer text-[13px] font-semibold text-gray-500 underline-offset-4 transition hover:text-primary hover:underline">
-          {skip.label}
-        </button>
-      )}
-    </form>
-  )
 }
 
 // ─── The builder ─────────────────────────────────────────────────────────
@@ -349,10 +114,10 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
   const needsAddress = total >= pricing.settings.capture_address_at
   const priced = Boolean(result && result.lines.length)
   const step = nav.step
-  const QUESTIONS = questionsFor(draft)
-  const ORDER = orderFor(draft)
+  // A flat roof is asked for its seams (optional); an RV isn't (roofStepsFor).
+  const QUESTIONS: StepKey[] = roofStepsFor(draft)
+  const ORDER: StepKey[] = [...QUESTIONS, 'kit', 'save']
   const qIndex = QUESTIONS.indexOf(step)
-  const isRv = draft.application === 'rv'
 
   // Keep the card in view as it changes: a long kit can leave its top above the screen.
   useEffect(() => {
@@ -433,7 +198,6 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
       initialMessage: inputs ? `I'd like a sales rep to help me with my kit: ${roofSummary(inputs)}.` : "I'd like a sales rep to help me build a Crazy Seal kit for my roof.",
     })
 
-  const rvSqft = isRv && Number(draft.rvLengthFt) > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: Number(draft.rvLengthFt), seamsFt: 0, color: 'White' }) : null
   const stepLabel = qIndex >= 0 ? `Question ${qIndex + 1} of ${QUESTIONS.length}` : step === 'kit' ? 'Your kit' : 'Lock your price'
   const progress = ((ORDER.indexOf(step) + 1) / ORDER.length) * 100
   const focusTitle = nav.moved
@@ -441,129 +205,23 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
   function screen(): React.ReactNode {
     switch (step) {
       case 'application':
-        return (
-          <Ask eyebrow="Build your kit" title="What are you sealing?" sub="Pick one and we’ll build your kit around it." focusTitle={focusTitle}>
-            <div className="grid gap-3 sm:grid-cols-3">
-              {APPLICATION_TILES.map((t) => (
-                <Tile
-                  key={t.key}
-                  selected={draft.application === t.key}
-                  // An RV has no seams question, so it carries no seams from a flat roof picked before it.
-                  onClick={() => pick(t.key === 'rv' ? { application: t.key, seamsFt: '' } : { application: t.key }, 'method')}
-                  title={t.title}
-                  sub={t.sub}
-                  art={<TileIcon icon={t.icon} on={draft.application === t.key} />}
-                />
-              ))}
-            </div>
-          </Ask>
-        )
       case 'method':
-        return (
-          <Ask eyebrow="Build your kit" title="What does it go over?" sub="It changes what goes in your kit." focusTitle={focusTitle}>
-            <div className="mx-auto grid max-w-md gap-3 sm:grid-cols-2">
-              {METHOD_TILES.map((t) => (
-                <Tile
-                  key={t.key}
-                  selected={draft.installMethod === t.key}
-                  onClick={() => pick({ installMethod: t.key }, 'size')}
-                  title={t.title}
-                  sub={t.sub}
-                  art={<TileIcon icon={t.icon} on={draft.installMethod === t.key} />}
-                />
-              ))}
-            </div>
-          </Ask>
-        )
       case 'size':
-        return (
-          <Ask
-            eyebrow="Build your kit"
-            title={isRv ? 'How long is your RV?' : 'How big is the roof?'}
-            sub={isRv ? `Bumper to bumper, in feet. We figure the roof at ${RV_ROOF_WIDTH_FT} ft wide.` : 'Length × width of the area to coat, in square feet.'}
-            focusTitle={false}
-          >
-            <NumberAsk
-              label={isRv ? 'RV length in feet' : 'Roof size in square feet'}
-              value={isRv ? draft.rvLengthFt : draft.sqft}
-              onChange={(v) => {
-                setStepError(null)
-                setDraft((d) => (isRv ? { ...d, rvLengthFt: v.replace(/[^\d.]/g, '') } : { ...d, sqft: v.replace(/[^\d,]/g, '') }))
-              }}
-              unit={isRv ? 'ft' : 'sq ft'}
-              placeholder={isRv ? '32' : '2,400'}
-              hint={rvSqft ? `About ${rvSqft.toLocaleString('en-US')} sq ft of roof` : isRv ? 'Most RVs are 20 to 40 ft.' : 'Not sure? A close guess is fine.'}
-              error={stepError}
-              onNext={() => {
-                const err = roofError(draft, 'size')
-                if (err) setStepError(err)
-                else go(isRv ? 'color' : 'seams')
-              }}
-            />
-          </Ask>
-        )
       case 'seams':
-        return (
-          <Ask
-            eyebrow="Build your kit"
-            title="How many feet of seams?"
-            sub="Seams and flashing to patch first, in linear feet. They size your Crazy Patch."
-            focusTitle={false}
-          >
-            <NumberAsk
-              label="Seams in linear feet"
-              value={draft.seamsFt}
-              onChange={(v) => {
-                setStepError(null)
-                setDraft((d) => ({ ...d, seamsFt: v.replace(/[^\d,]/g, '') }))
-              }}
-              unit="ft"
-              placeholder="0"
-              hint={
-                Number(draft.sqft.replace(/,/g, '')) > FLAT_KIT_MAX_SQFT
-                  ? 'Not sure? Skip it. Your Crazy Patch comes from the seams, so a sales rep can add it.'
-                  : 'Not sure? Skip it: your kit includes Crazy Patch either way.'
-              }
-              error={stepError}
-              onNext={() => {
-                const err = roofError(draft, 'seams')
-                if (err) setStepError(err)
-                else go('color')
-              }}
-              skip={{
-                label: 'Not sure? Skip this one',
-                onClick: () => {
-                  setDraft((d) => ({ ...d, seamsFt: '' }))
-                  go('color')
-                },
-              }}
-            />
-          </Ask>
-        )
       case 'color':
         return (
-          <Ask eyebrow="Last question" title="Pick your color" sub="The finish coat on your roof." focusTitle={focusTitle}>
-            <div className="mx-auto grid max-w-lg grid-cols-3 gap-3">
-              {ROOF_COLORS.map((c) => (
-                <Tile
-                  key={c}
-                  selected={colorChosen && draft.color === c}
-                  onClick={() => {
-                    setColorChosen(true)
-                    pick({ color: c }, 'kit')
-                  }}
-                  title={c}
-                  art={
-                    <span
-                      aria-hidden="true"
-                      className="h-14 w-14 rounded-full shadow-[0_12px_24px_-12px_rgb(0_32_67/0.6),inset_0_-4px_8px_rgb(0_0_0/0.12)] ring-4 ring-white"
-                      style={{ background: `radial-gradient(circle at 32% 28%, #ffffff 0%, ${SWATCH[c]} 58%)`, outline: '1px solid rgb(0 0 0 / 0.08)' }}
-                    />
-                  }
-                />
-              ))}
-            </div>
-          </Ask>
+          <RoofQuestionScreen
+            step={step}
+            draft={draft}
+            setDraft={setDraft}
+            onChoose={(patch) => pick(patch, ORDER[ORDER.indexOf(step) + 1])}
+            onAdvance={() => go(ORDER[ORDER.indexOf(step) + 1])}
+            stepError={stepError}
+            setStepError={setStepError}
+            focusTitle={focusTitle}
+            colorChosen={colorChosen}
+            onColorChosen={() => setColorChosen(true)}
+          />
         )
       case 'kit':
         return result && inputs && priced ? (
@@ -849,14 +507,7 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               </span>
               <span className="w-[4.5rem]" aria-hidden="true" />
             </div>
-            <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
-              <motion.div
-                className="h-full rounded-full bg-gradient-to-r from-accent-light via-accent to-secondary shadow-[0_0_12px_rgb(109_192_21/0.6)]"
-                initial={false}
-                animate={{ width: `${progress}%` }}
-                transition={reduce ? { duration: 0 } : { duration: 0.7, ease: EASE_OUT_EXPO }}
-              />
-            </div>
+            <FlowProgress progress={progress} className="mt-3" />
             {preview && (
               <p className="mt-4 rounded-xl bg-amber-100 px-3 py-2 text-center text-[12.5px] font-semibold text-amber-900">
                 Preview: not live yet. Quotes saved here are real (they email the address you enter).
@@ -869,21 +520,9 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
             )}
           </div>
           <div className="px-5 pb-7 pt-6 sm:px-10 sm:pb-9 sm:pt-7">
-            <AutoHeight>
-              <AnimatePresence mode="wait" custom={nav.dir} initial={false}>
-                <motion.div
-                  key={step}
-                  custom={nav.dir}
-                  variants={reduce ? fade : slide}
-                  initial="enter"
-                  animate="center"
-                  exit="exit"
-                  transition={{ duration: reduce ? 0.15 : 0.42, ease: EASE_OUT_EXPO }}
-                >
-                  {screen()}
-                </motion.div>
-              </AnimatePresence>
-            </AutoHeight>
+            <StepScreens screenKey={step} dir={nav.dir}>
+              {screen()}
+            </StepScreens>
           </div>
         </div>
       </div>

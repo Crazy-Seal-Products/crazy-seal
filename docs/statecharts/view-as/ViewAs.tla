@@ -39,6 +39,14 @@
 \* (an invited one hasn't taken the company) and getViewerState shows the contractor's portal in a
 \* view whatever the member's own invitation says. before-fixes.cfg is the code before them.
 \*
+\* StaffView = TRUE adds a Developer's View as of a staff member (2026-12-10, wave1/1-sales-quote-flow):
+\* B is a Developer and can look at the admin as A (getStaffView in auth.ts, a second cookie). While it
+\* is on, getPortalAdmin answers as A, so getViewAs compares the contractor cookie with A, not B.
+\* Changes are refused throughout (getPortalAdmin refuses server actions, src/proxy.ts API writes),
+\* except Exit. Signing in or out ends it. StaffViewSeesNoPortal = TRUE is the fix: getViewAs counts
+\* no contractor view while a staff view is on (view-as.ts, admin.viewedBy), so a view A left in the
+\* browser doesn't show to B. today.cfg has both; staff-view-unguarded.cfg is the code without the fix.
+\*
 \* Abstractions: one browser, with no Pro Hub session of its own. Admins A and B take turns signing in
 \* to the admin there; A opens the views and can lose View as, and B shows what another admin in the
 \* same browser gets. Three targets: Mike has an account whose stored details lag the Shopify copy (so
@@ -52,7 +60,7 @@
 \* View as; any request can land on one until the minute is up.
 EXTENDS Naturals
 
-CONSTANTS Fixed, Portal, PermissionCache, ActsInView, ActiveOwnerView
+CONSTANTS Fixed, Portal, PermissionCache, ActsInView, ActiveOwnerView, StaffView, StaffViewSeesNoPortal
 
 Admins == {"A", "B"}
 
@@ -71,17 +79,24 @@ VARIABLES
     wrongPortal,    \* Open portal on Kirk Roofing showed something other than Kirk Roofing's portal
     repSawOthers,   \* A, a Sales rep, saw the quotes of a contractor that belongs to another rep
     exited,         \* "Exit admin view" was pressed and the cookie is still there
-    logOpen         \* View as starts in admin_view_as_log with no exit and no expiry yet
+    logOpen,        \* View as starts in admin_view_as_log with no exit and no expiry yet
+    staffView       \* the staff View as cookie names A (StaffView): "none" or "A"
 
 vars == <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView,
-          strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+          strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 Allowed(a) == IF a = "A" THEN aAllowed ELSE TRUE
 \* adminCan('view_as') as one server answers it: on a stale server, A still has View as.
 AllowedOn(a, stale) == Allowed(a) \/ (stale /\ a = "A")
 
-\* getViewAs on a server: a valid cookie, the admin it names signed in, and their role allows View as.
-UsableOn(stale) == cookieBy # "none" /\ signedIn = cookieBy /\ AllowedOn(cookieBy, stale)
+\* B, a Developer, is looking at the admin as A (getStaffView: the cookie names A and B is signed in).
+LookingAsA == StaffView /\ signedIn = "B" /\ staffView = "A"
+\* Who getPortalAdmin answers as: the signed-in admin, or A while B looks as A.
+Acting == IF LookingAsA THEN "A" ELSE signedIn
+
+\* getViewAs on a server: a valid cookie, the admin it names is who getPortalAdmin answers as, and
+\* their role allows View as. With the fix, never while B looks as A.
+UsableOn(stale) == cookieBy # "none" /\ Acting = cookieBy /\ AllowedOn(cookieBy, stale) /\ ~(StaffViewSeesNoPortal /\ LookingAsA)
 Usable == UsableOn(FALSE)
 
 \* The servers a request can land on: an up-to-date one, or (within the minute) a stale one.
@@ -103,18 +118,36 @@ Init ==
     /\ repSawOthers = FALSE
     /\ exited = FALSE
     /\ logOpen = 0
+    /\ staffView = "none"
 
+\* A sign-in also ends a staff View as left in the browser (startAdminSession, verifyStaffCredentials).
 SignsIn(a) ==
     /\ signedIn = "none"
     /\ signedIn' = a
+    /\ staffView' = "none"
     /\ UNCHANGED <<aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
 
-\* endAdminSession ends the admin session only (both its cookies, so every server sees it at once);
-\* the view cookie stays in the browser.
+\* endAdminSession ends the admin session only (both its cookies, so every server sees it at once)
+\* and a staff View as; the contractor view cookie stays in the browser.
 SignsOut ==
     /\ signedIn # "none"
     /\ signedIn' = "none"
+    /\ staffView' = "none"
     /\ UNCHANGED <<aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+
+\* B, a Developer, presses View as on A in Users & roles (startStaffView), or "Back to my view" (endStaffView,
+\* which also runs when the cookie's two hours run out).
+StartsStaffView ==
+    /\ StaffView
+    /\ signedIn = "B"
+    /\ staffView = "none"
+    /\ staffView' = "A"
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+
+EndsStaffView ==
+    /\ staffView # "none"
+    /\ staffView' = "none"
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
 
 \* A Developer unticks View as for A's role, changes A's role, or turns A's access off (Users & roles).
 \* The server that saves it clears its own cache; with PermissionCache, others keep the old answer
@@ -123,13 +156,13 @@ LosesViewAs ==
     /\ aAllowed
     /\ aAllowed' = FALSE
     /\ staleAllowed' = PermissionCache
-    /\ UNCHANGED <<signedIn, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+    /\ UNCHANGED <<signedIn, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 \* The minute is up: every server reads A's role afresh.
 CacheCatchesUp ==
     /\ staleAllowed
     /\ staleAllowed' = FALSE
-    /\ UNCHANGED <<signedIn, aAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+    /\ UNCHANGED <<signedIn, aAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 \* POST /api/admin/view-as: the route checks the admin and adminCan('view_as') (on whichever server
 \* it lands), not which rep a contractor belongs to, then startViewAs sets the cookie (replacing any
@@ -146,13 +179,13 @@ StartsView(d, stale) ==
                    [] OTHER -> IF ruthAccount THEN "ruthAccount" ELSE "ruthBase"
     /\ logOpen' = IF Fixed /\ cookieBy # "none" THEN logOpen ELSE logOpen + 1
     /\ exited' = FALSE
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, staffView>>
 
 \* Ruth signs up (her own browser).
 RuthSignsUp ==
     /\ ~ruthAccount
     /\ ruthAccount' = TRUE
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 \* Someone uses Forgot password with Kirk Roofing's email on record (activateContractorOwner in
 \* src/lib/contractor/invite.ts), or staff add its owner: an owner account, 'invited' until it signs in.
@@ -160,14 +193,14 @@ KirkOwnerInvited ==
     /\ Portal
     /\ kirkOwner = "none"
     /\ kirkOwner' = "invited"
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 \* The owner opens the emailed link and lands in the portal: getViewerState turns 'invited' into
 \* 'active' for the contractor's own email (or the owner accepts the invitation).
 KirkOwnerSignsIn ==
     /\ kirkOwner = "invited"
     /\ kirkOwner' = "active"
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 \* The hour runs out and the browser drops the cookie.
 CookieExpires ==
@@ -175,7 +208,7 @@ CookieExpires ==
     /\ cookieBy' = "none"
     /\ logOpen' = 0
     /\ exited' = FALSE
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, staffView>>
 
 \* A portal page loads (/portal: the layout and the page call getViewerState; the dashboard calls
 \* loadProContext). With a view the server counts as usable it shows the target's portal; otherwise it
@@ -198,20 +231,22 @@ PageLoads(stale) ==
             /\ wrongPortal' = (wrongPortal \/ (shows = "kirk" /\ kirkOwner = "invited" /\ ~ActiveOwnerView))
             /\ repSawOthers' = (repSawOthers \/ (shows = "kirk" /\ kirkOwner # "invited"))
        ELSE UNCHANGED <<staleBase, changedInView, leaked, wrongPortal, repSawOthers>>
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, strayChange, exited, logOpen>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, strayChange, exited, logOpen, staffView>>
 
 \* A change from the portal tab (any portal server action or /api/portal route through portalAction or
 \* accountAction; the /api/pro write routes the portal posts to). Each starts like a page load: with a
 \* view the server counts as usable (getViewerState / getProUser → getViewAs), the change goes through
 \* as the dealer (ActsInView). Otherwise there is no Pro Hub session to act as and nothing changes.
-\* Before 2026-12-05 (ActsInView = FALSE) every change was refused in View as.
+\* Before 2026-12-05 (ActsInView = FALSE) every change was refused in View as. While B looks at the
+\* admin as A, every change is refused, the fix or not (getPortalAdmin refuses server actions,
+\* src/proxy.ts the API writes).
 TriesToChangeSomething(stale) ==
     /\ cookieBy # "none"
-    /\ IF ActsInView /\ UsableOn(stale)
+    /\ IF ActsInView /\ UsableOn(stale) /\ ~LookingAsA
        THEN strayChange' = (strayChange \/ ~(signedIn = cookieBy /\ Allowed(cookieBy)))
        ELSE UNCHANGED strayChange
     /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView,
-                   staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
+                   staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen, staffView>>
 
 \* "Exit admin view": the banner's "Back to admin" (POST /api/admin/view-as/exit, which always runs
 \* endViewAs) or the logout route. It can be pressed from a tab opened while the view was usable.
@@ -226,7 +261,7 @@ PressesExit ==
             /\ exited' = FALSE
        ELSE /\ exited' = TRUE
             /\ UNCHANGED <<cookieBy, logOpen>>
-    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers>>
+    /\ UNCHANGED <<signedIn, aAllowed, staleAllowed, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, staffView>>
 
 Next ==
     \/ \E a \in Admins : SignsIn(a)
@@ -241,6 +276,8 @@ Next ==
     \/ \E stale \in Servers : PageLoads(stale)
     \/ \E stale \in Servers : TriesToChangeSomething(stale)
     \/ PressesExit
+    \/ StartsStaffView
+    \/ EndsStaffView
 
 Spec == Init /\ [][Next]_vars
 
