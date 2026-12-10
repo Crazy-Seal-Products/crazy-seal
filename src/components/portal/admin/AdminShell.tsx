@@ -321,7 +321,18 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
   )
 
   return (
-    <TourProvider id="admin" userKey={admin.email} steps={tourSteps} home={sections.includes('overview') ? '/portal/admin/' : null} autoStart>
+    <TourProvider
+      id="admin"
+      userKey={admin.email}
+      steps={tourSteps}
+      home={sections.includes('overview') ? '/portal/admin/' : null}
+      autoStart
+      // A phone's menu or Activity drawer would sit over what the tour points at: closed when it opens.
+      onOpen={() => {
+        setDrawerPath(null)
+        setActivityPath(null)
+      }}
+    >
     <div data-theme={theme} className="cs-admin min-h-screen bg-adm-bg text-adm-ink">
       <div aria-hidden="true" className="adm-aurora pointer-events-none fixed inset-0" />
 

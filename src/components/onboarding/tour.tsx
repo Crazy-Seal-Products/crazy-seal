@@ -100,6 +100,7 @@ export function TourProvider({
   steps,
   home,
   autoStart,
+  onOpen,
   children,
 }: {
   /** Which tour, like `admin` or `portal`: each is remembered on its own. */
@@ -110,6 +111,11 @@ export function TourProvider({
   home: string | null
   /** False while something else has the screen (the portal's intro). */
   autoStart: boolean
+  /**
+   * When it opens: the shell puts away what would sit over the parts it points at (a phone's menu
+   * drawer), so each step shows what it talks about.
+   */
+  onOpen?: () => void
   children: React.ReactNode
 }) {
   const pathname = usePathname()
@@ -155,6 +161,11 @@ export function TourProvider({
     markSeen(key)
   }, [key])
 
+  const opened = useEffectEvent(() => onOpen?.())
+  useEffect(() => {
+    if (open) opened()
+  }, [open])
+
   const api = useMemo(() => ({ start, open: open || pending }), [start, open, pending])
 
   return (
@@ -180,6 +191,12 @@ const GAP = 14
 const EDGE = 12
 const CARD_W = 384
 const WELCOME_W = 452
+/** Narrower than this, the card is a sheet across the screen (a phone, a folded Galaxy Z Fold). */
+const PHONE = 640
+/** The card's parts around its scrolling words: the progress bar, the buttons, the border. */
+const CARD_CHROME = 68
+/** The least a sheet is given, even when that means it covers part of what's lit. */
+const MIN_SHEET = 260
 const DIM = 'rgba(3, 14, 30, 0.74)'
 const YELLOW = '#F9EA1C'
 
@@ -247,20 +264,57 @@ function visiblePart(el: Element, box: Box): Box | null {
   return r - l > 1 && b - t > 1 ? { x: l, y: t, w: r - l, h: b - t } : null
 }
 
-/** Scrolls the page (or a sidebar) just enough to show the part, unless it's already all on screen. */
+/** Whether the part stays put when the page scrolls (in a sticky top bar, a fixed button). */
+function pinned(el: Element): boolean {
+  for (let p: Element | null = solid(el); p && p !== document.body; p = p.parentElement) {
+    const pos = getComputedStyle(p).position
+    if (pos === 'fixed' || pos === 'sticky') return true
+  }
+  return false
+}
+
+/** How far the page's own bars reach down from the top of the window (a sticky top bar), not counting the tour. */
+function barsAtTop(): number {
+  let bottom = 0
+  for (const el of document.elementsFromPoint(window.innerWidth / 2, 2)) {
+    if (el.closest('[data-tour-overlay]')) continue
+    for (let p: Element | null = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const pos = getComputedStyle(p).position
+      if (pos !== 'fixed' && pos !== 'sticky') continue
+      const r = p.getBoundingClientRect()
+      if (r.top <= 2 && r.height < window.innerHeight / 3) bottom = Math.max(bottom, r.bottom)
+      break
+    }
+  }
+  return bottom
+}
+
+/**
+ * Scrolls the page (or a sidebar) just enough to show the part, unless it's already all on screen.
+ * On a phone, and for a tall part on any screen, a part in the page goes up under the top bars, so the
+ * card has the rest of the screen below it instead of covering it.
+ */
 function bringIntoView(el: Element, smooth: boolean) {
   const box = boxOf(el)
   if (!box) return
   const vw = window.innerWidth
   const vh = window.innerHeight
+  const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto'
+  if (!pinned(el) && (vw < PHONE || box.h > vh * 0.4)) {
+    // Along a row that scrolls sideways first (the portal's sections on a phone), then the page.
+    const seen = visiblePart(el, box)
+    if (!seen || seen.w < box.w - 2) solid(el).scrollIntoView({ block: 'nearest', inline: 'center', behavior })
+    const top = barsAtTop() + PAD + 4
+    if (Math.abs(box.y - top) > 2) window.scrollTo({ top: Math.max(0, window.scrollY + box.y - top), behavior })
+    return
+  }
   const seen = visiblePart(el, box)
   const whole =
     seen && Math.abs(seen.w - box.w) < 2 && Math.abs(seen.h - box.h) < 2 && box.y >= 0 && box.y + box.h <= vh && box.x >= 0 && box.x + box.w <= vw
   if (whole) return
-  const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto'
-  // Taller than the window: show its top, under the sticky top bar.
-  if (box.h > vh * 0.7) {
-    window.scrollTo({ top: Math.max(0, window.scrollY + box.y - 96), behavior })
+  // In a bar that stays put (the portal's row of sections): along the row, without moving the page.
+  if (pinned(el)) {
+    solid(el).scrollIntoView({ block: 'nearest', inline: 'center', behavior })
     return
   }
   solid(el).scrollIntoView({ block: 'center', inline: 'center', behavior })
@@ -281,21 +335,49 @@ function spotFor(el: Element): Box | null {
   return x2 - x1 > 2 && y2 - y1 > 2 ? { x: x1, y: y1, w: x2 - x1, h: y2 - y1 } : null
 }
 
-type Side = 'right' | 'left' | 'bottom' | 'top' | 'center' | 'sheet' | 'inside'
+type Side = 'right' | 'left' | 'bottom' | 'top' | 'center' | 'sheet'
+
+interface Placement {
+  x: number
+  y: number
+  side: Side
+  /** The tallest the card may be here; its words scroll inside past that. */
+  maxH: number
+  /** Where the spotlight stops short of the card, when what's lit is too tall to leave it room. */
+  hole: Box | null
+}
 
 /**
- * Where the card goes: beside the spotlight where it fits (the side with room
- * first), as a sheet at the top or bottom on a phone, in the middle with no
- * spotlight. `lift` is how far the seal stands up above the card.
+ * A sheet above or below the spotlight, whichever has more room, never over it: across the screen on a
+ * phone, centred on the spotlight on a tablet that had no room beside it. What's lit too tall to leave
+ * the card room is lit down to (or up from) the card.
  */
-function placeCard(spot: Box | null, view: { w: number; h: number }, cardW: number, cardH: number, lift: number): { x: number; y: number; side: Side } {
+function placeSheet(spot: Box, view: { w: number; h: number }, cardW: number, cardH: number, lift: number): Placement {
+  const below = view.h - EDGE - (spot.y + spot.h + GAP + lift)
+  const above = spot.y - GAP - EDGE - lift
+  // Room on neither side (a part taller than the screen, scrolled up under the top bars): below, so its top stays lit.
+  const under = below >= above || Math.max(below, above) < MIN_SHEET
+  const maxH = Math.max(MIN_SHEET, Math.min(under ? below : above, view.h - EDGE * 2 - lift))
+  const h = Math.min(cardH, maxH)
+  const x = view.w < PHONE ? EDGE : Math.min(Math.max(EDGE, spot.x + spot.w / 2 - cardW / 2), view.w - cardW - EDGE)
+  const y = under ? view.h - EDGE - h : EDGE + lift
+  let hole: Box | null = null
+  if (under && spot.y + spot.h > y - lift - 4 && y - lift - 4 - spot.y >= 24) hole = { ...spot, h: y - lift - 4 - spot.y }
+  if (!under && spot.y < y + h + 6 && spot.y + spot.h - (y + h + 6) >= 24) hole = { ...spot, y: y + h + 6, h: spot.y + spot.h - (y + h + 6) }
+  return { x, y, side: 'sheet', maxH, hole }
+}
+
+/**
+ * Where the card goes: beside the spotlight where it fits (the side with room first), otherwise as a
+ * sheet above or below it (always, on a phone), in the middle with no spotlight. `lift` is how far the
+ * seal stands up above the card.
+ */
+function placeCard(spot: Box | null, view: { w: number; h: number }, cardW: number, cardH: number, lift: number): Placement {
+  const maxH = view.h - EDGE * 2 - lift
   const clampX = (x: number) => Math.min(Math.max(EDGE, x), view.w - cardW - EDGE)
-  const clampY = (y: number) => Math.max(EDGE + lift, Math.min(y, view.h - cardH - EDGE))
-  if (!spot) return { x: (view.w - cardW) / 2, y: clampY((view.h - cardH - lift) / 2 + lift), side: 'center' }
-  if (view.w < 640) {
-    const low = spot.y + spot.h / 2 < view.h / 2
-    return { x: EDGE, y: low ? clampY(view.h - cardH - EDGE) : EDGE + lift, side: 'sheet' }
-  }
+  const clampY = (y: number) => Math.max(EDGE + lift, Math.min(y, view.h - Math.min(cardH, maxH) - EDGE))
+  if (!spot) return { x: (view.w - cardW) / 2, y: clampY((view.h - cardH - lift) / 2 + lift), side: 'center', maxH, hole: null }
+  if (view.w < PHONE) return placeSheet(spot, view, cardW, cardH, lift)
   const besideY = clampY(spot.y + spot.h / 2 - cardH / 2 + lift / 2)
   const underX = clampX(spot.x + spot.w / 2 - cardW / 2)
   const tries: Record<'right' | 'left' | 'bottom' | 'top', () => { x: number; y: number } | null> = {
@@ -313,10 +395,10 @@ function placeCard(spot: Box | null, view: { w: number; h: number }, cardW: numb
   const order = nearTop ? below : sideColumn ? beside : spot.w > spot.h * 1.6 ? below : beside
   for (const side of order) {
     const p = tries[side]()
-    if (p) return { ...p, side }
+    if (p) return { ...p, side, maxH, hole: null }
   }
-  // Nowhere beside it (a whole page lit up): float over its lower right.
-  return { x: clampX(spot.x + spot.w - cardW - 28), y: clampY(view.h - cardH - EDGE - 12), side: 'inside' }
+  // Nowhere beside it (a tablet, or a whole page lit up): above or below it, as on a phone.
+  return placeSheet(spot, view, cardW, cardH, lift)
 }
 
 /* ───────────────────────── the overlay ───────────────────────── */
@@ -452,7 +534,7 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
 
   const welcome = step.kind === 'welcome'
   const finish = step.kind === 'finish'
-  const mobile = view.w < 640
+  const mobile = view.w < PHONE
   const cardW = Math.min(welcome ? WELCOME_W : CARD_W, view.w - EDGE * 2)
   const mascotH = welcome ? (mobile ? 118 : 150) : mobile ? 66 : 84
   const lift = welcome ? (mobile ? 76 : 94) : mobile ? 40 : 50
@@ -468,12 +550,13 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
   const firstShown = counted.indexOf(true) === index
 
   const move: Transition = reduce ? { duration: 0 } : { type: 'spring', stiffness: 230, damping: 30, mass: 0.9 }
-  const hole = spot && !welcome ? spot : { x: view.w / 2, y: view.h / 2, w: 0, h: 0 }
+  const hole = welcome || !spot ? { x: view.w / 2, y: view.h / 2, w: 0, h: 0 } : (pos.hole ?? spot)
   const radius = hole.w > 0 && hole.w < 96 && Math.abs(hole.w - hole.h) < 10 ? hole.w / 2 : 16
   const lit = hole.w > 0
 
   return (
     <motion.div
+      data-tour-overlay
       className="fixed inset-0 z-[200] font-sans antialiased print:hidden"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -563,7 +646,7 @@ function TourOverlay({ steps, onClose }: { steps: TourStep[]; onClose: () => voi
               </div>
             )}
 
-            <div className="relative overflow-y-auto px-5 pb-4 pt-4" style={{ maxHeight: Math.max(220, view.h - EDGE * 2 - lift - 64) }}>
+            <div className="relative overflow-y-auto px-5 pb-4 pt-4" style={{ maxHeight: Math.max(120, pos.maxH - CARD_CHROME) }}>
               <AnimatePresence mode="wait" initial={false} custom={dir}>
                 <motion.div
                   key={step.id}
