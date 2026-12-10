@@ -116,17 +116,24 @@ export async function contractorsWithDiscount(kinds: readonly GatedDiscount[], c
 
 /**
  * Marks every contractor who gets one of these discounts today as keeping
- * their discounts, unless they already are. Returns how many it marked.
+ * their discounts. One staff kept by hand is re-marked as having had it, so
+ * "Stop keeping" can't take it away later; the date stays. Returns how many
+ * were newly marked.
  */
 export async function keepExistingDiscounts(kinds: readonly GatedDiscount[], ctx: KeepContext): Promise<number> {
   const ids = await contractorsWithDiscount(kinds, ctx)
   if (!ids.length) return 0
   const db = createAdminClient()
-  const already = new Set<string>()
+  const already = new Map<string, string | null>()
   for (const part of chunks(ids)) {
-    const { data, error } = await db.from('contractor_onboarding').select('contractor_id').in('contractor_id', part).not('discounts_kept_at', 'is', null)
+    const { data, error } = await db.from('contractor_onboarding').select('contractor_id, discounts_kept_by').in('contractor_id', part).not('discounts_kept_at', 'is', null)
     if (error) throw new Error(`contractor_onboarding: ${error.message}`)
-    for (const r of (data ?? []) as { contractor_id: string }[]) already.add(r.contractor_id)
+    for (const r of (data ?? []) as { contractor_id: string; discounts_kept_by: string | null }[]) already.set(r.contractor_id, r.discounts_kept_by)
+  }
+  const byStaff = [...already].filter(([, by]) => by !== KEPT_ALREADY_HAD).map(([id]) => id)
+  for (const part of chunks(byStaff)) {
+    const { error } = await db.from('contractor_onboarding').update({ discounts_kept_by: KEPT_ALREADY_HAD }).in('contractor_id', part)
+    if (error) throw new Error(`contractor_onboarding keep: ${error.message}`)
   }
   const fresh = ids.filter((id) => !already.has(id))
   const at = new Date().toISOString()

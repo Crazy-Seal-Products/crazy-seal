@@ -95,7 +95,7 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   const canChange = canEdit && !editLock(quote, termsOrdered)
   // Priced while a discount waited for Qualified, and they're Qualified now: offer the refresh before the hold ends,
   // only when it lowers the price (as refreshPortalQuote requires).
-  const refreshTo = active && !expired && canChange && (await lockedSincePriced(quote)) ? await earlyRefreshTotal(quote) : null
+  const refreshTo = active && !expired && canChange && (await lockedSincePriced(quote, events)) ? await earlyRefreshTotal(quote) : null
   const unlocked = refreshTo != null
   const canDelete = canEdit && !deleteLock(quote, termsOrdered)
   const shipTo = quote.ship_to?.street ? [quote.ship_to.street, quote.ship_to.city, [quote.ship_to.state, quote.ship_to.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') : null

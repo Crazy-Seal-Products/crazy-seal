@@ -152,33 +152,44 @@ export interface OnboardingSummary {
 /** For the admin's Contractors list: each contractor's Qualified date and steps done. Empty before 065. */
 export async function onboardingSummaries(contractorIds: readonly string[]): Promise<{ available: boolean; byId: Map<string, OnboardingSummary> }> {
   const byId = new Map<string, OnboardingSummary>()
-  const ids = [...new Set(contractorIds)].filter(Boolean)
-  if (!ids.length) return { available: true, byId }
+  const wanted = new Set(contractorIds.filter(Boolean))
+  if (!wanted.size) return { available: true, byId }
   const db = createAdminClient()
   const get = (id: string) => {
     let s = byId.get(id)
     if (!s) byId.set(id, (s = { qualifiedAt: null, qualifiedBy: null, steps: 0, lastStepAt: null }))
     return s
   }
-  // 100 ids per request: the address stays short, and their steps (6 at most each) stay under the 1,000 rows a read returns.
-  for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100)
-    const [heads, steps] = await Promise.all([
-      db.from('contractor_onboarding').select('contractor_id, qualified_at, qualified_by').in('contractor_id', chunk).returns<Pick<OnboardingRow, 'contractor_id' | 'qualified_at' | 'qualified_by'>[]>(),
-      db.from('contractor_onboarding_steps').select('contractor_id, completed_at').in('contractor_id', chunk).returns<Pick<StepDbRow, 'contractor_id' | 'completed_at'>[]>(),
-    ])
-    if (missingTable(heads.error) || missingTable(steps.error)) {
-      warnMissing()
-      return { available: false, byId: new Map() }
+  // Only contractors who started have rows, so both tables are read whole, a page at a time (a read
+  // returns at most 1,000 rows), in parallel: a couple of reads however long the list is.
+  const page = 1000
+  // Ordered by each table's key, so pages never overlap or skip a row.
+  const all = async <T,>(table: string, cols: string, order: readonly string[]): Promise<T[] | 'missing'> => {
+    const out: T[] = []
+    for (let from = 0; ; from += page) {
+      let q = db.from(table).select(cols)
+      for (const col of order) q = q.order(col)
+      const { data, error } = await q.range(from, from + page - 1)
+      if (missingTable(error)) return 'missing'
+      if (error) throw new Error(`${table}: ${error.message}`)
+      out.push(...((data ?? []) as T[]))
+      if (!data || data.length < page) return out
     }
-    if (heads.error) throw new Error(`contractor_onboarding: ${heads.error.message}`)
-    if (steps.error) throw new Error(`contractor_onboarding_steps: ${steps.error.message}`)
-    for (const h of heads.data ?? []) Object.assign(get(h.contractor_id), { qualifiedAt: h.qualified_at, qualifiedBy: h.qualified_by })
-    for (const s of steps.data ?? []) {
-      const x = get(s.contractor_id)
-      x.steps += 1
-      if (!x.lastStepAt || s.completed_at > x.lastStepAt) x.lastStepAt = s.completed_at
-    }
+  }
+  const [heads, steps] = await Promise.all([
+    all<Pick<OnboardingRow, 'contractor_id' | 'qualified_at' | 'qualified_by'>>('contractor_onboarding', 'contractor_id, qualified_at, qualified_by', ['contractor_id']),
+    all<Pick<StepDbRow, 'contractor_id' | 'completed_at'> & { step: string }>('contractor_onboarding_steps', 'contractor_id, step, completed_at', ['contractor_id', 'step']),
+  ])
+  if (heads === 'missing' || steps === 'missing') {
+    warnMissing()
+    return { available: false, byId: new Map() }
+  }
+  for (const h of heads) if (wanted.has(h.contractor_id)) Object.assign(get(h.contractor_id), { qualifiedAt: h.qualified_at, qualifiedBy: h.qualified_by })
+  for (const st of steps) {
+    if (!wanted.has(st.contractor_id) || !isOnboardingStep(st.step)) continue
+    const x = get(st.contractor_id)
+    x.steps += 1
+    if (!x.lastStepAt || st.completed_at > x.lastStepAt) x.lastStepAt = st.completed_at
   }
   return { available: true, byId }
 }

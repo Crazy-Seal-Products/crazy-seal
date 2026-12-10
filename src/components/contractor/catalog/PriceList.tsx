@@ -124,7 +124,7 @@ export function PriceList({
                 <>
                   <div className="mb-2 flex items-baseline justify-between gap-3 text-sm">
                     <HelpLabel help={LEVELS_HELP} label="Order levels" className="font-semibold text-[var(--p-ink)]">
-                      {fmt(next.minOrders - orders)} more company order{next.minOrders - orders === 1 ? '' : 's'} to {next.pct}% off
+                      {fmt(next.minOrders - orders)} more company order{next.minOrders - orders === 1 ? '' : 's'} to {next.pct}% off{levelsWait ? ', once you’re Qualified' : ''}
                     </HelpLabel>
                     <span className="font-mono text-xs text-[var(--p-muted)]">
                       {fmt(orders)} / {fmt(next.minOrders)}

@@ -19,7 +19,7 @@ const gate = await import('@/lib/onboarding/gate')
 const content = await import('@/lib/onboarding/content-shared')
 const actions = await import('@/lib/onboarding/actions')
 const admin = await import('@/lib/portal/admin/onboarding-actions')
-const { readOnboarding } = await import('@/lib/onboarding/data')
+const { readOnboarding, onboardingSummaries } = await import('@/lib/onboarding/data')
 const { contractorsWithDiscount } = await import('@/lib/onboarding/keep')
 const { buildOnboardingView } = await import('@/lib/onboarding/view')
 const { createQuote } = await import('@/lib/quotes/create')
@@ -447,13 +447,46 @@ test('re-saving the practice kit keeps the practice order in step; Finish qualif
   const order = db.tables.contractor_onboarding_steps.find((s) => s.step === 'order')
   const kit = db.tables.contractor_onboarding_steps.find((s) => s.step === 'quote')
   assert.equal(order.data.total, kit.data.total, 'the order is the kit as saved now')
+  assert.equal(kit.completed_at, at, 'practising again keeps when the step was first done')
+  assert.equal(kit.completed_by_name, 'Chase', 'and who did it')
 
   db.tables.contractor_onboarding_steps.push(done('warranty'))
-  assert.equal(db.tables.contractor_onboarding.length, 0, 'every step is done, but Qualified was never written')
+  db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: null, qualified_by: null, note: 'Took it away: wrong company' })
+  assert.equal(db.tables.contractor_onboarding[0].qualified_at, null, 'every step is done, but Qualified was never written')
   const finished = await actions.finishOnboarding()
   assert.equal(finished.ok, true, finished.error)
   assert.equal(finished.qualified, true)
   assert.ok(db.tables.contractor_onboarding[0].qualified_at)
+  assert.equal(db.tables.contractor_onboarding[0].note, 'Took it away: wrong company', 'staff’s last note stays when they qualify on their own')
+})
+
+test('when the welcome video can’t be read, a step waits rather than skipping the video', async () => {
+  const db = await world({ video: { url: 'https://vimeo.com/937517485', title: 'Welcome' } })
+  db.hooks.before.push(({ table, query }) => {
+    if (table === 'accelerator_program') query.failWith = { code: '08006', message: 'fake: lost the connection' }
+  })
+  const r = await actions.confirmOnboardingStep('marketing')
+  assert.equal(r.ok, false)
+  assert.match(r.error, /Try again/)
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
+  const f = await actions.finishOnboarding()
+  assert.equal(f.ok, false)
+  assert.equal(db.tables.contractor_onboarding.length, 0, 'nobody qualifies without knowing whether the video is a step')
+})
+
+test('the Contractors list reads each contractor’s Qualified and steps', async () => {
+  const at = '2026-12-08T00:00:00Z'
+  await world({
+    as: null,
+    tables: {
+      contractor_onboarding: [{ contractor_id: US, qualified_at: at, qualified_by: 'onboarding' }, { contractor_id: 'someone-else', qualified_at: at, qualified_by: 'x' }],
+      contractor_onboarding_steps: ['marketing', 'page', 'quiz'].map((step, i) => ({ contractor_id: US, step, completed_at: `2026-12-0${i + 1}T00:00:00Z`, completed_by: null, completed_by_name: null, data: {} })),
+    },
+  })
+  const { available, byId } = await onboardingSummaries([US])
+  assert.equal(available, true)
+  assert.deepEqual(byId.get(US), { qualifiedAt: at, qualifiedBy: 'onboarding', steps: 2, lastStepAt: '2026-12-02T00:00:00Z' }, 'an old step name doesn’t count')
+  assert.equal(byId.has('someone-else'), false, 'only the contractors asked for')
 })
 
 test('taking Qualified away fails loudly, and leaves them Qualified, when their steps can’t be cleared', async () => {
@@ -562,6 +595,7 @@ test('staff keep one contractor’s discounts while they get started, or stop; t
   db.tables.contractors[0].pricing_tier_id = TIER
   signInAdmin(db)
   assert.deepEqual(await admin.setDiscountsKept(US, true, 'Long-time dealer, linked late'), { ok: true, message: 'Their discounts apply now' })
+  const keptAt = db.tables.contractor_onboarding[0].discounts_kept_at
   const row = db.tables.contractor_onboarding[0]
   assert.ok(row.discounts_kept_at)
   assert.equal(row.discounts_kept_by, 'sam@crazyseal.com')
@@ -577,8 +611,15 @@ test('staff keep one contractor’s discounts while they get started, or stop; t
   assert.equal(db.tables.contractor_onboarding[0].discounts_kept_at, null)
   assert.equal(db.tables.contractor_onboarding[0].note, 'Long-time dealer, linked late', 'no new reason: the last one stays')
 
-  // Someone who already had the discount when Pricing ticked it keeps it: nobody is held back.
-  Object.assign(db.tables.contractor_onboarding[0], { discounts_kept_at: '2026-12-10T00:00:00Z', discounts_kept_by: 'already_had' })
+  // Kept by hand, then Pricing ticks a discount they already get: they're re-marked as having had it (same date),
+  // so nobody can take it away. Nobody is held back.
+  assert.equal((await admin.setDiscountsKept(US, true)).ok, true)
+  const manual = db.tables.contractor_onboarding[0].discounts_kept_at
+  assert.ok(manual && manual !== keptAt)
+  db.tables.pricing_settings[0].qualified_discounts = ['jobs']
+  assert.equal((await admin.saveQualifiedDiscounts(['jobs', 'tier'])).message, 'Saved.')
+  assert.equal(db.tables.contractor_onboarding[0].discounts_kept_by, 'already_had')
+  assert.equal(db.tables.contractor_onboarding[0].discounts_kept_at, manual)
   const held = await admin.setDiscountsKept(US, false)
   assert.equal(held.ok, false)
   assert.match(held.error, /keep it/)

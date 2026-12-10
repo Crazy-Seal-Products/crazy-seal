@@ -40,6 +40,7 @@ export type OnboardingResult = { ok: true; message?: string; next?: string; qual
 const VIEW_AS =
   'You’re viewing as this contractor, so this practice step wasn’t saved: steps only count when they do them. To mark them Qualified, use Qualified on their admin page.'
 const NOT_ON = 'Getting started isn’t switched on yet. Try again later, or ask Crazy Seal in Support.'
+const TRY_AGAIN = 'That didn’t save. Try again in a minute.'
 
 type Begun = { ok: true; viewer: ContractorViewer; record: OnboardingRecord; content: OnboardingContent; hasVideo: boolean } | { ok: false; error: string }
 
@@ -50,6 +51,8 @@ async function begin(step: OnboardingStep): Promise<Begun> {
   if (g.viewer.viewAs) return { ok: false, error: VIEW_AS }
   const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
   if (!record.available) return { ok: false, error: NOT_ON }
+  // Whether the video is a step can't be known: don't guess (it could let someone qualify without it).
+  if (content.failed) return { ok: false, error: TRY_AGAIN }
   const hasVideo = Boolean(content.video)
   const done = stepsDone(record)
   if (!stepOpen(step, done, hasVideo)) {
@@ -72,17 +75,22 @@ async function finish(b: Extract<Begun, { ok: true }>, step: OnboardingStep, dat
   const { viewer } = b
   const first = !b.record.steps[step]
   const db = createAdminClient()
-  const { error } = await db.from('contractor_onboarding_steps').upsert(
-    {
-      contractor_id: viewer.contractor.id,
-      step,
-      completed_at: new Date().toISOString(),
-      completed_by: viewer.hasAccount ? viewer.proUserId : null,
-      completed_by_name: viewer.name.slice(0, 120),
-      data,
-    },
-    { onConflict: 'contractor_id,step', ignoreDuplicates: !opts.replace },
-  )
+  // Practising a done step again keeps who finished it and when; the kit keeps its latest answers.
+  const { error } = first
+    ? await db.from('contractor_onboarding_steps').upsert(
+        {
+          contractor_id: viewer.contractor.id,
+          step,
+          completed_at: new Date().toISOString(),
+          completed_by: viewer.hasAccount ? viewer.proUserId : null,
+          completed_by_name: viewer.name.slice(0, 120),
+          data,
+        },
+        { onConflict: 'contractor_id,step', ignoreDuplicates: true },
+      )
+    : opts.replace
+      ? await db.from('contractor_onboarding_steps').update({ data }).eq('contractor_id', viewer.contractor.id).eq('step', step)
+      : { error: null }
   if (error) {
     console.error('[onboarding] step', step, error.message)
     return { ok: false, error: 'That didn’t save. Try again.' }
@@ -109,7 +117,7 @@ async function qualifyIfDone(viewer: ContractorViewer, hasVideo: boolean): Promi
   // Only while not Qualified yet, so two last steps finishing at once qualify it once.
   const { data, error } = await db
     .from('contractor_onboarding')
-    .update({ qualified_at: at, qualified_by: QUALIFIED_BY_ONBOARDING, note: null, updated_at: at, updated_by: viewer.name.slice(0, 120) })
+    .update({ qualified_at: at, qualified_by: QUALIFIED_BY_ONBOARDING, updated_at: at, updated_by: viewer.name.slice(0, 120) })
     .eq('contractor_id', viewer.contractor.id)
     .is('qualified_at', null)
     .select('contractor_id')
@@ -274,6 +282,7 @@ export async function finishOnboarding(): Promise<OnboardingResult> {
   if (g.viewer.viewAs) return { ok: false, error: VIEW_AS }
   const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
   if (!record.available) return { ok: false, error: NOT_ON }
+  if (content.failed) return { ok: false, error: TRY_AGAIN }
   if (record.qualifiedAt) return { ok: true, qualified: false, message: 'Already Qualified', next: GET_STARTED }
   const hasVideo = Boolean(content.video)
   if (!allStepsDone(stepsDone(record), hasVideo)) return { ok: false, error: 'Some steps aren’t done yet. Open Get started to see which.' }
