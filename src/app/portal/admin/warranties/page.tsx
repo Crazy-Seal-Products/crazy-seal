@@ -14,12 +14,15 @@ import {
   TRANSFER_STATUSES,
 } from '@/lib/portal/admin/warranty'
 import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails, setRegistrationStatus } from '@/lib/portal/admin/warranty-actions'
-import { dateShort, dateTime, num, pct } from '@/lib/portal/admin/format'
+import { dateShort, dateTime, dayKey, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { parsePeriod, periodParams } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   CellLink,
   Empty,
+  hrefWith,
   InfoTip,
   PageHeader,
   Pagination,
@@ -160,9 +163,20 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
   const status = pick(sp.status, STATUS_FILTERS, 'all')
   const install = pick(sp.install, INSTALL_FILTERS, 'all')
   const page = pageNum(sp.page)
+  const today = dayKey(new Date())
+  // The registration list starts on Month to date; the ones to review are counted (and linked) over every date.
+  const period = parsePeriod(sp, { today })
 
-  const [data, claims, transfers] = await Promise.all([getRegistrations({ review, status, install, q, page }), getClaims(), getTransfers()])
+  const [data, claims, transfers] = await Promise.all([getRegistrations({ review, status, install, q, page, period }), getClaims(), getTransfers()])
   const s = data.summary
+  const dates = periodParams(period, data.window)
+  const reviewAll = s.needsReviewElsewhere > 0 && (
+    <CellLink href={hrefWith(BASE, {}, { range: 'all' })} className="font-medium">
+      Show all {num(s.needsReview)}
+    </CellLink>
+  )
+  // With nothing in these dates, the same filters over every date are a click away.
+  const someDates = data.firstDay != null && (data.window.from > data.firstDay || data.window.to < today)
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
   const openTransfers = transfers.filter((t) => t.status === 'submitted').length
   const params = {
@@ -171,6 +185,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
     status: status === 'all' ? undefined : status,
     install: install === 'all' ? undefined : install,
     q,
+    ...dates,
   }
 
   return (
@@ -184,7 +199,8 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             '“Registrations” are warranty sign-ups. Each one can have the customer’s photos, a star rating and a short review.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
-            'The tiles at the top count every registration, whatever filters you pick below.',
+            'The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. Claims and Transfers always list every date.',
+            'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under the first tile lists every registration still to review.',
           ],
         }}
       >
@@ -193,10 +209,10 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             hero
             label="Registrations to review"
             value={num(s.needsReview)}
-            sub={`of ${num(s.total)} registrations`}
-            help="Registrations nobody has sorted for marketing yet. The small line shows how many registrations there are in all."
+            sub={reviewAll ? <>{num(s.needsReviewElsewhere)} from other dates · {reviewAll}</> : `of ${num(s.total)} registrations`}
+            help="Registrations nobody has sorted for marketing yet, from every date. “Show all” lists them all; otherwise the small line shows how many registrations there are in all."
           />
-          <Stat label="Last 30 days" value={num(s.last30)} help="Registrations sent to us in the last 30 days, counting back from today." />
+          <Stat label="Came in" value={num(s.received)} help="Registrations sent to us on the dates picked below." />
           <Stat
             label="Marketing-ready"
             value={num(s.marketing)}
@@ -226,11 +242,11 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
         </StatGrid>
         <Toolbar>
           <Segmented
-            options={TABS.map((t) => ({ ...t, count: t.key === 'claims' ? claims.length : t.key === 'transfers' ? transfers.length : s.total }))}
+            options={TABS.map((t) => ({ ...t, count: t.key === 'claims' ? claims.length : t.key === 'transfers' ? transfers.length : s.received }))}
             value={tab}
             param="tab"
             base={BASE}
-            params={{}}
+            params={dates}
           />
         </Toolbar>
       </PageHeader>
@@ -244,7 +260,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             <InfoTip
               label="these filters"
               help={{
-                what: 'Pick what to show. At first you see only “Needs review”. A search looks through every registration unless you pick a review filter.',
+                what: 'Pick what to show. At first you see only “Needs review”. A search looks through every registration in the dates picked unless you pick a review filter.',
                 points: [
                   '“Needs review”: not sorted for marketing yet. “Classified”: already sorted.',
                   '“Needs edited photos”: marked for marketing or good photos, but no edited photos are uploaded yet.',
@@ -253,6 +269,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 ],
               }}
             />
+            <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />
             <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, order #, installer…" />
           </Toolbar>
           <Panel
@@ -368,7 +385,17 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 </TBody>
               </Table>
             ) : (
-              <Empty>No registrations match.</Empty>
+              <Empty>
+                No registrations match{someDates ? ' in these dates' : ''}.
+                {someDates && (
+                  <>
+                    {' '}
+                    <CellLink href={hrefWith(BASE, params, { range: 'all', from: undefined, to: undefined })} className="font-medium">
+                      Show every date
+                    </CellLink>
+                  </>
+                )}
+              </Empty>
             )}
             <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="registrations" />
           </Panel>

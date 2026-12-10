@@ -2,7 +2,9 @@ import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { needsClassification } from '@/lib/warranty/classification'
 import { fetchAllRows, memo } from './cache'
-import { allCustomers, allOrders } from './sales'
+import { dayKey } from './format'
+import { windowFor, type Period } from './ranges'
+import { allCustomers, allOrders, inWindow } from './sales'
 
 /**
  * Warranty registrations, claims and transfers (the same tables the site
@@ -135,8 +137,20 @@ async function withDetails(rows: Registration[]): Promise<Registration[]> {
 
 const PAGE_SIZE = 50
 
-export async function getRegistrations(opts: { review: ReviewFilter; status: string; install: string; q?: string; page: number }) {
-  const rows = await allRegistrations()
+/**
+ * One page of registrations. `period` picks the days they were sent (store
+ * time; no period: every day): the list, its review counts and
+ * `summary.received` follow it. The rest of the summary counts every
+ * registration, and `needsReviewElsewhere` counts the ones to review from
+ * outside the dates.
+ */
+export async function getRegistrations(opts: { review: ReviewFilter; status: string; install: string; q?: string; page: number; period?: Period }) {
+  const every = await allRegistrations()
+  const today = dayKey(new Date())
+  const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
+  const firstDay = oldest ? dayKey(oldest) : null
+  const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
+  const rows = opts.period ? every.filter((r) => inWindow(r.created_at, window)) : every
   const q = opts.q?.trim().toLowerCase().replace(/^#/, '')
   // Spacing and punctuation don't count, so "Aqua RV" finds "AquaRV" and "Aqua-RV".
   const squash = (v: string) => v.toLowerCase().replace(/[^a-z0-9@]/g, '')
@@ -152,8 +166,7 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
   const byInstall = (r: Registration) => opts.install === 'all' || (opts.install === 'contractor' ? r.install_type === 'contractor' : r.install_type !== 'contractor')
   const base = searched.filter((r) => byStatus(r) && byInstall(r))
   const filtered = base.filter((r) => matchesReview(r, opts.review))
-  const rated = rows.filter((r) => r.rating != null)
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  const rated = every.filter((r) => r.rating != null)
 
   return {
     rows: await withDetails(filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE)),
@@ -161,15 +174,18 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
     reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
     summary: {
-      total: rows.length,
-      last30: rows.filter((r) => r.created_at >= since30).length,
-      needsReview: rows.filter((r) => needsClassification(r)).length,
-      marketing: rows.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
-      needsEdits: rows.filter(needsEditedPhotos).length,
+      total: every.length,
+      received: rows.length,
+      needsReview: every.filter((r) => needsClassification(r)).length,
+      needsReviewElsewhere: opts.period ? every.filter((r) => needsClassification(r) && !inWindow(r.created_at, window)).length : 0,
+      marketing: every.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
+      needsEdits: every.filter(needsEditedPhotos).length,
       avgRating: rated.length ? rated.reduce((n, r) => n + (r.rating ?? 0), 0) / rated.length : null,
-      contractorShare: rows.length ? rows.filter((r) => r.install_type === 'contractor').length / rows.length : 0,
-      submitted: rows.filter((r) => r.status === 'submitted').length,
+      contractorShare: every.length ? every.filter((r) => r.install_type === 'contractor').length / every.length : 0,
+      submitted: every.filter((r) => r.status === 'submitted').length,
     },
+    window,
+    firstDay,
   }
 }
 

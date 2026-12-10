@@ -7,8 +7,10 @@ import {
   getCustomerInsights,
   getCustomersPage,
 } from '@/lib/portal/admin/sales'
-import { dateShort, legacyId, money, money0, num, pct } from '@/lib/portal/admin/format'
+import { dateShort, dayKey, legacyId, money, money0, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { datesLabel, parsePeriod, periodParams } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   CellLink,
@@ -40,8 +42,14 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
   const q = one(sp.q)
   const segment = pick(sp.segment, CUSTOMER_SEGMENTS, 'all')
   const sort = pick(sp.sort, CUSTOMER_SORTS, 'spent')
-  const params = { q, segment: segment === 'all' ? undefined : segment, sort: sort === 'spent' ? undefined : sort }
-  const [data, insights] = await Promise.all([getCustomersPage({ q, segment, sort, page: pageNum(sp.page) }), getCustomerInsights()])
+  const today = dayKey(new Date())
+  // The New tab: customers who joined on these dates, Month to date until others are picked. The other tabs list everyone.
+  const period = parsePeriod(sp, { today })
+  const [data, insights] = await Promise.all([getCustomersPage({ q, segment, sort, page: pageNum(sp.page), period }), getCustomerInsights()])
+  const isNew = segment === 'new'
+  // Month to date is the default, so the links leave it off.
+  const dates = period.key === 'mtd' ? {} : periodParams(period, data.joined)
+  const params = { q, segment: segment === 'all' ? undefined : segment, sort: sort === 'spent' ? undefined : sort, ...dates }
 
   return (
     <>
@@ -116,11 +124,29 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
                   'Purchased: at least one order. Repeat: two or more orders.',
                   'Dealers and Commercial: picked by the tags (labels) on the customer in Shopify.',
                   'Email subscribers: agreed to get our marketing emails.',
-                  'New (30 days): became a customer in the last 30 days.',
+                  'New: joined our customer list on the dates picked. Open it to pick the dates: Month to date at first, or Today, Year to date or Custom.',
                 ],
               }}
             />
           </span>
+          {isNew && (
+            <RangeControl
+              value={period.key}
+              window={data.joined}
+              today={today}
+              min={data.firstDay}
+              base={BASE}
+              params={params}
+              help={{
+                what: 'Pick when the New customers joined our customer list.',
+                points: [
+                  'Month to date: from the 1st of this month to today. Today and Year to date work the same way.',
+                  'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
+                  'The other tabs always list every customer.',
+                ],
+              }}
+            />
+          )}
           <Segmented options={CUSTOMER_SORTS} value={sort} param="sort" base={BASE} params={params} />
           <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, company, tag…" />
         </Toolbar>
@@ -128,7 +154,7 @@ export default async function AdminCustomersPage({ searchParams }: { searchParam
 
       <Panel
         title={`${num(data.total)} customers`}
-        meta={`${money0(data.spent)} lifetime spend`}
+        meta={`${isNew ? `joined ${datesLabel(data.joined.from, data.joined.to, today)} · ` : ''}${money0(data.spent)} lifetime spend`}
         helpLabel="the customer list"
         help="The customers that match your tab and search. The amount next to the title adds up what they have spent, all time."
       >

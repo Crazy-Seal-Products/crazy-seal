@@ -1,26 +1,39 @@
 import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { getAbandonedCheckouts } from '@/lib/portal/admin/catalog'
-import { dateShort, dateTime, money, money0, num } from '@/lib/portal/admin/format'
-import { CellLink, Empty, PageHeader, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { ABANDONED_PAGES, getAbandonedCheckouts } from '@/lib/portal/admin/catalog'
+import { dateShort, dateTime, dayKey, money, money0, num } from '@/lib/portal/admin/format'
+import { type SearchParams } from '@/lib/portal/admin/params'
+import { datesLabel, parsePeriod, periodLabel, windowFor } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
+import { CellLink, Empty, PageHeader, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Abandoned carts' }
 
-export default async function AdminAbandonedPage() {
+const BASE = '/portal/admin/abandoned/'
+
+export default async function AdminAbandonedPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('abandoned')
-  const { count, rows, last30 } = await getAbandonedCheckouts()
+  const sp = await searchParams
+  const today = dayKey(new Date())
+  // Month to date, like every other page. Shopify only keeps recent checkouts, so there's no first day to start from.
+  const period = parsePeriod(sp, { today })
+  const w = windowFor(period, { today })
+  const { count, rows, capped } = await getAbandonedCheckouts(w)
   const value = rows.reduce((n, r) => n + Number(r.totalPriceSet.shopMoney.amount), 0)
   const known = rows.filter((r) => r.customer?.defaultEmailAddress?.emailAddress)
+  const dates = datesLabel(w.from, w.to, today)
+  const most = ABANDONED_PAGES * 100
 
   return (
     <>
       <PageHeader
         title="Abandoned carts"
-        description="Checkouts started on buy.crazyseal.com that never became an order. Live from Shopify."
+        description={`${period.key === 'custom' ? '' : `${periodLabel(period.key, w, today)} · `}${dates} · checkouts started on buy.crazyseal.com that never became an order. Live from Shopify.`}
         help={{
           what: 'Shoppers who started to pay on our online store but did not finish. They might still buy if we reach out.',
           points: [
-            'This list comes straight from Shopify (the system that runs our online store). It shows the newest 100.',
+            `This list comes straight from Shopify (the system that runs our online store). It shows the checkouts started on the dates picked, newest first, up to ${most}.`,
+            'The dates start on Month to date: from the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. Shopify only keeps recent checkouts, so older dates may be empty.',
             'Click a name to open that customer. “Guest” means we have no customer record for them.',
             'Open cart opens their checkout in a new tab, with their items still in it.',
           ],
@@ -28,23 +41,16 @@ export default async function AdminAbandonedPage() {
       >
         <StatGrid count={4}>
           <Stat
-            label="Abandoned checkouts"
-            value={num(count)}
-            sub="Shopify keeps recent ones"
-            tone="info"
-            help="How many unfinished checkouts (payment pages) Shopify has on record. Shopify only keeps recent ones."
+            label="Started"
+            value={capped ? `${num(rows.length)}+` : num(rows.length)}
+            sub={capped ? `the newest ${num(most)} shown` : 'in these dates'}
+            help={`Unfinished checkouts started on the dates picked.${capped ? ` There were more than ${num(most)}, so only the newest ${num(most)} are listed and counted.` : ''}`}
           />
           <Stat
-            label="Value of listed carts"
+            label="Value of these carts"
             value={money0(value)}
-            sub={`${rows.length} shown`}
-            help="The cart totals of the checkouts listed below, added up. The list shows the newest 100 at most."
-          />
-          <Stat
-            label="Last 30 days"
-            value={num(last30.length)}
-            sub={money0(last30.reduce((n, r) => n + Number(r.totalPriceSet.shopMoney.amount), 0))}
-            help="How many of the listed checkouts were started in the last 30 days. The small number is their total value."
+            sub={`${num(rows.length)} listed`}
+            help="The cart totals of the checkouts listed below, added up."
           />
           <Stat
             label="With a known customer"
@@ -53,7 +59,17 @@ export default async function AdminAbandonedPage() {
             tone="dealers"
             help="Listed checkouts from a customer whose email we have, so we can contact them."
           />
+          <Stat
+            label="Kept by Shopify"
+            value={num(count)}
+            sub="every date"
+            tone="info"
+            help="How many unfinished checkouts (payment pages) Shopify has on record, whatever the dates picked. Shopify only keeps recent ones."
+          />
         </StatGrid>
+        <Toolbar>
+          <RangeControl value={period.key} window={w} today={today} base={BASE} params={{}} />
+        </Toolbar>
       </PageHeader>
 
       <Panel>
@@ -127,7 +143,7 @@ export default async function AdminAbandonedPage() {
             </TBody>
           </Table>
         ) : (
-          <Empty>No abandoned checkouts.</Empty>
+          <Empty>No abandoned checkouts in these dates.</Empty>
         )}
       </Panel>
     </>

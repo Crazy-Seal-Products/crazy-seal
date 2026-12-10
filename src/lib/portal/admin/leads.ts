@@ -1,7 +1,9 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAllRows, memo } from './cache'
-import { allCustomers } from './sales'
+import { dayKey } from './format'
+import { windowFor, type Period } from './ranges'
+import { allCustomers, inWindow } from './sales'
 
 /**
  * Website leads (the `leads` table): purchase quotes, dealer / partner
@@ -96,8 +98,20 @@ function allLeads(): Promise<LeadRow[]> {
 
 const PAGE_SIZE = 50
 
-export async function getLeads(opts: { type: LeadTypeFilter; status: LeadStatusFilter; q?: string; page: number }) {
-  const rows = await allLeads()
+/**
+ * One page of leads. `period` picks the days they came in on (store time; no
+ * period: every day), and the list, its tab counts and the summary follow it,
+ * except `untouched`: the leads still marked New, which counts every date (a
+ * to-do), with `untouchedElsewhere` of them from outside the dates.
+ */
+export async function getLeads(opts: { type: LeadTypeFilter; status: LeadStatusFilter; q?: string; page: number; period?: Period }) {
+  const every = await allLeads()
+  const today = dayKey(new Date())
+  const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
+  const firstDay = oldest ? dayKey(oldest) : null
+  const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
+  const rows = opts.period ? every.filter((r) => inWindow(r.created_at, window)) : every
+  const untouched = every.filter((r) => leadStatus(r) === 'new')
   const q = opts.q?.toLowerCase()
   const searched = q
     ? rows.filter((r) => [r.name, r.email, r.phone, r.location, r.business_name, r.message, r.rv_make, r.project_type].some((v) => v?.toLowerCase().includes(q)))
@@ -107,7 +121,6 @@ export async function getLeads(opts: { type: LeadTypeFilter; status: LeadStatusF
     s === 'all' ? true : s === 'open' ? ['new', 'contacted', 'qualified'].includes(leadStatus(r)) : leadStatus(r) === s
   const typed = searched.filter(byType(opts.type))
   const filtered = typed.filter(byStatus(opts.status))
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
 
   return {
     rows: filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE),
@@ -117,12 +130,14 @@ export async function getLeads(opts: { type: LeadTypeFilter; status: LeadStatusF
     statusCounts: Object.fromEntries(LEAD_STATUS_FILTERS.map((s) => [s.key, typed.filter(byStatus(s.key)).length])) as Record<LeadStatusFilter, number>,
     summary: {
       total: rows.length,
-      last30: rows.filter((r) => r.created_at >= since30).length,
-      untouched: rows.filter((r) => leadStatus(r) === 'new').length,
+      untouched: untouched.length,
+      untouchedElsewhere: opts.period ? untouched.filter((r) => !inWindow(r.created_at, window)).length : 0,
       quotes: rows.filter((r) => leadType(r) === 'quote').length,
       business: rows.filter((r) => leadType(r) === 'business').length,
       inZoho: rows.filter((r) => r.zoho_lead_id).length,
     },
+    window,
+    firstDay,
   }
 }
 

@@ -2,12 +2,15 @@ import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getLeads, LEAD_STATUS_FILTERS, LEAD_STATUSES, LEAD_TYPES, leadInterest, leadStatus, leadType } from '@/lib/portal/admin/leads'
 import { setLeadStatus } from '@/lib/portal/admin/lead-actions'
-import { dateShort, dateTime, num, pct } from '@/lib/portal/admin/format'
+import { dateShort, dateTime, dayKey, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   CellLink,
   Empty,
+  hrefWith,
   PageHeader,
   Pagination,
   Panel,
@@ -37,14 +40,25 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   const status = pick(sp.status, LEAD_STATUS_FILTERS, 'open')
   const q = one(sp.q)
   const page = pageNum(sp.page)
-  const data = await getLeads({ type, status, q, page })
-  const params = { type: type === 'all' ? undefined : type, status: status === 'open' ? undefined : status, q }
+  const today = dayKey(new Date())
+  // Month to date, like every other page; the leads still marked New are counted (and linked) over every date.
+  const period = parsePeriod(sp, { today })
+  const data = await getLeads({ type, status, q, page, period })
+  const params = { type: type === 'all' ? undefined : type, status: status === 'open' ? undefined : status, q, ...periodParams(period, data.window) }
+  const s = data.summary
+  const allNew = s.untouchedElsewhere > 0 && (
+    <CellLink href={hrefWith(BASE, {}, { status: 'new', range: 'all' })} className="font-medium">
+      Show all {num(s.untouched)}
+    </CellLink>
+  )
+  // With nothing in these dates, the same filters over every date are a click away.
+  const someDates = data.firstDay != null && (data.window.from > data.firstDay || data.window.to < today)
 
   return (
     <>
       <PageHeader
         title="Leads"
-        description="Quote requests, dealer inquiries and contact messages from crazyseal.com. Each one is also sent to Zoho CRM when it arrives; the status here is the site's own follow-up flag."
+        description={`${periodLabel(period.key, data.window, today)} · quote requests, dealer inquiries and contact messages from crazyseal.com. Each one is also sent to Zoho CRM when it arrives; the status here is the site's own follow-up flag.`}
         help={{
           what: 'People who filled in a form on our website: to get a price, to work with us as a business, or to ask something. Each one is a lead (someone who might buy).',
           points: [
@@ -52,6 +66,8 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             'Quote requests from a contractor’s own page show here too. They go to that contractor, not to Zoho.',
             'Change a lead’s Status as you follow up. It is saved here only: Zoho does not change, and nobody gets an email.',
             '“Open” shows New, Contacted and Qualified leads. Closed and Spam leads are hidden.',
+            'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
+            '“Never followed up” is the exception: it counts every lead still marked New, whatever the dates. “Show all” lists them.',
           ],
         }}
       >
@@ -59,30 +75,31 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
           <Stat
             hero
             label="Never followed up"
-            value={num(data.summary.untouched)}
-            sub={`of ${num(data.summary.total)} leads · status New`}
-            help="All leads still marked New: nobody has changed their status yet. It counts every lead, not only the ones showing."
+            value={num(s.untouched)}
+            sub={allNew ? <>{num(s.untouchedElsewhere)} from other dates · {allNew}</> : 'status New · every date'}
+            help="All leads still marked New: nobody has changed their status yet. It counts every lead, whatever the dates picked. “Show all” lists them, from every date."
           />
-          <Stat label="Last 30 days" value={num(data.summary.last30)} help="How many leads came in over the last 30 days, of any type or status." />
-          <Stat label="Purchase quotes" value={num(data.summary.quotes)} tone="info" help="All leads, of any status, from people who want a price or help choosing what to buy." />
+          <Stat label="Came in" value={num(s.total)} help="How many leads came in on the dates picked, of any type or status." />
+          <Stat label="Purchase quotes" value={num(s.quotes)} tone="info" help="Leads from the dates picked, of any status, from people who want a price or help choosing what to buy." />
           <Stat
             label="Dealer / partner"
-            value={num(data.summary.business)}
+            value={num(s.business)}
             tone="dealers"
-            help="All leads, of any status, from businesses that want to work with us, such as dealers and contractors."
+            help="Leads from the dates picked, of any status, from businesses that want to work with us, such as dealers and contractors."
           />
           <Stat
             label="Sent to Zoho"
-            value={num(data.summary.inZoho)}
-            sub={pct(data.summary.total ? data.summary.inZoho / data.summary.total : 0)}
+            value={num(s.inZoho)}
+            sub={pct(s.total ? s.inZoho / s.total : 0)}
             tone="info"
-            help="How many leads reached Zoho CRM, and their share of all leads. Requests from a contractor’s page are never sent, so they lower the %."
+            help="How many leads from the dates picked reached Zoho CRM, and their share of those leads. Requests from a contractor’s page are never sent, so they lower the %."
           />
           <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many leads match the tabs and search you picked." />
         </StatGrid>
         <Toolbar>
           <Segmented options={LEAD_TYPES.map((t) => ({ ...t, count: data.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
           <Segmented options={LEAD_STATUS_FILTERS.map((s) => ({ ...s, count: data.statusCounts[s.key] }))} value={status} param="status" base={BASE} params={params} />
+          <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />
           <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, RV, business…" />
         </Toolbar>
       </PageHeader>
@@ -148,7 +165,17 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             </TBody>
           </Table>
         ) : (
-          <Empty>No leads match.</Empty>
+          <Empty>
+            No leads match{someDates ? ' in these dates' : ''}.
+            {someDates && (
+              <>
+                {' '}
+                <CellLink href={hrefWith(BASE, { type: params.type, status: params.status, q }, { range: 'all' })} className="font-medium">
+                  Show every date
+                </CellLink>
+              </>
+            )}
+          </Empty>
         )}
         <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />
       </Panel>

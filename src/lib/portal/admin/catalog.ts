@@ -1,9 +1,9 @@
 import { cache } from 'react'
 import { shopifyAdminGraphql } from '@/lib/shopify/admin'
 import { memo } from './cache'
-import { allLineItems, allOrders, lineSales, lineUnits, orderSales } from './sales'
-import { dayKey, monthKey } from './format'
-import type { Window } from './ranges'
+import { allLineItems, allOrders, inWindow, lineSales, lineUnits, orderSales } from './sales'
+import { dayKey, dayStartIso, monthKey } from './format'
+import { shiftDay, type Window } from './ranges'
 
 /**
  * Live Shopify reads for the admin: products, discounts and abandoned
@@ -309,19 +309,50 @@ export interface AbandonedCheckout {
   lineItems: { nodes: { title: string; quantity: number; variantTitle: string | null }[] }
 }
 
-export function getAbandonedCheckouts(): Promise<{ count: number; rows: AbandonedCheckout[]; last30: AbandonedCheckout[] }> {
-  return memo('shopify-abandoned', 3 * 60_000, async () => {
-    const data = await shopifyAdminGraphql<{ abandonedCheckoutsCount: { count: number }; abandonedCheckouts: { nodes: AbandonedCheckout[] } }>(
-      `{ abandonedCheckoutsCount { count } abandonedCheckouts(first: 100, reverse: true, sortKey: CREATED_AT) { nodes {
-          id name createdAt abandonedCheckoutUrl
-          totalPriceSet { shopMoney { amount } }
-          customer { legacyResourceId displayName defaultEmailAddress { emailAddress } }
-          billingAddress { provinceCode city }
-          lineItems(first: 10) { nodes { title quantity variantTitle } }
-        } } }`,
-    )
-    const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-    const rows = data.abandonedCheckouts.nodes
-    return { count: data.abandonedCheckoutsCount.count, rows, last30: rows.filter((r) => r.createdAt >= since) }
+/** At most this many pages of 100 checkouts are read for one set of dates (the newest 500 in them). */
+export const ABANDONED_PAGES = 5
+
+/**
+ * The abandoned checkouts started on the store-time days `w`, newest first
+ * (`capped` when there were more than the pages read), and `count`: how many
+ * Shopify keeps over every date. Shopify's search narrows the pages to the
+ * dates; the store-day check here decides what's listed, and reading stops
+ * at the first page that reaches back before them.
+ */
+export function getAbandonedCheckouts(w: Pick<Window, 'from' | 'to'>): Promise<{ count: number; rows: AbandonedCheckout[]; capped: boolean }> {
+  return memo(`shopify-abandoned:${w.from}:${w.to}`, 3 * 60_000, async () => {
+    const instant = (day: string) => dayStartIso(day).replace(/\.\d{3}Z$/, 'Z')
+    const query = `created_at:>='${instant(w.from)}' created_at:<'${instant(shiftDay(w.to, 1))}'`
+    const rows: AbandonedCheckout[] = []
+    let count = 0
+    let cursor: string | null = null
+    for (let page = 0; page < ABANDONED_PAGES; page++) {
+      const data: {
+        abandonedCheckoutsCount?: { count: number }
+        abandonedCheckouts: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: AbandonedCheckout[] }
+      } = await shopifyAdminGraphql(
+        `query AbandonedCheckouts($cursor: String, $query: String, $first: Boolean!) {
+          abandonedCheckoutsCount @include(if: $first) { count }
+          abandonedCheckouts(first: 100, after: $cursor, reverse: true, sortKey: CREATED_AT, query: $query) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              id name createdAt abandonedCheckoutUrl
+              totalPriceSet { shopMoney { amount } }
+              customer { legacyResourceId displayName defaultEmailAddress { emailAddress } }
+              billingAddress { provinceCode city }
+              lineItems(first: 10) { nodes { title quantity variantTitle } }
+            }
+          }
+        }`,
+        { cursor, query, first: page === 0 },
+      )
+      if (data.abandonedCheckoutsCount) count = data.abandonedCheckoutsCount.count
+      const { nodes, pageInfo } = data.abandonedCheckouts
+      rows.push(...nodes.filter((r) => inWindow(r.createdAt, w)))
+      const oldest = nodes.at(-1)
+      if (!pageInfo.hasNextPage || !oldest || dayKey(oldest.createdAt) < w.from) return { count, rows, capped: false }
+      cursor = pageInfo.endCursor
+    }
+    return { count, rows, capped: true }
   })
 }

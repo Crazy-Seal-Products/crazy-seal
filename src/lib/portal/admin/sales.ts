@@ -541,7 +541,7 @@ export const CUSTOMER_SEGMENTS = [
   { key: 'dealers', label: 'Dealers' },
   { key: 'commercial', label: 'Commercial' },
   { key: 'subscribed', label: 'Email subscribers' },
-  { key: 'new', label: 'New (30 days)' },
+  { key: 'new', label: 'New' },
 ] as const
 
 export type CustomerSegment = (typeof CUSTOMER_SEGMENTS)[number]['key']
@@ -555,7 +555,7 @@ export const CUSTOMER_SORTS = [
 
 export type CustomerSort = (typeof CUSTOMER_SORTS)[number]['key']
 
-function inSegment(c: CustomerLite, seg: CustomerSegment, since30: string) {
+function inSegment(c: CustomerLite, seg: CustomerSegment, joined: Pick<Window, 'from' | 'to'>) {
   switch (seg) {
     case 'buyers':
       return c.number_of_orders > 0
@@ -568,16 +568,24 @@ function inSegment(c: CustomerLite, seg: CustomerSegment, since30: string) {
     case 'subscribed':
       return c.email_marketing_state === 'SUBSCRIBED'
     case 'new':
-      return (c.shopify_created_at ?? '') >= since30
+      return c.shopify_created_at != null && inWindow(c.shopify_created_at, joined)
     default:
       return true
   }
 }
 
-export async function getCustomersPage(opts: { q?: string; segment?: CustomerSegment; sort?: CustomerSort; page?: number }) {
+/**
+ * One page of the customer list. `period` picks the store-time days the New
+ * tab's customers joined Shopify on (Month to date when it's left out); the
+ * other tabs list everyone.
+ */
+export async function getCustomersPage(opts: { q?: string; segment?: CustomerSegment; sort?: CustomerSort; page?: number; period?: Period }) {
   const customers = await allCustomers()
   const q = (opts.q ?? '').trim().toLowerCase()
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  const today = dayKey(new Date())
+  const firstJoined = customers.reduce<string | null>((min, c) => (c.shopify_created_at && (!min || c.shopify_created_at < min) ? c.shopify_created_at : min), null)
+  const firstDay = firstJoined ? dayKey(firstJoined) : null
+  const joined = windowFor(opts.period ?? { key: 'mtd' }, { today, firstDay })
 
   const searched = q
     ? customers.filter((c) =>
@@ -586,9 +594,9 @@ export async function getCustomersPage(opts: { q?: string; segment?: CustomerSeg
     : customers
 
   const counts = Object.fromEntries(
-    CUSTOMER_SEGMENTS.map((s) => [s.key, searched.filter((c) => inSegment(c, s.key, since30)).length]),
+    CUSTOMER_SEGMENTS.map((s) => [s.key, searched.filter((c) => inSegment(c, s.key, joined)).length]),
   ) as Record<CustomerSegment, number>
-  const filtered = searched.filter((c) => inSegment(c, opts.segment ?? 'all', since30))
+  const filtered = searched.filter((c) => inSegment(c, opts.segment ?? 'all', joined))
 
   const sort = opts.sort ?? 'spent'
   filtered.sort((a, b) => {
@@ -606,6 +614,8 @@ export async function getCustomersPage(opts: { q?: string; segment?: CustomerSeg
     page,
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
     spent: filtered.reduce((n, c) => n + (c.amount_spent ?? 0), 0),
+    joined,
+    firstDay,
   }
 }
 
