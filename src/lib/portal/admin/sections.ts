@@ -11,7 +11,7 @@ export const ADMIN_ROLES = [
   { key: 'developer', label: 'Developer', description: 'Everything, including the Site and Support areas, roles and the permission matrix.' },
   { key: 'admin', label: 'Admin', description: 'The sections ticked below, never the Site or Support areas. Can manage Staff and Sales reps.' },
   { key: 'staff', label: 'Staff', description: 'The sections ticked below, never the Site or Support areas. Can’t manage other users.' },
-  { key: 'sales_rep', label: 'Sales rep', description: 'Their day (Your day), their own numbers and quotes (and the quote builder), View as of any contractor, plus the sales sections ticked below, which show every rep’s orders and customers. Can’t manage other users.' },
+  { key: 'sales_rep', label: 'Sales rep', description: 'Their day (Your day), their own numbers and quotes (and the quote builder), View as of any contractor, plus the sections ticked below: the sales sections of their day (which show every rep’s orders and customers), contractors and applications, and warranties and projects. Can’t manage other users.' },
 ] as const
 
 export type AdminRole = (typeof ADMIN_ROLES)[number]['key']
@@ -108,15 +108,31 @@ export function isSection(value: string): value is AdminSection {
 }
 
 /**
- * What a Sales rep starts with: only what a rep's day uses (the 2026-12-08
+ * What a Sales rep starts with: what a rep's day uses (the 2026-12-08
  * meeting: "this is what you do"). Your day (their start page), Quotes (and
- * the builder), Leads, Orders, Customers and Sales reps (their own numbers),
- * plus View as so they can open a contractor's or dealer's portal and work in
- * it to help them (every view is logged). Products, Sales history, Discounts
- * and Abandoned carts are hidden from them by default, not removed: a
- * Developer can tick any of them back on Users & roles.
+ * the builder), Leads, Orders, Customers and Sales reps (their own numbers);
+ * View as, so they can open a contractor's or dealer's portal and work in it
+ * to help them (every view is logged); Warranties and Projects, because sales
+ * reviews warranties (decided 2026-12-08); and the contractor records and
+ * dealer applications they follow up on (all four with full access, the
+ * user's choice on 2026-12-10). Products, Sales history, Discounts and
+ * Abandoned carts are hidden from them by default, not removed, and Portal
+ * accounts and Training stay with Admins: a Developer can tick any of them
+ * on Users & roles.
  */
-const SALES_SECTIONS: readonly AdminSection[] = ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as']
+const SALES_SECTIONS: readonly AdminSection[] = [
+  'today',
+  'orders',
+  'customers',
+  'leads',
+  'sales_reps',
+  'quotes',
+  'view_as',
+  'contractors',
+  'applications',
+  'warranties',
+  'projects',
+]
 
 /** Sections Staff don't start with (Sales reps, Admins and Developers do); a Developer can tick them on Users & roles. */
 const NOT_FOR_STAFF: readonly AdminSection[] = ['today']
@@ -144,7 +160,9 @@ export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) 
  * Out of the box: Developers get every section, always. Admins get every
  * section but the Site and Support areas (Your day included), Staff everything
  * but Users & roles, Pricing, Your day and the Site and Support areas, and
- * Sales reps the sections of their day (SALES_SECTIONS).
+ * Sales reps the sections of their day (SALES_SECTIONS): Your day, Orders,
+ * Customers, Leads, Sales reps and Quotes, plus View as, Contractors,
+ * Applications, Warranties and Projects.
  */
 export const DEFAULT_PERMISSIONS: Record<AdminRole, readonly AdminSection[]> = {
   developer: SECTION_KEYS,

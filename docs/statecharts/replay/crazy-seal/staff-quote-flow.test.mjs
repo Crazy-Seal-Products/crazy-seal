@@ -344,7 +344,9 @@ test('Your day lists a rep’s quotes expiring soon, waiting and ordered, and th
 })
 
 test('a Sales rep starts on Your day, and only the sections of their day are ticked by default', () => {
-  assert.deepEqual([...DEFAULT_PERMISSIONS.sales_rep], ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as'])
+  // Plus the four the user gave reps on 2026-12-10, with full access (main 899ad77).
+  assert.deepEqual([...DEFAULT_PERMISSIONS.sales_rep], ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as', 'contractors', 'applications', 'warranties', 'projects'])
+  for (const hidden of ['products', 'history', 'discounts', 'abandoned', 'pricing', 'portal_accounts', 'accelerator']) assert.ok(!DEFAULT_PERMISSIONS.sales_rep.includes(hidden), hidden)
   // Admins have Your day too (2026-12-10), and still start on Overview, their first section.
   assert.ok(DEFAULT_PERMISSIONS.admin.includes('today'))
   assert.equal(DEFAULT_PERMISSIONS.admin[0], 'overview')
