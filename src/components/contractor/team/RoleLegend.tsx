@@ -20,7 +20,7 @@ const ROLE_HELP: Record<ContractorRole, Help> = {
     points: [
       'Everyone gets Home, Support, training and their own account.',
       ...ACCESS_KEYS.map((k) => `${ACCESS_INFO[k].label}: ${ACCESS_INFO[k].summary}`),
-      'A Team member never sees or changes your team, your activity log or your page on the Crazy Seal website.',
+      'A Team member never sees or changes your team or your activity log, and never changes your brand or your page on the Crazy Seal website.',
     ],
   },
   sales_manager: {

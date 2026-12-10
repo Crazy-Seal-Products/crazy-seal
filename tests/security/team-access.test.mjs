@@ -74,6 +74,12 @@ const OLD_MATRIX = {
   operations: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'orders.view', 'orders.create', 'warranties.view', 'warranties.edit', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view', 'prices.view', 'sales.view_all'],
 }
 const MANAGING = ['team.view', 'team.manage', 'activity.view', 'brand.manage']
+/**
+ * The pages for managing the company: those whose guard asks for a managing capability (Team,
+ * Activity, and the brand editor while its page needs brand.manage). Derived from the guards, so a
+ * page another thread opens to everyone read-only (Brand studio's marketing kit, wave2/12) follows.
+ */
+const MANAGING_PAGES = [...GUARDS.keys()].filter((r) => MANAGING.includes(GUARDS.get(r).cap) || MANAGING.includes(GUARDS.get(r).also))
 const member = (...access) => ({ role: 'member', access })
 
 /** Every set of switches (2^7 of them). */
@@ -184,7 +190,7 @@ test('what each switch opens, page by page', () => {
   assert.deepEqual(opens({ role: 'owner' }), pages)
   assert.deepEqual(
     opens(member(...ACCESS_KEYS)),
-    pages.filter((p) => !['/portal/team/', '/portal/activity/', '/portal/brand/'].includes(p)),
+    pages.filter((p) => !MANAGING_PAGES.includes(p)),
   )
 })
 
@@ -274,7 +280,8 @@ test('every menu lists only pages its person can open, for every role and every 
   // Nothing in either menu is a Team or Activity link for a Team member.
   const all = member(...ACCESS_KEYS)
   const hrefs = ['simple', 'full'].flatMap((v) => nav.navFor(all, v).flatMap((x) => x.items.map((i) => i.href)))
-  for (const h of ['/portal/team/', '/portal/activity/', '/portal/brand/']) assert.ok(!hrefs.includes(h), h)
+  assert.ok(MANAGING_PAGES.includes('/portal/team/') && MANAGING_PAGES.includes('/portal/activity/'), 'the scan finds the managing pages')
+  for (const h of MANAGING_PAGES) assert.ok(!hrefs.includes(h), h)
 })
 
 test('each menu item needs exactly what its page\'s guard needs (the menu never hides a page someone can open, or shows one they can\'t)', () => {
