@@ -43,7 +43,7 @@ export default async function CustomerViewPage({ searchParams }: { searchParams:
       <ViewHeader
         kicker="Customer view"
         title="What your customers see"
-        description="Your Crazy Seal page and the proposal you hand customers, in your brand. Change your logo, colors and tagline in Brand studio."
+        description="Your page and the proposal you hand customers, in your brand. Change your logo, colors and tagline in Brand studio."
         help={help}
         helpLabel="Customer view"
       />

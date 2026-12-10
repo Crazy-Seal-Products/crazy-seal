@@ -93,7 +93,7 @@ export function portalTourSteps({
       target: ['[data-tour="portal-your-page"]'],
       optional: true,
       title: 'Your page on crazyseal.com',
-      body: `Opens ${contractorName}’s page on the Crazy Seal website: the one your customers see.${hrefs.has('/portal/brand/') ? ' Change how it looks in Brand studio.' : ''}`,
+      body: `Opens ${contractorName}’s page on the Crazy Seal website: the one your customers see.${hrefs.has('/portal/brand/') ? ' Brand studio has posts and flyers with your logo and phone on them, and how your page looks.' : ''}`,
     })
   }
 

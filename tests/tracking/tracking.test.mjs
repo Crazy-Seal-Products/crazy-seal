@@ -30,7 +30,7 @@ function world() {
 }
 
 test('which pages are private', () => {
-  for (const path of ['/portal/admin/leads/', '/print/warranty-certificate/abc', '/pro/reset/', '/portal/set-password/', '/portal/reset-password/', '/quote/3f9a1c2e/', '/api/leads/']) assert.equal(isPrivatePath(path), true, path)
+  for (const path of ['/portal/admin/leads/', '/print/warranty-certificate/abc', '/pro/reset/', '/portal/set-password/', '/portal/reset-password/', '/quote/3f9a1c2e/', '/api/leads/', '/print/proposal/q-1/', '/portal/print/proposal/q-1/']) assert.equal(isPrivatePath(path), true, path)
   for (const path of ['/', '/quote/', '/quote', '/warranty/', '/warranty/certificate/', '/portal/', '/pro/login/', '/contractor/roadside-rv/', '/products/crazy-seal-roof-membrane/']) assert.equal(isPrivatePath(path), false, path)
 })
 
