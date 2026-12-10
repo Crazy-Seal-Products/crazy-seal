@@ -1,8 +1,8 @@
 import { after } from 'next/server'
-import { assistantSettings, estimateCost, type Assistant } from '@/lib/ai/config'
+import { assistantSettings, estimateCost, type Assistant, type AssistantSettings } from '@/lib/ai/config'
 import { formatKnowledge, searchKnowledge } from '@/lib/ai/knowledge'
 import { withReference } from '@/lib/ai/prompts'
-import { AiNotConfiguredError, runChat } from '@/lib/ai/providers'
+import { AiNotConfiguredError, runChat, type ChatFile } from '@/lib/ai/providers'
 import { addMessage, getMessages, toHistory, userMessage, type Conversation, type StoredMessage } from '@/lib/ai/store'
 import { routeTurn, type DecisionLog } from '@/lib/ai/decisions/tasks'
 import { ADMIN_SECTIONS, roleLabel } from '@/lib/portal/admin/sections'
@@ -11,7 +11,8 @@ import { conversationActions, type ProposalView } from './actions'
 import { writeAudit, type AuditEntry } from './audit'
 import { agentSettings, chargeUsage } from './limits'
 import { chatToolsFor } from './registry'
-import type { Actor, AgentTool, ToolContext, Turn } from './types'
+import type { Actor, AgentTool, LiveContext, ToolContext, Turn } from './types'
+import { describeWork, MAX_WORK_ITEMS, type WorkItem } from './live/work'
 
 /**
  * One streamed agent turn (docs/agents/architecture.md): the limits were
@@ -24,6 +25,7 @@ import type { Actor, AgentTool, ToolContext, Turn } from './types'
  *   { t: 'text', d }                        answer text as it arrives
  *   { t: 'tool', name, label }              a lookup started ("Searching orders…")
  *   { t: 'proposal', card }                 a card for the person to confirm
+ *   { t: 'work', item }                     Curtis Live: an item on his work board changed
  *   { t: 'notice', kind, message }          e.g. offer the ticket form
  *   { t: 'done', messageId }                answer saved
  *   { t: 'error', message, fallback?, retry? }  the turn failed; fallback: show the ticket form;
@@ -40,6 +42,19 @@ export interface AgentDefinition {
   tools: AgentTool[]
   /** Include dealer-only knowledge pages. */
   dealerKnowledge: boolean
+  /** Model settings of its own (Curtis Live: AI_LIVE_MODEL); the assistant's otherwise. */
+  settings?: () => AssistantSettings
+  /**
+   * Let the decisions layer route each message (narrow the tools, spot someone who wants a
+   * person). Default true. Curtis Live skips it: he needs every tool the person has, at once.
+   */
+  route?: boolean
+  /** Rounds of tool calls before the model must answer (default 4). */
+  maxToolRounds?: number
+  /** At least this many tool calls per message, whatever the usage page's limit (Curtis Live builds in several steps). */
+  minToolCallsPerTurn?: number
+  /** Curtis Live: keep a work board (./live/work.ts) and tell the model what's on it. */
+  live?: boolean
 }
 
 export type AgentEvent =
@@ -47,6 +62,7 @@ export type AgentEvent =
   | { t: 'text'; d: string }
   | { t: 'tool'; name: string; label: string }
   | { t: 'proposal'; card: ProposalView }
+  | { t: 'work'; item: WorkItem }
   | { t: 'notice'; kind: 'escalate' | 'form'; message: string }
   | { t: 'done'; messageId: string | null }
   | { t: 'error'; message: string; fallback?: boolean; retry?: boolean }
@@ -56,6 +72,17 @@ export interface TurnInput {
   page: { path: string; label: string }
   attachments: string[]
   browser: ToolContext['browser']
+  /** Curtis Live: his work board as the browser has it (cleaned). */
+  work?: WorkItem[]
+  /** Curtis Live: pictures and PDFs sent with this message, for the model to read. */
+  files?: ChatFile[]
+}
+
+/** Today in store time, for the model: "Thursday, December 10, 2026 (2026-12-10)". */
+function todayLine(now = new Date()): string {
+  const long = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' })
+  const key = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
+  return `Today: ${long} (${key}), store time.`
 }
 
 // Shown above the ticket form, which opens with what they typed (the AI is down: the form needs none of it).
@@ -69,7 +96,7 @@ function safePage(page: TurnInput['page']): TurnInput['page'] {
   return { path, label: page.label.replace(/[<>]/g, '').slice(0, 80) || 'Admin' }
 }
 
-function contextBlock(actor: Actor, input: TurnInput, notes: string[]): string {
+function contextBlock(actor: Actor, input: TurnInput, notes: string[], live: LiveContext | undefined): string {
   const can = ADMIN_SECTIONS.filter((s) => actor.sections.includes(s.key)).map((s) => s.label)
   const attached = readAttachments(input.attachments, actor.email)
   return [
@@ -78,7 +105,13 @@ function contextBlock(actor: Actor, input: TurnInput, notes: string[]): string {
     `Their pages: ${can.join(', ')}`,
     // The address without its query string: a link someone was sent can't put words in here.
     `They are on: ${input.page.label} (${input.page.path.split(/[?#]/)[0].replace(/[^\w/.~-]/g, '')})`,
-    attached.length ? `In their tray, ready to attach to a ticket: ${attached.map((a) => describeAttachment(a)).join('; ')}` : 'Nothing attached yet.',
+    ...(live
+      ? [
+          todayLine(),
+          live.files.length ? `With this message they sent: ${live.files.map((f) => `${f.kind === 'pdf' ? 'a PDF' : 'a picture'} "${f.name}"`).join(', ')} (shown to you above).` : 'No files with this message.',
+          ...describeWork(live.work),
+        ]
+      : [attached.length ? `In their tray, ready to attach to a ticket: ${attached.map((a) => describeAttachment(a)).join('; ')}` : 'Nothing attached yet.']),
     ...notes,
     '</context>',
   ].join('\n')
@@ -134,10 +167,13 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
 }
 
 async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Conversation, input: TurnInput, send: (e: AgentEvent) => void, audits: AuditEntry[]) {
-  const settings = assistantSettings(def.assistant)
-  const { limits } = await agentSettings()
+  const settings = def.settings?.() ?? assistantSettings(def.assistant)
+  const stored = await agentSettings()
+  const limits = def.minToolCallsPerTurn ? { ...stored.limits, toolCallsPerTurn: Math.max(stored.limits.toolCallsPerTurn, def.minToolCallsPerTurn) } : stored.limits
   const previous = await getMessages(conversation.id)
-  await addMessage(conversation.id, userMessage(input.message))
+  const files = input.files ?? []
+  // The files themselves are read only in the turn they came with; later turns know they were sent.
+  await addMessage(conversation.id, userMessage(files.length ? `${input.message}\n[Sent ${files.map((f) => f.name).join(', ')}]` : input.message))
 
   let decisionCost = 0
   let decisionTokens = 0
@@ -167,11 +203,29 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
       console.error(`[agent/${def.id}] knowledge search failed`, err)
       return []
     }),
-    routeTurn({ message: input.message, earlier: earlierFromThem, page: input.page.label }, { timeoutMs: limits.decisionTimeoutMs, log: logDecision }),
+    def.route === false
+      ? Promise.resolve({ families: null, intent: null, confidence: null, escalate: false, override: false } as Awaited<ReturnType<typeof routeTurn>>)
+      : routeTurn({ message: input.message, earlier: earlierFromThem, page: input.page.label }, { timeoutMs: limits.decisionTimeoutMs, log: logDecision }),
   ])
 
   const turns: Turn[] = [...toHistory(previous, 12), { role: 'user', content: input.message }]
-  const ctx: ToolContext = { agent: def.id, conversationId: conversation.id, page: input.page, attachments: input.attachments, turns, browser: input.browser, limits, logDecision }
+  let live: LiveContext | undefined
+  if (def.live) {
+    const work = (input.work ?? []).slice(-MAX_WORK_ITEMS)
+    live = {
+      work,
+      files,
+      // An item a tool changed: kept for the rest of this turn's tools, and shown at once.
+      emit: (item) => {
+        const at = work.findIndex((w) => w.id === item.id)
+        if (at >= 0) work[at] = item
+        else work.push(item)
+        send({ t: 'work', item })
+      },
+      card: (card) => send({ t: 'proposal', card }),
+    }
+  }
+  const ctx: ToolContext = { agent: def.id, conversationId: conversation.id, page: input.page, attachments: input.attachments, turns, browser: input.browser, limits, logDecision, live }
   const { chatTools, labels } = chatToolsFor({
     tools: def.tools,
     actor,
@@ -191,7 +245,7 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
   // The window can open on an assistant turn (a card's outcome is saved as one); some providers
   // refuse a conversation that doesn't start with the person.
   while (history[0]?.role === 'assistant') history.shift()
-  history.push({ role: 'user', content: withReference(formatKnowledge(hits), input.message, contextBlock(actor, input, notes)) })
+  history.push({ role: 'user', content: withReference(formatKnowledge(hits), input.message, contextBlock(actor, input, notes, live)), ...(files.length ? { files } : {}) })
 
   const abort = new AbortController()
   let streamedChars = 0
@@ -211,7 +265,7 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
       },
       onTool: (name) => send({ t: 'tool', name, label: labels[name] ?? 'Looking that up…' }),
       signal: abort.signal,
-      maxToolRounds: 4,
+      maxToolRounds: def.maxToolRounds ?? 4,
     })
     const cost = estimateCost(result.model, result.usage) ?? estimateCost(settings.model, result.usage)
     const refused = result.stop === 'refusal'

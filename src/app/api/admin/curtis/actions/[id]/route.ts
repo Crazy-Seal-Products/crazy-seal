@@ -3,14 +3,18 @@ import { revalidatePath } from 'next/cache'
 import { decideAction } from '@/lib/agent/registry'
 import { recordCardOutcome } from '@/lib/agent/run'
 import { writeAudit, type AuditEntry } from '@/lib/agent/audit'
-import { CURTIS_STAFF, staffActor } from '@/lib/agent/staff/agent'
+import { staffActor } from '@/lib/agent/staff/agent'
+import { agentById } from '@/lib/agent/agents'
+import { getAction } from '@/lib/agent/actions'
 import { clearAdminCache } from '@/lib/portal/admin/cache'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 /**
- * Confirm or Cancel on one of Crazy Curtis's cards. The only way a write
- * tool runs: the person who was asked, from this site, with their role read
- * fresh, on a card that is still waiting (see decideAction).
+ * Confirm or Cancel on one of Crazy Curtis's (or Curtis Live's) cards. The
+ * only way a carded write runs: the person who was asked, from this site, with
+ * their role read fresh, on a card that is still waiting (see decideAction).
+ * A Curtis Live card that changed his work board (a quote sent) returns the
+ * changed item as `work`.
  */
 
 export const maxDuration = 60
@@ -30,7 +34,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (Array.isArray(body?.removedAttachments)) edits.removedAttachments = body.removedAttachments
 
   const audits: AuditEntry[] = []
-  const result = await decideAction({ tools: CURTIS_STAFF.tools, actor, actionId: id, decision, edits, onAudit: (e) => audits.push(e) })
+  // The card's own agent's tools (the support Curtis's or Curtis Live's).
+  const agent = agentById((await getAction(id))?.agent ?? '')
+  const result = await decideAction({ tools: agent.tools, actor, actionId: id, decision, edits, onAudit: (e) => audits.push(e) })
   await writeAudit(audits)
   if (result.ok && result.row.conversation_id) {
     await recordCardOutcome(
@@ -43,6 +49,6 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     revalidatePath('/portal/admin', 'layout')
   }
   return result.ok
-    ? NextResponse.json({ ok: true, card: result.card, message: result.message })
+    ? NextResponse.json({ ok: true, card: result.card, message: result.message, work: result.work ?? null })
     : NextResponse.json({ ok: false, error: result.error, card: result.card ?? null }, { status: result.status })
 }

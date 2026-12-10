@@ -195,8 +195,8 @@ test('the proxy refuses API changes and plain form posts during a view, and lets
   assert.notEqual((await proxy(request('/api/admin/jobs/run/', { method: 'POST', body: {}, cookies: ended }))).status, 403)
 })
 
-test('Your day is on for Admins and Sales reps out of the box, not for Staff', () => {
+test('the Dashboard (once Your day) is on for every role out of the box, Staff too since 2026-12-10', () => {
   assert.ok(DEFAULT_PERMISSIONS.admin.includes('today'))
   assert.ok(DEFAULT_PERMISSIONS.sales_rep.includes('today'))
-  assert.ok(!DEFAULT_PERMISSIONS.staff.includes('today'))
+  assert.ok(DEFAULT_PERMISSIONS.staff.includes('today'))
 })

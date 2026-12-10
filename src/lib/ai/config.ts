@@ -57,7 +57,7 @@ export const MAX_TURNS = { customer: 30, dealer: 60, staff: 80 } as const
 /** Knowledge chunks given to the model with each question. */
 export const KNOWLEDGE_RESULTS = 6
 
-interface AssistantSettings {
+export interface AssistantSettings {
   model: string
   effort: Effort
   maxTokens: number

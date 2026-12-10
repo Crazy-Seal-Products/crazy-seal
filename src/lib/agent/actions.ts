@@ -192,3 +192,22 @@ export async function conversationActions(conversationId: string): Promise<Propo
   if (error && !isMissingTable(error)) console.error('[agent] actions not read', error.message)
   return ((data ?? []) as ActionRow[]).map(toView)
 }
+
+/**
+ * The newest card in a chat still waiting for this person's answer, from one of `tools`
+ * (Curtis Live's spoken "yes": confirm_send). Null when none is waiting or it has expired.
+ */
+export async function latestWaiting(conversationId: string, email: string, tools: string[]): Promise<ActionRow | null> {
+  const { data, error } = await createAdminClient()
+    .from('agent_actions')
+    .select('*')
+    .eq('conversation_id', conversationId)
+    .eq('actor_email', email.toLowerCase())
+    .eq('status', 'proposed')
+    .in('tool', tools)
+    .gt('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error && !isMissingTable(error)) console.error('[agent] waiting action not read', error.message)
+  return ((data ?? []) as ActionRow[])[0] ?? null
+}

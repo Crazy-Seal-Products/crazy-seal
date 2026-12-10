@@ -19,7 +19,8 @@ const PER_PERSON_10M = { max: 30, windowSeconds: 10 * 60 }
 const PER_PERSON_DAY = { max: 150, windowSeconds: 86_400 }
 const SITE_HOUR = { max: 1000, windowSeconds: 3600 }
 
-const KINDS: AttachmentKind[] = ['screenshot', 'video']
+// 'document' (a PDF) is for Curtis Live only: support tickets never link one (their table takes pictures and videos).
+const KINDS: AttachmentKind[] = ['screenshot', 'video', 'document']
 const SOURCES: AttachmentSource[] = ['page', 'screen', 'camera', 'file']
 
 export async function POST(request: NextRequest) {

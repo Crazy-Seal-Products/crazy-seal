@@ -204,9 +204,10 @@ test("the code on a computer's pop-up opens a page with the steps, and survives 
 test('the staff sign-in, opened from the code, notes the steps or goes on to the admin with them', () => {
   const page = readFileSync(path.resolve(import.meta.dirname, '../../src/app/portal/login/page.tsx'), 'utf8')
   assert.match(page, /const wantsSteps = \(await searchParams\)\[ADD_PARAM\] === '1'/)
-  // Signed in: on to the first admin page their role opens, with the request (Overview would send a role
-  // without it on and lose it).
-  assert.match(page, /redirect\(wantsSteps \? `\$\{homeFor\(await getAdminSections\(\)\)\}\?\$\{ADD_PARAM\}=1` : '\/portal\/admin\/'\)/)
+  // Signed in: on to the first admin page their role opens (the Dashboard, since 2026-12-10), with the
+  // request when there is one (Overview would send a role without it on and lose it).
+  assert.match(page, /const home = homeFor\(await getAdminSections\(\)\)/)
+  assert.match(page, /redirect\(wantsSteps \? `\$\{home\}\?\$\{ADD_PARAM\}=1` : home\)/)
   assert.match(page, /<PortalLogin wantsSteps=\{wantsSteps\} \/>/)
   const form = readFileSync(path.resolve(import.meta.dirname, '../../src/components/portal/PortalLogin.tsx'), 'utf8')
   assert.match(form, /\{wantsSteps && <HomeScreenWantedNote app="admin" \/>\}/)

@@ -1,6 +1,8 @@
 import type { AdminRole, AdminSection } from '@/lib/portal/admin/sections'
 import type { DecisionLog, ToolFamily } from '@/lib/ai/decisions/tasks'
 import type { AgentLimits } from './limits'
+import type { WorkItem } from './live/work'
+import type { ProposalView } from './actions'
 
 /**
  * The agent tool contract (docs/agents/architecture.md, section 1). Every
@@ -45,6 +47,20 @@ export interface ToolContext {
   browser: { userAgent: string; viewport: string; timeZone: string }
   limits: AgentLimits
   logDecision: (entry: DecisionLog) => void
+  /**
+   * Curtis Live's work board (./live/work.ts): the items the browser sent, which tools read and
+   * update in place, and emit() to show a changed item at once. Absent for the support Curtis.
+   */
+  live?: LiveContext
+}
+
+export interface LiveContext {
+  work: WorkItem[]
+  emit: (item: WorkItem) => void
+  /** Pictures and PDFs sent with this message: links the tools can keep (a quote's notes, a log). */
+  files: { kind: 'image' | 'pdf'; url: string; name: string }[]
+  /** A card that changed during the turn (confirmed by a spoken yes): shown again with its new status. */
+  card: (card: ProposalView) => void
 }
 
 /** A choice the person can change on a confirm card (a ticket's type and urgency). */
@@ -75,7 +91,9 @@ export interface Proposal {
   input: Record<string, unknown>
 }
 
-export type ExecuteResult = { ok: true; message: string; link?: { href: string; label: string }; data?: Record<string, unknown> } | { ok: false; error: string }
+export type ExecuteResult =
+  | { ok: true; message: string; link?: { href: string; label: string }; data?: Record<string, unknown>; work?: WorkItem }
+  | { ok: false; error: string }
 
 export interface AgentTool<I extends Record<string, unknown> = Record<string, unknown>> {
   name: string
@@ -94,8 +112,15 @@ export interface AgentTool<I extends Record<string, unknown> = Record<string, un
   run?(actor: Actor, input: I, ctx: ToolContext): Promise<string>
   /** Writes: the card the person confirms. A string is why it can't be offered. */
   propose?(actor: Actor, input: I, ctx: ToolContext): Promise<Proposal | string>
-  /** Writes: what Confirm does, with the card's final input. */
-  execute?(actor: Actor, input: I, ctx: Pick<ToolContext, 'agent' | 'conversationId'>): Promise<ExecuteResult>
+  /** Writes: what Confirm does, with the card's final input. (Direct writes get the turn's live context too.) */
+  execute?(actor: Actor, input: I, ctx: Pick<ToolContext, 'agent' | 'conversationId'> & { live?: LiveContext }): Promise<ExecuteResult>
+  /**
+   * A write that happens at once, without a card: one that changes only the back office (saving a
+   * quote nobody has been sent, logging a call). It still needs the person to have asked for it in
+   * their own words (the policy check), is recorded as an action and audited. Anything that reaches
+   * a customer, or can't be taken back, keeps its card.
+   */
+  direct?: boolean
   /** Card fields the person may change before confirming (parsed again with parse()). */
   editable?: string[]
   /**

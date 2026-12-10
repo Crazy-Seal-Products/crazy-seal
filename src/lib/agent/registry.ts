@@ -2,7 +2,8 @@ import type { ChatTool } from '@/lib/ai/providers'
 import { policyCheck } from '@/lib/ai/decisions/tasks'
 import { cancelAction, claimAction, finishAction, getAction, recordBlocked, saveProposal, toView, type ActionRow, type ProposalView } from './actions'
 import type { AuditEntry } from './audit'
-import type { Actor, AgentTool, ToolContext, ToolFamily } from './types'
+import type { Actor, AgentTool, Proposal, ToolContext, ToolFamily } from './types'
+import type { WorkItem } from './live/work'
 
 /**
  * The tool registry: what the model is given, and what happens when it calls
@@ -15,6 +16,9 @@ import type { Actor, AgentTool, ToolContext, ToolFamily } from './types'
  * - A read runs. A write or destructive tool never runs here: it builds its
  *   card, passes the policy check, and is saved as a proposal the person
  *   confirms (decideAction below, from the confirm route).
+ * - Except a direct write (Curtis Live's back-office-only writes: saving a
+ *   quote nobody was sent, logging a call): once the policy check finds the
+ *   person asked for it, it runs at once and is recorded as a confirmed action.
  * - Every call is one audit entry.
  */
 
@@ -54,6 +58,32 @@ export function chatToolsFor(opts: {
   let calls = 0
   const audit = (tool: AgentTool, outcome: AuditEntry['outcome'], extra: Partial<AuditEntry> = {}) =>
     opts.onAudit({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, outcome, ...extra })
+
+  /** A direct write, after its policy check: recorded, run once, finished and audited; its work item shown. */
+  async function runDirect(tool: AgentTool, input: Record<string, unknown>, proposal: Proposal, started: number): Promise<string> {
+    if (tool.risk === 'read' || !tool.execute) throw new Error('This can’t be done from chat.')
+    const saved = await saveProposal({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal, minutes: ctx.limits.proposalMinutes })
+    if (!saved.ok) {
+      audit(tool, 'error', { input: proposal.input, detail: saved.missing ? 'agent_actions missing' : 'action not saved', ms: Date.now() - started })
+      return saved.missing ? 'Actions from chat aren’t switched on yet (a database update is still to come). Tell the person to use the page’s own buttons for now.' : 'That couldn’t be done just now. Tell the person to try again.'
+    }
+    const claimed = await claimAction(saved.row)
+    if (!claimed) {
+      audit(tool, 'error', { input: proposal.input, actionId: saved.row.id, detail: 'not claimed', ms: Date.now() - started })
+      return 'That couldn’t be done just now. Tell the person to try again.'
+    }
+    let result: Awaited<ReturnType<NonNullable<AgentTool['execute']>>>
+    try {
+      result = await withTimeout(tool.execute(actor, proposal.input, { agent: ctx.agent, conversationId: ctx.conversationId, live: ctx.live }), ctx.limits.toolTimeoutMs)
+    } catch (err) {
+      console.error(`[agent] ${tool.name} failed`, err)
+      result = { ok: false, error: err instanceof ToolTimeout ? 'It took too long and may not have finished. Check before trying again.' : 'That didn’t work.' }
+    }
+    await finishAction(saved.row.id, result.ok ? { status: 'done', input: proposal.input, result: { message: result.message, ...(result.link ? { link: result.link } : {}) } } : { status: 'failed', input: proposal.input, error: result.error })
+    audit(tool, result.ok ? 'confirmed' : 'failed', { input: proposal.input, actionId: saved.row.id, detail: result.ok ? `direct: ${result.message}` : result.error, ms: Date.now() - started })
+    if (result.ok && result.work) ctx.live?.emit(result.work)
+    return result.ok ? `Done: ${result.message}${result.link ? ` (link: ${result.link.href})` : ''}` : `It didn’t work: ${result.error}`
+  }
 
   const visible = visibleTools(opts.tools, actor, opts.families)
   const chatTools = visible.map(
@@ -102,6 +132,9 @@ export function chatToolsFor(opts: {
             audit(tool, 'blocked', { input: proposal.input, detail: `The person didn’t ask for this (policy check ${policy.probability})`, ms: Date.now() - started })
             return 'Not offered: the check before every action found the person didn’t ask for this themselves. Don’t offer it again unless they ask for it in their own words.'
           }
+          // A direct write runs only when the check actually answered: if decisions are down it
+          // becomes a card like any other write, so the person still says yes to it.
+          if (tool.direct && policy.probability !== null) return await runDirect(tool, input, proposal, started)
           const saved = await saveProposal({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal, minutes: ctx.limits.proposalMinutes })
           if (!saved.ok) {
             audit(tool, 'error', { input: proposal.input, detail: saved.missing ? 'agent_actions missing' : 'proposal not saved', ms: Date.now() - started })
@@ -130,7 +163,7 @@ export function chatToolsFor(opts: {
 // ─── Confirm and Cancel ───
 
 export type DecideAction =
-  | { ok: true; card: ProposalView; message: string; row: ActionRow }
+  | { ok: true; card: ProposalView; message: string; row: ActionRow; work?: WorkItem }
   | { ok: false; status: 400 | 403 | 404 | 409; error: string; card?: ProposalView }
 
 /**
@@ -196,5 +229,5 @@ export async function decideAction(opts: {
   await finishAction(row.id, done)
   audit(result.ok ? 'confirmed' : 'failed', { input, detail: result.ok ? result.message : result.error, ms: Date.now() - started })
   const fresh: ActionRow = { ...claimed, status: done.status, input, result: result.ok ? done.result ?? null : null, error: result.ok ? null : result.error }
-  return result.ok ? { ok: true, card: toView(fresh), message: result.message, row: fresh } : { ok: false, status: 400, error: result.error, card: toView(fresh) }
+  return result.ok ? { ok: true, card: toView(fresh), message: result.message, row: fresh, ...(result.work ? { work: result.work } : {}) } : { ok: false, status: 400, error: result.error, card: toView(fresh) }
 }

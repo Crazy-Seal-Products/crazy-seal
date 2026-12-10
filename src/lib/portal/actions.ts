@@ -13,7 +13,10 @@ import {
   verifyAdminCredentials,
   verifyStaffCredentials,
 } from './admin/auth'
+
 import { STAFF_VIEW_COOKIE } from './admin/staff-view-cookie'
+/** Where staff land after signing in: the Dashboard (a role without it goes on to its first section). */
+const ADMIN_START = '/portal/admin/today/'
 
 export interface SignInState {
   error?: string
@@ -49,14 +52,14 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
         await clearSignInFailures('staff', email, ip)
         await startAdminSession(admin)
         await logAccess(admin, 'sign_in', admin.email, { via: 'env' })
-        redirect('/portal/admin/')
+        redirect(ADMIN_START)
       }
     }
     const staff = staffUser ? await verifyStaffCredentials(email, password) : null
     if (staff) {
       await clearSignInFailures('staff', email, ip)
       await logAccess(staff, 'sign_in', staff.email, { via: 'staff' })
-      redirect('/portal/admin/')
+      redirect(ADMIN_START)
     }
     return { error: 'That password isn’t right. Try again, or use “Forgot your password?”.', field: 'password', email }
   }

@@ -15,6 +15,10 @@ export const metadata: Metadata = { title: 'Sign in', ...appMetadata('admin') }
 // lose it), and the sign-in notes it so the steps show once they're in.
 export default async function PortalLoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const wantsSteps = (await searchParams)[ADD_PARAM] === '1'
-  if (await getPortalAdmin()) redirect(wantsSteps ? `${homeFor(await getAdminSections())}?${ADD_PARAM}=1` : '/portal/admin/')
+  if (await getPortalAdmin()) {
+    // The first admin page their role opens: the Dashboard for everyone who has it.
+    const home = homeFor(await getAdminSections())
+    redirect(wantsSteps ? `${home}?${ADD_PARAM}=1` : home)
+  }
   return <PortalLogin wantsSteps={wantsSteps} />
 }

@@ -316,8 +316,8 @@ export async function requirePortalAdmin(section?: AdminSection | AdminSection[]
     const wanted = Array.isArray(section) ? section : [section]
     const allowed = await getAdminSections(use)
     if (!wanted.some((s) => allowed.includes(s))) {
-      // Overview is where sign-in lands, so skip straight to a section they have.
-      if (wanted[0] === 'overview') redirect(homeFor(allowed))
+      // The Dashboard (where sign-in lands) and Overview: skip straight to a section they have.
+      if (wanted[0] === 'today' || wanted[0] === 'overview') redirect(homeFor(allowed))
       redirect(`/portal/admin/no-access/?section=${wanted[0]}`)
     }
   }

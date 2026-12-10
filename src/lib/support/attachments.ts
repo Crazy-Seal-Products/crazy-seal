@@ -148,6 +148,7 @@ export async function startAttachmentUpload(input: {
 /** "Screenshot of /portal/admin/orders/", "Screen recording, 0:42" */
 export function describeAttachment(a: Pick<AttachmentData, 'kind' | 'source' | 'durationMs' | 'pagePath'>): string {
   if (a.kind === 'screenshot') return a.pagePath ? `Screenshot of ${a.pagePath}` : 'Screenshot'
+  if (a.kind === 'document') return 'PDF'
   const what = a.source === 'screen' ? 'Screen recording' : a.source === 'camera' ? 'Camera video' : 'Video'
   return a.durationMs ? `${what}, ${durationLabel(a.durationMs)}` : what
 }
@@ -158,6 +159,8 @@ export function describeAttachment(a: Pick<AttachmentData, 'kind' | 'source' | '
  * links to add to the ticket as a note instead.
  */
 export async function linkAttachments(input: { ticketId: string; conversationId?: string | null; attachments: AttachmentData[] }): Promise<{ linked: number; fallback: string | null }> {
+  // Tickets take pictures and videos only (support_attachments' check): a PDF meant for Curtis Live is left out.
+  input = { ...input, attachments: input.attachments.filter((a) => a.kind !== 'document') }
   if (!input.attachments.length) return { linked: 0, fallback: null }
   const db = createAdminClient()
   const keys = input.attachments.map((a) => a.key)

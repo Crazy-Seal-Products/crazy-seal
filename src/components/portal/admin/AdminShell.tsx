@@ -44,6 +44,7 @@ import {
   ShoppingCart,
   Shuffle,
   Sun,
+  Mic,
   Tags,
   Trophy,
   Truck,
@@ -63,6 +64,7 @@ import { AccountMenu } from './AccountMenu'
 import { InfoTip, type Help } from './InfoTip'
 import { CurtisLauncher, type CurtisStatus } from '@/components/curtis/CurtisPanel'
 import { CurtisTrayProvider } from '@/components/curtis/tray-context'
+import { LIVE_NAME } from '@/lib/agent/live/config'
 import { RowLinks } from './RowLinks'
 import { StaffViewBar, type StaffViewing } from './StaffViewBar'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
@@ -128,10 +130,19 @@ const HELP: Item = {
 
 const TODAY: Item = {
   href: '/portal/admin/today/',
-  label: 'Your day',
+  label: 'Dashboard',
   icon: Sun,
   section: 'today',
-  help: 'Your start page: a new quote, your quotes and your leads.',
+  help: 'Your start page: talk to Curtis Live, start a quote, and see your quotes, follow-ups and leads.',
+}
+
+/** Curtis Live: the Crazy Curtis who does the work while you talk. Everyone has it (his tools follow the role). */
+const LIVE: Item = {
+  href: '/portal/admin/live/',
+  label: LIVE_NAME,
+  icon: Mic,
+  section: 'help',
+  help: 'Talk (or type) and he builds quotes, logs calls and follow-ups, and adds leads, live.',
 }
 
 const GROUPS: Group[] = [
@@ -248,7 +259,8 @@ function crumbs(pathname: string): [string, string] {
     const item = g.items.find((i) => norm(i.href) === active)
     if (item) return [g.label, item.label]
   }
-  if (pathname.startsWith('/portal/admin/today')) return ['Admin', 'Your day']
+  if (pathname.startsWith('/portal/admin/today')) return ['Admin', 'Dashboard']
+  if (pathname.startsWith('/portal/admin/live')) return ['Admin', LIVE_NAME]
   if (pathname.startsWith('/portal/admin/search')) return ['Admin', 'Search']
   if (pathname.startsWith('/portal/admin/help')) return ['Admin', 'Support']
   if (pathname.startsWith('/portal/admin/no-access')) return ['Admin', 'No access']
@@ -559,7 +571,7 @@ function Sidebar({
   return (
     <div className="flex h-full w-full min-w-0 flex-col">
       <Link
-        href="/portal/admin/"
+        href={can('today') ? '/portal/admin/today/' : '/portal/admin/'}
         title="Crazy Seal Admin"
         className={twMerge('flex shrink-0 items-center gap-2.5', collapsed ? 'h-12 justify-center px-2' : 'h-14 px-4')}
       >
@@ -576,8 +588,9 @@ function Sidebar({
       </Link>
 
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
-        {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
         {can('today') && <NavLink item={TODAY} on={pathname === '/portal/admin/today'} collapsed={collapsed} big />}
+        {can('help') && <NavLink item={LIVE} on={pathname === '/portal/admin/live'} collapsed={collapsed} />}
+        {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
 
         {groups.map((g, gi) => {
           const links = g.items.map((item) => (

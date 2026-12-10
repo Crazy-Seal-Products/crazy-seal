@@ -27,6 +27,49 @@ export interface ChatTool {
 export interface ChatTurn {
   role: 'user' | 'assistant'
   content: string
+  /**
+   * Pictures and PDFs the person sent with this turn (Curtis Live's photos and
+   * measurement sheets), by a link the provider fetches. User turns only.
+   */
+  files?: ChatFile[]
+}
+
+export interface ChatFile {
+  kind: 'image' | 'pdf'
+  url: string
+  name: string
+}
+
+/** A turn as OpenAI's Responses API takes it: plain text, or text plus its pictures and PDFs. */
+function openaiTurn(t: ChatTurn): ResponseInput[number] {
+  if (t.role !== 'user' || !t.files?.length) return { role: t.role, content: t.content }
+  return {
+    role: 'user',
+    content: [
+      { type: 'input_text', text: t.content },
+      ...t.files.map((f) =>
+        f.kind === 'image'
+          ? ({ type: 'input_image', image_url: f.url, detail: 'auto' } as const)
+          : ({ type: 'input_file', file_url: f.url, filename: f.name } as const),
+      ),
+    ],
+  }
+}
+
+/** A turn as Anthropic's Messages API takes it. */
+function anthropicTurn(t: ChatTurn): BetaMessageParam {
+  if (t.role !== 'user' || !t.files?.length) return { role: t.role, content: t.content }
+  return {
+    role: 'user',
+    content: [
+      ...t.files.map((f) =>
+        f.kind === 'image'
+          ? ({ type: 'image', source: { type: 'url', url: f.url } } as const)
+          : ({ type: 'document', source: { type: 'url', url: f.url }, title: f.name } as const),
+      ),
+      { type: 'text', text: t.content },
+    ],
+  }
 }
 
 export interface ToolCallLog {
@@ -161,7 +204,7 @@ async function runAnthropic(opts: RunChatOptions): Promise<RunChatResult> {
   let served = opts.model
   const usage = emptyUsage()
   const toolCalls: ToolCallLog[] = []
-  const messages: BetaMessageParam[] = opts.history.map((t) => ({ role: t.role, content: t.content }))
+  const messages: BetaMessageParam[] = opts.history.map(anthropicTurn)
   const toolDefs: BetaTool[] = tools.map((t) => ({
     name: t.name,
     description: t.description,
@@ -243,7 +286,7 @@ async function runOpenAI(opts: RunChatOptions): Promise<RunChatResult> {
     strict: false,
   }))
 
-  let input: ResponseInput = opts.history.map((t) => ({ role: t.role, content: t.content }))
+  let input: ResponseInput = opts.history.map(openaiTurn)
   let previous: string | undefined
   // The AI Gateway answers with its own ids (gen_…), which OpenAI refuses as previous_response_id
   // ("Expected an ID that begins with 'resp'"): through the gateway, each round after a tool call

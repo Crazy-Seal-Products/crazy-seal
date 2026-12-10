@@ -11,7 +11,7 @@ export const ADMIN_ROLES = [
   { key: 'developer', label: 'Developer', description: 'Everything, including the Site and Support areas, roles and the permission matrix.' },
   { key: 'admin', label: 'Admin', description: 'The sections ticked below, never the Site or Support areas. Can manage Staff and Sales reps.' },
   { key: 'staff', label: 'Staff', description: 'The sections ticked below, never the Site or Support areas. Can’t manage other users.' },
-  { key: 'sales_rep', label: 'Sales rep', description: 'Their day (Your day), their own numbers and quotes (and the quote builder), View as of any contractor, plus the sections ticked below: the sales sections of their day (which show every rep’s orders and customers), contractors and applications, and warranties and projects. Can’t manage other users.' },
+  { key: 'sales_rep', label: 'Sales rep', description: 'Their Dashboard, their own numbers and quotes (and the quote builder), View as of any contractor, plus the sections ticked below: the sales sections of their day (which show every rep’s orders and customers), contractors and applications, and warranties and projects. Can’t manage other users.' },
 ] as const
 
 export type AdminRole = (typeof ADMIN_ROLES)[number]['key']
@@ -65,10 +65,10 @@ export function canEditPermissions(actor: AdminRole): boolean {
 }
 
 export const ADMIN_SECTIONS = [
+  // First: everyone who has it starts here (homeFor; sign-in lands on it). The simple start page
+  // of cards, with Curtis Live; Overview keeps the numbers (the user's choice, 2026-12-10).
+  { key: 'today', label: 'Dashboard', group: 'General', href: '/portal/admin/today/' },
   { key: 'overview', label: 'Overview', group: 'General', href: '/portal/admin/' },
-  // Right after Overview: a role without Overview (Sales reps) starts here (homeFor). Admins have
-  // both and still start on Overview.
-  { key: 'today', label: 'Your day', group: 'General', href: '/portal/admin/today/' },
   { key: 'orders', label: 'Orders', group: 'Sales', href: '/portal/admin/orders/' },
   { key: 'customers', label: 'Customers', group: 'Sales', href: '/portal/admin/customers/' },
   { key: 'leads', label: 'Leads', group: 'Sales', href: '/portal/admin/leads/' },
@@ -111,7 +111,7 @@ export function isSection(value: string): value is AdminSection {
 
 /**
  * What a Sales rep starts with: what a rep's day uses (the 2026-12-08
- * meeting: "this is what you do"). Your day (their start page), Quotes (and
+ * meeting: "this is what you do"). The Dashboard (their start page), Quotes (and
  * the builder), Leads, Orders, Customers and Sales reps (their own numbers);
  * View as, so they can open a contractor's or dealer's portal and work in it
  * to help them (every view is logged); Warranties and Projects, because sales
@@ -136,8 +136,11 @@ const SALES_SECTIONS: readonly AdminSection[] = [
   'projects',
 ]
 
-/** Sections Staff don't start with (Sales reps, Admins and Developers do); a Developer can tick them on Users & roles. */
-const NOT_FOR_STAFF: readonly AdminSection[] = ['today']
+/**
+ * Sections Staff don't start with (Sales reps, Admins and Developers do); a Developer can tick them
+ * on Users & roles. None since 2026-12-10: the Dashboard is everyone's start page.
+ */
+const NOT_FOR_STAFF: readonly AdminSection[] = []
 
 /** Groups only Developers can open. */
 const DEVELOPER_GROUPS: readonly string[] = ['Site', 'Support']
@@ -172,9 +175,9 @@ export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) 
 
 /**
  * Out of the box: Developers get every section, always. Admins get every
- * section but the Site and Support areas (Your day included), Staff everything
- * but Users & roles, Pricing, Your day and the Site and Support areas, and
- * Sales reps the sections of their day (SALES_SECTIONS): Your day, Orders,
+ * section but the Site and Support areas (the Dashboard included), Staff everything
+ * but Users & roles, Pricing and the Site and Support areas, and
+ * Sales reps the sections of their day (SALES_SECTIONS): the Dashboard, Orders,
  * Customers, Leads, Sales reps and Quotes, plus View as, Contractors,
  * Applications, Warranties and Projects. Everyone has Support (ALWAYS_ON).
  */

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T11:30:07.443Z",
+  "generatedAt": "2026-12-10T11:57:23.188Z",
   "routes": [
     {
       "path": "/",
@@ -448,6 +448,11 @@
     },
     {
       "path": "/portal/admin/leads/settings/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/admin/live/",
       "dynamic": false,
       "admin": false
     },

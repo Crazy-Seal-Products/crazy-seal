@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Ban, CircleCheck, Clock3, Loader2, ShieldQuestion, TriangleAlert } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { ProposalView } from '@/lib/agent/actions'
+import type { WorkItem } from '@/lib/agent/live/work'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { BUTTON } from '@/components/portal/admin/styles'
 
@@ -22,8 +23,8 @@ export function ProposalCard({
   warning,
 }: {
   card: ProposalView
-  /** The card after Confirm or Cancel, and the message to show. */
-  onDecided: (card: ProposalView, message: string | null) => void
+  /** The card after Confirm or Cancel, and the message to show (and, for Curtis Live, the work board item it changed). */
+  onDecided: (card: ProposalView, message: string | null, work?: WorkItem | null) => void
   /** Sent with Confirm (a ticket takes the pictures and videos added after the card appeared). */
   extraBody?: () => Record<string, unknown>
   /** Why Confirm has to wait (a picture or video still uploading); null when it can go. */
@@ -53,8 +54,8 @@ export function ProposalCard({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ decision, edits: values, ...(decision === 'confirm' ? (extraBody?.() ?? {}) : {}) }),
       })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; card?: ProposalView | null; message?: string; error?: string }
-      if (data.card) onDecided(data.card, data.ok ? (data.message ?? null) : null)
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; card?: ProposalView | null; message?: string; error?: string; work?: WorkItem | null }
+      if (data.card) onDecided(data.card, data.ok ? (data.message ?? null) : null, data.work ?? null)
       if (!data.ok) setError(data.error ?? 'That didn’t work. Try again.')
     } catch {
       setError('The connection dropped. Try again.')

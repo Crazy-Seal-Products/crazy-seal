@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { openFollowUps } from '@/lib/notes/staff-notes'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -8,21 +9,22 @@ import { quoteSendState } from '@/lib/quotes/send-state'
 import type { QuoteEventRow } from '@/lib/quotes/types'
 import { YourDayView } from '@/components/quotes/admin/YourDayView'
 
-export const metadata: Metadata = { title: 'Your day' }
+export const metadata: Metadata = { title: 'Dashboard' }
 
 const greeting = (hour: number) => (hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening')
 
 /**
- * Your day: a sales rep's start page (the 2026-12-08 meeting's "this is
- * what your day looks like"). New quote first, then their quotes: expiring
- * soon, waiting on the customer, ordered; and their leads. Sales reps start
- * here (it's their first section). Admins and Developers have it too (they
- * start on Overview); Staff get it ticked on Users & roles.
+ * The Dashboard (once "Your day"): everyone's start page since 2026-12-10,
+ * first a sales rep's (the 2026-12-08 meeting's "this is what your day looks
+ * like"). Curtis Live and the quote form first, then their follow-ups and
+ * their quotes (expiring soon, waiting on the customer, ordered) and leads.
+ * It's the first section, so everyone who has it starts here (every role does
+ * by default); Overview keeps the numbers.
  */
 export default async function YourDayPage() {
   const admin = await requirePortalAdmin('today')
   confirmOrdersSoon()
-  const [roster, canLeads] = await Promise.all([getRepRoster(), adminCan('leads')])
+  const [roster, canLeads, canQuotes, followUps] = await Promise.all([getRepRoster(), adminCan('leads'), adminCan('quotes'), openFollowUps(admin.email, 20)])
   const rep = repForAdmin(admin, roster)
   const now = new Date().getTime()
   const day = await getMyDay(admin, rep?.id ?? null, now)
@@ -56,6 +58,8 @@ export default async function YourDayPage() {
       day={day}
       states={states}
       canLeads={canLeads}
+      canQuotes={canQuotes}
+      followUps={followUps}
       unlinkedRep={!rep?.id && admin.role === 'sales_rep'}
     />
   )
