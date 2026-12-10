@@ -239,11 +239,14 @@ export function StaffQuoteBuilder({
   const missing = priced && !onTerms ? result!.missing : []
   const freightNeeded = priced && result!.shipping === 'freight' && result!.shipping_total == null
   const discountTyped = overrideFrom({ ...staffPrice, freight: '' })?.discountPct ?? null
-  // The discount an Admin approved on a saved quote, kept as it is on the same roof, isn't the rep's
-  // to justify (the server checks the same; a changed roof needs the approval again).
-  const keptDiscount = editing?.staffPrice ? (overrideFrom(editing.staffPrice)?.discountPct ?? null) : null
+  // The price an Admin set on a saved quote (discount and freight), kept as it is on the same roof,
+  // isn't the rep's to justify (the server checks the same; a changed roof or new freight beside that
+  // discount needs an Admin, as Price override always did).
+  const keptPrice = editing?.staffPrice ? overrideFrom(editing.staffPrice) : null
+  const keptDiscount = keptPrice?.discountPct ?? null
+  const sameFreight = (overrideFrom(staffPrice)?.freight ?? null) === (keptPrice?.freight ?? null)
   const sameRoof = Boolean(editing && preview.inputs && ROOF_KEYS.every((k) => (preview.inputs![k] ?? null) === (editing.inputs[k] ?? null)))
-  const overLimit = repMaxDiscountPct != null && discountTyped != null && discountTyped > repMaxDiscountPct && !(sameRoof && discountTyped === keptDiscount)
+  const overLimit = repMaxDiscountPct != null && discountTyped != null && discountTyped > repMaxDiscountPct && !(sameRoof && sameFreight && discountTyped === keptDiscount)
   const pctInvalid = staffPrice.discountPct.trim() !== '' && discountTyped == null
   const reasonNeeded = discountTyped != null && !staffPrice.reason.trim()
 
@@ -398,7 +401,9 @@ export function StaffQuoteBuilder({
     if (pctInvalid) return 'The staff discount is a percent from 0 to 99.'
     if (overLimit)
       return discountTyped === keptDiscount
-        ? `Sales reps can discount up to ${repMaxDiscountPct}%. The ${keptDiscount}% an Admin approved was for the roof as it was: ask an Admin to approve it again.`
+        ? sameRoof
+          ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change the freight on a quote with the ${keptDiscount}% an Admin approved, ask an Admin.`
+          : `Sales reps can discount up to ${repMaxDiscountPct}%. The ${keptDiscount}% an Admin approved was for the roof as it was: ask an Admin to approve it again.`
         : keptDiscount != null && discountTyped! < keptDiscount
           ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change the ${keptDiscount}% an Admin approved, ask an Admin, or set ${repMaxDiscountPct}% or less.`
           : `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`

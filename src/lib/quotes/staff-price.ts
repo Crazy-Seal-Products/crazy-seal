@@ -28,10 +28,11 @@ const parse = (v: unknown, max: number) => {
 /**
  * The override to save (null for none), or what's wrong with it.
  *
- * `keep` (Edit before checkout): the quote's override now. A Sales rep keeping the discount an
- * Admin approved, on the same roof (`sameRoof`), isn't held to their limit: they aren't setting it,
- * and may still add or change the freight. On a changed roof the approval doesn't carry over: the
- * rep's limit applies, and an Admin approves the bigger discount again.
+ * `keep` (Edit before checkout): the quote's override now. A Sales rep keeping the price an Admin
+ * set, the same discount and freight on the same roof (`sameRoof`), isn't held to their limit:
+ * they aren't setting it, as a reprice always kept it. Anything more is only what a rep could
+ * always do (Price override held every discount over their limit to it): a changed roof, or new
+ * freight beside that discount, needs an Admin.
  */
 export async function staffPriceFrom(
   admin: Pick<PortalAdmin, 'role' | 'email'>,
@@ -48,14 +49,16 @@ export async function staffPriceFrom(
   const reason = String(input.reason ?? '').trim().slice(0, 500) || (discountPct == null ? 'Freight quoted by staff' : '')
   if (!reason) return { error: 'Say why you set a staff discount (the buyer won’t see it).' }
   const approvedBefore = opts.keep?.discountPct != null && opts.keep.discountPct === discountPct
-  const kept = approvedBefore && opts.sameRoof === true
+  const kept = approvedBefore && (opts.keep?.freight ?? null) === freight && opts.sameRoof === true
   if (admin.role === 'sales_rep' && discountPct != null && !kept) {
     const settings = await getPricingSettings().catch(() => null)
     if (!settings) return { error: 'Could not check the discount limit. Try again.' }
     if (discountPct > settings.rep_max_discount_pct) {
       return {
         error: approvedBefore
-          ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. The ${discountPct}% an Admin approved was for the roof as it was: ask an Admin to approve it again for this one.`
+          ? opts.sameRoof === true
+            ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. To change the freight on a quote with the ${discountPct}% an Admin approved, ask an Admin.`
+            : `Sales reps can discount up to ${settings.rep_max_discount_pct}%. The ${discountPct}% an Admin approved was for the roof as it was: ask an Admin to approve it again for this one.`
           : opts.keep?.discountPct != null && discountPct < opts.keep.discountPct
             ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. To change the ${opts.keep.discountPct}% an Admin approved, ask an Admin, or set ${settings.rep_max_discount_pct}% or less.`
             : `Sales reps can discount up to ${settings.rep_max_discount_pct}%. Ask an Admin for a bigger discount.`,

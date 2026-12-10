@@ -129,7 +129,7 @@ export async function updateStaffQuote(id: string, input: StaffQuoteEdit): Promi
   if (phone && phone.replace(/\D/g, '').length < 10) return { ok: false, error: 'Check the phone number.' }
   const shipTo = cleanShipTo(input?.shipTo)
   if (shipTo?.zip && !/^\d{5}(-\d{4})?$/.test(shipTo.zip)) return { ok: false, error: 'The ship-to ZIP needs 5 digits.' }
-  // The discount an Admin approved, kept as it is on the same roof, isn't held to a Sales rep's limit.
+  // The price an Admin set (discount and freight), kept as it is on the same roof, isn’t held to a Sales rep’s limit.
   const price = await staffPriceFrom(admin, input?.staffPrice, { keep: quote.price_override, sameRoof: sameInputs(inputs, quote.inputs) })
   if ('error' in price) return { ok: false, error: price.error }
   const samePriceNow = samePrice(price.override, quote.price_override)

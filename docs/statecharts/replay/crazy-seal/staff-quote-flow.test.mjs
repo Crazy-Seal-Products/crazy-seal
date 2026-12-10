@@ -345,7 +345,9 @@ test('Your day lists a rep’s quotes expiring soon, waiting and ordered, and th
 
 test('a Sales rep starts on Your day, and only the sections of their day are ticked by default', () => {
   assert.deepEqual([...DEFAULT_PERMISSIONS.sales_rep], ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as'])
-  assert.ok(!DEFAULT_PERMISSIONS.admin.includes('today'))
+  // Admins have Your day too (2026-12-10), and still start on Overview, their first section.
+  assert.ok(DEFAULT_PERMISSIONS.admin.includes('today'))
+  assert.equal(DEFAULT_PERMISSIONS.admin[0], 'overview')
   assert.ok(!DEFAULT_PERMISSIONS.staff.includes('today'))
   assert.ok(DEFAULT_PERMISSIONS.developer.includes('today'))
 })
@@ -410,6 +412,17 @@ test('a Sales rep can edit a quote that keeps the bigger discount an Admin appro
   const raised = await updateStaffQuote(made.id, { fromRevision: after.revision, ...CALLER, inputs: ROOF, shipTo: ship, staffPrice: { discountPct: '26', freight: '', reason: 'more' } })
   assert.equal(raised.ok, false)
   assert.match(raised.error, /up to 15%/)
+  // Only what a rep could always do: Price override never let them set freight beside a discount
+  // over their limit, or lower it to another one still over it.
+  const freighted = await updateStaffQuote(made.id, { fromRevision: after.revision, ...CALLER, inputs: ROOF, shipTo: ship, staffPrice: { discountPct: '25', freight: '150', reason: 'Approved by Lee' } })
+  assert.equal(freighted.ok, false)
+  assert.match(freighted.error, /To change the freight .*ask an Admin/)
+  const lowered = await updateStaffQuote(made.id, { fromRevision: after.revision, ...CALLER, inputs: ROOF, shipTo: ship, staffPrice: { discountPct: '20', freight: '', reason: 'less' } })
+  assert.equal(lowered.ok, false)
+  assert.match(lowered.error, /up to 15%/)
+  const withinLimit = await updateStaffQuote(made.id, { fromRevision: after.revision, ...CALLER, inputs: ROOF, shipTo: ship, staffPrice: { discountPct: '15', freight: '150', reason: 'Within my limit' } })
+  assert.equal(withinLimit.ok, true, withinLimit.ok ? '' : withinLimit.error)
+  assert.equal((await getQuote(made.id)).price_override.by, REP_ADMIN.email, 'now the rep’s own price')
 })
 
 test('a notes-only edit keeps the price, its lock and the customer’s pay link', async () => {
@@ -482,14 +495,18 @@ test('a pay link the rep texted by hand still brings the order confirmation (the
   assert.match(mail().at(-1).subject, /is confirmed$/)
 })
 
-test('the kept Admin discount: freight can be added, but a changed roof needs the approval again', async () => {
+test('the kept Admin price: only as it is, so new freight or a changed roof needs an Admin', async () => {
   setup({ admin: { email: 'lee@crazyseal.com', name: 'Lee', role: 'admin', via: 'staff' } })
   db().tables.pricing_settings[0].rep_max_discount_pct = 15
-  const made = await call({ staffPrice: { discountPct: '25', freight: '', reason: 'Approved by Lee' } })
+  const made = await call({ staffPrice: { discountPct: '25', freight: '150', reason: 'Approved by Lee' } })
   globalThis.__cs.admin = REP_ADMIN
   let q = await getQuote(made.id)
-  const freight = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: ROOF, staffPrice: { discountPct: '25', freight: '150', reason: 'Approved by Lee' } })
-  assert.equal(freight.ok, true, freight.ok ? '' : freight.error)
+  // A rep could never set freight beside a discount over their limit (Price override), so they still can't.
+  const freight = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: ROOF, staffPrice: { discountPct: '25', freight: '200', reason: 'Approved by Lee' } })
+  assert.equal(freight.ok, false)
+  assert.match(freight.error, /To change the freight .*ask an Admin/)
+  const same = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: ROOF, notes: 'Call first', staffPrice: { discountPct: '25', freight: '150', reason: 'Approved by Lee' } })
+  assert.equal(same.ok, true, same.ok ? '' : same.error)
   q = await getQuote(made.id)
   assert.equal(q.price_override.freight, 150)
   assert.equal(q.discount_pct, 25)
