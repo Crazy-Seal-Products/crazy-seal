@@ -39,7 +39,7 @@ export const HELP = {
   website: 'Your own website, if you have one, like yourcompany.com. It goes on your flyers and posts. Leave it empty and they show your page’s address instead.',
   email: 'The email on your flyers. It’s the company email Crazy Seal has for you; to change it, call Crazy Seal.',
   preview: {
-    what: 'A live look at your page on the website, with your changes, before you publish.',
+    what: 'A live look at the top of your page on the website, and its last line, with your changes, before you publish.',
     points: [
       'The big headline and the words under it come with your page; you can’t change them here.',
       'The photo is only a sample for this preview. Beside the headline, your page shows a real roof before and after.',

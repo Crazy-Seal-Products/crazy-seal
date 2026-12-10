@@ -23,9 +23,13 @@ import { HELP } from './help'
  * ticket (lib/brand-studio/design-request.ts).
  */
 
-/** The gold of the design team's call to action (the same on every portal look). */
+/**
+ * The gold of the design team's call to action (the same on every portal look). Its focus outline (the
+ * site's own: globals.css *:focus-visible) is recolored to the look's ink, since the site's primary all
+ * but vanishes on the dark looks' panels. Important, because that rule sits outside Tailwind's layers.
+ */
 const GOLD_BUTTON =
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[linear-gradient(180deg,#F9D65A_0%,#E9B23A_100%)] px-7 py-4 text-base font-extrabold text-[#2B1A00] shadow-[0_14px_36px_-12px_rgba(233,178,58,0.95),inset_0_1px_0_rgba(255,255,255,0.45)] ring-1 ring-[#C8922A]/60 transition duration-300 hover:-translate-y-0.5 hover:brightness-105'
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full bg-[linear-gradient(180deg,#F9D65A_0%,#E9B23A_100%)] px-7 py-4 text-base font-extrabold text-[#2B1A00] shadow-[0_14px_36px_-12px_rgba(233,178,58,0.95),inset_0_1px_0_rgba(255,255,255,0.45)] ring-1 ring-[#C8922A]/60 transition duration-300 hover:-translate-y-0.5 hover:brightness-105 focus-visible:[outline-color:var(--p-ink,#F5F1EC)]!'
 
 /**
  * The sample redesigns: the top of a contractor's page restyled for three made-up companies, each a
@@ -194,7 +198,7 @@ function Showcase({ className }: { className?: string }) {
               setPicked(true)
             }}
             className={twMerge(
-              'min-w-0 rounded-xl p-1.5 text-left ring-1 transition',
+              'min-w-0 rounded-xl p-1.5 text-left ring-1 transition focus-visible:[outline-color:var(--p-ink,#F5F1EC)]!',
               i === active ? 'bg-[#F4C542]/15 ring-[#E9B23A]' : 'ring-[var(--p-line,rgba(255,255,255,0.12))] hover:ring-[#E9B23A]/60',
             )}
           >

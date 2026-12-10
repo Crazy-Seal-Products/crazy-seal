@@ -27,7 +27,8 @@ export const PREVIEW_PHOTOS: Record<Segment, string | null> = {
  * is: the bar (logo, name, tagline, phone, Get a quote), the hero (eyebrow, headline, lead, Call
  * and Request a quote, the promises) and the footer line; only the photo is the preview's own.
  * The words always sit on their solid main color (the photo is a band above them in a narrow
- * preview, beside them in a wide one), so they read whatever the photo and colors. White-label:
+ * preview, which is the studio's on every screen up to its widest, beside them from 672px), so they
+ * read whatever the photo and colors. White-label:
  * Crazy Seal is only the faint "Powered by" line.
  */
 export function LivePreview({ brand, host }: { brand: StudioBrand; host: string }) {
@@ -88,17 +89,17 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
         {/* The hero */}
         <div className="relative isolate overflow-hidden">
           {photo ? (
-            <div aria-hidden="true" className="relative h-36 @sm:h-44 @md:absolute @md:inset-y-0 @md:right-0 @md:h-auto @md:w-[46%]">
+            <div aria-hidden="true" className="relative h-36 @sm:h-44 @md:h-52 @2xl:absolute @2xl:inset-y-0 @2xl:right-0 @2xl:h-auto @2xl:w-[46%]">
               <img src={photo} alt="" className="absolute inset-0 h-full w-full object-cover" />
               {/* Fades into their color: downward when it's a band, leftward when it's beside the words. */}
               <motion.div
-                className="absolute inset-0 @md:hidden"
+                className="absolute inset-0 @2xl:hidden"
                 initial={false}
                 animate={{ backgroundImage: `linear-gradient(180deg, ${rgba(brand.primary, 0)} 40%, ${rgba(brand.primary, 1)} 100%)` }}
                 transition={ease}
               />
               <motion.div
-                className="absolute inset-0 hidden @md:block"
+                className="absolute inset-0 hidden @2xl:block"
                 initial={false}
                 animate={{ backgroundImage: `linear-gradient(90deg, ${rgba(brand.primary, 1)} 0%, ${rgba(brand.primary, 0.5)} 30%, ${rgba(brand.primary, 0)} 70%)` }}
                 transition={ease}
@@ -116,7 +117,7 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
               />
             </>
           )}
-          <div className={`relative px-5 pb-7 @md:max-w-[56%] @md:px-7 @md:pb-9 @md:pt-8 ${photo ? 'pt-1' : 'pt-6'}`}>
+          <div className={`relative px-5 pb-7 @md:px-7 @md:pb-9 ${photo ? 'pt-1 @2xl:max-w-[56%] @2xl:pt-8' : 'pt-6 @md:pt-8'}`}>
             <span className="inline-flex max-w-full items-center gap-2 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold" style={{ borderColor: onP(0.2), background: onP(0.08), color: brand.onPrimary }}>
               <motion.span className="h-1.5 w-1.5 shrink-0 rounded-full" initial={false} animate={{ backgroundColor: brand.accent }} />
               <span className="truncate">{eyebrow}</span>
