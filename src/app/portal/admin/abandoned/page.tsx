@@ -15,8 +15,10 @@ export default async function AdminAbandonedPage({ searchParams }: { searchParam
   await requirePortalAdmin('abandoned')
   const sp = await searchParams
   const today = dayKey(new Date())
-  // Month to date, like every other page. Shopify only keeps recent checkouts, so there's no first day to start from.
-  const period = parsePeriod(sp, { today })
+  // Month to date, like every other page. Shopify only keeps recent checkouts, so there's no first day for
+  // range=all to start from: it opens Month to date too.
+  const asked = parsePeriod(sp, { today })
+  const period = asked.sinceStart ? parsePeriod({}, { today }) : asked
   const w = windowFor(period, { today })
   const { count, rows, capped } = await getAbandonedCheckouts(w)
   const value = rows.reduce((n, r) => n + Number(r.totalPriceSet.shopMoney.amount), 0)

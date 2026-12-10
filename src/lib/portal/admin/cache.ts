@@ -17,6 +17,17 @@ export function memo<T>(key: string, ttlMs: number, load: () => Promise<T>): Pro
   return value
 }
 
+/**
+ * memo for a family of keys where only the latest is worth keeping, such as
+ * one report per set of dates: asking for one drops the family's others, so
+ * picking many Custom ranges doesn't pile up entries.
+ */
+export function memoLatest<T>(family: string, key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+  const full = `${family}:${key}`
+  for (const k of store.keys()) if (k.startsWith(`${family}:`) && k !== full) store.delete(k)
+  return memo(full, ttlMs, load)
+}
+
 export function clearAdminCache() {
   store.clear()
 }

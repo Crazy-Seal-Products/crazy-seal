@@ -51,8 +51,15 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
       Show all {num(s.untouched)}
     </CellLink>
   )
-  // With nothing in these dates, the same filters over every date are a click away.
-  const someDates = data.firstDay != null && (data.window.from > data.firstDay || data.window.to < today)
+  // Leads matching the same tabs and search on other dates (an open lead from last month, an older one searched for).
+  const elsewhere = data.elsewhere > 0 && (
+    <>
+      {num(data.elsewhere)} more from other dates ·{' '}
+      <CellLink href={hrefWith(BASE, { type: params.type, status: params.status, q }, { range: 'all' })} className="font-medium">
+        Show all
+      </CellLink>
+    </>
+  )
 
   return (
     <>
@@ -68,6 +75,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             '“Open” shows New, Contacted and Qualified leads. Closed and Spam leads are hidden.',
             'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
             '“Never followed up” is the exception: it counts every lead still marked New, whatever the dates. “Show all” lists them.',
+            'When leads from other dates match the same tabs and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too.',
           ],
         }}
       >
@@ -94,7 +102,13 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             tone="info"
             help="How many leads from the dates picked reached Zoho CRM, and their share of those leads. Requests from a contractor’s page are never sent, so they lower the %."
           />
-          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many leads match the tabs and search you picked." />
+          <Stat
+            label="Showing"
+            value={num(data.total)}
+            sub={elsewhere || 'with these filters'}
+            tone="info"
+            help="How many leads match the tabs, search and dates you picked. When leads from other dates match the same tabs and search, the small line says how many, and “Show all” lists them with every date."
+          />
         </StatGrid>
         <Toolbar>
           <Segmented options={LEAD_TYPES.map((t) => ({ ...t, count: data.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
@@ -166,15 +180,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
           </Table>
         ) : (
           <Empty>
-            No leads match{someDates ? ' in these dates' : ''}.
-            {someDates && (
-              <>
-                {' '}
-                <CellLink href={hrefWith(BASE, { type: params.type, status: params.status, q }, { range: 'all' })} className="font-medium">
-                  Show every date
-                </CellLink>
-              </>
-            )}
+            No leads match{elsewhere ? ' in these dates' : ''}.{elsewhere && <> {elsewhere}</>}
           </Empty>
         )}
         <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />

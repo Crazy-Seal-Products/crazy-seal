@@ -175,8 +175,6 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
       Show all {num(s.needsReview)}
     </CellLink>
   )
-  // With nothing in these dates, the same filters over every date are a click away.
-  const someDates = data.firstDay != null && (data.window.from > data.firstDay || data.window.to < today)
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
   const openTransfers = transfers.filter((t) => t.status === 'submitted').length
   const params = {
@@ -187,6 +185,20 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
     q,
     ...dates,
   }
+  // Registrations matching the same filters and search on other dates (one still to edit, an older one searched for).
+  const elsewhere = data.elsewhere > 0 && (
+    <>
+      {num(data.elsewhere)} more from other dates ·{' '}
+      <CellLink href={hrefWith(BASE, params, { range: 'all', from: undefined, to: undefined, page: undefined })} className="font-medium">
+        Show all
+      </CellLink>
+    </>
+  )
+  const editsAll = s.needsEditsElsewhere > 0 && (
+    <CellLink href={hrefWith(BASE, {}, { review: 'needs_edits', range: 'all' })} className="font-medium">
+      Show all
+    </CellLink>
+  )
 
   return (
     <>
@@ -200,7 +212,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
             'The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. Claims and Transfers always list every date.',
-            'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under the first tile lists every registration still to review.',
+            'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under a tile lists those registrations from every date.',
+            'The number on the Registrations tab counts the dates picked; Claims and Transfers count every date.',
+            'When registrations from other dates match the same filters and search, the list says how many, and “Show all” lists them too.',
           ],
         }}
       >
@@ -216,9 +230,13 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
           <Stat
             label="Marketing-ready"
             value={num(s.marketing)}
-            sub={`${num(s.needsEdits)} still need edited photos`}
+            sub={
+              <>
+                {num(s.needsEdits)} still need edited photos{editsAll && <> · {editsAll}</>}
+              </>
+            }
             tone="dealers"
-            help="Registrations marked “Use For Marketing/Website”. The small line counts ones marked for marketing or good photos that have no edited photos yet."
+            help="Registrations marked “Use For Marketing/Website”, from every date. The small line counts ones marked for marketing or good photos that have no edited photos yet; “Show all” lists them from every date."
           />
           <Stat
             label="Average rating"
@@ -274,7 +292,15 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
           </Toolbar>
           <Panel
             title={`${num(data.total)} registrations`}
-            meta={data.pages > 1 ? `page ${page} of ${data.pages}` : undefined}
+            meta={
+              data.pages > 1 || elsewhere ? (
+                <>
+                  {data.pages > 1 && `page ${page} of ${data.pages}`}
+                  {data.pages > 1 && elsewhere && ' · '}
+                  {elsewhere}
+                </>
+              ) : undefined
+            }
             actions={
               <>
                 <ReviewLauncher registrations={data.rows}>Review photos on this page</ReviewLauncher>
@@ -386,15 +412,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
               </Table>
             ) : (
               <Empty>
-                No registrations match{someDates ? ' in these dates' : ''}.
-                {someDates && (
-                  <>
-                    {' '}
-                    <CellLink href={hrefWith(BASE, params, { range: 'all', from: undefined, to: undefined })} className="font-medium">
-                      Show every date
-                    </CellLink>
-                  </>
-                )}
+                No registrations match{elsewhere ? ' in these dates' : ''}.{elsewhere && <> {elsewhere}</>}
               </Empty>
             )}
             <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="registrations" />

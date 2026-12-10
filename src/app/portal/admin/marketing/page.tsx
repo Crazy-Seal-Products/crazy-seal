@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { adMoney, DAILY_TREND_DAYS, getGoogleReviews, getMarketingReport, getMetaAds } from '@/lib/portal/admin/marketing'
-import { comparedWith, datesLabel, parsePeriod, periodLabel } from '@/lib/portal/admin/ranges'
+import { comparedWith, datesLabel, parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { dateLong, dateShort, dayKey, dayLabel, money0, num, pct, STORE_TZ } from '@/lib/portal/admin/format'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
 import type { SearchParams } from '@/lib/portal/admin/params'
@@ -12,6 +12,7 @@ import {
   Empty,
   ExternalButton,
   HelpLabel,
+  hrefWith,
   InfoTip,
   KV,
   PageHeader,
@@ -68,6 +69,9 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
     getGoogleReviews(),
     adminCan('warranties'),
   ])
+  // Leads opens on the same days as these numbers (the dates shown here, when they start where visit tracking began).
+  const leadDates = r.clamped ? { range: 'custom', from: r.window.from, to: r.window.to } : periodParams(period, r.window)
+  const leadsOf = (type: string) => hrefWith('/portal/admin/leads/', leadDates, { status: 'all', type: type === 'quote' || type === 'business' ? type : 'contact' })
   const ads = await getMetaAds(r)
   const adsOn = ads.status === 'ok'
   const spend0 = adMoney(ads.status === 'ok' ? ads.account.currency : 'USD', 0)
@@ -464,7 +468,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           meta={rangeLabel}
           className="lg:col-span-2 xl:col-span-1"
           help={{
-            what: 'Leads in the dates picked, by type. Click one to open Leads.',
+            what: 'Leads in the dates picked, by type. Click one to open Leads with those leads: the same dates and type, any status.',
             points: [
               'Purchase quotes: someone got a price for materials.',
               'Dealer / partner: someone asking about becoming a dealer or partner.',
@@ -472,7 +476,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
             ],
           }}
         >
-          <BarList rows={r.leadTypes.map((l) => ({ key: l.key, label: l.label, value: l.leads, href: '/portal/admin/leads/' }))} format="int" color={SERIES.volume} />
+          <BarList rows={r.leadTypes.map((l) => ({ key: l.key, label: l.label, value: l.leads, href: leadsOf(l.key) }))} format="int" color={SERIES.volume} />
         </Panel>
       </div>
 
@@ -666,11 +670,11 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
                 w.rated ? <><Stars value={w.avg_rating ?? 0} /> {Number(w.avg_rating ?? 0).toFixed(2)} · {num(w.rated)} rated</> : 'None yet',
               ],
               [
-                <HelpLabel key="mr" help="Warranty registrations marked OK to use for marketing or on our website. “In range” means in the dates picked.">
+                <HelpLabel key="mr" help="Warranty registrations marked OK to use for marketing or on our website. “In range” means in the dates picked. Click to see them all, from every date.">
                   Marketing-ready photo sets
                 </HelpLabel>,
                 canWarranties ? (
-                  <Link href="/portal/admin/warranties/?review=marketing" className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
+                  <Link href="/portal/admin/warranties/?review=marketing&range=all" className="font-medium text-adm-ink hover:text-adm-blue-bright hover:underline">
                     {num(w.marketing_ready)} in range · {num(r.marketingReadyAll)} total
                   </Link>
                 ) : (

@@ -141,8 +141,9 @@ const PAGE_SIZE = 50
  * One page of registrations. `period` picks the days they were sent (store
  * time; no period: every day): the list, its review counts and
  * `summary.received` follow it. The rest of the summary counts every
- * registration, and `needsReviewElsewhere` counts the ones to review from
- * outside the dates.
+ * registration, and `needsReviewElsewhere` and `needsEditsElsewhere` count
+ * those to-dos from outside the dates. `elsewhere` counts the registrations
+ * that match the same filters and search on other dates.
  */
 export async function getRegistrations(opts: { review: ReviewFilter; status: string; install: string; q?: string; page: number; period?: Period }) {
   const every = await allRegistrations()
@@ -150,36 +151,39 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
   const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
   const firstDay = oldest ? dayKey(oldest) : null
   const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
-  const rows = opts.period ? every.filter((r) => inWindow(r.created_at, window)) : every
+  const inDates = (r: Registration) => !opts.period || inWindow(r.created_at, window)
+  const rows = every.filter(inDates)
   const q = opts.q?.trim().toLowerCase().replace(/^#/, '')
   // Spacing and punctuation don't count, so "Aqua RV" finds "AquaRV" and "Aqua-RV".
   const squash = (v: string) => v.toLowerCase().replace(/[^a-z0-9@]/g, '')
   const qs = q ? squash(q) : ''
-  const searched = q
-    ? rows.filter((r) =>
-        [r.name, r.email, r.phone, r.order_number?.replace(/^#/, ''), r.installer_name, r.installer_email, r.customer_details].some(
-          (v) => !!v && (v.toLowerCase().includes(q) || (!!qs && squash(v).includes(qs))),
-        ),
-      )
-    : rows
+  const matches = (r: Registration) =>
+    !q ||
+    [r.name, r.email, r.phone, r.order_number?.replace(/^#/, ''), r.installer_name, r.installer_email, r.customer_details].some(
+      (v) => !!v && (v.toLowerCase().includes(q) || (!!qs && squash(v).includes(qs))),
+    )
+  const searched = rows.filter(matches)
   const byStatus = (r: Registration) => opts.status === 'all' || r.status === opts.status
   const byInstall = (r: Registration) => opts.install === 'all' || (opts.install === 'contractor' ? r.install_type === 'contractor' : r.install_type !== 'contractor')
   const base = searched.filter((r) => byStatus(r) && byInstall(r))
   const filtered = base.filter((r) => matchesReview(r, opts.review))
+  const elsewhere = every.filter((r) => !inDates(r) && matches(r) && byStatus(r) && byInstall(r) && matchesReview(r, opts.review)).length
   const rated = every.filter((r) => r.rating != null)
 
   return {
     rows: await withDetails(filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE)),
     total: filtered.length,
+    elsewhere,
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
     reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
     summary: {
       total: every.length,
       received: rows.length,
       needsReview: every.filter((r) => needsClassification(r)).length,
-      needsReviewElsewhere: opts.period ? every.filter((r) => needsClassification(r) && !inWindow(r.created_at, window)).length : 0,
+      needsReviewElsewhere: every.filter((r) => needsClassification(r) && !inDates(r)).length,
       marketing: every.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
       needsEdits: every.filter(needsEditedPhotos).length,
+      needsEditsElsewhere: every.filter((r) => needsEditedPhotos(r) && !inDates(r)).length,
       avgRating: rated.length ? rated.reduce((n, r) => n + (r.rating ?? 0), 0) / rated.length : null,
       contractorShare: every.length ? every.filter((r) => r.install_type === 'contractor').length / every.length : 0,
       submitted: every.filter((r) => r.status === 'submitted').length,

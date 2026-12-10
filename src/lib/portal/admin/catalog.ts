@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { shopifyAdminGraphql } from '@/lib/shopify/admin'
-import { memo } from './cache'
+import { memo, memoLatest } from './cache'
 import { allLineItems, allOrders, inWindow, lineSales, lineUnits, orderSales } from './sales'
 import { dayKey, dayStartIso, monthKey } from './format'
 import { shiftDay, type Window } from './ranges'
@@ -320,7 +320,7 @@ export const ABANDONED_PAGES = 5
  * at the first page that reaches back before them.
  */
 export function getAbandonedCheckouts(w: Pick<Window, 'from' | 'to'>): Promise<{ count: number; rows: AbandonedCheckout[]; capped: boolean }> {
-  return memo(`shopify-abandoned:${w.from}:${w.to}`, 3 * 60_000, async () => {
+  return memoLatest('shopify-abandoned', `${w.from}:${w.to}`, 3 * 60_000, async () => {
     const instant = (day: string) => dayStartIso(day).replace(/\.\d{3}Z$/, 'Z')
     const query = `created_at:>='${instant(w.from)}' created_at:<'${instant(shiftDay(w.to, 1))}'`
     const rows: AbandonedCheckout[] = []

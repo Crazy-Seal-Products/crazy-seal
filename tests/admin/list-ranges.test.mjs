@@ -45,6 +45,11 @@ test('Leads: the list and its numbers follow the dates; leads never followed up 
   assert.deepEqual(r.rows.map((x) => x.id).sort(), ['dec1', 'dec5'])
   assert.equal(r.statusCounts.all, 3)
   assert.deepEqual(r.summary, { total: 3, untouched: 3, untouchedElsewhere: 2, quotes: 1, business: 1, inZoho: 1 })
+  // Open leads from other dates (June's and late November's) aren't out of sight.
+  assert.equal(r.elsewhere, 2)
+  // A search that finds one lead in the dates says another matches on other dates.
+  const quote = await getLeads({ type: 'quote', status: 'all', q: 'example.com', page: 1, period: mtd() })
+  assert.deepEqual([quote.total, quote.elsewhere], [1, 1])
 })
 
 test('Leads: range=all is every lead from the first one, with nothing New elsewhere', async () => {
@@ -59,6 +64,8 @@ test('Leads: range=all is every lead from the first one, with nothing New elsewh
 
 const reg = (id, created_at, extra = {}) => ({ id, created_at, name: id, email: `${id}@example.com`, reviews_for_marketing: null, rating: null, install_type: 'diy', status: 'submitted', ...extra })
 const REGISTRATIONS = [
+  // Marked for marketing in October, with no edited photos yet.
+  reg('oct', '2026-10-01T15:00:00Z', { reviews_for_marketing: 'Use For Marketing/Website', status: 'approved' }),
   reg('nov30', '2026-11-30T15:00:00Z', { rating: 5, install_type: 'contractor' }),
   reg('dec2', '2026-12-02T15:00:00Z', { rating: 3, reviews_for_marketing: 'Use For Marketing/Website', status: 'approved' }),
   reg('tonight', '2026-12-09T03:00:00Z'),
@@ -72,12 +79,16 @@ test('Warranties: registrations in the dates are listed; the ones to review coun
     ['tonight'],
   )
   assert.equal(r.reviewCounts.all, 2)
-  assert.equal(r.firstDay, '2026-11-30')
+  assert.equal(r.firstDay, '2026-10-01')
+  // The one to review from Nov 30 matches the same filters on another date.
+  assert.equal(r.elsewhere, 1)
   const s = r.summary
-  assert.deepEqual([s.received, s.total, s.needsReview, s.needsReviewElsewhere, s.marketing], [2, 3, 2, 1, 1])
+  assert.deepEqual([s.received, s.total, s.needsReview, s.needsReviewElsewhere, s.marketing], [2, 4, 2, 1, 2])
+  // October's and Dec 2's need edited photos; October's is from another date.
+  assert.deepEqual([s.needsEdits, s.needsEditsElsewhere], [2, 1])
   // The quality tiles stay all-time.
   assert.equal(s.avgRating, 4)
-  assert.equal(s.contractorShare, 1 / 3)
+  assert.equal(s.contractorShare, 1 / 4)
 })
 
 /** A stand-in Shopify answering each abandoned-checkouts request with the next of `pages`. */
