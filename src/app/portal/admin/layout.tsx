@@ -9,9 +9,12 @@ import type { AdminSection } from '@/lib/portal/admin/sections'
 import { countNewTickets } from '@/lib/support/admin'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE } from '@/components/portal/admin/prefs'
+import { appMetadata } from '@/lib/home-screen/apps'
 
 export const metadata: Metadata = {
   title: { default: 'Admin', template: '%s | Crazy Seal Admin' },
+  // Staff put the admin on their home screen as its own app (CS Admin), not the contractor portal.
+  ...appMetadata('admin'),
 }
 
 /** The activity rail only carries what the admin's role can open. */

@@ -44,12 +44,14 @@ import { setPortalTheme } from '@/lib/contractor/theme-actions'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
-import { ProfileMenu } from './ProfileMenu'
+import { ProfileMenu, ProfileMenuItem, useCloseProfileMenu } from './ProfileMenu'
 import { PricesProvider } from './prices'
 import { ViewSwitch } from './ViewSwitch'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
+import { PortalHomeScreen, PortalHomeScreenItem } from '@/components/home-screen/portal'
+import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 
 const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-1000x800-400x320.png'
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -493,7 +495,10 @@ export function PortalFrame({
                   viewAs={Boolean(viewer.viewAs)}
                   onSignOut={signOut}
                   signingOut={signingOut}
-                />
+                >
+                  {/* Add to home screen, where this phone or browser can (thread 13, src/components/home-screen). */}
+                  <PortalHomeScreenItem viewAs={Boolean(viewer.viewAs)} Item={ProfileMenuItem} useCloseMenu={useCloseProfileMenu} />
+                </ProfileMenu>
               </div>
             </header>
 
@@ -540,6 +545,8 @@ export function PortalFrame({
       <div data-tour="portal-feedback" className="contents">
         <PortalFeedbackButton firstName={viewer.firstName} />
       </div>
+      {/* Add to home screen: the steps the account menu or a ?home-screen=1 link asks for, and the pop-up now and then (src/lib/home-screen/settings.ts). */}
+      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
     </div>
     </TourProvider>
   )
@@ -713,7 +720,9 @@ function portalHelp(viewer: FrameViewer, view: PortalView): Help {
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
       'The Tour button, with the seal, walks you through the portal again.',
-      'The round button with your initials opens a menu: your account, the simple portal or View all, and Sign out.',
+      viewer.viewAs
+        ? 'The round button with the initials opens a menu: the account, and the simple portal or View all.'
+        : 'The round button with your initials opens a menu: your account, the simple portal or View all, putting the portal on your phone’s home screen like an app, and Sign out.',
       viewer.viewAs
         ? 'To leave, click Back to admin in the yellow bar at the top.'
         : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the round button with your initials at the top.',
@@ -764,7 +773,7 @@ function useSignOut() {
   const signOut = async () => {
     setBusy(true)
     await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
-    router.replace('/pro/login/?next=/portal/')
+    router.replace(CONTRACTOR_SIGN_IN)
   }
   return { busy, signOut }
 }

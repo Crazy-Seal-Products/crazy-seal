@@ -118,7 +118,7 @@ export function TeamView({
                     points: [
                       'Status: Active means they can use the portal. Invited means they haven’t joined yet. Access off means they can’t open it.',
                       'What they can do: for a Team member, the parts of the portal you switched on. A change saves right away and counts from their next click.',
-                      'Last sign-in: when they last signed in. People stay signed in for up to 30 days, so they may have used the portal since.',
+                      'Last sign-in: the last day they signed in or used the portal. People stay signed in as long as they use it at least every 30 days.',
                       'Password: Set means they chose one. Not yet means they’ve only used emailed links, or haven’t opened their invite.',
                     ],
                   }}
