@@ -43,8 +43,6 @@ export interface Photo {
   aspect: number
   /** Which part of the photo to keep when it's cropped. */
   focus?: 'top' | 'center' | 'bottom'
-  /** Labels the photo already carries (BEFORE / AFTER along its bottom). */
-  labelled?: boolean
 }
 
 export type Template = 'framed' | 'beforeAfter' | 'hero' | 'traits' | 'wide' | 'story' | 'flyer'
@@ -72,22 +70,24 @@ export type StudioAsset = DesignAsset
 const RV = SEGMENT_COPY.rv
 const COMMERCIAL = SEGMENT_COPY.commercial
 
-const photo = (path: string, aspect: number, focus?: Photo['focus'], labelled = false): Photo => ({ src: `${MEDIA}/${path}`, aspect, focus, labelled })
+const photo = (path: string, aspect: number, focus?: Photo['focus']): Photo => ({ src: `${MEDIA}/${path}`, aspect, focus })
 
 const P = {
-  rvBeforeAfter: photo('2019/07/Square-Monaco-Front-to-Back.jpg', 1, 'bottom', true),
-  rvAerial: photo('2019/07/Square-Winnebago-Arial-Before-After.jpg', 1, 'bottom', true),
+  rvBeforeAfter: photo('2019/07/Square-Monaco-Front-to-Back.jpg', 1, 'bottom'),
+  rvAerial: photo('2019/07/Square-Winnebago-Arial-Before-After.jpg', 1, 'bottom'),
   rvAfter: photo('2019/07/Winnebago-After-1-1024x1024.jpg', 1, 'center'),
-  rvRoller: photo('2019/06/100-Roller.jpg', 960 / 540, 'center'),
-  rvCaulk: photo('2019/06/045-Caulk-Seams.jpg', 960 / 540, 'center'),
-  rvPatch: photo('2019/06/049-Patch-After.jpg', 960 / 540, 'center'),
+  // The RV steps (as on the contractor page): a sealed seam, a freshly coated roof, a whole finished roof.
+  // Roofs only: the installation photos show Crazy Seal's shirt, cans and buckets.
+  rvSeam: photo('2019/07/Termination-Bar-After-1-1024x683.jpg', 1024 / 683, 'center'),
+  rvCoat: photo('2019/09/Darrell-Cove-After-1.jpg', 1, 'center'),
+  rvWhole: photo('2019/09/Dallas-Behrens-Full.jpg', 1920 / 1080, 'center'),
   comBefore: photo('2022/01/Left-1-Before-Square-1024x1024.jpg', 1, 'center'),
   comAfter: photo('2022/01/Left-1-After-Square-1024x1024.jpg', 1, 'center'),
   comFlat: photo('2022/01/Center-Full-2-After-1024x576.jpg', 1024 / 576, 'center'),
   // The commercial steps (as on the contractor page): the same roof before, a finished section, a whole finished roof.
   comFlatBefore: photo('2022/01/Center-Full-2-Before-1024x576.jpg', 1024 / 576, 'center'),
   comFull: photo('2022/01/Full-1-After-Line-0-1024x576.jpg', 1024 / 576, 'center'),
-  sunroom: photo('2022/01/Non-RV-Sunroom-1.jpg', 1, 'bottom', true),
+  sunroom: photo('2022/01/Non-RV-Sunroom-1.jpg', 1, 'bottom'),
 }
 
 const TRAITS = RV.traits
@@ -146,7 +146,7 @@ export const DESIGNS: DesignAsset[] = [
     segments: ['rv', 'commercial'],
     kicker: 'Our roof system',
     headline: ['One seamless membrane.', 'Maintenance free.'],
-    photos: [P.rvRoller],
+    photos: [P.rvCoat],
     points: TRAITS,
     application: 'RV or building',
   },
@@ -258,7 +258,7 @@ export const DESIGNS: DesignAsset[] = [
     segments: ['rv'],
     kicker: RV.eyebrow,
     headline: RV.heroLines,
-    photos: [P.rvAfter, P.rvCaulk, P.rvPatch, P.rvRoller],
+    photos: [P.rvAfter, P.rvSeam, P.rvCoat, P.rvWhole],
     points: RV.trust,
     application: 'RV roof',
   },

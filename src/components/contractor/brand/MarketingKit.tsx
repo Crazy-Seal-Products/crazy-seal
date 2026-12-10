@@ -1,9 +1,9 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, ChevronDown, GraduationCap, FolderOpen, Globe, Mail, Palette, Printer, Sparkles, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, ChevronDown, GraduationCap, FolderOpen, Globe, Link2, Mail, Palette, Printer, Sparkles, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { InfoTip, Panel, PanelTitle } from '@/components/portal/ui'
@@ -20,6 +20,39 @@ const FILTER_KINDS: Record<Filter, StudioAsset['kind'][]> = {
   all: ['post', 'wide', 'story', 'flyer'],
   social: ['post', 'wide', 'story'],
   print: ['flyer'],
+}
+
+// Nudges put away on this browser: kept in localStorage, and in memory where that's blocked.
+const putAway = new Set<string>()
+const nudgeListeners = new Set<() => void>()
+
+/** Whether this nudge was put away ("Keep navy", "Hide"), and the way to put it away. */
+function useNudge(key: string): [boolean, () => void] {
+  const hidden = useSyncExternalStore(
+    (cb) => {
+      nudgeListeners.add(cb)
+      return () => nudgeListeners.delete(cb)
+    },
+    () => {
+      if (putAway.has(key)) return true
+      try {
+        return window.localStorage.getItem(key) === '1'
+      } catch {
+        return false
+      }
+    },
+    () => false,
+  )
+  const hide = () => {
+    putAway.add(key)
+    try {
+      window.localStorage.setItem(key, '1')
+    } catch {
+      // Private browsing or blocked storage: hidden until the page reloads.
+    }
+    nudgeListeners.forEach((l) => l())
+  }
+  return [hidden, hide]
 }
 
 export interface KitLinks {
@@ -66,10 +99,15 @@ export function MarketingKit({
         : !brand.phone
           ? { text: 'Your kit has no phone number for customers to call.', what: 'your phone' }
           : null
+  const [navyHidden, hideNavy] = useNudge('brand-studio:keep-navy')
+  const [websiteHidden, hideWebsite] = useNudge('brand-studio:no-website')
+  // One nudge at a time: what's missing first, then the standard colors, then their own website
+  // (without one, the kit prints their page's address, crazyseal.com/contractor/…).
+  const nudge = missing ? 'missing' : standardColors && !navyHidden ? 'navy' : !brand.website && brand.pageLabel && !websiteHidden ? 'website' : null
 
   return (
     <div className="space-y-6">
-      {missing && (
+      {nudge === 'missing' && missing && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[color-mix(in_oklab,var(--p-primary,#6DC015)_35%,transparent)] bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_10%,transparent)]">
           <Sparkles className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
           <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
@@ -83,7 +121,7 @@ export function MarketingKit({
           )}
         </div>
       )}
-      {!missing && standardColors && (
+      {nudge === 'navy' && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[var(--p-line,rgba(255,255,255,0.1))] bg-white/[0.03]">
           <Palette className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
           <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
@@ -95,6 +133,26 @@ export function MarketingKit({
               Pick your colors
             </button>
           )}
+          <button type="button" onClick={hideNavy} className="text-sm font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
+            Keep navy
+          </button>
+        </div>
+      )}
+      {nudge === 'website' && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[var(--p-line,rgba(255,255,255,0.1))] bg-white/[0.03]">
+          <Link2 className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
+          <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
+            Your kit prints your page’s address, {brand.pageLabel}.{' '}
+            {onEditBrand ? 'Add your own website in Your brand to print that instead.' : 'Ask your company’s owner or admin to add your own website in Your brand.'}
+          </span>
+          {onEditBrand && (
+            <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+              Add your website
+            </button>
+          )}
+          <button type="button" onClick={hideWebsite} className="text-sm font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
+            Hide
+          </button>
         </div>
       )}
 

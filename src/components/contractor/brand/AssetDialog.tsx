@@ -9,7 +9,7 @@ import { captionFor, DEFAULT_PLATFORM, PLATFORMS, type Platform } from '@/lib/br
 import { FORMATS, KIND_LABEL, type StudioAsset } from '@/lib/brand-studio/catalog'
 import { pageBlurb, type StudioBrand } from '@/lib/brand-studio/brand'
 import { DesignPreview } from './DesignPreview'
-import { canShareFiles, copyText, fetchAssetFile, saveFile } from './files'
+import { canSharePictures, copyText, fetchAssetFile, saveFile } from './files'
 import { HELP } from './help'
 
 type Busy = 'png' | 'pdf' | 'share' | null
@@ -78,7 +78,7 @@ function DialogBody({
   // On a phone that shares files, the picture is fetched as the dialog opens, so Share opens the
   // share menu straight from the tap (iOS drops a share that waits on a download).
   const isClient = useIsClient()
-  const sharable = useMemo(() => isClient && canShareFiles('image/png'), [isClient])
+  const sharable = useMemo(() => isClient && canSharePictures(), [isClient])
   // The file is kept with the brand it was made for: after Publish it's fetched again, and until
   // then Share fetches the new one itself rather than hand over the old.
   // When getting it ready fails, tapping Share tries again (a new attempt, so the old error clears).

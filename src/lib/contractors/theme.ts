@@ -84,6 +84,9 @@ export function brandStyle(brand: Pick<ContractorBrand, 'theme' | 'primary' | 'a
 
 export function initialsOf(name: string): string {
   return name
+    // An accented letter counts as its plain letter ("Ébano & Sons" → "ES").
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
     .replace(/[^A-Za-z0-9 ]/g, ' ')
     .split(/\s+/)
     .filter((w) => w && !/^(llc|inc|co|the|and|of)$/i.test(w))

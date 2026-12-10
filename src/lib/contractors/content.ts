@@ -68,17 +68,18 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
       {
         title: 'Seal the seams',
         body: 'Specially formulated caulk and mastic seal every seam and penetration first.',
-        image: `${MEDIA}/2019/06/045-Caulk-Seams.jpg`,
+        // Roofs only: the installation photos show Crazy Seal's shirt, cans and buckets.
+        image: `${MEDIA}/2019/07/Termination-Bar-After-1-1024x683.jpg`,
       },
       {
         title: 'Coat the roof',
         body: 'A final membrane goes on top of the sealed penetrations.',
-        image: `${MEDIA}/2019/06/049-Patch-After.jpg`,
+        image: `${MEDIA}/2019/09/Darrell-Cove-After-1.jpg`,
       },
       {
         title: 'One membrane',
         body: 'Every part shares the same base formula, merging into one seamless, chemically bonded membrane over every square inch.',
-        image: `${MEDIA}/2019/06/100-Roller.jpg`,
+        image: `${MEDIA}/2019/09/Dallas-Behrens-Full.jpg`,
       },
     ],
     traits: TRAITS,

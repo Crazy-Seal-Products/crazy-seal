@@ -254,6 +254,15 @@ function onPrimaryAt(brand: Pick<StudioBrand, 'onPrimary'>, alpha: number): stri
   return rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', alpha)
 }
 
+/**
+ * Whether the web line is drawn bold in the accent color, as the piece's way to reach them: only
+ * their own website, and only with no phone. Their page's address (crazyseal.com/contractor/…, when
+ * they have no website) always stays in the quiet text color, so Crazy Seal's name never stands out.
+ */
+function webLeads(brand: Pick<StudioBrand, 'phone' | 'website'>): boolean {
+  return !brand.phone && Boolean(brand.website)
+}
+
 /** The kit's one mention of Crazy Seal: a small, faint line, placed in a corner by each design. */
 function PoweredBy({ brand, k, size, style }: { brand: StudioBrand; k: number; size: number; style: CSSProperties }) {
   return <div style={flex({ position: 'absolute', whiteSpace: 'nowrap', fontSize: size * k, fontWeight: 600, color: onPrimaryAt(brand, 0.45), ...style })}>{POWERED_BY}</div>
@@ -311,7 +320,7 @@ const BAND_LOGO_ASPECT = 2.2
  * row with the phone pill, which shrinks its type once it would pass 55% of the row, and the web
  * address in the rest.
  */
-export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { width: number; logo: number; pill: number; padX: number; gap: number; web: number }) {
+export function bandLayout(brand: StudioBrand, ren: Renderer, row: { width: number; logo: number; pill: number; padX: number; gap: number; web: number }) {
   const call = brand.phone ? `Call ${brand.phone}` : null
   const nameWidth = row.width - chipWidth(brand, row.logo, ren, BAND_LOGO_ASPECT) - row.gap
   const pillFont = call ? Math.min(row.pill, fitWidth(call, row.pill, row.width * 0.55 - row.padX * 2)) : 0
@@ -331,7 +340,7 @@ export function bandLayout(brand: StudioBrand, ren: Renderer, k: number, row: { 
 function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 22 }: { brand: StudioBrand; ren: Renderer; k: number; width: number; logo: number; name: number; sub: number; pill: number; web: number; gap?: number }) {
   const site = webLine(brand)
   const soft = rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.78)
-  const l = bandLayout(brand, ren, k, { width, logo: logo * k, pill: pill * k, padX: 22 * k, gap: gap * k, web: web * k })
+  const l = bandLayout(brand, ren, { width, logo: logo * k, pill: pill * k, padX: 22 * k, gap: gap * k, web: web * k })
   const siteLine = site ? (
     <div
       style={flex({
@@ -339,8 +348,8 @@ function ContactBlock({ brand, ren, k, width, logo, name, sub, pill, web, gap = 
         flexShrink: 1,
         minWidth: 0,
         fontSize: fitWidth(site, web * k, l.siteWidth),
-        fontWeight: l.call ? 600 : 800,
-        color: l.call ? soft : accentText(brand),
+        fontWeight: webLeads(brand) ? 800 : 600,
+        color: webLeads(brand) ? accentText(brand) : soft,
         marginTop: l.siteOwnRow ? 10 * k : 0,
       })}
     >
@@ -543,8 +552,8 @@ function Wide({ asset, brand, ren, k }: Props) {
                 ...oneLine,
                 marginTop: i ? 2 * k : (brand.phone ? 10 : 20) * k,
                 fontSize: siteSize,
-                fontWeight: brand.phone ? 600 : 800,
-                color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.82) : accentText(brand),
+                fontWeight: webLeads(brand) ? 800 : 600,
+                color: webLeads(brand) ? accentText(brand) : onPrimaryAt(brand, 0.82),
               })}
             >
               {row}
@@ -591,7 +600,7 @@ function Story({ asset, brand, ren, k }: Props) {
           </div>
         ) : null}
         {webLine(brand) ? (
-          <div style={flex({ ...oneLine, alignSelf: 'center', marginTop: (brand.phone ? 20 : 34) * k, fontSize: fitWidth(webLine(brand), (brand.phone ? 28 : 34) * k, 936 * k), fontWeight: brand.phone ? 600 : 800, color: brand.phone ? rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', 0.85) : accentText(brand) })}>
+          <div style={flex({ ...oneLine, alignSelf: 'center', marginTop: (brand.phone ? 20 : 34) * k, fontSize: fitWidth(webLine(brand), (brand.phone ? 28 : 34) * k, 936 * k), fontWeight: webLeads(brand) ? 800 : 600, color: webLeads(brand) ? accentText(brand) : onPrimaryAt(brand, 0.85) })}>
             {webLine(brand) ?? ''}
           </div>
         ) : null}
@@ -684,7 +693,7 @@ function Flyer({ asset, brand, ren, k }: Props) {
           <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
             <div style={flex({ ...oneLine, fontSize: fitWidth(ask, 36 * k, footerText), fontWeight: 800, color: brand.onPrimary })}>{ask}</div>
             {site ? (
-              <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 24 : 28) * k, footerText), fontWeight: 800, color: accentText(brand), marginTop: 8 * k })}>
+              <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 24 : 28) * k, footerText), fontWeight: brand.website ? 800 : 600, color: brand.website ? accentText(brand) : onP, marginTop: 8 * k })}>
                 {site}
               </div>
             ) : null}

@@ -33,7 +33,7 @@ export const DEFAULT_PLATFORM: Record<AssetKind, Platform> = {
 /** The words for each platform: [Business Name], [Application Type] and [Phone Number] are filled in. */
 const COPY: Record<Platform, string[]> = {
   facebook: [
-    'Now offering seamless silicone roofing for your [Application Type]!',
+    'Now offering a seamless silicone membrane for your [Application Type]!',
     'Say goodbye to water leaks and fading with our seamless, fluid-applied roof system. [Business Name] installs it for long-lasting protection and peace of mind.',
     'Key features:',
     [
@@ -46,7 +46,7 @@ const COPY: Record<Platform, string[]> = {
     'Call us today at [Phone Number] to learn more or schedule your installation!',
   ],
   instagram: [
-    'Now offering seamless silicone roofing for your [Application Type]!',
+    'Now offering a seamless silicone membrane for your [Application Type]!',
     'At [Business Name], we install a seamless, watertight roof system. Say goodbye to leaks and hello to a roof you can stop worrying about.',
     [
       '• Seamless, chemically bonded membrane',
@@ -58,7 +58,7 @@ const COPY: Record<Platform, string[]> = {
     'Contact us today at [Phone Number] to schedule your installation!',
   ],
   linkedin: [
-    '[Business Name] now offers a seamless silicone roof system for your [Application Type].',
+    '[Business Name] now offers a seamless silicone membrane for your [Application Type].',
     'This fluid-applied system gives long-lasting protection:',
     [
       '• Waterproof, flexible membrane',
@@ -69,7 +69,7 @@ const COPY: Record<Platform, string[]> = {
     'Contact us at [Phone Number] to learn more and schedule your installation.',
   ],
   google: [
-    'Now offering seamless silicone roofing for your [Application Type] at [Business Name]!',
+    'Now offering a seamless silicone membrane for your [Application Type] at [Business Name]!',
     'A seamless, fluid-applied roof system that puts a watertight barrier over your roof, for long-lasting protection and peace of mind:',
     [
       '• Waterproof and flexible membrane',
@@ -80,11 +80,11 @@ const COPY: Record<Platform, string[]> = {
     'Contact us today at [Phone Number] to learn more and schedule your installation!',
   ],
   x: [
-    'Now offering seamless silicone roofing for your [Application Type] at [Business Name]!',
+    'Now offering a seamless silicone membrane for your [Application Type] at [Business Name]!',
     'Seamless, durable protection with UV resistance and energy efficiency. Contact us at [Phone Number] to learn more and schedule your installation.',
   ],
   pinterest: [
-    'Now offering seamless silicone roofing for your [Application Type] at [Business Name]!',
+    'Now offering a seamless silicone membrane for your [Application Type] at [Business Name]!',
     'Seamless, long-lasting protection: a waterproof and flexible membrane, UV resistance and energy efficiency.',
     'Contact us at [Phone Number] to learn more and schedule your installation.',
   ],

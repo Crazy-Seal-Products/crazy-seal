@@ -66,6 +66,37 @@ function cdn({ logo = PNG_1x1, logoType = 'image/png' } = {}) {
 // ROOF") and the ones named for Crazy Seal. A white-label piece or page never uses them.
 const LETTERED = /Restaurant-Phase|Crazy-Seal/i
 
+// Every photo the kit and the contractor pages may use, each looked at by eye on 2026-12-09: roofs
+// only, with no Crazy Seal name, logo, shirt, can or bucket in them (BEFORE / AFTER labels are fine).
+// The installation photos (045-Caulk-Seams, 049-Patch-After, 100-Roller and the like) show Crazy
+// Seal's shirt and packaging, so they aren't here. A new photo is looked at before it's added.
+const PHOTOS_CHECKED = new Set(
+  [
+    '2019/07/Antennae-After-2-1024x683.jpg',
+    '2019/07/Antennae-Before-2-1024x683.jpg',
+    '2019/07/Skylight-Solar-After-1024x683.jpg',
+    '2019/07/Skylight-Solar-Before-1024x683.jpg',
+    '2019/07/Square-Monaco-Front-to-Back.jpg',
+    '2019/07/Square-Winnebago-Arial-Before-After.jpg',
+    '2019/07/Termination-Bar-After-1-1024x683.jpg',
+    '2019/07/Vent-After-1-1024x683.jpg',
+    '2019/07/Vent-Before-1-1024x683.jpg',
+    '2019/07/Winnebago-After-1-1024x1024.jpg',
+    '2019/07/Winnebago-Before-1-1024x1024.jpg',
+    '2019/09/Dallas-Behrens-Full.jpg',
+    '2019/09/Darrell-Cove-After-1.jpg',
+    '2022/01/Center-Full-2-After-1024x576.jpg',
+    '2022/01/Center-Full-2-Before-1024x576.jpg',
+    '2022/01/Full-1-After-Line-0-1024x576.jpg',
+    '2022/01/Full-1-Before-1-Line-0-1024x576.jpg',
+    '2022/01/Left-1-After-Square-1024x1024.jpg',
+    '2022/01/Left-1-Before-Square-1024x1024.jpg',
+    '2022/01/Non-RV-Sunroom-1.jpg',
+    '2022/01/Right-1-After-Square-1024x1024.jpg',
+    '2022/01/Right-1-Before-Square-1024x1024.jpg',
+  ].map((p) => `https://media.crazyseal.com/site-assets/wp-media/${p}`),
+)
+
 const pngSize = (bytes) => {
   const b = Buffer.from(bytes)
   assert.equal(b.subarray(1, 4).toString(), 'PNG', 'a PNG file')
@@ -83,6 +114,7 @@ test('the catalog is the contractor’s own: unique ids, Crazy Seal’s CDN phot
     for (const p of d.photos) {
       assert.match(p.src, /^https:\/\/media\.crazyseal\.com\/site-assets\/wp-media\//, `${d.id}: photos from the marketing library`)
       assert.doesNotMatch(p.src, LETTERED, `${d.id}: a photo with Crazy Seal lettered on it`)
+      assert.ok(PHOTOS_CHECKED.has(p.src), `${d.id}: ${p.src} hasn't been checked for Crazy Seal's name, logo or packaging`)
     }
     assert.ok(d.headline[0] && d.kicker && d.application, `${d.id}: has its words`)
     assert.deepEqual(designImages(d), [...new Set(d.photos.map((p) => p.src))], `${d.id}: only its photos are fetched (no Crazy Seal logo)`)
@@ -98,9 +130,28 @@ test('the catalog is the contractor’s own: unique ids, Crazy Seal’s CDN phot
 test('the contractor’s page speaks for them: its shared words never name Crazy Seal, nor do its photos', () => {
   for (const [segment, copy] of Object.entries(SEGMENT_COPY)) {
     const photos = [copy.heroShot.before, copy.heroShot.after, ...copy.steps.map((x) => x.image), ...copy.gallery.flatMap((g) => [g.before, g.after])]
-    for (const src of photos) assert.doesNotMatch(src, LETTERED, `${segment}: ${src}`)
+    for (const src of photos) {
+      assert.doesNotMatch(src, LETTERED, `${segment}: ${src}`)
+      assert.ok(PHOTOS_CHECKED.has(src), `${segment}: ${src} hasn't been checked for Crazy Seal's name, logo or packaging`)
+    }
     const words = [copy.eyebrow, ...copy.heroLines, copy.lead('Acme Roofing'), ...copy.trust, ...copy.marquee, copy.stepsHeading, ...copy.steps.flatMap((x) => [x.title, x.body]), ...copy.traits, copy.galleryHeading, ...copy.faq('Acme Roofing').flatMap((f) => [f.q, f.a]), copy.closing]
     for (const w of words) assert.doesNotMatch(w, /crazy ?seal/i, `${segment}: “${w}”`)
+  }
+})
+
+test('a shared link to the contractor’s page previews as theirs: its own title, description and site name, never Crazy Seal’s', async () => {
+  const { contractorPageMetadata } = await import('@/lib/contractors/page-metadata')
+  for (const [segment, logoUrl] of [['rv', 'https://media.crazyseal.com/site-assets/contractors/c1/logo-1.png'], ['commercial', null]]) {
+    const m = contractorPageMetadata({ name: 'Summit Roofing', slug: 'summit-roofing', segment, brand: { theme: 'seal', primary: null, accent: null, logoUrl, tagline: null } })
+    // Its own openGraph and twitter replace the root layout's (Crazy Seal's) rather than inherit them.
+    assert.ok(m.openGraph && m.twitter, `${segment}: sets its own link preview`)
+    assert.equal(m.openGraph.siteName, 'Summit Roofing')
+    assert.equal(m.openGraph.title, m.title.absolute)
+    assert.equal(m.twitter.title, m.title.absolute)
+    assert.equal(m.keywords, null, 'the site’s keywords (which name Crazy Seal) cleared')
+    assert.deepEqual(m.robots, { index: false, follow: true })
+    assert.doesNotMatch(JSON.stringify(m), /crazy ?seal(?!\.com)/i, `${segment}: never names Crazy Seal`)
+    assert.equal(Boolean(m.openGraph.images), Boolean(logoUrl), `${segment}: their logo is the picture when they have one`)
   }
 })
 
@@ -125,9 +176,9 @@ test('captions speak for the contractor, with their name, phone, roof and web ad
     assert.match(text, /\(303\) 555-0101/)
     assert.match(text, /summitrvroofing\.com$/, `${key}: their own website last`)
   }
-  assert.match(captionFor('facebook', brand, 'RV roof'), /^Now offering seamless silicone roofing for your RV roof!/)
+  assert.match(captionFor('facebook', brand, 'RV roof'), /^Now offering a seamless silicone membrane for your RV roof!/)
   const anyRoof = DESIGNS.find((d) => d.id === 'rv-traits')
-  assert.match(captionFor('facebook', brand, anyRoof.application), /roofing for your RV or building!/, 'the post for any roof doesn’t say “roofing for your roof”')
+  assert.match(captionFor('facebook', brand, anyRoof.application), /membrane for your RV or building!/, 'the post for any roof doesn’t say “for your roof”')
   // No phone: "Call us today at [Phone Number] to learn more" reads "Call us today to learn more".
   const noPhone = studioBrand(brandInput({ phone: null, website: null }))
   const text = captionFor('facebook', noPhone, 'RV roof')
@@ -232,6 +283,29 @@ test('the flyer comes as a one-page letter PDF', async () => {
   assert.equal(doc.getTitle(), 'RV roof flyer - Summit RV Roofing')
   assert.equal(doc.getCreator(), 'Summit RV Roofing', 'the PDF’s properties speak for them too')
   assert.equal(doc.getAuthor(), 'Summit RV Roofing')
+})
+
+test('their page’s address (crazyseal.com/contractor/…) is never the bold accent line; their own website can be', () => {
+  const ren = { font: 'x', src: (u) => u, logoAspect: 2 }
+  const accent = '#f9ea1c'
+  const styleOf = (html, text) => {
+    const m = new RegExp(`style="([^"]*)"[^>]*>${text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}`).exec(html)
+    return m?.[1] ?? null
+  }
+  for (const d of DESIGNS) {
+    const page = renderToStaticMarkup(renderDesign(d, studioBrand(brandInput({ phone: null, website: null })), ren))
+    const pageStyle = styleOf(page, 'crazyseal.com/contractor/')
+    assert.ok(pageStyle, `${d.id}: the page address is printed`)
+    assert.ok(!pageStyle.includes(accent) && !pageStyle.includes('font-weight:800'), `${d.id}: the page address stays quiet (${pageStyle})`)
+    const own = renderToStaticMarkup(renderDesign(d, studioBrand(brandInput({ phone: null })), ren))
+    assert.ok(styleOf(own, 'summitrvroofing.com')?.includes(accent), `${d.id}: their own website leads when there’s no phone`)
+  }
+})
+
+test('an accented name gets its letters as initials', async () => {
+  const { initialsOf } = await import('@/lib/contractors/theme')
+  assert.equal(initialsOf('Ébano & Sons'), 'ES')
+  assert.equal(initialsOf('Peña Roofing LLC'), 'PR')
 })
 
 test('every piece names Crazy Seal once, in its faint powered-by line, and shows no Crazy Seal logo', () => {
@@ -522,13 +596,13 @@ test('a contact block always leaves the name room: the widest logo and a two-num
   const brand = studioBrand(brandInput({ name: 'Southwest Commercial Roofing & Coatings Group', phone: '303-555-0101 or 720-555-0199', website: null, slug: 'southwest-commercial-roofing-coatings-group' }))
   const ren = { font: 'x', src: (u) => u, logoAspect: 6 }
   const row = { width: 988, logo: 120, pill: 32, padX: 22, gap: 22, web: 22 }
-  const l = bandLayout(brand, ren, 1, row)
+  const l = bandLayout(brand, ren, row)
   assert.ok(l.nameWidth >= 600, `the name keeps ${l.nameWidth}px beside a 6:1 logo`)
   assert.ok(l.callWidth <= row.width * 0.55 + 1, 'the phone pill stays within 55% of its row')
   assert.ok(l.siteWidth >= row.width * 0.4, 'the web address gets the rest')
   assert.ok(l.pillFont < 32 && l.pillFont > 14, 'a long phone gets smaller type, not a wider pill')
   // A plain phone stays at full size.
-  assert.equal(bandLayout(studioBrand(brandInput()), ren, 1, row).pillFont, 32)
+  assert.equal(bandLayout(studioBrand(brandInput()), ren, row).pillFont, 32)
 })
 
 test('accent text that wouldn’t read on the main color falls back to the main color’s ink', () => {

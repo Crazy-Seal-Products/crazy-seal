@@ -6,8 +6,8 @@
  * menu. Plain browser helpers.
  */
 
-function assetUrl(id: string, opts: { pdf?: boolean } = {}): string {
-  return `/api/portal/brand/assets/${encodeURIComponent(id)}/${opts.pdf ? '?format=pdf' : ''}`
+function assetUrl(id: string, pdf: boolean): string {
+  return `/api/portal/brand/assets/${encodeURIComponent(id)}/${pdf ? '?format=pdf' : ''}`
 }
 
 function nameFrom(res: Response, fallback: string): string {
@@ -19,7 +19,7 @@ function nameFrom(res: Response, fallback: string): string {
 export async function fetchAssetFile(id: string, pdf = false): Promise<File> {
   let res: Response
   try {
-    res = await fetch(assetUrl(id, { pdf }), { cache: 'no-store' })
+    res = await fetch(assetUrl(id, pdf), { cache: 'no-store' })
   } catch {
     throw new Error('Couldn’t reach Crazy Seal. Check your connection and try again.')
   }
@@ -44,11 +44,11 @@ export function saveFile(file: File) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
-/** Whether this browser can hand a file of this type to the phone's share menu. */
-export function canShareFiles(type: string): boolean {
+/** Whether this browser can hand a picture to the phone's share menu. */
+export function canSharePictures(): boolean {
   if (typeof navigator === 'undefined' || typeof navigator.canShare !== 'function' || typeof File === 'undefined') return false
   try {
-    return navigator.canShare({ files: [new File([new Blob([''], { type })], type === 'application/pdf' ? 'x.pdf' : 'x.png', { type })] })
+    return navigator.canShare({ files: [new File([new Blob([''], { type: 'image/png' })], 'x.png', { type: 'image/png' })] })
   } catch {
     return false
   }
