@@ -139,6 +139,8 @@ export function readVoiceTicket(raw: unknown, email: string, now = Date.now()): 
 // ─── Minutes ───
 
 const PERSON = 'curtis-voice-sec-day'
+/** A conversation's own high-water mark, beside the ticket's: an old ticket sent again can't count its seconds twice. */
+const MARK = 'curtis-voice-mark'
 
 /** Seconds of talk today: this person's, and everyone's. */
 export async function voiceSecondsToday(email: string): Promise<{ person: number; site: number }> {
@@ -153,24 +155,27 @@ async function add(email: string, seconds: number) {
 /** A new conversation's ticket, with its first minute already counted for the person and the site. */
 export async function openVoiceTicket(t: Omit<VoiceTicket, 'charged'>): Promise<VoiceTicket> {
   const charged = Math.min(VOICE_MIN_SECONDS, t.maxSeconds)
-  await add(t.email, charged)
+  await Promise.all([add(t.email, charged), hit(MARK, t.id, DAY, charged)])
   return { ...t, charged }
 }
 
 /**
  * Counts what a conversation used so far. `reported` is the page's figure; it's held to the time
- * since the ticket was made and to the conversation's limit, and only what's new since the ticket's
- * `charged` is added. Returns the ticket to use next (re-signed with the new total). A report sent
- * twice with the same ticket (a heartbeat racing the last report) can count its seconds twice; it
- * never counts fewer.
+ * since the ticket was made and to the conversation's limit, and only what's new since what was
+ * counted (the larger of the ticket's `charged` and the conversation's mark) is added. Returns the
+ * ticket to use next (re-signed with the new total). The mark lives a day, so an old ticket sent
+ * again counts nothing; across midnight UTC the ticket's own count still holds. Two reports at the
+ * same moment (a closing tab's beacon racing a heartbeat) can still count one stretch twice; never fewer.
  */
 export async function chargeVoice(ticket: VoiceTicket, reported: unknown, now = Date.now()): Promise<{ ticket: VoiceTicket; added: number; total: number; costUsd: number }> {
   const elapsed = (now - ticket.startedAt) / 1000
   const asked = typeof reported === 'number' && Number.isFinite(reported) ? reported : 0
   const seconds = Math.floor(Math.max(0, Math.min(asked, elapsed + 5, ticket.maxSeconds + 60)))
-  const added = Math.max(0, seconds - ticket.charged)
-  await add(ticket.email, added)
-  const total = ticket.charged + added
+  const mark = await peek(MARK, ticket.id, DAY)
+  const counted = Math.max(ticket.charged, mark)
+  const added = Math.max(0, seconds - counted)
+  const total = counted + added
+  await Promise.all([add(ticket.email, added), total > mark ? hit(MARK, ticket.id, DAY, total - mark) : null])
   return { ticket: { ...ticket, charged: total }, added, total, costUsd: voiceCostUsd(total) }
 }
 

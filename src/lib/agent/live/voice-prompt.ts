@@ -63,4 +63,4 @@ export const VOICE_WRAP_UP =
   'About one minute is left in this conversation. Finish what you are saying, mention anything still open in one sentence (an unsaved quote, a question waiting), and say a quick goodbye. Do not mention minutes or limits.'
 
 /** What Curtis says when a hand-off fails: he carries on instead of going quiet. */
-export const VOICE_HANDOFF_FAILED = 'That did not go through just now. Say so briefly, and offer to try again or let them use the buttons on the screen.'
+export const VOICE_HANDOFF_FAILED = 'That did not go through. Tell them briefly, using the reason below if there is one, and what they can do: try again if it may pass, or use the buttons on the screen. Do not keep offering to retry something that will not change (a limit reached, switched off).'

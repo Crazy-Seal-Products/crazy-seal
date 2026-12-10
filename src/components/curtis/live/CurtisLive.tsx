@@ -65,10 +65,14 @@ interface PendingFile {
 let counter = 0
 const nextId = () => ++counter
 
-/** How a message went: his answer, or what went wrong. */
+/**
+ * How a message went: his answer, or what went wrong. `keepWords` (by voice): nothing reached the
+ * server and it may pass, so the words can go again.
+ */
 interface TurnResult {
   ok: boolean
   text: string
+  keepWords?: boolean
 }
 
 export const LIVE_STARTERS: Record<string, string> = {
@@ -285,9 +289,11 @@ export function CurtisLive({
    * alone), or handed off by his voice (voice: no bubbles, the captions show what was said and he
    * says the answer; cards and the board still show). Resolves with his answer.
    */
-  async function send(text: string, opts: { fromBox?: boolean; voice?: { said: string[]; cardsSeen: string[] } } = {}): Promise<TurnResult> {
+  async function send(text: string, opts: { fromBox?: boolean; voice?: { said: string[]; cardsSeen: string[] }; signal?: AbortSignal } = {}): Promise<TurnResult> {
     const typed = text.trim()
     if (opts.voice) await whenIdle()
+    // The hand-off gave up while this waited: don't start the work now.
+    if (opts.signal?.aborted) return { ok: false, text: 'It took too long to start.', keepWords: true }
     const ready = filesRef.current.filter((f) => f.handle)
     if (!typed && !ready.length) return { ok: true, text: '' }
     // Busy, or a file still uploading: what was said waits and goes next (typed text stays in the box).
@@ -302,6 +308,9 @@ export function CurtisLive({
     setFiles([])
     let answer = ''
     let failure: string | null = null
+    // The server took the message (its first event): from here a retry could do the work twice.
+    let reached = false
+    let retryable = false
     let current = nextId()
     const shown = !opts.voice
     if (shown) setItems((prev) => [...prev, { id: nextId(), kind: 'user', text: typed || 'Here you go.', files: ready.map((f) => f.name) }, { id: current, kind: 'assistant', text: '' }])
@@ -322,7 +331,7 @@ export function CurtisLive({
           ...(opts.voice ? { voice: opts.voice } : {}),
         }),
         // A turn the server never finishes mustn't hold the page (or a paid voice call) forever.
-        signal: AbortSignal.timeout(130_000),
+        signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(130_000)]) : AbortSignal.timeout(130_000),
       })
       if (!res.ok || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string; restart?: boolean }
@@ -330,7 +339,8 @@ export function CurtisLive({
         if (data.restart) conversationId.current = null
         failure = data.error ?? 'Something went wrong. Try again.'
         setItems((prev) => [...prev, { id: nextId(), kind: 'assistant', text: failure!, failed: true }])
-        return { ok: false, text: failure }
+        // Busy, the server's trouble, or a conversation to start again: it may pass. A refusal won't.
+        return { ok: false, text: failure, keepWords: res.status === 429 || res.status >= 500 || Boolean(data.restart) }
       }
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
@@ -346,6 +356,7 @@ export function CurtisLive({
           if (!line) continue
           const ev = JSON.parse(line) as StreamEvent
           if (ev.t === 'meta') {
+            reached = true
             conversationId.current = ev.conversationId
             saveLive(sessionStore(), email, { id: ev.conversationId, work: workRef.current })
           } else if (ev.t === 'text') {
@@ -397,6 +408,7 @@ export function CurtisLive({
       }
     } catch {
       failure = 'The connection dropped.'
+      retryable = true
       if (shown) patchCurrent((i) => (i.text ? i : { ...i, text: 'The connection dropped. Try again.', failed: true }))
       else setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: 'The connection dropped while Curtis was working. Say it again, or use the page’s buttons.' }])
     } finally {
@@ -416,7 +428,7 @@ export function CurtisLive({
     }
     // Typed while talking: Curtis hears about it, so the conversation carries on from it.
     if (shown && talking && typed) voice.note('thinking', `They typed instead of saying it: ${JSON.stringify(typed.slice(0, 400))}. Your answer on the screen: ${JSON.stringify((failure ?? answer).slice(0, 600))}`)
-    return failure ? { ok: false, text: `${failure} ${answer}`.trim() } : { ok: true, text: answer }
+    return failure ? { ok: false, text: `${failure} ${answer}`.trim(), keepWords: retryable && !reached } : { ok: true, text: answer }
   }
   sendRef.current = send
   const voiceActive = useRef(false)
@@ -426,8 +438,8 @@ export function CurtisLive({
   handOffRef.current = async (h) => {
     // The cards on screen before these words began: only those can take a spoken yes.
     const cardsSeen = [...cardShownAt.current].filter(([, at]) => at < h.wordsAt).map(([id]) => id)
-    const r = await send(h.rep, { voice: { said: h.curtis, cardsSeen } })
-    if (!r.ok) throw new HandOffFailed(r.text)
+    const r = await send(h.rep, { voice: { said: h.curtis, cardsSeen }, signal: h.signal })
+    if (!r.ok) throw new HandOffFailed(r.text, Boolean(r.keepWords))
     // Hung up while he was working: nobody will hear the answer, so it goes in the chat.
     if (!voiceActive.current && r.text.trim()) setItems((prev) => [...prev, { id: nextId(), kind: 'assistant', text: r.text }])
     return r.text
@@ -648,7 +660,7 @@ export function CurtisLive({
           {voice.snap.message && !talking && !listening ? (
             <span className={voice.snap.phase === 'error' ? 'text-adm-red' : undefined}>
               {voice.snap.message}
-              {voice.snap.blocked ? ' Talk now listens and writes instead.' : ''}
+              {voice.supported && !voice.usable ? ' Talk now listens and writes instead.' : ''}
             </span>
           ) : talking ? (
             'Talking with Curtis. Just talk; he answers out loud and works on the board. You can type too.'

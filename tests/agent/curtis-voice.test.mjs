@@ -282,3 +282,16 @@ test('his instructions follow the role: no quotes or leads offered to someone wh
   assert.match(text, /log calls and notes about anything/)
   assert.match(text, /Today is Thursday, December 10, 2026\./)
 })
+
+test('an old ticket sent again counts nothing: the conversation’s own mark holds what was counted', async () => {
+  world()
+  const t = await session.openVoiceTicket({ id: 'v-3', email: 'amber@crazyseal.com', startedAt: Date.now() - 300_000, maxSeconds: 1200 })
+  assert.equal(t.charged, 60)
+  const first = session.signVoiceTicket(t)
+  const a = await (await report({ session: first, seconds: 200 })).json()
+  assert.equal(a.seconds, 200)
+  // The first ticket again, claiming the same 200 s, or more: only what's new beyond 200 counts.
+  assert.equal((await (await report({ session: first, seconds: 200 })).json()).seconds, 200)
+  assert.equal((await (await report({ session: first, seconds: 250 })).json()).seconds, 250)
+  assert.equal((await session.voiceSecondsToday('amber@crazyseal.com')).person, 250)
+})

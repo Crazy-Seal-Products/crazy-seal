@@ -61,10 +61,23 @@ export interface VoiceHandOff {
    * a card shown before then was on screen when they spoke.
    */
   wordsAt: number
+  /** Aborted when the hand-off has given up (timed out): don't start the work after that. */
+  signal: AbortSignal
 }
 
-/** onHandOff throws this when his back office didn't do it (the words are kept for the next hand-off). */
-export class HandOffFailed extends Error {}
+/**
+ * onHandOff throws this when his back office didn't do it. `keepWords`: nothing reached the server
+ * and the failure may pass (the connection, a busy moment), so the words go again with the next
+ * hand-off. Otherwise they're done with: resending could do the work twice, or never get through.
+ */
+export class HandOffFailed extends Error {
+  constructor(
+    message: string,
+    readonly keepWords = false,
+  ) {
+    super(message)
+  }
+}
 
 export interface VoiceClientOptions {
   /** Runs a hand-off through his back office and resolves with what to say. */
@@ -108,6 +121,8 @@ const SETTLE_MAX_MS = 2000
 const HAND_OFF_TIMEOUT_MS = 130_000
 /** The session's timeline starts a little after session.started arrives; words are dated this much earlier to be safe. */
 const WORDS_MARGIN_MS = 1500
+/** The most one hand-off carries (the message limit is 2,000): older words beyond it are let go. */
+const HAND_OFF_MAX_CHARS = 1800
 /** With no new words, a hand-off is answered here, never by sending old words again. */
 const NOTHING_NEW = 'Nothing new was said for you to do. Carry on the conversation; if they asked for something, ask them to say it again.'
 const BLOCKING = new Set(['off', 'person_day', 'site_day', 'not_configured', 'rate_limited', 'env_off'])
@@ -179,7 +194,7 @@ function rms(analyser: AnalyserNode | null, buffer: Float32Array<ArrayBuffer> | 
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = window.setTimeout(() => reject(new HandOffFailed('timed out')), ms)
+    const t = window.setTimeout(() => reject(new HandOffFailed('timed out', true)), ms)
     p.then(
       (v) => {
         window.clearTimeout(t)
@@ -547,12 +562,18 @@ export class CurtisVoiceClient {
             answer = NOTHING_NEW
           } else {
             const wordsAt = this.startedAtMs + (since.repFromMs ?? 0) - WORDS_MARGIN_MS
+            // A long stretch (or words kept from failed hand-offs) is cut to its newest part.
+            const rep = since.rep.length > HAND_OFF_MAX_CHARS ? since.rep.slice(-HAND_OFF_MAX_CHARS).replace(/^\S*\s/, '') : since.rep
+            const giveUp = new AbortController()
             try {
-              answer = (await withTimeout(this.opts.onHandOff({ rep: since.rep, curtis: since.curtis, wordsAt }), HAND_OFF_TIMEOUT_MS)).trim() || 'Done.'
-              // Only now are these words done with; after a failure they go again with the next hand-off.
+              answer = (await withTimeout(this.opts.onHandOff({ rep, curtis: since.curtis, wordsAt, signal: giveUp.signal }), HAND_OFF_TIMEOUT_MS)).trim() || 'Done.'
               this.handed = since.handed
-            } catch {
-              answer = VOICE_HANDOFF_FAILED
+            } catch (err) {
+              giveUp.abort()
+              // Kept only when nothing reached the server and it may pass; otherwise let go (see HandOffFailed).
+              if (!(err instanceof HandOffFailed && err.keepWords)) this.handed = since.handed
+              const reason = err instanceof HandOffFailed && err.message && err.message !== 'timed out' ? err.message : null
+              answer = reason ? `${VOICE_HANDOFF_FAILED} What went wrong: ${JSON.stringify(reason.slice(0, 300))}` : VOICE_HANDOFF_FAILED
             }
           }
           if (this.snap.phase === 'live') this.send({ type: 'session.commentary.append', delegation_id: id, content: answer.slice(0, 1500) })
