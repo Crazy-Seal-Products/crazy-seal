@@ -25,7 +25,8 @@ export interface ActionRow {
   input: Record<string, unknown>
   summary: Omit<Proposal, 'input'>
   status: ActionStatus
-  result: { message?: string; link?: { href: string; label: string } } | null
+  /** direct: it ran without a card (Curtis Live's back-office writes), so a reopened chat doesn't show it as one. */
+  result: { message?: string; link?: { href: string; label: string }; direct?: boolean } | null
   error: string | null
   created_at: string
   expires_at: string
@@ -47,6 +48,8 @@ export interface ProposalView {
   link: { href: string; label: string } | null
   expiresAt: string
   createdAt: string
+  /** It ran without a card (a direct write): a reopened chat leaves it out. */
+  direct: boolean
 }
 
 /** Confirm's route stops after 60 seconds; a card still "running" well after that was cut off. */
@@ -70,6 +73,7 @@ export function toView(row: ActionRow): ProposalView {
     status: expired ? 'expired' : stuck ? 'failed' : row.status,
     message: stuck ? CUT_OFF : (row.result?.message ?? row.error ?? null),
     link: row.result?.link ?? null,
+    direct: row.result?.direct === true,
     expiresAt: row.expires_at,
     createdAt: row.created_at,
   }
@@ -213,13 +217,13 @@ export async function latestWaiting(conversationId: string, email: string, tools
 }
 
 /**
- * Cancels a chat's waiting cards from `tool` whose input names `quoteId` (Curtis Live: a send card
- * is replaced when its quote changes or a new send card is made for it, so an old one can't be
- * confirmed). Returns the cancelled cards, to show them as cancelled.
+ * Cancels a chat's waiting cards from `tools` whose input names `quoteId` (Curtis Live: a quote's
+ * save or send card is replaced when the quote changes, is saved or sent, or a new card is made for
+ * it, so an old one can't be confirmed). Returns the cancelled cards, to show them as cancelled.
  */
-export async function cancelWaitingFor(conversationId: string, email: string, tool: string, quoteId: string): Promise<ProposalView[]> {
+export async function cancelWaitingFor(conversationId: string, email: string, tools: string[], quoteId: string): Promise<ProposalView[]> {
   const db = createAdminClient()
-  const { data, error } = await db.from('agent_actions').select('*').eq('conversation_id', conversationId).eq('actor_email', email.toLowerCase()).eq('tool', tool).eq('status', 'proposed')
+  const { data, error } = await db.from('agent_actions').select('*').eq('conversation_id', conversationId).eq('actor_email', email.toLowerCase()).in('tool', tools).eq('status', 'proposed')
   if (error) {
     if (!isMissingTable(error)) console.error('[agent] waiting actions not read', error.message)
     return []

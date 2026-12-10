@@ -128,14 +128,16 @@ export function agentSettings(): Promise<AgentSettings> {
 
 /**
  * The limits for one agent: the shared ones, raised to the agent's own floors (Curtis Live: every
- * thing said hands-free is a message) wherever the usage page hasn't set that limit itself. A value
- * set on the usage page always wins, so it can still slow everyone down.
+ * thing said hands-free is a message) wherever neither the usage page nor a CURTIS_<NAME>
+ * environment variable sets that limit. A value set either way wins, so it can still slow
+ * everyone down.
  */
 export function limitsWithFloors(settings: Pick<AgentSettings, 'limits' | 'stored'>, floors: Partial<AgentLimits> | undefined): AgentLimits {
   if (!floors) return settings.limits
   const out = { ...settings.limits }
   for (const [key, floor] of Object.entries(floors) as [keyof AgentLimits, number][]) {
-    if (settings.stored[key] == null && typeof floor === 'number') out[key] = Math.min(Math.max(out[key], floor), LIMIT_MAX[key] ?? Infinity)
+    const setByHand = settings.stored[key] != null || Boolean(process.env[envName(key)]?.trim())
+    if (!setByHand && typeof floor === 'number') out[key] = Math.min(Math.max(out[key], floor), LIMIT_MAX[key] ?? Infinity)
   }
   return out
 }

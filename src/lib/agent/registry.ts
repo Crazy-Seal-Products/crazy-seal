@@ -83,7 +83,12 @@ export function chatToolsFor(opts: {
       console.error(`[agent] ${tool.name} failed`, err)
       result = { ok: false, error: err instanceof ToolTimeout ? 'It took too long and may not have finished. Check before trying again.' : 'That didn’t work.' }
     }
-    await finishAction(saved.row.id, result.ok ? { status: 'done', input: proposal.input, result: { message: result.message, ...(result.link ? { link: result.link } : {}) } } : { status: 'failed', input: proposal.input, error: result.error })
+    await finishAction(
+      saved.row.id,
+      result.ok
+        ? { status: 'done', input: proposal.input, result: { message: result.message, ...(result.link ? { link: result.link } : {}), direct: true } }
+        : { status: 'failed', input: proposal.input, error: result.error, result: { direct: true } },
+    )
     audit(tool, result.ok ? 'confirmed' : 'failed', { input: proposal.input, actionId: saved.row.id, detail: result.ok ? `direct: ${result.message}` : result.error, ms: Date.now() - started })
     if (result.ok) clearAdminCache()
     if (result.ok && result.work) ctx.live?.emit(result.work)

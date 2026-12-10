@@ -161,8 +161,10 @@ export function CurtisLive({
         conversationId.current = stored.id
         setRestoring(true)
         fetch(`/api/admin/curtis/live/?conversationId=${encodeURIComponent(stored.id)}`)
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { messages: { role: 'user' | 'assistant'; content: string; failed: boolean; at: string }[]; cards: ProposalView[] } | null) => {
+          // Gone (404): start a new one. Any other failure keeps the conversation (the next message carries on in it).
+          .then((r) => (r.ok ? r.json() : r.status === 404 ? null : undefined))
+          .then((data: { messages: { role: 'user' | 'assistant'; content: string; failed: boolean; at: string }[]; cards: ProposalView[] } | null | undefined) => {
+            if (data === undefined) return
             if (!data) {
               conversationId.current = null
               return

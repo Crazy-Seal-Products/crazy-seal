@@ -8,7 +8,6 @@ import { checkBeforeTurn, curtisStatus } from '@/lib/agent/limits'
 import { writeAudit } from '@/lib/agent/audit'
 import { staffActor } from '@/lib/agent/staff/agent'
 import { CURTIS_LIVE } from '@/lib/agent/live/agent'
-import { LIVE_DIRECT_TOOLS } from '@/lib/agent/live/tools'
 import { isLiveChat, LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
 import { cleanWork } from '@/lib/agent/live/work'
 import { readAttachments } from '@/lib/support/attachments'
@@ -96,6 +95,6 @@ export async function GET(request: NextRequest) {
   const conversation = await ownChat(request.nextUrl.searchParams.get('conversationId'), actor.email)
   if (!conversation) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
   // Direct writes are recorded as actions but were never cards (their outcome was on the board).
-  const view = await conversationView(conversation.id, { hideDone: LIVE_DIRECT_TOOLS })
+  const view = await conversationView(conversation.id, { hideDirect: true })
   return NextResponse.json({ conversationId: conversation.id, ...view }, { headers: { 'Cache-Control': 'no-store' } })
 }

@@ -9,8 +9,9 @@ export const LIVE_LIMIT_FLOORS = {
   userMessagesPerDay: 800,
   globalMessagesPerHour: 3000,
   turnsPerChat: 250,
-  userTokensPerDay: 6_000_000,
-  globalTokensPerDay: 60_000_000,
+  // Turns with lookups run ~10–20k tokens: enough for the message floor (the $2 a day cost cap still holds).
+  userTokensPerDay: 16_000_000,
+  globalTokensPerDay: 160_000_000,
 }
 
 /**

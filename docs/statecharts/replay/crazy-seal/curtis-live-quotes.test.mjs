@@ -121,3 +121,74 @@ test('a rep can’t send another rep’s quote from the board', async () => {
   assert.equal(await t.propose(ACTOR, t.parse({}), ctx), 'That quote belongs to another rep.')
   assert.equal(mail().length, 0)
 })
+
+// ── One card per quote: saving, sending or changing it retires the cards still waiting for it ──
+
+const CHAT = '6a5e1c1e-0000-4000-8000-00000000c0c0'
+/** A card for the board's quote, as saveProposal leaves it: waiting, made in an earlier message. */
+function waitingCard(db, tool, item, extra = {}) {
+  const row = {
+    id: crypto.randomUUID(), agent: 'curtis-live', conversation_id: CHAT, actor_email: 'amber@crazyseal.com', actor_role: 'sales_rep', view_as_admin: null, tool, risk: 'write',
+    input: { quote_id: item.id, item }, summary: { title: tool === 'send_quote' ? 'Save and email this quote to Dana Lopez?' : 'Save this quote?', lines: [], confirmLabel: tool === 'send_quote' ? 'Send quote' : 'Save quote', action: `${tool} for Dana` },
+    status: 'proposed', result: null, error: null, created_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 600_000).toISOString(), decided_at: null, ...extra,
+  }
+  db.tables.agent_actions.push(row)
+  return row
+}
+
+test('a send card left waiting is retired when the quote is saved: pressing it later saves and sends nothing', async () => {
+  const { db, ctx, work } = setup()
+  ctx.conversationId = CHAT
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const card = waitingCard(db, 'send_quote', work[0])
+  const { result } = await proposeAndRun(ctx, 'save_quote')
+  assert.equal(result.ok, true, result.error)
+  assert.equal(db.tables.agent_actions.find((a) => a.id === card.id).status, 'cancelled')
+  const { decideAction } = await import('@/lib/agent/registry')
+  const pressed = await decideAction({ tools: LIVE_TOOLS, actor: ACTOR, actionId: card.id, decision: 'confirm', onAudit: () => {} })
+  assert.equal(pressed.ok, false)
+  assert.equal(db.tables.quotes.length, 1, 'one quote, not two')
+  assert.equal(mail().length, 0, 'no email')
+})
+
+test('a save card waiting for a quote is retired when the quote changes, and by a newer card', async () => {
+  const { db, ctx, work } = setup()
+  ctx.conversationId = CHAT
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const stale = waitingCard(db, 'save_quote', work[0])
+  await heard(ctx, { quote_id: work[0].id, sqft: 3000 })
+  assert.equal(db.tables.agent_actions.find((a) => a.id === stale.id).status, 'cancelled', 'the old roof can’t be saved any more')
+  const older = waitingCard(db, 'save_quote', work[0])
+  const t = tool('send_quote')
+  assert.equal(typeof (await t.propose(ACTOR, t.parse({}), ctx)), 'object')
+  assert.equal(db.tables.agent_actions.find((a) => a.id === older.id).status, 'cancelled', 'the newer card replaces it')
+})
+
+test('a spoken yes presses a waiting save card too (a contractor’s quote asks first)', async () => {
+  const { db, ctx, work } = setup()
+  ctx.conversationId = CHAT
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const card = waitingCard(db, 'save_quote', work[0])
+  const yes = tool('confirm_send')
+  const proposal = await yes.propose(ACTOR, yes.parse({}), ctx)
+  assert.equal(typeof proposal, 'object', proposal)
+  assert.equal(proposal.input.action_id, card.id)
+  const result = await yes.execute(ACTOR, yes.parse(proposal.input), ctx)
+  assert.equal(result.ok, true, result.error)
+  assert.equal(db.tables.quotes.length, 1)
+  assert.equal(db.tables.agent_actions.find((a) => a.id === card.id).status, 'done')
+})
+
+test('Send stops if the saved quote changed after its card was shown', async () => {
+  const { db, ctx } = setup()
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const saved = await proposeAndRun(ctx, 'save_quote')
+  ctx.live.emit(saved.result.work)
+  const t = tool('send_quote')
+  const proposal = await t.propose(ACTOR, t.parse({}), ctx)
+  db.tables.quotes[0].email = 'someone.else@example.com'
+  const result = await t.execute(ACTOR, t.parse(proposal.input), ctx)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /changed after this card was shown/)
+  assert.equal(mail().length, 0)
+})

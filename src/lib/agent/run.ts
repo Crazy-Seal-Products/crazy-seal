@@ -326,11 +326,11 @@ export async function recordCardOutcome(conversationId: string, text: string): P
 /** A chat as the panel shows it when it reopens: the turns and the cards. */
 export async function conversationView(
   conversationId: string,
-  opts: { hideDone?: string[] } = {},
+  opts: { hideDirect?: boolean } = {},
 ): Promise<{ messages: { role: 'user' | 'assistant'; content: string; failed: boolean; at: string }[]; cards: ProposalView[] }> {
   const [messages, all] = await Promise.all([getMessages(conversationId), conversationActions(conversationId)])
   // Curtis Live's direct writes are recorded as actions, but were never cards: their outcome is on the board.
-  const cards = opts.hideDone ? all.filter((c) => c.status === 'proposed' || !opts.hideDone!.includes(c.tool)) : all
+  const cards = opts.hideDirect ? all.filter((c) => !c.direct) : all
   return {
     messages: messages
       .filter((m) => m.model !== 'agent-action' && (m.content || m.error))

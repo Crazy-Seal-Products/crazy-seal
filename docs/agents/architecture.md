@@ -235,12 +235,13 @@ typed message + photos/PDFs  ──┴─POST──▶  /api/admin/curtis/live  
 - **Tools** (`tools.ts`) wrap the admin's own server functions:
   - `find_buyer`: the staff builder's search (customers, contractors, past quotes).
   - `quote`: merges what was heard into the draft and prices it with `priceQuote` (`quote.ts`), at the buyer's price. A read: nothing is saved.
-  - `save_quote`: `createAdminQuote`, not emailed. It runs directly for a customer's quote. A contractor's quote shows in their portal as soon as it's saved, so that one keeps its card.
+  - `save_quote`: `createAdminQuote`, not emailed. It runs directly for a customer's quote. A contractor's quote shows in their portal as soon as it's saved, so that one keeps its card, which a spoken yes can press too.
   - `send_quote` (card): `createAdminQuote` with `send`, or `resendQuoteLink` for a saved one.
     - The email, the pay link and a Shopify checkout reach the customer only after the person's yes.
     - A saved quote's card is built from the quote as the database has it now, with the rep rule of its page. It may have been edited since the board saw it.
-    - One send card per quote: a new one, or any change to the quote, cancels the one waiting (`cancelWaitingFor`), so an old card can't send an old address.
-  - `confirm_send` (direct): the person said yes in their own words. It presses the newest waiting send card in this chat (`latestWaiting`, then `decideAction` with Curtis Live's tools) and shows the card's outcome. Its guards:
+    - One card per quote: a change to the quote, a new save or send card, or the quote being saved or sent cancels the save and send cards still waiting for it (`retireCards`, `cancelWaitingFor`). So an old card can't save an old roof or send an old address, and two cards can't make two quotes.
+    - A saved quote isn't sent if its address or total changed after its card was shown.
+  - `confirm_send` (direct): the person said yes in their own words. It presses the newest waiting send or save card in this chat (`latestWaiting`, then `decideAction` with Curtis Live's tools) and shows the card's outcome. Its guards:
     - never a card made in the same message (`proposedThisTurn`): the person must have seen it;
     - never a card whose copy of the quote no longer matches the board;
     - only when the policy check is at least 0.8 sure (`minPolicy`).
@@ -254,8 +255,8 @@ typed message + photos/PDFs  ──┴─POST──▶  /api/admin/curtis/live  
   - `direct` can depend on the proposal (`save_quote`), and a run gets at least 40 s.
   - If the decisions layer is down, the policy check can't answer and the write becomes a card instead. The person still says yes.
   - The policy check's transcript is one line per turn, so a turn's text can't fake a "Staff member:" line.
-  - A conversation that reopens doesn't show direct writes as cards, since their outcome is on the board.
-- **Limits**: the support Curtis's limits, counted as `curtis-live`, with higher floors (`LIVE_LIMIT_FLOORS`), because hands-free everything said is a message. The floors are 60 messages in 5 minutes, 800 a day, 250 in a chat and 6 million tokens a day. A value set on the usage page still wins.
+  - A conversation that reopens doesn't show direct writes as cards, since their outcome is on the board. They're marked `result.direct`; real cards, including ones pressed while decisions were down, stay.
+- **Limits**: the support Curtis's limits, counted as `curtis-live`, with higher floors (`LIVE_LIMIT_FLOORS`), because hands-free everything said is a message. The floors are 60 messages in 5 minutes, 800 a day, 250 in a chat and 16 million tokens a day. The $2-a-day cost cap stays. A value set on the usage page or in a `CURTIS_<NAME>` variable still wins.
 - **Talking**: the page's Talk button streams the microphone to `microsoft/mai-transcribe-2-streaming` through the AI Gateway (a single-use token from `/api/admin/curtis/live-token`). Words show as they're said. In hands-free mode each finished thought (a pause of about 1.2 s) goes to Curtis by itself, and anything said while he works goes next. He answers in short text, not voice; GPT-Live (talk-back) can sit on the same tools later, as Vibration Fit's VIVA Plus does with delegation. If the live connection fails, the button records and transcribes instead (`useDictation`).
 - **Model**: `gpt-6-luna` at low effort through the gateway (`AI_LIVE_MODEL`, `AI_LIVE_EFFORT`). It was benchmarked on 2026-12-10 against the gateway's OpenAI models on six spoken-style tasks with his real prompt and tools. It got 87 of 87 checks right, at 3.9 s a turn median and $0.001 a turn; the table is in `config.ts`.
 - **Follow-ups** show on the Dashboard with Done (`finishFollowUpAction`, only the person's own).

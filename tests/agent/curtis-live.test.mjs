@@ -267,7 +267,7 @@ test('sending waits for their yes: send_quote shows a card, and with no card wai
   })
   const ev = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Send it to her', { work: [saved] }) })))
   const firstAnswer = seen.model[1].input.find((i) => i.type === 'function_call_output')
-  assert.match(firstAnswer.output, /no send card waiting/)
+  assert.match(firstAnswer.output, /no card waiting/)
   const card = ev.find((e) => e.t === 'proposal')
   assert.ok(card)
   assert.equal(card.card.title, 'Email Q-1042 to Dana Lopez?')
@@ -350,7 +350,7 @@ test('a spoken yes presses only this person’s card, in this chat, before it ex
   )
   await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Yes, send it', { conversationId: CHAT }) })))
   const answer = seen.model[1].input.find((i) => i.type === 'function_call_output')
-  assert.match(answer.output, /no send card waiting/)
+  assert.match(answer.output, /no card waiting/)
   assert.ok(db.tables.agent_actions.filter((a) => a.tool === 'send_quote').every((a) => a.status === 'proposed'), 'none of them was pressed')
 })
 
@@ -398,4 +398,19 @@ test('hands-free talk gets its own floors: a long Curtis Live chat and quick mes
   assert.equal((await checkBeforeTurn({ agent: 'curtis-live', who: 'amber@crazyseal.com', turnsSoFar: 45, floors: LIVE_LIMIT_FLOORS })).ok, true)
   for (let i = 0; i < 40; i++) await checkBeforeTurn({ agent: 'curtis-live', who: 'amber@crazyseal.com', turnsSoFar: 1, floors: LIVE_LIMIT_FLOORS })
   assert.equal((await checkBeforeTurn({ agent: 'curtis-live', who: 'amber@crazyseal.com', turnsSoFar: 1, floors: LIVE_LIMIT_FLOORS })).ok, true, '42 messages in five minutes is under the floor of 60')
+})
+
+test('a reopened chat leaves out what ran directly, and keeps real cards (one confirmed when decisions were down)', async () => {
+  let w = world({ model: [modelTurn({ id: 1, call: { name: 'log', input: { about_type: 'other', about_label: 'Tape', kind: 'note', note: 'Order more tape.' } } }), modelTurn({ id: 2, text: 'Logged.' })] })
+  await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Note: order more tape') })))
+  let id = w.db.tables.ai_conversations[0].id
+  assert.deepEqual((await (await reopen(request(`/api/admin/curtis/live/?conversationId=${id}`))).json()).cards, [], 'the direct log isn’t a card')
+
+  w = world({ down: true, model: [modelTurn({ id: 1, call: { name: 'log', input: { about_type: 'other', about_label: 'Tape', kind: 'note', note: 'Order more tape.' } } }), modelTurn({ id: 2, text: 'Check the card.' })] })
+  const ev = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Note: order more tape') })))
+  const card = ev.find((e) => e.t === 'proposal').card
+  await act(request(`/api/admin/curtis/actions/${card.id}/`, { method: 'POST', body: { decision: 'confirm', edits: {} } }), { params: Promise.resolve({ id: card.id }) })
+  id = w.db.tables.ai_conversations[0].id
+  const cards = (await (await reopen(request(`/api/admin/curtis/live/?conversationId=${id}`))).json()).cards
+  assert.deepEqual(cards.map((c) => [c.id, c.status]), [[card.id, 'done']], 'the card they pressed is still there')
 })
