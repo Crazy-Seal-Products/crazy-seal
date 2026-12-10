@@ -68,6 +68,7 @@ import { InfoTip, type Help } from '../InfoTip'
 import { Field, FormNotice, OPTION_STYLE, teamFor, withCurrent } from '../projects/kit'
 import { RunButton, ScoreRing, SeverityBadge } from './roof-kit'
 import { CONDITION_POINTS, CONDITION_SCORE_HELP, PROBLEM_STATUS_HELP, SEVERITY_SCALE_HELP } from './RoofTables'
+import { useShowPrices } from '../prices'
 
 /**
  * The Roofs forms (each shown in the portal's Modal): building, roof,
@@ -563,6 +564,8 @@ export function InspectionForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(recordInspection, onDone)
+  // Without See prices there's no cost box (and the server takes none).
+  const prices = useShowPrices()
   // Made once for this form: sent again (a double tap, a retry after a dropped connection), the
   // server answers with the inspection it already saved instead of recording a second one.
   const [requestId] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : ''))
@@ -699,7 +702,9 @@ export function InspectionForm({
         <Legend
           title="Problems found"
           help={{
-            what: 'One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open.',
+            what: prices
+              ? 'One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open.'
+              : 'One line for each leak or damaged spot: what’s wrong, how bad it is and where it is. Each one is saved on the roof as Open.',
             points: pointsOf(SEVERITY_SCALE_HELP),
           }}
         />
@@ -711,7 +716,10 @@ export function InspectionForm({
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, ease: EASE_OUT_EXPO }}
-              className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.02] p-2.5 sm:grid-cols-[1.5fr_0.9fr_1.3fr_0.8fr_auto]"
+              className={twMerge(
+                'grid grid-cols-2 gap-2 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.02] p-2.5',
+                prices ? 'sm:grid-cols-[1.5fr_0.9fr_1.3fr_0.8fr_auto]' : 'sm:grid-cols-[1.5fr_0.9fr_1.3fr_auto]',
+              )}
             >
               <input name="def_title" required maxLength={160} aria-label={`Problem ${i + 1}`} placeholder="What’s wrong" className={twMerge(portalInput, 'col-span-2 sm:col-span-1')} />
               <select name="def_severity" defaultValue="medium" aria-label="Severity" className={portalInput}>
@@ -722,7 +730,7 @@ export function InspectionForm({
                 ))}
               </select>
               <input name="def_location" maxLength={200} aria-label="Where" placeholder="Where (NE corner, by the AC unit…)" className={portalInput} />
-              <input name="def_cost" inputMode="decimal" aria-label="Estimated cost" placeholder="Est. $" className={portalInput} />
+              {prices && <input name="def_cost" inputMode="decimal" aria-label="Estimated cost" placeholder="Est. $" className={portalInput} />}
               <button
                 type="button"
                 aria-label="Remove this problem"
@@ -760,6 +768,7 @@ export function DeficiencyForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(saveDeficiency, onDone)
+  const prices = useShowPrices()
   const [roofId, setRoofId] = useState(deficiency?.roof_asset_id ?? fixedRoofId ?? '')
   return (
     <form onSubmit={onSubmit} className="space-y-6">
@@ -784,9 +793,12 @@ export function DeficiencyForm({
             ))}
           </select>
         </Field>
-        <Field label="Estimated cost ($)" help="A rough price to fix it, if you know. An estimate can add up its problems’ costs for you.">
-          <input name="est_cost" inputMode="decimal" type="number" min={0} step="0.01" defaultValue={deficiency?.est_cost ?? ''} className={portalInput} />
-        </Field>
+        {/* Without See prices there's no cost box: saving keeps the problem's cost as it is. */}
+        {prices && (
+          <Field label="Estimated cost ($)" help="A rough price to fix it, if you know. An estimate can add up its problems’ costs for you.">
+            <input name="est_cost" inputMode="decimal" type="number" min={0} step="0.01" defaultValue={deficiency?.est_cost ?? ''} className={portalInput} />
+          </Field>
+        )}
         {deficiency ? (
           <Field
             label="Status"

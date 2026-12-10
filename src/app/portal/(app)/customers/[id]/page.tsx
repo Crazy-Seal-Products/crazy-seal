@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { listActivity } from '@/lib/contractor/activity'
+import { listActivity, withoutAmounts } from '@/lib/contractor/activity'
 import { getCustomer } from '@/lib/contractor/customers'
 import { feedItems, peopleNames } from '@/lib/contractor/dashboard'
 import { requirePortal } from '@/lib/contractor/guard'
@@ -26,7 +26,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const team = await listTeam(viewer.contractor.id)
   const [projects, activity] = await Promise.all([
     can(viewer, 'projects.view') ? listProjects(viewer, { customerId: customer.id, includeLost: true, team }) : Promise.resolve([]),
-    listActivity(viewer.contractor.id, { entity: 'customers', entityId: customer.id, limit: 50 }),
+    listActivity(viewer.contractor.id, { entity: 'customers', entityId: customer.id, limit: 50 }).then((rows) => withoutAmounts(viewer, rows)),
   ])
   const owner = customer.assigned_to ? team.find((m) => m.pro_user_id === customer.assigned_to) : undefined
   const edit = can(viewer, 'customers.edit')

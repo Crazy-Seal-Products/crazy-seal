@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { dayStartIso, dayKey } from '@/lib/portal/admin/format'
 import type { QuoteStatus } from '@/lib/quotes/types'
 import { quoteStatusPill } from '@/components/quotes/portal-quote-rows'
-import { actorRoleLabel, listActivity } from './activity'
+import { actorRoleLabel, listActivity, withoutAmounts } from './activity'
 import { repFilter } from './customers'
 import { listProjects, type ProjectListItem } from './projects'
 import { can } from './roles'
@@ -127,7 +127,7 @@ export async function getDashboard(viewer: ContractorViewer): Promise<DashboardD
     can(viewer, 'projects.view') ? listProjects(viewer, { stages: OPEN_STAGES, team }) : Promise.resolve(null),
     can(viewer, 'quotes.view') ? openQuoteCount(viewer) : Promise.resolve(null),
     can(viewer, 'warranties.view') ? warrantiesAwaiting(viewer.contractor.id) : Promise.resolve(null),
-    can(viewer, 'activity.view') ? listActivity(viewer.contractor.id, { limit: 8 }) : Promise.resolve(null),
+    can(viewer, 'activity.view') ? listActivity(viewer.contractor.id, { limit: 8 }).then((rows) => withoutAmounts(viewer, rows)) : Promise.resolve(null),
     can(viewer, 'customers.view') ? customerCount(viewer) : Promise.resolve(null),
     can(viewer, 'quotes.view') ? recentQuotes(viewer) : Promise.resolve(null),
   ])

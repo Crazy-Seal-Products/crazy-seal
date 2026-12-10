@@ -45,6 +45,7 @@ import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
 import { ProfileMenu } from './ProfileMenu'
+import { PricesProvider } from './prices'
 import { ViewSwitch } from './ViewSwitch'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
@@ -104,6 +105,8 @@ export interface FrameViewer {
   viewAs: { adminName: string; back: string; mark: string | null } | null
   /** Whose portal this is, for the once-per-session intro. */
   introKey: string
+  /** Sees dollar amounts (prices.view): false for a Team member without See prices. Missing means yes. */
+  prices?: boolean
 }
 
 type Phase = 'intro' | 'settling' | 'ready'
@@ -527,7 +530,7 @@ export function PortalFrame({
                 animate={{ opacity: showContent ? 1 : 0, y: showContent ? 0 : 24 }}
                 transition={{ duration: 0.55, ease: EASE, delay: phase === 'settling' ? 0.45 : 0 }}
               >
-                {children}
+                <PricesProvider show={viewer.prices !== false}>{children}</PricesProvider>
               </motion.div>
             </main>
             </div>

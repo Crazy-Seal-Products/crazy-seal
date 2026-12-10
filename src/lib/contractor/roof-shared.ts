@@ -470,6 +470,12 @@ export interface RoofPerms {
   warranties: boolean
   /** Open customers (customers.view). */
   customers: boolean
+  /**
+   * Sees dollar amounts (prices.view): estimates, budget plans, a problem's
+   * estimated cost. Without it the server sends none of them, and the roof
+   * pages leave out the places they'd show.
+   */
+  prices: boolean
 }
 
 /* --------------------------------------------------------------- helpers */

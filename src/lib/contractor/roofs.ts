@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { dayKey } from '@/lib/portal/admin/format'
-import { listActivity } from './activity'
+import { listActivity, withoutAmounts } from './activity'
 import { customerOptions, isUuid, viewerSees } from './customers'
 import { feedItems, type FeedItem } from './dashboard'
 import { getProjectRow, teamOptions } from './projects'
@@ -473,6 +473,9 @@ async function build(viewer: ContractorViewer, parts: WorkspaceParts, roofId?: s
   const scope = await loadScope(viewer)
   const roofIds = new Set(scope.roofs.map((r) => r.id))
   const order = (column: string, ascending = false) => ({ column, ascending })
+  // Estimates and budget plans are prices, and so is a problem's estimated cost: without See prices
+  // (a Team member's switch) none of them is loaded or sent.
+  const prices = can(viewer, 'prices.view')
 
   // Open deficiencies are counted on every page (the roof table and building rows show them).
   const [team, customers, projects, inspections, deficiencies, estimates, plans, documents] = await Promise.all([
@@ -481,15 +484,15 @@ async function build(viewer: ContractorViewer, parts: WorkspaceParts, roofId?: s
     parts.documents ? contractorProjects(cid) : Promise.resolve([] as ProjectLite[]),
     parts.inspections ? childRows<InspectionRow>('roof_inspections', cid, roofIds, order('inspected_on'), roofId) : Promise.resolve([] as InspectionRow[]),
     childRows<DeficiencyRow>('roof_deficiencies', cid, roofIds, order('created_at'), roofId),
-    parts.estimates ? childRows<EstimateRow>('roof_estimates', cid, roofIds, order('created_at'), roofId) : Promise.resolve([] as EstimateRow[]),
-    parts.plans ? childRows<PlanRow>('roof_plans', cid, roofIds, order('year', true), roofId) : Promise.resolve([] as PlanRow[]),
+    parts.estimates && prices ? childRows<EstimateRow>('roof_estimates', cid, roofIds, order('created_at'), roofId) : Promise.resolve([] as EstimateRow[]),
+    parts.plans && prices ? childRows<PlanRow>('roof_plans', cid, roofIds, order('year', true), roofId) : Promise.resolve([] as PlanRow[]),
     parts.documents ? documentRows(viewer, scope, roofId) : Promise.resolve([] as DocumentRow[]),
   ])
 
   const people = names(team)
   const facilityItems = scope.facilities.map((f) => toFacilityItem(f, customers, people, scope.editable.has(f.id)))
   const facilityById = new Map(facilityItems.map((f) => [f.id, f]))
-  const deficiencyItems = deficiencies.map(toDeficiencyItem)
+  const deficiencyItems = deficiencies.map((d) => (prices ? toDeficiencyItem(d) : { ...toDeficiencyItem(d), est_cost: null }))
   const openByRoof = new Map<string, number>()
   for (const d of deficiencyItems) if (isOpenDeficiency(d)) openByRoof.set(d.roof_asset_id, (openByRoof.get(d.roof_asset_id) ?? 0) + 1)
 
@@ -658,7 +661,7 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
         ? db.from('warranty_registrations').select('id, name, status, created_at').eq('id', row.warranty_registration_id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       row.project_id ? projectQuoteOptions(viewer, row.project_id) : Promise.resolve([]),
-      listActivity(viewer.contractor.id, { entity: 'roofs', entityId: id, limit: 60 }),
+      listActivity(viewer.contractor.id, { entity: 'roofs', entityId: id, limit: 60 }).then((rows) => withoutAmounts(viewer, rows)),
     ])
     if (customerRes.error) throw new Error(`contractor_customers: ${customerRes.error.message}`)
     if (warranty.error) throw new Error(`warranty_registrations: ${warranty.error.message}`)
@@ -791,6 +794,7 @@ export function roofPerms(viewer: ContractorViewer): RoofPerms {
     projects: can(viewer, 'projects.view'),
     warranties: can(viewer, 'warranties.view'),
     customers: can(viewer, 'customers.view'),
+    prices: can(viewer, 'prices.view'),
   }
 }
 

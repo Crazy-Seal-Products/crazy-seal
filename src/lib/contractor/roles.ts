@@ -70,6 +70,12 @@ export type Capability =
   | 'roofs.edit'
   /** Products: catalog with this company's prices, roof systems, the customer view. */
   | 'catalog.view'
+  /**
+   * Dollar amounts anywhere in the portal: what each job, quote, order and
+   * roof estimate is worth, and the budgets for a roof. Without it those
+   * amounts never leave the server (a Team member without See prices).
+   */
+  | 'prices.view'
   | 'team.view'
   | 'team.manage'
   | 'brand.manage'
@@ -94,6 +100,7 @@ const EVERYTHING: Capability[] = [
   'roofs.view',
   'roofs.edit',
   'catalog.view',
+  'prices.view',
   'team.view',
   'team.manage',
   'brand.manage',
@@ -125,6 +132,7 @@ export const CAPABILITIES: Record<ContractorRole, readonly Capability[]> = {
     'roofs.view',
     'roofs.edit',
     'catalog.view',
+    'prices.view',
     'team.view',
     'activity.view',
     'sales.view_all',
@@ -142,6 +150,7 @@ export const CAPABILITIES: Record<ContractorRole, readonly Capability[]> = {
     'roofs.view',
     'roofs.edit',
     'catalog.view',
+    'prices.view',
   ],
   operations: [
     'dashboard.view',
@@ -157,6 +166,7 @@ export const CAPABILITIES: Record<ContractorRole, readonly Capability[]> = {
     'roofs.view',
     'roofs.edit',
     'catalog.view',
+    'prices.view',
     'sales.view_all',
   ],
 }
@@ -204,8 +214,8 @@ export const ACCESS_INFO: Record<AccessKey, { label: string; summary: string; gr
   },
   prices: {
     label: 'See prices',
-    summary: 'Crazy Seal’s price list for every product. Quotes and ordering show prices, so they need this.',
-    grants: ['catalog.view'],
+    summary: 'Every dollar amount: Crazy Seal’s price list, and what each job, quote, order and roof estimate is worth. Off, they see the work but no amounts. Quotes and ordering show prices, so they need this.',
+    grants: ['catalog.view', 'prices.view'],
   },
   everyone: {
     label: 'See everyone’s work',

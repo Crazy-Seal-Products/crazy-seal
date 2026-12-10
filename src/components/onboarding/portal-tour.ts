@@ -73,7 +73,7 @@ export function portalTourSteps({
       optional: true,
       title: simple ? 'Want more? View all' : 'Back to simple',
       body: simple
-        ? 'Your portal starts simple. Tap View all to see every page: jobs, customers, training and more. Tap Simple to come back. Your portal remembers which one you picked.'
+        ? 'Your portal starts simple. Tap View all to see every page: jobs, customers, resources and more. Tap Simple to come back. Your portal remembers which one you picked.'
         : 'You’re seeing every page. Tap Simple for just the main things: build a kit, order it, and warranties. Tap View all to come back. Your portal remembers which one you picked.',
     },
     // Big screens only: the sidebar's group names fold (a phone's row of buttons doesn't).

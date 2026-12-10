@@ -78,8 +78,13 @@ function parseSite(fd: FormData): ProjectSite | null {
   })
 }
 
-/** The roof and sale fields both the new-project and edit forms send. `before` is the project being edited. */
-function parseProjectFields(fd: FormData, before?: ProjectRow) {
+/**
+ * The roof and sale fields both the new-project and edit forms send. `before`
+ * is the project being edited. Someone who doesn't see prices (a Team member
+ * without See prices) has no Value box: the job keeps the value it has (0 for
+ * a new one), whatever the form sends.
+ */
+function parseProjectFields(viewer: ContractorViewer, fd: FormData, before?: ProjectRow) {
   return {
     roof_type: formOneOf(fd, 'roof_type', 'Roof type', ROOF_TYPES, before?.roof_type),
     sqft: formWhole(fd, 'sqft', 'Square feet', 10_000_000),
@@ -87,7 +92,7 @@ function parseProjectFields(fd: FormData, before?: ProjectRow) {
     color: formOneOf(fd, 'color', 'Color', ROOF_COLORS, before?.color),
     site: parseSite(fd),
     source: formOneOf(fd, 'source', 'Source', PROJECT_SOURCES, before?.source),
-    value: formMoney(fd, 'value', 'Value'),
+    value: can(viewer, 'prices.view') ? formMoney(fd, 'value', 'Value') : (before?.value ?? 0),
     expected_close: formDate(fd, 'expected_close', 'Expected close'),
     notes: formText(fd, 'notes', 'Notes', 4000),
   }
@@ -146,7 +151,7 @@ export async function createProject(_prev: PortalResult | null, fd: FormData): P
   let id: string
   try {
     const team = await activeTeam(viewer.contractor.id)
-    const fields = parseProjectFields(fd)
+    const fields = parseProjectFields(viewer, fd)
     const assignedTo = resolveAssignee(viewer, fd, 'assigned_to', team, viewer.hasAccount ? viewer.proUserId : null)
     const typedName = formText(fd, 'name', 'Project name', 160)
     const choice = await parseCustomerChoice(viewer, fd, fields.site, assignedTo)
@@ -231,7 +236,7 @@ export async function updateProject(_prev: PortalResult | null, fd: FormData): P
   try {
     const before = await loadForWrite(viewer, fd)
     const team = await activeTeam(viewer.contractor.id)
-    const fields = parseProjectFields(fd, before)
+    const fields = parseProjectFields(viewer, fd, before)
     // Sales reps can't hand their projects to someone else.
     const assignedTo = can(viewer, 'sales.view_all') ? resolveAssignee(viewer, fd, 'assigned_to', team, before.assigned_to, before.assigned_to) : before.assigned_to
     const name = formText(fd, 'name', 'Project name', 160, true)!

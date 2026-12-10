@@ -10,6 +10,7 @@ import { createProject, updateProject } from '@/lib/contractor/project-actions'
 import { CUSTOMER_TYPES, PROJECT_SOURCES, ROOF_COLORS, ROOF_TYPES, type ProjectRow } from '@/lib/contractor/types'
 import { InfoTip, portalButton, portalGhostButton, portalInput, type Help } from '@/components/portal/ui'
 import { Field, FormNotice, OPTION_STYLE, teamFor, withCurrent, type TeamOption } from './kit'
+import { useShowPrices } from '../prices'
 
 type CustomerMode = 'existing' | 'new' | 'none'
 
@@ -68,6 +69,7 @@ export function ProjectForm({
   onDone,
   onCancel,
 }: ProjectFormProps) {
+  const prices = useShowPrices()
   const [state, formAction, pending] = useActionState<PortalResult | null, FormData>(async (prev, fd) => {
     const result = mode === 'create' ? await createProject(prev, fd) : await updateProject(prev, fd)
     if (result.ok && onDone) onDone()
@@ -226,13 +228,16 @@ export function ProjectForm({
         <Field label="Seams (ft)" help="How many feet of seams need sealing. A new materials quote for this job starts with it.">
           <input name="seams" inputMode="numeric" min={0} type="number" defaultValue={project?.seams ?? ''} className={portalInput} />
         </Field>
-        <Field
-          label="Value ($)"
-          hint="The job’s price to your customer. Your Pipeline totals add it up."
-          help="The whole price you’re charging your customer for this job, in dollars. While the job is in Lead, Quoted or Won, it counts in the big number at the top of your Pipeline. Each step’s column adds up its jobs too. Quotes don’t change it."
-        >
-          <input name="value" inputMode="decimal" min={0} step="0.01" type="number" defaultValue={project?.value || ''} className={portalInput} />
-        </Field>
+        {/* Without See prices there's no Value box, and saving keeps the job's value as it is. */}
+        {prices && (
+          <Field
+            label="Value ($)"
+            hint="The job’s price to your customer. Your Pipeline totals add it up."
+            help="The whole price you’re charging your customer for this job, in dollars. While the job is in Lead, Quoted or Won, it counts in the big number at the top of your Pipeline. Each step’s column adds up its jobs too. Quotes don’t change it."
+          >
+            <input name="value" inputMode="decimal" min={0} step="0.01" type="number" defaultValue={project?.value || ''} className={portalInput} />
+          </Field>
+        )}
         <Field label="Expected close" help="The day you expect your customer to say yes. It shows on the job’s card while it’s in Lead, Quoted or Won.">
           <input name="expected_close" type="date" defaultValue={project?.expected_close ?? ''} className={portalInput} />
         </Field>

@@ -157,7 +157,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
               what: 'Your home page, with a big button for each thing you do most.',
               points: [
                 'Tap a button to go there. Tap Home in the menu to come back.',
-                'Want every page, like jobs, customers and training? Tap View all at the top. Tap Simple to come back. Your portal remembers which one you picked.',
+                'Want every page, like jobs, customers and resources? Tap View all at the top. Tap Simple to come back. Your portal remembers which one you picked.',
                 `Stuck? Tap a ? to read what something means, or call ${supportPhone}.`,
               ],
             }}
@@ -227,8 +227,8 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
           <p className="font-semibold text-[var(--p-ink)]">Want every page?</p>
           <p className="mt-0.5">
             {teamMember
-              ? 'View all shows every other page your company gave you, plus training and resources. Simple brings you back here.'
-              : 'View all shows jobs, customers, training and the rest of your portal. Simple brings you back here.'}
+              ? 'View all shows every other page your company gave you, plus resources and rewards. Simple brings you back here.'
+              : 'View all shows jobs, customers, resources and the rest of your portal. Simple brings you back here.'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

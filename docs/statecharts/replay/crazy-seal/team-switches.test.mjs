@@ -29,15 +29,15 @@ const { setPortalView } = await import('@/lib/contractor/portal-view-actions')
 const { getPortalView, PORTAL_VIEW_COOKIE, VIEW_AS_PORTAL_VIEW_COOKIE } = await import('@/lib/contractor/portal-view')
 const { listActivity } = await import('@/lib/contractor/activity')
 const { saveCustomer } = await import('@/lib/contractor/customer-actions')
-const { createProject } = await import('@/lib/contractor/project-actions')
+const { createProject, updateProject } = await import('@/lib/contractor/project-actions')
 const { startMediaUpload } = await import('@/lib/contractor/media-actions')
 const { saveBrand } = await import('@/lib/contractor/brand-actions')
-const { saveFacility } = await import('@/lib/contractor/roof-actions')
+const { saveDeficiency, saveEstimate, saveFacility, savePlanItem, deleteEstimate } = await import('@/lib/contractor/roof-actions')
 const { linkOrderToProject } = await import('@/lib/contractor/order-actions')
 const { createPortalQuote, placePortalOrder, savePortalProposal } = await import('@/lib/quotes/portal-actions')
 const { quotableProjects, projectNamesFor, getPortalQuote, proposalPrefill } = await import('@/lib/quotes/portal')
 const { customerOptions, getCustomer } = await import('@/lib/contractor/customers')
-const { getProjectRow } = await import('@/lib/contractor/projects')
+const { getProjectDetail, getProjectRow, listProjects } = await import('@/lib/contractor/projects')
 const { listCheckoutQuotes, projectOptionsFor, withVisibleProjects } = await import('@/lib/contractor/orders')
 const { documentForWrite, getRoofRecord, loadRoofWorkspace } = await import('@/lib/contractor/roofs')
 const { viewerProject } = await import('@/lib/contractor/warranties')
@@ -175,7 +175,7 @@ test('each role and each set of switches opens exactly its pages and makes exact
     [ADA]: ALL_CAPS,
     // Spelled out, not computed: what the owner switched on, and nothing else.
     [MIA]: ['dashboard.view', 'resources.view', 'training.view', 'warranties.edit', 'warranties.view'],
-    [MAX]: ['catalog.view', 'dashboard.view', 'projects.edit', 'projects.view', 'quotes.create', 'quotes.view', 'resources.view', 'training.view'],
+    [MAX]: ['catalog.view', 'dashboard.view', 'prices.view', 'projects.edit', 'projects.view', 'quotes.create', 'quotes.view', 'resources.view', 'training.view'],
     [RAY]: [...CAPABILITIES.sales_rep].sort(),
   }
   for (const [id, caps] of Object.entries(expected)) {
@@ -702,7 +702,7 @@ test('a roof shows no job, and no Crazy Seal price for a linked quote, to someon
   db.tables.roof_facilities = [{ id: FAC, contractor_id: M, customer_id: C_OLI, name: 'Smith barn', assigned_to: OLI, created_by: OLI, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
   db.tables.roof_assets = [{ id: ROOF, contractor_id: M, facility_id: FAC, project_id: P_OLI, name: 'Main roof', assigned_to: OLI, created_by: OLI, warranty_registration_id: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
   db.tables.roof_estimates = [{ id: 'f0000000-0000-4000-8000-000000000003', contractor_id: M, roof_asset_id: ROOF, quote_id: Q_OLI, scenario: 'restore', amount: 9000, status: 'draft', deficiency_ids: [], created_at: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T00:00:00Z' }]
-  seatOf(db, MIA).access = ['customers', 'everyone'] // roofs, but no Jobs, no Quotes, no prices
+  seatOf(db, MIA).access = ['customers', 'everyone', 'prices'] // roofs and amounts, but no Jobs and no Quotes
   const mia = await signIn(MIA)
   const v = (await asBrowser(mia, () => getViewerState())).viewer
   const record = await asBrowser(mia, () => getRoofRecord(v, ROOF))
@@ -762,4 +762,85 @@ test('moving someone to Team member logs the switches they start with', async ()
   const line = db.tables.contractor_activity.at(-1)
   assert.match(line.summary, /made Ray Diaz Team member \(Build and save quotes, Jobs and pipeline, Customers, See prices\)/)
   assert.deepEqual(line.changes, { role: ['sales_rep', 'member'], access: [[], ['quotes', 'pipeline', 'customers', 'prices']] })
+})
+
+// ---------------------------------------------------------------------------------------------
+// See prices: without it, no dollar amount reaches a Team member (the owner's word, 2026-12-09)
+
+test('without See prices a Team member sees no dollar amount: job values, roof estimates, plans, problem costs, value changes', async () => {
+  const db = world()
+  const FAC = 'f0000000-0000-4000-8000-000000000001'
+  const ROOF = 'f0000000-0000-4000-8000-000000000002'
+  const DEF = 'f0000000-0000-4000-8000-000000000004'
+  Object.assign(db.tables.contractor_projects.find((p) => p.id === P_OLI), { value: 25000 })
+  db.tables.roof_facilities = [{ id: FAC, contractor_id: M, customer_id: C_OLI, name: 'Smith barn', assigned_to: OLI, created_by: OLI, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
+  db.tables.roof_assets = [{ id: ROOF, contractor_id: M, facility_id: FAC, project_id: P_OLI, name: 'Main roof', assigned_to: OLI, created_by: OLI, warranty_registration_id: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
+  db.tables.roof_deficiencies = [{ id: DEF, contractor_id: M, roof_asset_id: ROOF, inspection_id: null, title: 'Open seam', location: 'NE corner', severity: 'medium', status: 'open', est_cost: 500, notes: null, created_at: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T00:00:00Z' }]
+  db.tables.roof_estimates = [{ id: 'f0000000-0000-4000-8000-000000000003', contractor_id: M, roof_asset_id: ROOF, number: 'E-1', quote_id: null, scenario: 'restore', amount: 9000, status: 'draft', deficiency_ids: [], created_at: '2026-11-02T00:00:00Z', updated_at: '2026-11-02T00:00:00Z' }]
+  db.tables.roof_plans = [{ id: 'f0000000-0000-4000-8000-000000000005', contractor_id: M, roof_asset_id: ROOF, year: 2027, action: 'Restore', est_cost: 12000, status: 'proposed', notes: null, created_at: '2026-11-02T00:00:00Z' }]
+  db.tables.contractor_activity.push(
+    { id: 1, at: '2026-11-03T00:00:00Z', contractor_id: M, actor_id: OLI, actor_name: 'Oli Marsh', actor_role: 'owner', entity: 'projects', entity_id: P_OLI, action: 'update', summary: 'Updated “Smith RV roof”', changes: { value: [20000, 25000], name: ['Smith roof', 'Smith RV roof'] } },
+    { id: 2, at: '2026-11-03T00:00:01Z', contractor_id: M, actor_id: OLI, actor_name: 'Oli Marsh', actor_role: 'owner', entity: 'roofs', entity_id: ROOF, action: 'update', summary: 'Updated “Open seam” on Main roof', changes: { est_cost: [400, 500] } },
+  )
+  // Mia: jobs, customers and roofs, everyone's, but not See prices.
+  seatOf(db, MIA).access = ['pipeline', 'customers', 'everyone']
+  const mia = await signIn(MIA)
+  const v = (await asBrowser(mia, () => getViewerState())).viewer
+  assert.equal(can(v, 'prices.view'), false)
+
+  // Jobs: the value never leaves the server.
+  assert.deepEqual((await asBrowser(mia, () => listProjects(v))).map((p) => p.value), [0, 0])
+  const detail = await asBrowser(mia, () => getProjectDetail(v, P_OLI))
+  assert.equal(detail.project.value, 0)
+  assert.equal(detail.quotes, null, 'no quote totals either (no Quotes)')
+  assert.equal(detail.orders, null)
+  const valueLine = detail.activity.find((a) => a.id === 1)
+  assert.deepEqual(valueLine.changes, { name: ['Smith roof', 'Smith RV roof'] }, 'the line keeps its other changes, without the amounts')
+
+  // Saving the job (her form has no Value box; a forged one is ignored) keeps the value.
+  const form = (fields) => {
+    const fd = new FormData()
+    for (const [k, val] of Object.entries(fields)) fd.set(k, val)
+    return fd
+  }
+  const edit = { id: P_OLI, name: 'Smith RV roof, north', assigned_to: OLI, customer_id: C_OLI, value: '1' }
+  assert.equal((await asBrowser(mia, () => updateProject(null, form(edit)))).ok, true)
+  const saved = db.tables.contractor_projects.find((p) => p.id === P_OLI)
+  assert.equal(saved.name, 'Smith RV roof, north')
+  assert.equal(saved.value, 25000, 'her save kept the value')
+  assert.ok(!('value' in (db.tables.contractor_activity.at(-1).changes ?? {})), 'and logged no value change')
+
+  // Roofs: no estimates or plans at all, no problem costs, no cost changes in the roof's activity.
+  const ws = await asBrowser(mia, () => loadRoofWorkspace(v, { estimates: true, plans: true, deficiencies: true }))
+  assert.deepEqual([ws.data.estimates.length, ws.data.plans.length], [0, 0])
+  assert.equal(ws.data.deficiencies[0].est_cost, null)
+  const record = await asBrowser(mia, () => getRoofRecord(v, ROOF))
+  assert.deepEqual([record.data.workspace.estimates.length, record.data.workspace.plans.length, record.data.workspace.deficiencies[0].est_cost], [0, 0, null])
+  assert.equal(record.data.activity.find((a) => a.summary.startsWith('Updated “Open seam”'))?.changes ?? null, null, 'the cost change shows as a line with no amounts')
+
+  // Editing a problem keeps its cost; estimates and plans can't be changed at all.
+  const def = { id: DEF, title: 'Open seam, worse', location: 'NE corner', severity: 'high', status: 'open', est_cost: '1' }
+  assert.equal((await asBrowser(mia, () => saveDeficiency(null, form(def)))).ok, true)
+  const problem = db.tables.roof_deficiencies[0]
+  assert.deepEqual([problem.title, problem.est_cost], ['Open seam, worse', 500])
+  for (const [name, action, fields] of [
+    ['saveEstimate', saveEstimate, { roof_id: ROOF, scenario: 'repair', amount: '1' }],
+    ['deleteEstimate', deleteEstimate, { id: 'f0000000-0000-4000-8000-000000000003' }],
+    ['savePlanItem', savePlanItem, { roof_id: ROOF, year: '2028', action: 'Repair', est_cost: '1' }],
+  ]) {
+    const r = await asBrowser(mia, () => action(null, form(fields)))
+    assert.equal(r.ok, false, `${name} is refused`)
+    assert.match(r.error, /don’t have access/)
+  }
+  assert.deepEqual([db.tables.roof_estimates.length, db.tables.roof_estimates[0].amount, db.tables.roof_plans.length], [1, 9000, 1], 'nothing changed')
+
+  // With See prices switched on, she sees them all; the owner always does.
+  seatOf(db, MIA).access = ['pipeline', 'customers', 'everyone', 'prices']
+  const v2 = (await asBrowser(mia, () => getViewerState())).viewer
+  assert.equal((await asBrowser(mia, () => getProjectDetail(v2, P_OLI))).project.value, 25000)
+  const ws2 = await asBrowser(mia, () => loadRoofWorkspace(v2, { estimates: true, plans: true, deficiencies: true }))
+  assert.deepEqual([ws2.data.estimates[0].amount, ws2.data.plans[0].est_cost, ws2.data.deficiencies[0].est_cost], [9000, 12000, 500])
+  const oli = await signIn(OLI)
+  const ov = (await asBrowser(oli, () => getViewerState())).viewer
+  assert.equal((await asBrowser(oli, () => getProjectDetail(ov, P_OLI))).activity.find((a) => a.id === 1).changes.value[1], 25000)
 })

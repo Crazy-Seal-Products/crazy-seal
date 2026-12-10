@@ -6,8 +6,8 @@ import { LayoutGrid, Loader2, Sparkles } from 'lucide-react'
 import { SIMPLE_NAV, type PortalView } from '@/lib/contractor/nav'
 import { setPortalView } from '@/lib/contractor/portal-view-actions'
 
-/** Pages the simple portal reaches without its menu: Account (the profile menu) and Training (Learn how on Home). */
-const ALSO_SIMPLE = ['/portal/account/', '/portal/training/']
+/** Pages the simple portal reaches without its menu: Account (the profile menu). */
+const ALSO_SIMPLE = ['/portal/account/']
 
 /** Whether this page is part of the simple portal (a quote, an order, the builder, Account, Training are; Customers isn't). */
 export function inSimpleMenu(pathname: string | null): boolean {

@@ -86,7 +86,8 @@ const OPEN_PLAN = (p: PlanItem) => p.status !== 'done' && p.status !== 'deferred
 export function RoofRecordView({ data, options, perms, initialTab = 'overview' }: { data: RoofRecordData; options: RoofFormOptions; perms: RoofPerms; initialTab?: RoofTab }) {
   const { roof, facility, workspace, siblings } = data
   const { today, year } = workspace
-  const [tab, setTab] = useState<RoofTab>(initialTab)
+  // Estimates and the plan are prices: without See prices their tabs aren't there (and the server sent none).
+  const [tab, setTab] = useState<RoofTab>(!perms.prices && (initialTab === 'estimates' || initialTab === 'plan') ? 'overview' : initialTab)
   const [modal, setModal] = useState<ModalState>(null)
   const [selected, setSelected] = useState<string[]>([])
   const close = () => setModal(null)
@@ -108,8 +109,12 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
     { id: 'overview', label: 'Overview' },
     { id: 'inspections', label: 'Inspections', count: workspace.inspections.length },
     { id: 'deficiencies', label: 'Problems', count: openDefs.length },
-    { id: 'estimates', label: 'Estimates', count: workspace.estimates.length },
-    { id: 'plan', label: 'Plan', count: plans.filter(OPEN_PLAN).length },
+    ...(perms.prices
+      ? [
+          { id: 'estimates' as const, label: 'Estimates', count: workspace.estimates.length },
+          { id: 'plan' as const, label: 'Plan', count: plans.filter(OPEN_PLAN).length },
+        ]
+      : []),
     { id: 'documents', label: 'Documents', count: workspace.documents.length },
     { id: 'links', label: 'Project & warranty' },
   ]
@@ -256,6 +261,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                   {roof.notes && <p className="mt-4 whitespace-pre-line border-t border-[var(--p-line,rgba(255,255,255,0.06))] pt-3 text-sm text-[var(--p-ink,#F5F1EC)]">{roof.notes}</p>}
                 </Card>
 
+                {perms.prices && (
                 <section
                   className={twMerge(
                     'rounded-2xl border p-4',
@@ -297,6 +303,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                     </>
                   )}
                 </section>
+                )}
               </div>
 
               <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
@@ -461,7 +468,9 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                   points: perms.edit
                     ? [
                         'Log a problem adds one by hand. Recording an inspection can add them too.',
-                        'Tick the boxes by problems marked Open, then tap “Estimate … selected” to price them in one estimate. The others have no box: they’re in an estimate already, or dealt with.',
+                        ...(perms.prices
+                          ? ['Tick the boxes by problems marked Open, then tap “Estimate … selected” to price them in one estimate. The others have no box: they’re in an estimate already, or dealt with.']
+                          : []),
                       ]
                     : [],
                 }}

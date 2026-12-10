@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { listActivity } from '@/lib/contractor/activity'
+import { listActivity, withoutAmounts } from '@/lib/contractor/activity'
 import { feedItems, peopleNames } from '@/lib/contractor/dashboard'
 import { requirePortal } from '@/lib/contractor/guard'
 import { listTeam, memberName } from '@/lib/contractor/team-data'
@@ -38,7 +38,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Sea
   const team = await listTeam(viewer.contractor.id)
   // Only someone on this team: another company's people are never looked up from here.
   const person = typeof sp.person === 'string' ? (team.find((m) => m.pro_user_id === sp.person) ?? null) : null
-  const rows = await listActivity(viewer.contractor.id, { limit: 500, entity: entity || undefined, actorId: person?.pro_user_id })
+  const rows = withoutAmounts(viewer, await listActivity(viewer.contractor.id, { limit: 500, entity: entity || undefined, actorId: person?.pro_user_id }))
   const known = ENTITIES.some((e) => e.key === entity)
   const filters = [{ key: '', label: 'All activity' }, ...ENTITIES, ...(entity && !known ? [{ key: entity, label: entity.replace(/_/g, ' ') }] : [])]
 

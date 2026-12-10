@@ -12,6 +12,7 @@ import { InfoTip, Panel, PanelTitle, portalButton } from '@/components/portal/ui
 import { ActivityFeed } from '../ActivityFeed'
 import { EmptyNote, INSTALL_COLOR, MiniLabel, OwnerPill, STAGE_COLOR, StagePill, initials, placeLine, rowMotion } from '../projects/kit'
 import { CustomerFormButton } from './CustomerForm'
+import { useShowPrices } from '../prices'
 
 export interface CustomerDetailProps {
   customer: CustomerRow & { owner_name: string | null }
@@ -54,6 +55,7 @@ function ContactLine({ icon: Icon, href, children }: { icon: LucideIcon; href?: 
 
 /** One customer: a big header, their projects, how to reach them, and what's changed. */
 export function CustomerDetailView({ customer, projects, activity, people, perms, team, me }: CustomerDetailProps) {
+  const prices = useShowPrices()
   const open = projects.filter((p) => p.stage !== 'complete' && p.stage !== 'lost')
   const won = projects.filter((p) => ['won', 'ordered', 'in_progress', 'complete'].includes(p.stage))
   const wonValue = won.reduce((s, p) => s + p.value, 0)
@@ -120,17 +122,19 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
           </div>
 
           <div className="flex shrink-0 flex-col gap-4 lg:items-end">
-            <div className="lg:text-right">
-              <MiniLabel
-                help="The Value of their jobs that reached Won or later (Materials ordered, Installing, Complete), added up. Lost jobs don’t count."
-                className="lg:justify-end"
-              >
-                Won with you
-              </MiniLabel>
-              <p className="mt-1 bg-[linear-gradient(120deg,var(--p-ink,#fff)_20%,var(--p-accent,#F9EA1C))] bg-clip-text text-4xl font-black tabular-nums text-transparent md:text-5xl">
-                <CountUp value={Math.round(wonValue)} prefix="$" />
-              </p>
-            </div>
+            {prices && (
+              <div className="lg:text-right">
+                <MiniLabel
+                  help="The Value of their jobs that reached Won or later (Materials ordered, Installing, Complete), added up. Lost jobs don’t count."
+                  className="lg:justify-end"
+                >
+                  Won with you
+                </MiniLabel>
+                <p className="mt-1 bg-[linear-gradient(120deg,var(--p-ink,#fff)_20%,var(--p-accent,#F9EA1C))] bg-clip-text text-4xl font-black tabular-nums text-transparent md:text-5xl">
+                  <CountUp value={Math.round(wonValue)} prefix="$" />
+                </p>
+              </div>
+            )}
             {(perms.edit || perms.newProject) && (
               <div className="flex flex-wrap gap-2 lg:justify-end">
                 {perms.edit && <CustomerFormButton customer={customer} team={team} canAssign={perms.canAssign} me={me} />}
@@ -184,7 +188,7 @@ export function CustomerDetailView({ customer, projects, activity, people, perms
                             )}
                             <StagePill stage={p.stage} />
                           </span>
-                          <span className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--p-ink,#fff)]">{money0(p.value)}</span>
+                          {prices && <span className="w-24 text-right text-sm font-semibold tabular-nums text-[var(--p-ink,#fff)]">{money0(p.value)}</span>}
                         </span>
                       </Link>
                     </motion.li>

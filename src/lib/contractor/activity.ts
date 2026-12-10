@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActivityAction, ActivityRow } from './types'
 import type { ContractorViewer } from './viewer'
-import { ROLE_INFO } from './roles'
+import { can, ROLE_INFO, type Grant } from './roles'
 
 /**
  * The contractor's activity log (contractor_activity): who did what in their
@@ -77,6 +77,24 @@ export function diff<T extends Record<string, unknown>>(before: T, after: Partia
     if (JSON.stringify(old ?? null) !== JSON.stringify(value ?? null)) out[key] = [old ?? null, value ?? null]
   }
   return out
+}
+
+/** Fields of a line's changes that are dollar amounts: a job's value, an estimate's amount, a problem's or plan's estimated cost. */
+export const AMOUNT_FIELDS: ReadonlySet<string> = new Set(['value', 'amount', 'est_cost', 'total', 'price'])
+
+/**
+ * The lines as this person may read them: without See prices (a Team
+ * member's switch), each line's dollar amounts are taken out on the server, so
+ * they never reach the browser. A line that only changed an amount keeps its
+ * summary ("Updated “Smith roof”") with no details.
+ */
+export function withoutAmounts(who: Grant, rows: ActivityRow[]): ActivityRow[] {
+  if (can(who, 'prices.view')) return rows
+  return rows.map((row) => {
+    if (!row.changes) return row
+    const kept = Object.entries(row.changes).filter(([field]) => !AMOUNT_FIELDS.has(field))
+    return { ...row, changes: kept.length ? Object.fromEntries(kept) : null }
+  })
 }
 
 /** `actorId`: only what one person on the team did (the Team page's "What they did"). */

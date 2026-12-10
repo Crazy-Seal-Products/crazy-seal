@@ -110,6 +110,17 @@ function roofName(facility: Pick<FacilityRow, 'name'>, roof: Pick<RoofRow, 'name
   return `“${facility.name} · ${roof.name}”`
 }
 
+/**
+ * Estimates and budget plans are prices, so their writes take See prices as
+ * well as roofs.edit (a Team member with Customers but not See prices never
+ * sees them, so can't change them either).
+ */
+async function pricedRoofAction(): ReturnType<typeof portalAction> {
+  const g = await portalAction('roofs.edit')
+  if (g.ok && !can(g.viewer, 'prices.view')) return { ok: false, error: 'You don’t have access to that. Ask your company’s owner or admin.' }
+  return g
+}
+
 /** Dollars, or null when empty (unlike formMoney's 0). */
 function moneyOrNull(fd: FormData, key: string, label: string): number | null {
   return str(fd, key) ? formMoney(fd, key, label) : null
@@ -459,7 +470,8 @@ export async function recordInspection(_prev: PortalResult | null, fd: FormData)
     if (next && next <= inspectedOn) throw new FormError('The next inspection has to be after this one.')
     const inspector = teamPick(fd, 'inspector_id', team, 'Inspector')
     const summary = formText(fd, 'summary', 'Findings', 4000)
-    const problems = parseProblems(fd)
+    // Without See prices the form has no cost boxes, and none is taken from it.
+    const problems = can(viewer, 'prices.view') ? parseProblems(fd) : parseProblems(fd).map((p) => ({ ...p, est_cost: null }))
 
     // One transaction for the inspection, its problems and the roof's summary
     // (roof_record_inspection, 044_roof_transactions.sql): all of it is saved or none of it, the
@@ -534,7 +546,8 @@ export async function saveDeficiency(_prev: PortalResult | null, fd: FormData): 
       location: formText(fd, 'location', 'Where', 200),
       severity,
       status: (before ? (formOneOf(fd, 'status', 'Status', DEFICIENCY_STATUSES) ?? before.status) : 'open') as DeficiencyStatus,
-      est_cost: moneyOrNull(fd, 'est_cost', 'Estimated cost'),
+      // Without See prices there's no cost box: a problem keeps the cost it has.
+      est_cost: can(viewer, 'prices.view') ? moneyOrNull(fd, 'est_cost', 'Estimated cost') : before?.est_cost == null ? null : Number(before.est_cost),
       notes: formText(fd, 'notes', 'Notes', 4000),
     }
     const db = createAdminClient()
@@ -678,7 +691,7 @@ async function parseCovered(fd: FormData, contractorId: string, roofId: string):
  * "In an estimate"; ones taken off go back to open.
  */
 export async function saveEstimate(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let result: PortalResult
@@ -779,7 +792,7 @@ const ESTIMATE_MOVES: Record<EstimateStatus, readonly EstimateStatus[]> = {
  * declining puts them back to open; reopening undoes either.
  */
 export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let message = ''
@@ -848,7 +861,7 @@ export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData
 
 /** Links a materials quote on the roof's project to an estimate, or unlinks it (fields: id, quote_id). */
 export async function linkEstimateQuote(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   try {
@@ -885,7 +898,7 @@ export async function linkEstimateQuote(_prev: PortalResult | null, fd: FormData
 
 /** Deletes a draft estimate (field: id); the problems it covered go back to open. */
 export async function deleteEstimate(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   try {
@@ -908,7 +921,7 @@ export async function deleteEstimate(_prev: PortalResult | null, fd: FormData): 
 
 /** Adds an item to a roof's budget plan (roof_id), or changes one (id). */
 export async function savePlanItem(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let result: PortalResult
@@ -959,7 +972,7 @@ export async function savePlanItem(_prev: PortalResult | null, fd: FormData): Pr
 
 /** Moves a plan item to another status (fields: id, status). */
 export async function setPlanStatus(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let message = ''
@@ -982,7 +995,7 @@ export async function setPlanStatus(_prev: PortalResult | null, fd: FormData): P
 
 /** Removes an item from a roof's plan (field: id). */
 export async function deletePlanItem(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   try {

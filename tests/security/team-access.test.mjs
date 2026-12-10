@@ -31,7 +31,11 @@ function walk(dir, keep) {
   return out
 }
 
-/** The portal's pages and what each one's guard asks for: a capability, '' (any account), or null (no guard: a redirect). */
+/**
+ * The portal's pages and what each one's guard asks for: a capability, '' (any account), or null (no
+ * guard: a redirect). `also`: a second capability the page checks itself right after
+ * (`if (!can(viewer, '…')) notFound()`), as the roof Estimates and Budget & planning pages do for See prices.
+ */
 function pageGuards() {
   const files = walk(APP, (f) => /\/(page|layout)\.tsx$/.test(f))
   const layouts = new Map()
@@ -47,7 +51,8 @@ function pageGuards() {
     let cap = m ? (m[1] ?? '') : null
     // A section's layout guards every page under it (Training).
     for (const [dir, need] of layouts) if (path.dirname(f).startsWith(dir) && dir !== APP) cap = cap || need
-    out.set(route, { cap, src })
+    const also = src.match(/if \(!can\(viewer, '([a-z_.]+)'\)\) notFound\(\)/)?.[1] ?? null
+    out.set(route, { cap, also, src })
   }
   return out
 }
@@ -55,11 +60,18 @@ function pageGuards() {
 const GUARDS = pageGuards()
 /** What the page at this address asks for. */
 const need = (href) => GUARDS.get(href)?.cap
+/** Whether this person gets past the page's guard (and its second check, when it has one). */
+const passes = (g, href) => {
+  const page = GUARDS.get(href)
+  return (!page.cap || can(g, page.cap)) && (!page.also || can(g, page.also))
+}
 
+// What each old role could do. prices.view names something they always had (every dollar amount
+// showed to everyone until See prices, 2026-12-09), so it's in all three.
 const OLD_MATRIX = {
-  sales_manager: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'customers.edit', 'quotes.view', 'quotes.create', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view', 'team.view', 'activity.view', 'sales.view_all'],
-  sales_rep: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'customers.edit', 'quotes.view', 'quotes.create', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view'],
-  operations: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'orders.view', 'orders.create', 'warranties.view', 'warranties.edit', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view', 'sales.view_all'],
+  sales_manager: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'customers.edit', 'quotes.view', 'quotes.create', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view', 'prices.view', 'team.view', 'activity.view', 'sales.view_all'],
+  sales_rep: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'customers.edit', 'quotes.view', 'quotes.create', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view', 'prices.view'],
+  operations: ['dashboard.view', 'projects.view', 'projects.edit', 'customers.view', 'orders.view', 'orders.create', 'warranties.view', 'warranties.edit', 'training.view', 'resources.view', 'roofs.view', 'roofs.edit', 'catalog.view', 'prices.view', 'sales.view_all'],
 }
 const MANAGING = ['team.view', 'team.manage', 'activity.view', 'brand.manage']
 const member = (...access) => ({ role: 'member', access })
@@ -107,7 +119,7 @@ test('the old fixed roles keep exactly the access they had: nobody who has one g
     // Switches stored on their row are ignored: they aren't Team members.
     assert.deepEqual([...capabilitiesOf({ role, access: [...ACCESS_KEYS] })].sort(), [...caps].sort(), `${role} with switches`)
   }
-  for (const role of ['owner', 'admin']) assert.equal(capabilitiesOf({ role, access: [] }).size, 21, `${role} has everything`)
+  for (const role of ['owner', 'admin']) assert.equal(capabilitiesOf({ role, access: [] }).size, 22, `${role} has everything`)
 })
 
 test('a Team member with nothing switched on gets only Home, training, resources (and Support and Account)', () => {
@@ -148,7 +160,7 @@ test('what each switch opens, page by page', () => {
   const pages = [...GUARDS.keys()].filter((r) => GUARDS.get(r).cap !== null).sort()
   // A quote's own page guards itself after requirePortal(): quotes, or ordering (checked in the next test).
   const opensQuote = (g) => can(g, 'quotes.view') || can(g, 'orders.create')
-  const opens = (g) => pages.filter((r) => (r === '/portal/quotes/[id]/' ? opensQuote(g) : !need(r) || can(g, need(r))))
+  const opens = (g) => pages.filter((r) => (r === '/portal/quotes/[id]/' ? opensQuote(g) : passes(g, r)))
   const always = ['/portal/', '/portal/account/', '/portal/resources/', '/portal/rewards/', '/portal/support/', '/portal/training/', '/portal/training/[slug]/']
   const plus = (...extra) => [...always, ...extra].sort()
   const prices = ['/portal/catalog/', '/portal/customer-view/', '/portal/systems/']
@@ -159,7 +171,13 @@ test('what each switch opens, page by page', () => {
   assert.deepEqual(opens(member('warranties')), plus('/portal/warranties/', '/portal/warranties/new/'))
   assert.deepEqual(opens(member('pipeline')), plus('/portal/jobs/', '/portal/projects/', '/portal/projects/[id]/', '/portal/projects/new/'))
   const roofPages = pages.filter((p) => p.startsWith('/portal/roofs/'))
-  assert.deepEqual(opens(member('customers')), plus('/portal/customers/', '/portal/customers/[id]/', ...roofPages))
+  const roofMoney = ['/portal/roofs/estimates/', '/portal/roofs/planning/']
+  assert.deepEqual(
+    opens(member('customers')),
+    plus('/portal/customers/', '/portal/customers/[id]/', ...roofPages.filter((p) => !roofMoney.includes(p))),
+    'roofs without See prices: everything but Estimates and Budget & planning, which are all about money',
+  )
+  assert.deepEqual(opens(member('customers', 'prices')), plus('/portal/customers/', '/portal/customers/[id]/', ...roofPages, ...prices))
   assert.deepEqual(opens(member('prices')), plus(...prices))
   assert.deepEqual(opens(member('everyone')), plus(), 'See everyone\'s work opens no page by itself')
   // Owners open every page; a Team member with every switch opens everything but the managing ones.
@@ -221,23 +239,25 @@ test('managing: owners anyone but themselves, admins everyone but owners, nobody
 // ---------------------------------------------------------------------------------------------
 // Menus
 
-test('the simple menu is the meeting\'s short list: build a kit, my quotes, orders, warranties, support', () => {
+test('the simple menu is the meeting\'s short list: build a kit, my quotes, orders, warranties, training, support', () => {
   // In this order. Another item may join it (onboarding's Get started), but these stay, and Home comes first.
+  // Training joined on the owner's word (2026-12-09).
   const labels = nav.SIMPLE_NAV.map((i) => i.label)
-  const core = ['Home', 'Build a kit', 'My quotes', 'Orders', 'Warranties', 'Support']
+  const core = ['Home', 'Build a kit', 'My quotes', 'Orders', 'Warranties', 'Training', 'Support']
   assert.deepEqual(labels.filter((l) => core.includes(l)), core)
   assert.equal(labels[0], 'Home')
   assert.ok(labels.length <= 8, 'still short')
   const coreOf = (items) => items.map((i) => i.label).filter((l) => core.includes(l))
   assert.deepEqual(
     nav.navFor({ role: 'owner' }, 'simple')[0].items.filter((i) => core.includes(i.label)).map((i) => i.href),
-    ['/portal/', '/portal/quotes/new/', '/portal/quotes/', '/portal/orders/', '/portal/warranties/', '/portal/support/'],
+    ['/portal/', '/portal/quotes/new/', '/portal/quotes/', '/portal/orders/', '/portal/warranties/', '/portal/training/', '/portal/support/'],
   )
-  // A Team member's simple menu is filtered to their switches.
-  assert.deepEqual(coreOf(nav.navFor(member('warranties'), 'simple')[0].items), ['Home', 'Warranties', 'Support'])
-  assert.deepEqual(coreOf(nav.navFor(member('quotes'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Support'])
-  assert.deepEqual(coreOf(nav.navFor(member('orders'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Orders', 'Support'])
-  assert.deepEqual(coreOf(nav.navForPersonal('simple')[0].items), ['Home', 'Orders', 'Warranties', 'Support'])
+  // A Team member's simple menu is filtered to their switches. Training is everyone's.
+  assert.deepEqual(coreOf(nav.navFor(member(), 'simple')[0].items), ['Home', 'Training', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member('warranties'), 'simple')[0].items), ['Home', 'Warranties', 'Training', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member('quotes'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Training', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member('orders'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Orders', 'Training', 'Support'])
+  assert.deepEqual(coreOf(nav.navForPersonal('simple')[0].items), ['Home', 'Orders', 'Warranties', 'Training', 'Support'])
 })
 
 test('every menu lists only pages its person can open, for every role and every set of switches, simple and full', () => {
@@ -246,9 +266,8 @@ test('every menu lists only pages its person can open, for every role and every 
     for (const view of ['simple', 'full']) {
       for (const item of nav.navFor(g, view).flatMap((x) => x.items)) {
         assert.ok(GUARDS.has(item.href), `${item.href} is a page`)
-        const cap = need(item.href)
-        assert.ok(!cap || can(g, cap), `${g.role}${g.access ? `(${g.access.join('+')})` : ''} ${view}: ${item.label} needs ${cap}`)
-        assert.ok(can(g, item.needs), `${item.label} is listed only with its own capability`)
+        assert.ok(passes(g, item.href), `${g.role}${g.access ? `(${g.access.join('+')})` : ''} ${view}: ${item.label} needs ${need(item.href)}${GUARDS.get(item.href).also ? ` and ${GUARDS.get(item.href).also}` : ''}`)
+        assert.ok(nav.allows(g, item), `${item.label} is listed only with its own capability`)
       }
     }
   }
@@ -264,5 +283,39 @@ test('each menu item needs exactly what its page\'s guard needs (the menu never 
     const cap = need(item.href)
     // Pages every account opens (Support, Account) list under dashboard.view, which everyone has.
     assert.equal(cap || 'dashboard.view', item.needs, `${item.href}`)
+    assert.equal(GUARDS.get(item.href).also, item.alsoNeeds ?? null, `${item.href}: the page's second check and the menu's alsoNeeds`)
   }
+  // And the other way: a menu that lists a page someone can't open would show up above; a page someone can
+  // open that no menu offers them is fine (every page stays reachable by its address).
+})
+
+// ---------------------------------------------------------------------------------------------
+// See prices: every dollar amount (the owner's word, 2026-12-09)
+
+test('See prices is the only way a Team member sees a dollar amount, and quotes and ordering bring it', () => {
+  for (const access of everySwitchSet()) {
+    const g = member(...access)
+    const on = normalizeAccess(access)
+    assert.equal(can(g, 'prices.view'), on.includes('prices'), `${access.join('+') || 'none'}`)
+    assert.equal(can(g, 'prices.view'), can(g, 'catalog.view'), 'the price list and every other amount go together')
+    // Anything that shows prices by nature brings See prices with it.
+    for (const c of ['quotes.view', 'quotes.create', 'orders.view', 'orders.create']) if (can(g, c)) assert.ok(can(g, 'prices.view'), `${access.join('+')}: ${c} without prices`)
+  }
+  for (const role of ['owner', 'admin', ...LEGACY_ROLES]) assert.ok(can({ role }, 'prices.view'), role)
+})
+
+test('without See prices, amounts are left out on the server: job values, roof estimates, plans and costs, activity', () => {
+  const projects = readFileSync(path.join(SRC, 'lib/contractor/projects.ts'), 'utf8')
+  assert.match(projects, /value: prices \? Number\(project\.value\) \|\| 0 : 0/)
+  assert.match(projects, /normalize\(r, names, prices\)/)
+  assert.match(projects, /withoutAmounts\(viewer, rows\)/)
+  const roofs = readFileSync(path.join(SRC, 'lib/contractor/roofs.ts'), 'utf8')
+  assert.match(roofs, /parts\.estimates && prices \?/)
+  assert.match(roofs, /parts\.plans && prices \?/)
+  assert.match(roofs, /est_cost: null/)
+  const roofActions = readFileSync(path.join(SRC, 'lib/contractor/roof-actions.ts'), 'utf8')
+  for (const fn of ['saveEstimate', 'setEstimateStatus', 'linkEstimateQuote', 'deleteEstimate', 'savePlanItem', 'setPlanStatus', 'deletePlanItem']) {
+    assert.match(roofActions, new RegExp(`export async function ${fn}\\([^)]*\\): Promise<PortalResult> \\{\\n  const g = await pricedRoofAction\\(\\)`), `${fn} needs See prices`)
+  }
+  for (const page of ['customers/[id]/page.tsx', 'activity/page.tsx']) assert.match(readFileSync(path.join(APP, page), 'utf8'), /withoutAmounts\(viewer/, page)
 })

@@ -94,6 +94,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
             }
           : null,
         introKey: intro.introKey,
+        prices: can(viewer, 'prices.view'),
       }}
     >
       {children}

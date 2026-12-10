@@ -28,6 +28,7 @@ import { INSTALL_STEPS, INSTALL_STEP_LABEL, PROJECT_STAGE_LABEL, type ProjectSta
 import type { DashboardData, FeedItem } from '@/lib/contractor/dashboard'
 import type { AccountSummary } from '@/lib/contractor/account-summary'
 import { PRO_STATUS_LABEL, SUPPORT_PHONE_TEL, type ProStatus } from '@/lib/pro/config'
+import { useShowPrices } from '../prices'
 
 const EASE = [0.16, 1, 0.3, 1] as const
 
@@ -343,17 +344,28 @@ function ActivityList({ items }: { items: FeedItem[] }) {
  */
 export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSummary, company, account, months, can }: DashboardProps) {
   const thisYear = account.stats.orderCountThisYear
+  const prices = useShowPrices()
   const tiles: Tile[] = []
   if (company?.pipeline) {
-    tiles.push({
-      label: 'Open pipeline',
-      value: company.pipeline.value,
-      money: true,
-      icon: FolderKanban,
-      href: '/portal/projects/',
-      hint: `${company.pipeline.count} projects`,
-      help: 'The Value of your open jobs at Lead, Quoted or Won, added up. The small line says how many jobs that is.',
-    })
+    tiles.push(
+      prices
+        ? {
+            label: 'Open pipeline',
+            value: company.pipeline.value,
+            money: true,
+            icon: FolderKanban,
+            href: '/portal/projects/',
+            hint: `${company.pipeline.count} projects`,
+            help: 'The Value of your open jobs at Lead, Quoted or Won, added up. The small line says how many jobs that is.',
+          }
+        : {
+            label: 'Open pipeline',
+            value: company.pipeline.count,
+            icon: FolderKanban,
+            href: '/portal/projects/',
+            help: 'How many of your jobs are at Lead, Quoted or Won.',
+          },
+    )
   }
   if (company?.customers != null) tiles.push({ label: 'Customers', value: company.customers, icon: Users, href: '/portal/customers/', help: 'How many people and businesses are in your Customers list.' })
   if (company?.openQuotes != null) {
@@ -551,7 +563,7 @@ export function DashboardView({ firstName, kicker, tagline, roleLabel, roleSumma
                 <p className="mt-1.5 text-2xl font-bold tabular-nums text-[var(--p-ink)]">
                   <CountUp value={s.count} />
                 </p>
-                <p className="text-[11px] tabular-nums text-[var(--p-muted)]">{money(s.value)}</p>
+                {prices && <p className="text-[11px] tabular-nums text-[var(--p-muted)]">{money(s.value)}</p>}
               </motion.div>
             ))}
           </div>
