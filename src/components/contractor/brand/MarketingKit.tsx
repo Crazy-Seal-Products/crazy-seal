@@ -99,11 +99,13 @@ export function MarketingKit({
         : !brand.phone
           ? { text: 'Your kit has no phone number for customers to call.', what: 'your phone' }
           : null
-  const [navyHidden, hideNavy] = useNudge('brand-studio:keep-navy')
-  const [websiteHidden, hideWebsite] = useNudge('brand-studio:no-website')
+  // Put away per company (Crazy Seal staff viewing several companies on one browser see each one's own).
+  const [navyHidden, hideNavy] = useNudge(`brand-studio:keep-navy:${brand.name}`)
+  const [websiteHidden, hideWebsite] = useNudge(`brand-studio:no-website:${brand.name}`)
   // One nudge at a time: what's missing first, then the standard colors, then their own website
-  // (without one, the kit prints their page's address, crazyseal.com/contractor/…).
-  const nudge = missing ? 'missing' : standardColors && !navyHidden ? 'navy' : !brand.website && brand.pageLabel && !websiteHidden ? 'website' : null
+  // (without one, the kit prints their page's address, crazyseal.com/contractor/…, or none at all
+  // while their page isn't public).
+  const nudge = missing ? 'missing' : standardColors && !navyHidden ? 'navy' : !brand.website && !websiteHidden ? 'website' : null
 
   return (
     <div className="space-y-6">
@@ -115,7 +117,7 @@ export function MarketingKit({
             {onEditBrand ? `Add ${missing.what} in Your brand and it goes on everything.` : `Ask your company’s owner or admin to add ${missing.what} in Your brand.`}
           </span>
           {onEditBrand && (
-            <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+            <button type="button" onClick={onEditBrand} className="-my-2 rounded-lg px-2 py-2.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
               Add {missing.what}
             </button>
           )}
@@ -129,11 +131,11 @@ export function MarketingKit({
             {onEditBrand ? 'Pick your company’s colors in Your brand to make it look like yours.' : 'Ask your company’s owner or admin to pick your company’s colors in Your brand.'}
           </span>
           {onEditBrand && (
-            <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+            <button type="button" onClick={onEditBrand} className="-my-2 rounded-lg px-2 py-2.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
               Pick your colors
             </button>
           )}
-          <button type="button" onClick={hideNavy} className="text-sm font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
+          <button type="button" onClick={hideNavy} className="-my-2 rounded-lg px-2 py-2.5 text-sm font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
             Keep navy
           </button>
         </div>
@@ -142,15 +144,15 @@ export function MarketingKit({
         <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3 text-sm ring-1 ring-[var(--p-line,rgba(255,255,255,0.1))] bg-white/[0.03]">
           <Link2 className="h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
           <span className="min-w-0 flex-1 text-[var(--p-ink,#F5F1EC)]">
-            Your kit prints your page’s address, {brand.pageLabel}.{' '}
-            {onEditBrand ? 'Add your own website in Your brand to print that instead.' : 'Ask your company’s owner or admin to add your own website in Your brand.'}
+            {brand.pageLabel ? `Your kit prints your page’s address, ${brand.pageLabel}.` : 'Your kit has no web address on it.'}{' '}
+            {onEditBrand ? `Add your own website in Your brand to print ${brand.pageLabel ? 'that instead' : 'it on everything'}.` : 'Ask your company’s owner or admin to add your own website in Your brand.'}
           </span>
           {onEditBrand && (
-            <button type="button" onClick={onEditBrand} className="text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+            <button type="button" onClick={onEditBrand} className="-my-2 rounded-lg px-2 py-2.5 text-sm font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
               Add your website
             </button>
           )}
-          <button type="button" onClick={hideWebsite} className="text-sm font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
+          <button type="button" onClick={hideWebsite} className="-my-2 rounded-lg px-2 py-2.5 text-sm font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
             Hide
           </button>
         </div>

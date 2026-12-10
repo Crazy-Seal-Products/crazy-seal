@@ -622,6 +622,21 @@ function Flyer({ asset, brand, ren, k }: Props) {
   // The footer's words: what's left beside the phone pill.
   const footerPill = brand.phone ? fitWidth(brand.phone, 38 * k, 1147 * k * 0.42 - 60 * k) : 0
   const footerText = 1147 * k - (brand.phone ? pillWidth(brand.phone, footerPill, 30 * k) + 24 * k : 0)
+  // The web address and the email and place under the "Ask" line, beside the phone pill; when the
+  // address would shrink below 75% there (a long phone beside a long address), under the whole row.
+  const siteBase = (brand.phone ? 24 : 28) * k
+  const detailsBelow = Boolean(site && brand.phone && fitWidth(site, siteBase, footerText) < siteBase * 0.75)
+  // A column of its own: Satori lays a fragment's children out as a row.
+  const details = (width: number) => (
+    <div style={flex({ flexDirection: 'column', width: '100%', minWidth: 0 })}>
+      {site ? (
+        <div style={flex({ ...oneLine, fontSize: fitWidth(site, siteBase, width), fontWeight: brand.website ? 800 : 600, color: brand.website ? accentText(brand) : onP, marginTop: 8 * k })}>
+          {site}
+        </div>
+      ) : null}
+      {contactLine ? <div style={flex({ ...oneLine, fontSize: fitWidth(contactLine, 22 * k, width), fontWeight: 600, color: onP, marginTop: 6 * k })}>{contactLine}</div> : null}
+    </div>
+  )
   // "Ask <name> for a quote", or "Ask us for a quote" when that wouldn't fit at a readable size (the name is in the header).
   const askFull = `Ask ${brand.name} for a quote`
   const ask = fitWidth(askFull, 36 * k, footerText) >= 20 * k ? askFull : 'Ask us for a quote'
@@ -692,15 +707,11 @@ function Flyer({ asset, brand, ren, k }: Props) {
         <div style={flex({ alignItems: 'center', gap: 24 * k })}>
           <div style={flex({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 })}>
             <div style={flex({ ...oneLine, fontSize: fitWidth(ask, 36 * k, footerText), fontWeight: 800, color: brand.onPrimary })}>{ask}</div>
-            {site ? (
-              <div style={flex({ ...oneLine, fontSize: fitWidth(site, (brand.phone ? 24 : 28) * k, footerText), fontWeight: brand.website ? 800 : 600, color: brand.website ? accentText(brand) : onP, marginTop: 8 * k })}>
-                {site}
-              </div>
-            ) : null}
-            {contactLine ? <div style={flex({ ...oneLine, fontSize: fitWidth(contactLine, 22 * k, footerText), fontWeight: 600, color: onP, marginTop: 6 * k })}>{contactLine}</div> : null}
+            {detailsBelow ? null : details(footerText)}
           </div>
           {brand.phone ? <Pill text={brand.phone} bg={brand.accent} color={brand.onAccent} fontSize={footerPill} padX={30 * k} padY={14 * k} ring={ringFor(brand)} /> : null}
         </div>
+        {detailsBelow ? <div style={flex({ marginTop: 6 * k })}>{details(1147 * k)}</div> : null}
         <div style={flex({ justifyContent: 'flex-end', marginTop: 16 * k, fontSize: 16 * k, fontWeight: 600, color: onPrimaryAt(brand, 0.45) })}>{POWERED_BY}</div>
       </div>
     </Root>

@@ -66,10 +66,12 @@ function cdn({ logo = PNG_1x1, logoType = 'image/png' } = {}) {
 // ROOF") and the ones named for Crazy Seal. A white-label piece or page never uses them.
 const LETTERED = /Restaurant-Phase|Crazy-Seal/i
 
-// Every photo the kit and the contractor pages may use, each looked at by eye on 2026-12-09: roofs
-// only, with no Crazy Seal name, logo, shirt, can or bucket in them (BEFORE / AFTER labels are fine).
-// The installation photos (045-Caulk-Seams, 049-Patch-After, 100-Roller and the like) show Crazy
-// Seal's shirt and packaging, so they aren't here. A new photo is looked at before it's added.
+// Every photo the kit and the contractor pages may use, each looked at by eye on 2026-12-09: roofs,
+// with no Crazy Seal name, logo or shirt as they're used (BEFORE / AFTER labels are fine; the bucket
+// on Dallas-Behrens-Full is plain black; Non-RV-Sunroom-1 has labelled cans at its top left, so it's
+// only ever drawn cropped from the bottom, which a test below checks). The installation photos
+// (045-Caulk-Seams, 049-Patch-After, 100-Roller and the like) show Crazy Seal's shirt and packaging,
+// so they aren't here. A new photo is looked at before it's added.
 const PHOTOS_CHECKED = new Set(
   [
     '2019/07/Antennae-After-2-1024x683.jpg',
@@ -115,6 +117,7 @@ test('the catalog is the contractor’s own: unique ids, Crazy Seal’s CDN phot
       assert.match(p.src, /^https:\/\/media\.crazyseal\.com\/site-assets\/wp-media\//, `${d.id}: photos from the marketing library`)
       assert.doesNotMatch(p.src, LETTERED, `${d.id}: a photo with Crazy Seal lettered on it`)
       assert.ok(PHOTOS_CHECKED.has(p.src), `${d.id}: ${p.src} hasn't been checked for Crazy Seal's name, logo or packaging`)
+      if (p.src.includes('Non-RV-Sunroom-1')) assert.equal(p.focus, 'bottom', `${d.id}: the sunroom photo is cropped from the bottom, leaving out its labelled cans`)
     }
     assert.ok(d.headline[0] && d.kicker && d.application, `${d.id}: has its words`)
     assert.deepEqual(designImages(d), [...new Set(d.photos.map((p) => p.src))], `${d.id}: only its photos are fetched (no Crazy Seal logo)`)
@@ -300,6 +303,16 @@ test('their page’s address (crazyseal.com/contractor/…) is never the bold ac
     const own = renderToStaticMarkup(renderDesign(d, studioBrand(brandInput({ phone: null })), ren))
     assert.ok(styleOf(own, 'summitrvroofing.com')?.includes(accent), `${d.id}: their own website leads when there’s no phone`)
   }
+})
+
+test('the flyer’s footer keeps a long page address readable beside a long phone (under the phone when it must)', () => {
+  const ren = { font: 'x', src: (u) => u, logoAspect: 2 }
+  const flyer = DESIGNS.find((d) => d.id === 'rv-flyer')
+  const brand = studioBrand(brandInput({ name: 'Southwest Commercial Roofing & Coatings Group', slug: 'southwest-commercial-roofing-coatings-group', website: null, phone: '303-555-0101 or 720-555-0199 ext 22' }))
+  const html = renderToStaticMarkup(renderDesign(flyer, brand, ren))
+  const style = new RegExp('style="([^"]*)"[^>]*>crazyseal\\.com/contractor/southwest').exec(html)?.[1] ?? ''
+  const size = Number(/font-size:([\d.]+)px/.exec(style)?.[1])
+  assert.ok(size >= 24 * 0.75, `the address is ${size}px (at least 18)`)
 })
 
 test('an accented name gets its letters as initials', async () => {
