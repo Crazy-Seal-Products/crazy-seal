@@ -1,7 +1,7 @@
 import { pickDiscount, type Discount } from '@/lib/pricing/engine'
 import { clientPricing, loadPricing, type ClientPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { contractorQualified } from '@/lib/onboarding/data'
+import { discountsUnlocked } from '@/lib/onboarding/data'
 import { gateDiscounts, type GatedDiscount } from '@/lib/onboarding/gate'
 import { clientPriceList, type ClientPriceList } from '@/lib/pricing/price-list-2027'
 import { getPricingSettings } from '@/lib/pricing/settings'
@@ -37,7 +37,7 @@ export interface ContractorPricing {
 
 export async function loadContractorPricing(viewer: ContractorViewer): Promise<ContractorPricing> {
   const c = viewer.contractor
-  const [ctx, counted, qualified] = await Promise.all([
+  const [ctx, counted, unlocked] = await Promise.all([
     loadPricing().catch((err) => {
       console.error('[portal products] pricing load failed', err)
       return null
@@ -46,11 +46,11 @@ export async function loadContractorPricing(viewer: ContractorViewer): Promise<C
       console.error('[portal products] order count failed', err)
       return null
     }),
-    contractorQualified(c.id),
+    discountsUnlocked(c.id),
   ])
   // Without the live catalog the prices still come from the database (an error there is the page's error, as on quotes).
   const [settings, tiers] = ctx ? [ctx.settings, ctx.tiers] : await Promise.all([getPricingSettings(), listTiers()])
-  const { contractorTierId, orderCount, locked } = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount: counted }, { gated: settings.qualified_discounts, qualified, jobLevels: settings.job_discounts, tiers, offerPct: settings.offer_discount_pct })
+  const { contractorTierId, orderCount, locked } = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount: counted }, { gated: settings.qualified_discounts, unlocked, jobLevels: settings.job_discounts, tiers, offerPct: settings.offer_discount_pct })
   const discount = pickDiscount({
     offerPct: settings.offer_discount_pct,
     jobDiscounts: settings.job_discounts,
@@ -66,7 +66,7 @@ export async function loadContractorPricing(viewer: ContractorViewer): Promise<C
     orderCount: counted,
     discount,
     locked,
-    levelsWait: settings.qualified_discounts.includes('jobs') && !qualified,
+    levelsWait: settings.qualified_discounts.includes('jobs') && !unlocked,
     priceList: clientPriceList(settings.price_list),
     coverage: settings.coverage,
     pricing: ctx ? clientPricing(ctx, { audience: 'contractor', contractorTierId, paymentTerms: c.payment_terms, orderCount }) : null,

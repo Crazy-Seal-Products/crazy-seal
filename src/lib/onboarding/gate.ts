@@ -7,7 +7,9 @@
  * what the quote engine gets (their tier and order count), so the engine's
  * own choice of the single best discount (pickDiscount) is unchanged: the
  * live offer and public volume tiers, which anyone gets, still apply, and so
- * does a staff price. Applies to every contractor; none is exempt.
+ * does a staff price. Contractors who already get a discount when Pricing
+ * ticks it keep their discounts (src/lib/onboarding/keep.ts); everyone still
+ * goes through getting started.
  *
  * Plain module: the browser's price preview uses the same answer.
  */
@@ -43,14 +45,15 @@ export interface ContractorDiscountInputs {
 }
 
 export interface GatedInputs extends ContractorDiscountInputs {
-  /** The picked discounts this contractor would get now but can't until Qualified; empty once Qualified or when none is picked. */
+  /** The picked discounts this contractor would get now but can't until Qualified; empty once unlocked or when none is picked. */
   locked: GatedDiscount[]
 }
 
 /** What the gate needs to know about the contractor's discounts, to name only one that would really apply. */
 export interface GateOptions {
   gated: readonly GatedDiscount[]
-  qualified: boolean
+  /** Qualified, or keeping their discounts (they already had one when Pricing ticked it): nothing is held back. */
+  unlocked: boolean
   /** The order-count levels (pricing_settings.job_discounts). */
   jobLevels: readonly JobDiscount[]
   /** The pricing tiers (an assigned tier counts only while it's an active contractor tier). */
@@ -76,7 +79,7 @@ function levelPct(orderCount: number | null, levels: readonly JobDiscount[]): nu
  * price was lower without the gate (src/lib/quotes/create.ts).
  */
 export function gateDiscounts(raw: ContractorDiscountInputs, gate: GateOptions): GatedInputs {
-  if (gate.qualified || !gate.gated.length) return { ...raw, locked: [] }
+  if (gate.unlocked || !gate.gated.length) return { ...raw, locked: [] }
   const tier = gate.gated.includes('tier')
   const jobs = gate.gated.includes('jobs')
   const offer = Number(gate.offerPct) || 0

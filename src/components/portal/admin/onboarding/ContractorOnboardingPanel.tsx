@@ -2,11 +2,12 @@ import Link from 'next/link'
 import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { dateShort } from '@/lib/portal/admin/format'
 import { getOnboardingContent } from '@/lib/onboarding/content'
-import { getOnboarding, QUALIFIED_BY_ONBOARDING, stepsDone } from '@/lib/onboarding/data'
+import { getOnboarding, KEPT_ALREADY_HAD, QUALIFIED_BY_ONBOARDING, stepsDone } from '@/lib/onboarding/data'
 import { GATED_DISCOUNT_INFO } from '@/lib/onboarding/gate'
 import { onboardingProgress, requiredSteps, STEP_INFO } from '@/lib/onboarding/steps'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { Badge, Empty, Panel } from '../ui'
+import { KeptDiscountsControl } from './KeptDiscountsControl'
 import { QualifiedControls } from './QualifiedControls'
 
 /**
@@ -35,7 +36,8 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
       'The steps are practice: a sample kit, a pretend order and a sample warranty. Nothing real is made.',
       'Steps count only when someone on their team does them. Doing them in View as doesn’t count.',
       'Mark Qualified: their discounts that need Qualified apply from their next quote, for example after a first order by phone.',
-      'Take away Qualified: those discounts stop, and they start the steps again.',
+      'Take away Qualified: those discounts stop (unless they keep their discounts), and they start the steps again.',
+      'Keeps their discounts: they already had a discount when Pricing ticked it, or staff kept it. Their discounts apply, and they still go through the steps.',
       'Which discounts need Qualified is set on the Pricing page.',
     ],
   }
@@ -106,10 +108,20 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
           )}
           {record.note ? ` · Last note: ${record.note}` : ''}
         </p>
+        {(record.discountsKeptAt || (gated.length > 0 && !qualified)) && (
+          <p className="text-[12px] text-adm-muted">
+            {record.discountsKeptAt
+              ? `Keeps their discounts since ${dateShort(record.discountsKeptAt)} · ${record.discountsKeptBy === KEPT_ALREADY_HAD ? 'they already had one when Pricing ticked it' : `kept by ${record.discountsKeptBy ?? 'staff'}`}`
+              : 'Their discounts that need Qualified wait until they finish getting started.'}
+          </p>
+        )}
         {canChange ? (
-          <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
+          <>
+            <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
+            {(record.discountsKeptAt || (gated.length > 0 && !qualified)) && <KeptDiscountsControl contractorId={contractorId} name={name} kept={Boolean(record.discountsKeptAt)} />}
+          </>
         ) : (
-          <p className="text-[12px] text-adm-muted">Only an Admin can mark or take away Qualified (Pricing says only Admins change tiers and terms). Ask an Admin.</p>
+          <p className="text-[12px] text-adm-muted">Only an Admin can change Qualified or keep their discounts (Pricing says only Admins change tiers and terms). Ask an Admin.</p>
         )}
       </div>
     </Panel>

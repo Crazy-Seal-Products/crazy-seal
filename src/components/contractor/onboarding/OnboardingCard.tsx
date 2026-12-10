@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, Check, Eye, ListChecks, Lock } from 'lucide-react'
+import { ArrowRight, BadgePercent, Check, Eye, ListChecks, Lock } from 'lucide-react'
 import { InfoTip, Panel, ProgressBar, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { lockedPhrase } from '@/lib/onboarding/gate'
@@ -83,6 +83,12 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
             <p className="mt-3 flex items-start gap-2 text-sm text-[var(--p-ink)]">
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
               <span>Finish to unlock {lockedPhrase(view.locked)}.</span>
+            </p>
+          )}
+          {view.discountsKept && (
+            <p className="mt-3 flex items-start gap-2 text-sm text-[var(--p-ink)]">
+              <BadgePercent className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-primary)]" />
+              <span>Your contractor discounts already apply. These steps still show you how everything works.</span>
             </p>
           )}
         </div>

@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { ArrowRight, Check, Eye, Lock, RotateCcw } from 'lucide-react'
+import { ArrowRight, BadgePercent, Check, Eye, Lock, RotateCcw } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { InfoTip, Panel, PanelTitle, ViewHeader, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
@@ -10,7 +10,7 @@ import { IntroVideo } from './IntroVideo'
 import { QualifiedBadge, qualifiedDate } from './QualifiedBadge'
 
 const PAGE_HELP: Help = {
-  what: 'A few short steps that show you how to use this portal: your marketing, your customer page, then a quote, an order and a warranty, and a quick quiz.',
+  what: 'A few short steps that show you how to use this portal: the welcome video, your marketing, your customer page, then a quote, an order and a warranty.',
   points: [
     'Take the steps in order. Each button opens the real screen in practice mode.',
     'Practice is pretend: no real quote, order, warranty, email or charge. Nothing goes to your customers.',
@@ -22,6 +22,11 @@ const PAGE_HELP: Help = {
 const STEPS_HELP: Help = {
   what: 'Every step, in order. A tick means it’s done, with who did it and when.',
   points: ['The next step has a Start button.', 'You can practice a finished step again any time; it stays done.'],
+}
+
+const KEPT_HELP: Help = {
+  what: 'Your company keeps its contractor discounts while you get started.',
+  points: ['Your quotes get your discounts as before.', 'The steps are still for you: they show you how everything in the portal works, and finishing them makes your company Qualified.'],
 }
 
 const LOCKED_HELP: Help = {
@@ -76,6 +81,12 @@ export function GetStartedView({ view, contractorName }: { view: OnboardingView;
               </p>
             </div>
           </Panel>
+        ) : view.discountsKept ? (
+          <p className="flex flex-wrap items-center gap-2 rounded-2xl bg-[color-mix(in_oklab,var(--p-primary)_10%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-primary)_28%,transparent)]">
+            <BadgePercent className="h-4 w-4 shrink-0 text-[var(--p-primary)]" />
+            <span className="min-w-0 flex-1">Your contractor discounts already apply. The steps below still show you how everything works.</span>
+            <InfoTip label="Your discounts" help={KEPT_HELP} size="xs" className="-my-1.5" />
+          </p>
         ) : (
           view.locked.length > 0 && (
             <p className="flex flex-wrap items-center gap-2 rounded-2xl bg-[color-mix(in_oklab,var(--p-accent)_10%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_28%,transparent)]">

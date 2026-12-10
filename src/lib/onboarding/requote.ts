@@ -1,13 +1,14 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { priceQuoteAsNow } from '@/lib/quotes/create'
 import type { QuoteRow } from '@/lib/quotes/types'
-import { contractorQualified } from './data'
+import { discountsUnlocked } from './data'
 
 /**
  * Whether a contractor's quote, as priced now (its current revision), was
  * priced without a discount that needed Qualified (the `locked` list its
  * pricing event recorded, src/lib/quotes/create.ts: 'created' for revision 1,
- * 'priced' with its revision after that) and the contractor is Qualified now.
+ * 'priced' with its revision after that) and the contractor is Qualified now
+ * (or keeps their discounts now).
  * Its held price then misses a discount they get today, so the portal lets
  * them refresh it before the hold ends (refreshPortalQuote). Server only.
  */
@@ -23,7 +24,7 @@ export async function lockedSincePriced(quote: { id: string; contractor_id: stri
   const current = data.find((e) => (e.kind === 'created' ? quote.revision === 1 : Number(e.data?.revision) === quote.revision))
   const locked = current?.data?.locked
   if (!Array.isArray(locked) || !locked.length) return false
-  return contractorQualified(quote.contractor_id)
+  return discountsUnlocked(quote.contractor_id)
 }
 
 /**

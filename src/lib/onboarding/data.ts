@@ -13,6 +13,9 @@ import { isOnboardingStep, type OnboardingStep, type StepsDone } from './steps'
 /** qualified_by when the contractor finished onboarding themselves (otherwise it's a staff email). */
 export const QUALIFIED_BY_ONBOARDING = 'onboarding'
 
+/** discounts_kept_by when Pricing's tick kept them: they already had the discount (otherwise it's a staff email). */
+export const KEPT_ALREADY_HAD = 'already_had'
+
 export interface StepRow {
   at: string
   byId: string | null
@@ -28,12 +31,16 @@ export interface OnboardingRecord {
   qualifiedBy: string | null
   /** Staff's note when they marked or cleared it. */
   note: string | null
+  /** Set: their discounts that need Qualified apply anyway (they already had one when Pricing ticked it, or staff kept them). They still get started. */
+  discountsKeptAt: string | null
+  /** KEPT_ALREADY_HAD, or the staff member who kept them. */
+  discountsKeptBy: string | null
   updatedAt: string | null
   updatedBy: string | null
   steps: Partial<Record<OnboardingStep, StepRow>>
 }
 
-const EMPTY: Omit<OnboardingRecord, 'available'> = { qualifiedAt: null, qualifiedBy: null, note: null, updatedAt: null, updatedBy: null, steps: {} }
+const EMPTY: Omit<OnboardingRecord, 'available'> = { qualifiedAt: null, qualifiedBy: null, note: null, discountsKeptAt: null, discountsKeptBy: null, updatedAt: null, updatedBy: null, steps: {} }
 
 /** PostgREST / Postgres saying the table isn't there (065 not applied). */
 export function missingTable(error: { code?: string } | null | undefined): boolean {
@@ -52,6 +59,8 @@ interface OnboardingRow {
   qualified_at: string | null
   qualified_by: string | null
   note: string | null
+  discounts_kept_at: string | null
+  discounts_kept_by: string | null
   updated_at: string | null
   updated_by: string | null
 }
@@ -69,7 +78,7 @@ interface StepDbRow {
 export async function readOnboarding(contractorId: string): Promise<OnboardingRecord> {
   const db = createAdminClient()
   const [head, steps] = await Promise.all([
-    db.from('contractor_onboarding').select('contractor_id, qualified_at, qualified_by, note, updated_at, updated_by').eq('contractor_id', contractorId).maybeSingle<OnboardingRow>(),
+    db.from('contractor_onboarding').select('contractor_id, qualified_at, qualified_by, note, discounts_kept_at, discounts_kept_by, updated_at, updated_by').eq('contractor_id', contractorId).maybeSingle<OnboardingRow>(),
     db.from('contractor_onboarding_steps').select('contractor_id, step, completed_at, completed_by, completed_by_name, data').eq('contractor_id', contractorId).returns<StepDbRow[]>(),
   ])
   if (missingTable(head.error) || missingTable(steps.error)) {
@@ -83,6 +92,8 @@ export async function readOnboarding(contractorId: string): Promise<OnboardingRe
     qualifiedAt: head.data?.qualified_at ?? null,
     qualifiedBy: head.data?.qualified_by ?? null,
     note: head.data?.note ?? null,
+    discountsKeptAt: head.data?.discounts_kept_at ?? null,
+    discountsKeptBy: head.data?.discounts_kept_by ?? null,
     updatedAt: head.data?.updated_at ?? null,
     updatedBy: head.data?.updated_by ?? null,
     steps: {},
@@ -104,14 +115,20 @@ export function stepsDone(record: Pick<OnboardingRecord, 'steps'>): StepsDone {
 }
 
 /**
- * Whether the contractor is Qualified, for the discount gate. False before
+ * Whether the contractor's discounts that need Qualified apply, for the
+ * discount gate: they're Qualified, or they keep their discounts (they
+ * already had one when Pricing ticked it, or staff kept them). False before
  * 065 (no discount can be picked then anyway). On any other error: `strict`
  * throws (saving a quote stops, as when the order count can't be read);
- * otherwise it's logged and read as not Qualified (a preview shows the price
+ * otherwise it's logged and read as locked (a preview shows the price
  * without the locked discounts).
  */
-export async function contractorQualified(contractorId: string, opts: { strict?: boolean } = {}): Promise<boolean> {
-  const { data, error } = await createAdminClient().from('contractor_onboarding').select('qualified_at').eq('contractor_id', contractorId).maybeSingle<{ qualified_at: string | null }>()
+export async function discountsUnlocked(contractorId: string, opts: { strict?: boolean } = {}): Promise<boolean> {
+  const { data, error } = await createAdminClient()
+    .from('contractor_onboarding')
+    .select('qualified_at, discounts_kept_at')
+    .eq('contractor_id', contractorId)
+    .maybeSingle<{ qualified_at: string | null; discounts_kept_at: string | null }>()
   if (missingTable(error)) {
     warnMissing()
     return false
@@ -121,7 +138,7 @@ export async function contractorQualified(contractorId: string, opts: { strict?:
     console.error('[onboarding] could not read Qualified; showing the price without locked discounts', error.message)
     return false
   }
-  return Boolean(data?.qualified_at)
+  return Boolean(data?.qualified_at || data?.discounts_kept_at)
 }
 
 export interface OnboardingSummary {
@@ -143,7 +160,7 @@ export async function onboardingSummaries(contractorIds: readonly string[]): Pro
     if (!s) byId.set(id, (s = { qualifiedAt: null, qualifiedBy: null, steps: 0, lastStepAt: null }))
     return s
   }
-  // 100 ids per request: the address stays short, and their steps (7 at most each) stay under the 1,000 rows a read returns.
+  // 100 ids per request: the address stays short, and their steps (6 at most each) stay under the 1,000 rows a read returns.
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100)
     const [heads, steps] = await Promise.all([

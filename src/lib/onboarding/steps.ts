@@ -5,7 +5,9 @@ import type { Capability } from '@/lib/contractor/roles'
  * through, in order, to become a Qualified Crazy Seal contractor. The order is
  * Jordan's from the 2026-12-08 meeting: the welcome video, marketing for
  * social media, their customer-facing page, then build a quote, order it and
- * file the warranty, and a few questions (docs/meetings/contractor-core-actions.md).
+ * file the warranty (docs/meetings/contractor-core-actions.md). No quiz: the
+ * user wants them to learn by doing each thing, and to watch the video.
+ * Finishing the warranty, the last step, makes the company Qualified.
  *
  * The kit, order and warranty are practice: they open the real screens, but
  * nothing real is made (src/lib/onboarding/actions.ts). Progress belongs to
@@ -14,7 +16,7 @@ import type { Capability } from '@/lib/contractor/roles'
  * use it too.
  */
 
-export const ONBOARDING_STEPS = ['video', 'marketing', 'page', 'quote', 'order', 'warranty', 'quiz'] as const
+export const ONBOARDING_STEPS = ['video', 'marketing', 'page', 'quote', 'order', 'warranty'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 
 export function isOnboardingStep(value: unknown): value is OnboardingStep {
@@ -94,15 +96,6 @@ export const STEP_INFO: Record<OnboardingStep, StepInfo> = {
     minutes: 3,
     href: `${GET_STARTED}warranty/`,
     needs: 'warranties.edit',
-  },
-  quiz: {
-    title: 'Take the quick quiz',
-    short: 'Quick quiz',
-    what: 'A few questions on what you just did.',
-    done: 'Get every answer right. You can try as many times as you like.',
-    minutes: 2,
-    href: `${GET_STARTED}quiz/`,
-    needs: 'training.view',
   },
 }
 

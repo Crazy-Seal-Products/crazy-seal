@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { decideHandoff, missingInfo, offerExpiresAt, priceQuote, roofSummary, type PriceResult } from '@/lib/pricing/engine'
 import { loadPricing, type PricingContext } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { contractorQualified } from '@/lib/onboarding/data'
+import { discountsUnlocked } from '@/lib/onboarding/data'
 import { gateDiscounts, type GatedDiscount } from '@/lib/onboarding/gate'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, HANDOFF_LABEL, usd, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
@@ -107,10 +107,10 @@ async function pricingFor(contractor: QuoteContractor | null | undefined): Promi
       contractor ? contractorOrderCount({ id: contractor.id, shopify_customer_ids: contractor.shopify_customer_ids ?? [] }) : Promise.resolve(null),
     ])
     if (!contractor) return { ctx, orderCount, engine: { contractor: null, orderCount }, raw: { contractor: null, orderCount }, locked: [] }
-    // Qualified only matters while Pricing picks a discount that needs it; otherwise it isn't read at all.
+    // Qualified (or keeping their discounts) only matters while Pricing picks a discount that needs it; otherwise it isn't read at all.
     const gated = ctx.settings.qualified_discounts
-    const qualified = gated.length ? await contractorQualified(contractor.id, { strict: true }) : true
-    const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated, qualified, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
+    const unlocked = gated.length ? await discountsUnlocked(contractor.id, { strict: true }) : true
+    const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
     return {
       ctx,
       orderCount,

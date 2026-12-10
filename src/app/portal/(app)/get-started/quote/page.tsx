@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { requirePortal } from '@/lib/contractor/guard'
-import { contractorQualified, getOnboarding } from '@/lib/onboarding/data'
+import { discountsUnlocked, getOnboarding } from '@/lib/onboarding/data'
 import { gateDiscounts } from '@/lib/onboarding/gate'
 import { readPracticeKit } from '@/lib/onboarding/practice'
 import { STEP_INFO } from '@/lib/onboarding/steps'
@@ -27,7 +27,7 @@ export const metadata: Metadata = { title: 'Practice kit' }
 export default async function PracticeKitPage() {
   const viewer = await requirePortal()
   const c = viewer.contractor
-  const [view, record, ctx, orderCount, qualified] = await Promise.all([
+  const [view, record, ctx, orderCount, unlocked] = await Promise.all([
     loadOnboardingView(viewer),
     getOnboarding(c.id),
     loadPricing().catch((err) => {
@@ -38,7 +38,7 @@ export default async function PracticeKitPage() {
       console.error('[get started] order count failed', err)
       return null
     }),
-    contractorQualified(c.id),
+    discountsUnlocked(c.id),
   ])
   const step = view.steps.find((s) => s.key === 'quote')
   const banner = (ready: boolean) => <PracticeBanner number={stepNumber(view, 'quote')} title={STEP_INFO.quote.title} viewAs={view.viewAs} back={!ready} />
@@ -70,7 +70,7 @@ export default async function PracticeKitPage() {
       </>
     )
   }
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
   const kit = readPracticeKit(record.steps.quote?.data)
   return (
     <>

@@ -7,7 +7,9 @@ import { logContractorActivity } from '@/lib/contractor/activity'
 import { savePricingChange } from '@/lib/pricing/audited'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { missingTable, readOnboarding } from '@/lib/onboarding/data'
-import { INTRO_VIDEO_TITLE, normalizeQuestion, parseVideo, QUIZ_LIMITS, type QuizQuestion } from '@/lib/onboarding/content-shared'
+import { keepExistingDiscounts } from '@/lib/onboarding/keep'
+import { listTiers } from '@/lib/pricing/tiers'
+import { INTRO_VIDEO_TITLE, parseVideo } from '@/lib/onboarding/content-shared'
 import { GATED_DISCOUNT_INFO, normalizeGated } from '@/lib/onboarding/gate'
 import { getAcceleratorAdmin } from './accelerator'
 import { requirePortalAdmin, type PortalAdmin } from './auth'
@@ -17,8 +19,10 @@ import { requirePortalAdmin, type PortalAdmin } from './auth'
  *   - Qualified on a contractor's admin page: mark them Qualified (their
  *     locked discounts apply at once), or take it away (their locked
  *     discounts stop, and they start getting started again);
- *   - the welcome video and the quiz, in Contractors > Training;
- *   - which contractor discounts need Qualified, in Pricing.
+ *   - the welcome video, in Contractors > Training;
+ *   - which contractor discounts need Qualified, in Pricing (contractors
+ *     who already get a discount when it's ticked keep their discounts);
+ *   - keep one contractor's discounts while they get started, or stop.
  * Each change is logged: Qualified in the contractor's Activity (without
  * staff's reason, since the contractor reads it) and in the Pricing change
  * log (with it), the gate in the Pricing change log.
@@ -117,6 +121,18 @@ export async function saveQualifiedDiscounts(picked: unknown): Promise<ActionRes
   const was = before.qualified_discounts
   if (next.length === was.length && next.every((d) => was.includes(d))) return { ok: true, message: 'No changes' }
   const label = (list: readonly string[]) => (list.length ? list.map((d) => GATED_DISCOUNT_INFO[d as keyof typeof GATED_DISCOUNT_INFO].label.toLowerCase()).join(' and ') : 'nothing')
+  // Contractors who already get a newly ticked discount keep their discounts, marked before the tick is saved.
+  const added = next.filter((d) => !was.includes(d))
+  let kept = 0
+  if (added.length) {
+    try {
+      kept = await keepExistingDiscounts(added, { jobLevels: before.job_discounts, tiers: await listTiers() })
+    } catch (err) {
+      console.error('[onboarding] keep existing discounts', err)
+      return { ok: false, error: 'Could not check which contractors already get this discount, so nothing was changed. Try again.' }
+    }
+  }
+  const keptLine = kept ? (kept === 1 ? ' 1 contractor who already gets it keeps their discounts.' : ` ${kept} contractors who already get it keep their discounts.`) : ''
   const saved = await savePricingChange({
     table: 'pricing_settings',
     id: true,
@@ -126,13 +142,71 @@ export async function saveQualifiedDiscounts(picked: unknown): Promise<ActionRes
       actor_name: admin.name,
       subject: 'settings',
       subject_id: null,
-      summary: `Needs Qualified: ${label(next)} (was ${label(was)})`,
-      changes: { qualified_discounts: [was, next] },
+      summary: `Needs Qualified: ${label(next)} (was ${label(was)}).${keptLine}`,
+      changes: { qualified_discounts: [was, next], ...(kept ? { discounts_kept: [0, kept] } : {}) },
     },
   })
   if (saved !== 'saved') return { ok: false, error: 'Could not save. Try again.' }
   revalidatePath('/portal', 'layout')
-  return { ok: true, message: 'Saved' }
+  return { ok: true, message: `Saved.${keptLine}` }
+}
+
+/**
+ * Keep one contractor's discounts while they get started (their discounts
+ * that need Qualified apply now), or stop keeping them. Same "Admins only"
+ * rule as Qualified. They still see getting started either way.
+ */
+export async function setDiscountsKept(contractorId: string, keep: boolean, note?: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('contractors')
+  if (!UUID.test(String(contractorId ?? ''))) return { ok: false, error: 'This contractor no longer exists.' }
+  if (typeof keep !== 'boolean') return { ok: false, error: 'Pick Keep their discounts or Stop keeping them.' }
+  const reason = String(note ?? '').trim().slice(0, 300) || null
+  if (admin.role !== 'admin' && admin.role !== 'developer') {
+    const settings = await getPricingSettings().catch(() => null)
+    if (!settings) return { ok: false, error: 'Could not check who may change this. Try again.' }
+    if (settings.account_terms_admin_only) return { ok: false, error: 'Only an Admin can change this (Pricing says only Admins change tiers and terms). Ask an Admin.' }
+  }
+  const db = createAdminClient()
+  const { data: contractor } = await db.from('contractors').select('id, company, first_name, last_name').eq('id', contractorId).maybeSingle<{ id: string; company: string | null; first_name: string | null; last_name: string | null }>()
+  if (!contractor) return { ok: false, error: 'This contractor no longer exists.' }
+  const record = await readOnboarding(contractorId)
+  if (!record.available) return { ok: false, error: NEEDS_065 }
+  if (keep === Boolean(record.discountsKeptAt)) return { ok: true, message: keep ? 'Already keeping their discounts' : 'Not keeping their discounts' }
+
+  const at = new Date().toISOString()
+  const by = staffName(admin)
+  const { error } = await db.from('contractor_onboarding').upsert(
+    { contractor_id: contractorId, discounts_kept_at: keep ? at : null, discounts_kept_by: keep ? admin.email : null, ...(reason ? { note: reason } : {}), updated_at: at, updated_by: by },
+    { onConflict: 'contractor_id' },
+  )
+  if (error) {
+    console.error('[onboarding] keep discounts', error.message)
+    return { ok: false, error: missingTable(error) ? NEEDS_065 : 'Could not save. Try again.' }
+  }
+  const who = contractor.company?.trim() || [contractor.first_name, contractor.last_name].filter(Boolean).join(' ') || 'a contractor'
+  const staff = by.split(' ')[0] || by
+  await logContractorActivity(contractorId, {
+    actorId: null,
+    actorName: `${staff} (Crazy Seal)`,
+    actorRole: 'crazy_seal',
+    entity: 'onboarding',
+    entityId: 'discounts',
+    action: 'update',
+    // As for Qualified, staff's reason stays out of what the contractor reads.
+    summary: keep ? `${staff} (Crazy Seal): ${who}’s contractor discounts apply while getting started` : `${staff} (Crazy Seal): ${who}’s discounts that need Qualified wait until getting started is done`,
+    changes: { discounts_kept: [Boolean(record.discountsKeptAt), keep] },
+  })
+  const { error: logError } = await db.from('pricing_log').insert({
+    actor_email: admin.email,
+    actor_name: admin.name,
+    subject: 'contractor',
+    subject_id: contractorId,
+    summary: `${who}: ${keep ? 'keeps their discounts while getting started' : 'no longer keeps their discounts before Qualified'}${reason ? ` (${reason})` : ''}`.slice(0, 500),
+    changes: { discounts_kept: [Boolean(record.discountsKeptAt), keep] },
+  })
+  if (logError) console.error('[pricing_log] kept discounts change not logged', logError.message)
+  revalidatePath('/portal', 'layout')
+  return { ok: true, message: keep ? 'Their discounts apply now' : 'Their discounts wait for Qualified' }
 }
 
 async function trainingEditor() {
@@ -166,30 +240,4 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
   }
   revalidatePath('/portal', 'layout')
   return { ok: true, message: url ? 'Saved: contractors see the video now' : 'Removed: contractors see “coming soon”' }
-}
-
-/** The quiz's questions. Null (or none) goes back to the built-in questions. */
-export async function saveOnboardingQuiz(questions: unknown): Promise<ActionResult> {
-  await trainingEditor()
-  let value: QuizQuestion[] | null = null
-  if (Array.isArray(questions) && questions.length) {
-    if (questions.length > QUIZ_LIMITS.questions) return { ok: false, error: `Up to ${QUIZ_LIMITS.questions} questions.` }
-    const cleaned = questions.map(normalizeQuestion)
-    const bad = cleaned.findIndex((q) => !q)
-    if (bad >= 0) return { ok: false, error: `Question ${bad + 1} needs the question, at least two answers, and the right answer picked.` }
-    value = cleaned as QuizQuestion[]
-  }
-  await getAcceleratorAdmin()
-  // Program details' "Saved" line stays about the program's own text (as for the video).
-  const { data, error } = await createAdminClient().from('accelerator_program').update({ onboarding_quiz: value }).eq('id', 1).select('id')
-  if (error) {
-    console.error('[onboarding] quiz', error.message)
-    return { ok: false, error: ['42703', 'PGRST204'].includes(error.code ?? '') ? NEEDS_065 : 'Could not save. Try again.' }
-  }
-  if (!data?.length) {
-    console.error('[onboarding] quiz: no program row')
-    return { ok: false, error: 'Could not save. Reload the page and try again.' }
-  }
-  revalidatePath('/portal', 'layout')
-  return { ok: true, message: value ? 'Saved' : 'Back to the built-in questions' }
 }

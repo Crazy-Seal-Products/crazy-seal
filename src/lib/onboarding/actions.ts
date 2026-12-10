@@ -11,9 +11,8 @@ import { loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import type { ShipTo } from '@/lib/pricing/types'
 import { cleanShipTo } from '@/lib/quotes/public'
-import { checkQuiz } from './content-shared'
-import { onboardingQuiz, readOnboardingContent, type OnboardingContent } from './content'
-import { contractorQualified, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
+import { readOnboardingContent, type OnboardingContent } from './content'
+import { discountsUnlocked, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts } from './gate'
 import { PRACTICE_ORDER_NUMBER, readPracticeKit, readPracticeOrder, type PracticeKit, type PracticeOrder, type PracticeWarranty } from './practice'
 import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type OnboardingStep } from './steps'
@@ -37,11 +36,6 @@ import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type Onboardi
  */
 
 export type OnboardingResult = { ok: true; message?: string; next?: string; qualified?: boolean } | { ok: false; error: string }
-
-export type QuizResult =
-  | { ok: true; passed: true; message: string; next: string; qualified: boolean }
-  | { ok: true; passed: false; wrong: { index: number; explain: string }[] }
-  | { ok: false; error: string }
 
 const VIEW_AS =
   'You’re viewing as this contractor, so this practice step wasn’t saved: steps only count when they do them. To mark them Qualified, use Qualified on their admin page.'
@@ -150,8 +144,8 @@ export async function confirmOnboardingStep(step: unknown): Promise<OnboardingRe
 async function practicePrice(viewer: ContractorViewer, inputs: ReturnType<typeof parseRoofInputs>, shipTo: ShipTo | null) {
   if ('error' in inputs) throw new Error(inputs.error)
   const c = viewer.contractor
-  const [ctx, orderCount, qualified] = await Promise.all([loadPricing(), contractorOrderCount(c).catch(() => null), contractorQualified(c.id)])
-  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, qualified, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
+  const [ctx, orderCount, unlocked] = await Promise.all([loadPricing(), contractorOrderCount(c).catch(() => null), discountsUnlocked(c.id)])
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
   return priceQuote({
     inputs,
     catalog: ctx.catalog,
@@ -266,19 +260,8 @@ export async function registerPracticeWarranty(input: Record<string, unknown> | 
   }
   const r = await finish(b, 'warranty', warranty as unknown as Record<string, unknown>)
   if (!r.ok) return r
-  return done(r, 'Practice warranty registered', `${GET_STARTED}quiz/`)
-}
-
-/** Checks the quiz on the server (the browser never gets the answers). Every answer right finishes the step. */
-export async function submitOnboardingQuiz(answers: unknown): Promise<QuizResult> {
-  const b = await begin('quiz')
-  if (!b.ok) return b
-  const quiz = await onboardingQuiz(b.content)
-  const check = checkQuiz(quiz, answers)
-  if (!check.passed) return { ok: true, passed: false, wrong: check.wrong }
-  const r = await finish(b, 'quiz', { questions: quiz.length })
-  if (!r.ok) return r
-  return { ok: true, passed: true, qualified: r.qualified, message: r.qualified ? 'You’re Qualified!' : 'Every answer right', next: GET_STARTED }
+  // The last step: finishing it makes the company Qualified (r.qualified), unless it already was.
+  return done(r, 'Practice warranty registered', GET_STARTED)
 }
 
 /**

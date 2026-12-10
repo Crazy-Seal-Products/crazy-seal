@@ -159,8 +159,9 @@ export default async function PricingPage() {
               what: 'Contractor discounts that a contractor gets only once they’re Qualified: they finished the short getting-started steps in their portal, or staff marked them Qualified on their page.',
               points: [
                 'Nothing ticked: no discount waits for Qualified. This is how it starts.',
-                'Ticked: a contractor who isn’t Qualified doesn’t get that discount on new quotes or reprices. Quotes already priced keep their price.',
-                'It applies to every contractor, old and new. Mark someone Qualified on their page to unlock it for them now.',
+                'Ticked: a new contractor doesn’t get that discount on quotes until they’re Qualified. Quotes already priced keep their price.',
+                'Contractors who already get it when you tick it keep their discounts. They still go through getting started like everyone.',
+                'To give someone their discounts now, use Keep their discounts (or Mark Qualified) on their page.',
                 'The sale everyone gets, public tiers and a staff price still apply as usual.',
               ],
             }}

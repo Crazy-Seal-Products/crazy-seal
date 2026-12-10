@@ -11,7 +11,8 @@ import { BUTTON } from '../styles'
 
 /**
  * Admin > Pricing: which contractor discounts need Qualified (getting started
- * in the portal). Nothing ticked: no discount waits for it.
+ * in the portal). Nothing ticked: no discount waits for it. Ticking one keeps
+ * it for the contractors who already get it (saveQualifiedDiscounts).
  */
 export function QualifiedDiscountsForm({ initial, available }: { initial: GatedDiscount[]; available: boolean }) {
   const [picked, setPicked] = useState<GatedDiscount[]>(initial)
@@ -28,7 +29,11 @@ export function QualifiedDiscountsForm({ initial, available }: { initial: GatedD
       className="grid gap-2 p-3"
       onSubmit={(e) => {
         e.preventDefault()
-        if (picked.length && !window.confirm('Contractors who aren’t Qualified lose the ticked discounts on their next quote or reprice, until they finish getting started or you mark them Qualified. Save?')) return
+        if (
+          picked.some((d) => !initial.includes(d)) &&
+          !window.confirm('Contractors who already get a ticked discount keep it. A contractor who doesn’t yet gets it only once they finish getting started (or you mark them Qualified). Save?')
+        )
+          return
         start(async () => setResult(await saveQualifiedDiscounts(picked)))
       }}
     >

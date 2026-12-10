@@ -48,11 +48,13 @@ export interface OnboardingView {
   locked: GatedDiscount[]
   /** Some contractor discount needs Qualified (Admin > Pricing): only then can qualifying change a price, or a saved quote need Refresh my price. */
   gatesDiscounts: boolean
+  /** Not Qualified yet, but their discounts apply anyway (they already had one when Pricing ticked it, or staff kept them). They still get started. */
+  discountsKept: boolean
   /** Staff looking in with View as: steps done here don't count. */
   viewAs: boolean
 }
 
-const EMPTY_RECORD: OnboardingRecord = { available: false, qualifiedAt: null, qualifiedBy: null, note: null, updatedAt: null, updatedBy: null, steps: {} }
+const EMPTY_RECORD: OnboardingRecord = { available: false, qualifiedAt: null, qualifiedBy: null, note: null, discountsKeptAt: null, discountsKeptBy: null, updatedAt: null, updatedBy: null, steps: {} }
 
 export function buildOnboardingView(input: {
   record: OnboardingRecord
@@ -72,6 +74,7 @@ export function buildOnboardingView(input: {
   const next = nextStep(done, hasVideo)
   const required = requiredSteps(hasVideo)
   const qualified = Boolean(input.record.qualifiedAt)
+  const kept = Boolean(input.record.discountsKeptAt)
   const steps = ONBOARDING_STEPS.map((key): OnboardingStepView => {
     const info = STEP_INFO[key]
     const row = input.record.steps[key]
@@ -98,8 +101,9 @@ export function buildOnboardingView(input: {
     steps,
     next,
     progress: onboardingProgress(done, hasVideo),
-    locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: input.orderCount }, { gated: input.gated, qualified, jobLevels: input.jobLevels, tiers: input.tiers, offerPct: input.offerPct }).locked,
+    locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: input.orderCount }, { gated: input.gated, unlocked: qualified || kept, jobLevels: input.jobLevels, tiers: input.tiers, offerPct: input.offerPct }).locked,
     gatesDiscounts: input.gated.length > 0,
+    discountsKept: kept && !qualified,
     viewAs: input.viewAs,
   }
 }
@@ -116,8 +120,8 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
     }),
   ])
   const gated = settings?.qualified_discounts ?? []
-  // Read only when a discount can be locked: one needs Qualified and they aren't yet.
-  const locking = gated.length > 0 && !record.qualifiedAt
+  // Read only when a discount can be locked: one needs Qualified, they aren't yet, and they don't keep their discounts.
+  const locking = gated.length > 0 && !record.qualifiedAt && !record.discountsKeptAt
   // Both, whichever is picked: a picked discount counts as locked only when it beats the one that isn't.
   const [orderCount, tiers] = await Promise.all([
     locking && (settings?.job_discounts.length ?? 0) > 0
