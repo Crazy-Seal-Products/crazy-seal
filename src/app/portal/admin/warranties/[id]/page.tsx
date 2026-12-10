@@ -61,7 +61,8 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   ])
   const BASE = '/portal/admin/warranties/'
   const href = (target: string | null, inQueue: string = queue) => (target ? hrefWith(`${BASE}${target}/`, {}, { queue: inQueue === 'all' ? undefined : inQueue, ...dateQs }) : null)
-  const listHref = hrefWith(BASE, {}, { queue: queue === 'review' || !reviewOn ? undefined : queue, ...dateQs })
+  // Opened with no dates (from an email or a customer's page), the arrows walk every date: the back link lists every date too.
+  const listHref = hrefWith(BASE, {}, { queue: queue === 'review' || !reviewOn ? undefined : queue, ...dateQs, range: dateQs.range ?? 'all' })
   // When this one has just left the queue (approved, say), "next" is the queue's first. At the end of
   // Needs review it carries on into Resubmitted (and the other way), the two that wait on a reviewer.
   let nextHref = href(position.nextId)

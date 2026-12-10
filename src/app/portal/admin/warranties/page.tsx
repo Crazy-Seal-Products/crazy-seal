@@ -168,8 +168,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
   const install = pick(sp.install, INSTALL_FILTERS, 'all')
   const page = pageNum(sp.page)
   const today = dayKey(new Date())
-  // Approved, Not approved and All start on Month to date. The queues that wait on someone (Needs
-  // review, Needs more info, Resubmitted) list every date, so the dates never hide one still to review.
+  // The dates start on Month to date. A registration still waiting (Needs review, Needs more info,
+  // Resubmitted) shows whatever the dates, in every tab; the rest by the day the list shows for them
+  // (warrantyDates in src/lib/portal/admin/warranty.ts).
   const period = parsePeriod(sp, { today })
 
   const [data, claims, transfers] = await Promise.all([getRegistrations({ queue, review, install, q, page, period }), getClaims(), getTransfers()])
@@ -223,7 +224,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             'Work the review queue from the left: Needs review first, oldest at the top. Open one, check the photos, then Approve it or Ask for more. One that won’t be approved (a repair, a duplicate, junk) can be marked Not approved.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
-            'The dates (Today, Month to date, Year to date or Custom) start on Month to date. Approved and Not approved list the ones approved or marked Not approved on those dates. A registration still waiting (Needs review, Needs more info, Resubmitted) shows whatever the dates, in All too, so nothing waiting is out of sight. Claims and Transfers list every date.',
+            data.reviewOn
+              ? 'The dates (Today, Month to date, Year to date or Custom) start on Month to date. Approved and Not approved list the ones approved or marked Not approved on those dates (one from before the review began goes by the day it came in). A registration still waiting (Needs review, Needs more info, Resubmitted) shows whatever the dates, in All too, so nothing waiting is out of sight. Claims and Transfers list every date.'
+              : 'The dates (Today, Month to date, Year to date or Custom) pick which registrations are listed, by the day they came in. They start on Month to date. Claims and Transfers list every date.',
             'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under a tile lists those registrations from every date.',
             'The number on the Registrations tab counts the dates picked; Claims and Transfers count every date.',
             'When registrations from other dates match the same queue, filters and search, the list says how many, and “Show all” lists them too.',
@@ -301,7 +304,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                     'Resubmitted: the customer sent what we asked for. Review it again.',
                     'Approved: the customer has their certificate. Registrations from before the review began are here too.',
                     'Not approved: we won’t approve it (a repair, a duplicate, junk). No email goes out: the sales rep tells the customer. It stays here, out of the queue, and can still be approved later.',
-                    'Needs review, Needs more info and Resubmitted list every date, whatever dates you pick. Approved and Not approved list the ones approved or marked Not approved on the dates picked. All lists both: everything still waiting, plus the rest on the dates picked.',
+                    'Needs review, Needs more info and Resubmitted list every date, whatever dates you pick. Approved and Not approved list the ones approved or marked Not approved on the dates picked (one from before the review began goes by the day it came in). All lists both: everything still waiting, plus the rest on the dates picked.',
                   ],
                 }}
               />
@@ -337,14 +340,16 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
               base={BASE}
               params={params}
               help={{
-                what: 'Pick which days to list: for Approved and Not approved, the day it was approved or marked Not approved.',
+                what: data.reviewOn
+                  ? 'Pick which days to list: for Approved and Not approved, the day it was approved or marked Not approved (one from before the review began, the day it came in).'
+                  : 'Pick which days to list, by the day the registrations came in.',
                 points: [
                   'Today: today so far.',
                   'Month to date: from the 1st of this month to today.',
                   'Year to date: from January 1 to today.',
                   'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
                   'The “Came in” tile counts the registrations that came in on these dates.',
-                  'A registration still waiting (Needs review, Needs more info, Resubmitted) shows whatever the dates, in All too, so nothing waiting is hidden.',
+                  ...(data.reviewOn ? ['A registration still waiting (Needs review, Needs more info, Resubmitted) shows whatever the dates, in All too, so nothing waiting is hidden.'] : []),
                 ],
               }}
             />
@@ -384,7 +389,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             help={
               working
                 ? 'The registrations in this queue, oldest first, so nobody waits longest. Click a name to open it and review it.'
-                : 'The registrations that match your filters, in the dates picked, newest first. Click a name to open it.'
+                : shownQueue === 'all' && data.reviewOn
+                  ? 'The registrations that match your filters, newest first: every one still waiting, whatever the dates, and the rest on the dates picked. Click a name to open it.'
+                  : 'The registrations that match your filters, in the dates picked, newest first. Click a name to open it.'
             }
           >
             {data.rows.length ? (
