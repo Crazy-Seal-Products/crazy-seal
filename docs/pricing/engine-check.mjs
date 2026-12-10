@@ -386,18 +386,20 @@ test('hybrid: the builder\'s answers, and what counts as a direct-to-deck part',
   assert.equal('deckSqft' in parseRoofInputs({ application: 'commercial', installMethod: 'direct-to-deck', color: 'White', sqft: 1000, deckSqft: 10 }), false)
 })
 
-test('hybrid: each part at its own rate, added, then rounded up per coat', () => {
-  // 38 ft RV, 8 ft direct to deck: 64 sq ft / 75 + 240 sq ft / 100 = 3.25 -> 4 a coat, x 2 = 8.
+test('hybrid: each part at its own rate, rounded up on its own, per coat', () => {
+  // 38 ft RV, 8 ft direct to deck: 64 sq ft / 75 = 0.85 -> 1, and 240 sq ft / 100 = 2.4 -> 3: 4 a coat, x 2 = 8.
   assert.deepEqual(hybridSplit(rvHybrid(38, 8)), { deckSqft: 64, overSqft: 240, deckFt: 8, overFt: 30 })
   assert.deepEqual(materialsFor(rvHybrid(38, 8, { seamsFt: 40 }), DEFAULT_COVERAGE), { sqft: 304, sealGallons: 8, patchGallons: 1, caulkTubes: 1, cleanGallons: 1 })
-  // 37 ft of 38 direct to deck: 296 / 75 + 8 / 100 = 4.03 -> 5 a coat = 10, the same as all of it direct to deck.
+  // 37 ft of 38 direct to deck: 296 / 75 = 3.95 -> 4, and 8 / 100 -> 1: 5 a coat = 10, the same as all of it direct to deck.
   assert.equal(sealOf(rvHybrid(38, 37)), 10)
-  // 2,400 sq ft, 400 direct to deck: 400 / 75 + 2,000 / 100 = 25.33 -> 26 a coat = 52 (all over: 48; all deck: 64).
+  // 2,400 sq ft, 400 direct to deck: 400 / 75 = 5.33 -> 6, and 2,000 / 100 = 20: 26 a coat = 52 (all over: 48; all deck: 64).
   assert.equal(sealOf(flatHybrid(2400, 400)), 52)
   assert.equal(sealOf(roof({ sqft: 2400 })), 48)
   assert.equal(sealOf(roof({ sqft: 2400, installMethod: 'direct-to-deck' })), 64)
-  // A sum that lands on a whole number stays there: 240 / 75 + 80 / 100 = 4 a coat, not 5.
-  assert.equal(sealOf(rvHybrid(40, 30)), 8)
+  // Each part rounds up before they're added: 240 / 75 = 3.2 -> 4, and 80 / 100 = 0.8 -> 1, so 5 a coat = 10
+  // (adding first, 3.2 + 0.8 = 4 a coat, would give 8). A part that's a whole number of gallons stays there.
+  assert.equal(sealOf(rvHybrid(40, 30)), 10)
+  assert.equal(sealOf(flatHybrid(1150, 150)), 2 * (2 + 10))
   // A part of 0 or of the whole (only from an odd saved row) is just the other method.
   assert.equal(sealOf(rvHybrid(38, 0)), sealOf(roof({ application: 'rv', sqft: null, rvLengthFt: 38 })))
   assert.equal(sealOf(rvHybrid(38, 38)), sealOf(roof({ application: 'rv', sqft: null, rvLengthFt: 38, installMethod: 'direct-to-deck' })))
@@ -409,7 +411,7 @@ test('hybrid: each part at its own rate, added, then rounded up per coat', () =>
   assert.deepEqual([m.patchGallons, m.caulkTubes, m.cleanGallons], [3, 10, 4])
 })
 
-test('hybrid: never more Crazy Seal than all direct to deck, never less than all over the existing roof', () => {
+test('hybrid: never less Crazy Seal than all over the existing roof, at most a gallon a coat more than all direct to deck', () => {
   const coverages = [DEFAULT_COVERAGE, { ...DEFAULT_COVERAGE, coats: 3, sealSqftPerGallonPerCoat: { 'over-existing': 110, 'direct-to-deck': 66.5 } }]
   for (const coverage of coverages) {
     for (let len = 5; len <= 60; len++) {
@@ -417,7 +419,7 @@ test('hybrid: never more Crazy Seal than all direct to deck, never less than all
       const deck = materialsFor(roof({ application: 'rv', sqft: null, rvLengthFt: len, installMethod: 'direct-to-deck' }), coverage).sealGallons
       for (let part = 1; part < len; part++) {
         const h = materialsFor(rvHybrid(len, part), coverage).sealGallons
-        assert.ok(h >= over && h <= deck, `${len} ft RV, ${part} ft deck: ${over} <= ${h} <= ${deck}`)
+        assert.ok(h >= over && h <= deck + coverage.coats, `${len} ft RV, ${part} ft deck: ${over} <= ${h} <= ${deck} + ${coverage.coats}`)
       }
     }
     for (const sqft of [10, 99, 1000, 2400, 13_799, 50_000]) {
@@ -425,10 +427,14 @@ test('hybrid: never more Crazy Seal than all direct to deck, never less than all
       const deck = materialsFor(roof({ sqft, installMethod: 'direct-to-deck' }), coverage).sealGallons
       for (const part of [1, Math.floor(sqft / 3), Math.floor(sqft / 2), sqft - 1]) {
         const h = materialsFor(flatHybrid(sqft, part), coverage).sealGallons
-        assert.ok(h >= over && h <= deck, `${sqft} sq ft, ${part} deck: ${over} <= ${h} <= ${deck}`)
+        assert.ok(h >= over && h <= deck + coverage.coats, `${sqft} sq ft, ${part} deck: ${over} <= ${h} <= ${deck} + ${coverage.coats}`)
       }
     }
   }
+  // Where it goes over: a 30 ft RV with 29 ft direct to deck is 232 / 75 = 3.09 -> 4, and 8 / 100 -> 1: 10 gallons.
+  // All of it direct to deck is 240 / 75 = 3.2 -> 4 a coat: 8 gallons.
+  assert.equal(sealOf(rvHybrid(30, 29)), 10)
+  assert.equal(sealOf(roof({ application: 'rv', sqft: null, rvLengthFt: 30, installMethod: 'direct-to-deck' })), 8)
 })
 
 test('hybrid: the summary and the sealant line say how it splits', () => {
@@ -443,8 +449,8 @@ test('hybrid: the summary and the sealant line say how it splits', () => {
 })
 
 test('example 4: the meeting\'s 38 ft RV hybrid, 8 ft direct to deck (no seams: an RV isn\'t asked), public', () => {
-  // 64 sq ft / 75 + 240 sq ft / 100 = 3.25 gallons a coat -> 4 x 2 coats = 8 gallons, the same as all over the
-  // existing roof (3.04 -> 4) because the deck part's extra 0.21 gallons a coat fits in the round-up.
+  // 64 sq ft / 75 = 0.85 -> 1, and 240 sq ft / 100 = 2.4 -> 3: 4 gallons a coat x 2 coats = 8 gallons, the same
+  // as all over the existing roof (3.04 -> 4).
   // All direct to deck would be 304 / 75 = 4.05 -> 5 x 2 = 10 gallons.
   // Crazy Patch: the RV kit's gallon (the 64 sq ft deck part is under a Direct-to-Deck kit's 2-gallon 240 sq ft).
   const r = quote(rvHybrid(38, 8))
@@ -486,7 +492,7 @@ test('hybrid: Crazy Patch with no seams counts the direct-to-deck part as a Dire
 })
 
 test('example 5: 12,000 sq ft contractor hybrid, 3,000 direct to deck, 55 orders: band $120, 260 gallons in pails, 30% off', () => {
-  // 3,000 / 75 + 9,000 / 100 = 130 a coat x 2 = 260 gallons: under a tote (275), so 52 x 5 gallon pails.
+  // 3,000 / 75 = 40, and 9,000 / 100 = 90: 130 a coat x 2 = 260 gallons: under a tote (275), so 52 x 5 gallon pails.
   const r = quote(flatHybrid(12_000, 3000, { seamsFt: 300 }), { audience: 'contractor', orderCount: 55 })
   assert.equal(r.basis.band.perGallon, 120)
   assert.deepEqual(qty(r), { s5w: 52, p1w: 5, c1w: 30, k1: 12 })

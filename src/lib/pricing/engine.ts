@@ -14,13 +14,15 @@
 //        cleaner gallons = ceil(sqft / cleanSqftPerGallon)
 //      An RV's roof is its length x RV_ROOF_WIDTH_FT. A hybrid is part direct
 //      to deck (deckLengthFt of an RV, deckSqft of a flat roof) and the rest
-//      over the existing roof; each part takes its own method's rate, and the
-//      two are added before rounding up, per coat:
-//        sealant gallons = ceil(deck sqft / deck rate + rest / over rate) x coats
-//      so a hybrid never needs more than all direct to deck, or less than all
-//      over the existing roof. Caulk and cleaner are for the whole roof, and
-//      seams for Crazy Patch are asked as for any roof of its kind (not for an
-//      RV, optional for a flat roof).
+//      over the existing roof; each part takes its own method's rate and is
+//      rounded up on its own, per coat (decided 2026-12-10):
+//        sealant gallons = (ceil(deck sqft / deck rate)
+//                           + ceil(rest / over rate)) x coats
+//      so a hybrid never needs less than all over the existing roof, and at
+//      most a gallon a coat more than all direct to deck (a 30 ft RV with 29
+//      ft direct to deck: 4 + 1 a coat, 10 gallons; all of it: 8). Caulk and
+//      cleaner are for the whole roof, and seams for Crazy Patch are asked as
+//      for any roof of its kind (not for an RV, optional for a flat roof).
 //   2. Containers: each product's sizes for the colour, fewest first (5 / 3
 //      / 1 gallon pails). From price_list.tote.gallons (275) of Crazy Seal,
 //      whole totes and pails for the rest.
@@ -229,13 +231,11 @@ export function sealRate(method: BaseInstallMethod, coverage: Coverage): number 
   return coverage.sealSqftPerGallonPerCoat[method] || 100
 }
 
-/** Gallons of Crazy Seal for one coat: each part of a hybrid at its own method's rate, added, then rounded up. */
+/** Gallons of Crazy Seal for one coat: each part of a hybrid at its own method's rate, rounded up on its own. */
 function sealGallonsPerCoat(inputs: RoofInputs, sqft: number, coverage: Coverage): number {
   const split = hybridSplit(inputs)
   if (!split) return Math.ceil(sqft / sealRate(inputs.installMethod as BaseInstallMethod, coverage))
-  const exact = split.deckSqft / sealRate('direct-to-deck', coverage) + split.overSqft / sealRate('over-existing', coverage)
-  // Two fractions can add to a whole number plus a rounding error (2.0000000000000004): that's 2, not 3.
-  return Math.ceil(exact - 1e-9)
+  return Math.ceil(split.deckSqft / sealRate('direct-to-deck', coverage)) + Math.ceil(split.overSqft / sealRate('over-existing', coverage))
 }
 
 export function materialsFor(inputs: RoofInputs, coverage: Coverage): Materials {
