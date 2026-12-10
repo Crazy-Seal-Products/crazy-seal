@@ -11,7 +11,7 @@ export const ADMIN_ROLES = [
   { key: 'developer', label: 'Developer', description: 'Everything, including the Site and Support areas, roles and the permission matrix.' },
   { key: 'admin', label: 'Admin', description: 'The sections ticked below, never the Site or Support areas. Can manage Staff and Sales reps.' },
   { key: 'staff', label: 'Staff', description: 'The sections ticked below, never the Site or Support areas. Can’t manage other users.' },
-  { key: 'sales_rep', label: 'Sales rep', description: 'Their own numbers and quotes (and the quote builder), View as of any contractor, plus the sales sections ticked below, which show every rep’s orders and customers. Can’t manage other users.' },
+  { key: 'sales_rep', label: 'Sales rep', description: 'Their own numbers and quotes (and the quote builder), View as of any contractor, plus the sections ticked below: the sales sections (which show every rep’s orders and customers), and Warranties and Projects (they review warranties). Can’t manage other users.' },
 ] as const
 
 export type AdminRole = (typeof ADMIN_ROLES)[number]['key']
@@ -107,11 +107,15 @@ export function isSection(value: string): value is AdminSection {
 /**
  * What a Sales rep starts with: the Sales group less Pricing (costs and
  * markups), plus View as so they can open a contractor's or dealer's portal
- * and work in it to help them (every view is logged).
+ * and work in it to help them (every view is logged), plus Warranties and
+ * Projects, because the sales reps review warranties (the 2026-12-08 meeting;
+ * the user confirmed it 2026-12-10).
  */
 const SALES_SECTIONS: readonly AdminSection[] = [
   ...ADMIN_SECTIONS.filter((s) => s.group === 'Sales' && s.key !== 'pricing').map((s) => s.key),
   'view_as',
+  'warranties',
+  'projects',
 ]
 
 /** Groups only Developers can open. */
@@ -137,7 +141,7 @@ export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) 
  * Out of the box: Developers get every section, always. Admins get every
  * section but the Site and Support areas, Staff everything but Users & roles,
  * Pricing and the Site and Support areas, and Sales reps the Sales group
- * without Pricing.
+ * without Pricing, plus View as, Warranties and Projects.
  */
 export const DEFAULT_PERMISSIONS: Record<AdminRole, readonly AdminSection[]> = {
   developer: SECTION_KEYS,
