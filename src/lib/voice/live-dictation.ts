@@ -453,7 +453,8 @@ export class LiveTranscriber {
  * device runs (usually 48 kHz), resamples it to 16 kHz by straight-line interpolation, converts to
  * 16-bit, and posts one 100 ms piece at a time.
  */
-const CAPTURE_WORKLET = `
+/** The capture processor's source (exported for its test: tests/agent/live-dictation.test.mjs). */
+export const CAPTURE_WORKLET = `
 class CrazySealLiveDictationCapture extends AudioWorkletProcessor {
   constructor() {
     super()
@@ -474,9 +475,11 @@ class CrazySealLiveDictationCapture extends AudioWorkletProcessor {
       let s = a + (b - a) * frac
       s = s < -1 ? -1 : s > 1 ? 1 : s
       this.chunk[this.fill++] = s < 0 ? s * 0x8000 : s * 0x7fff
-      if (this.fill === this.chunk.length) {
+      if (this.fill === ${LIVE_CHUNK_SAMPLES}) {
+        // Posting transfers the buffer, which leaves this.chunk at length 0: size the next one from
+        // the constant, never from it (sized from it, every piece after the first was empty).
         this.port.postMessage(this.chunk.buffer, [this.chunk.buffer])
-        this.chunk = new Int16Array(this.chunk.length)
+        this.chunk = new Int16Array(${LIVE_CHUNK_SAMPLES})
         this.fill = 0
       }
       this.pos += this.ratio

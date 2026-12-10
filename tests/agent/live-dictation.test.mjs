@@ -476,3 +476,56 @@ test('cancelling while it waits for the last words returns at once and closes', 
   assert.equal(result.text, '')
   assert.equal(FakeSocket.last.readyState, 3)
 }))
+
+// ---------------------------------------------------------------------------------------------
+// The capture worklet, run as the browser runs it
+
+/**
+ * Runs the worklet's own source with what the audio thread gives it (sampleRate, the processor
+ * base class, registerProcessor) and a port that transfers each buffer the way postMessage does,
+ * leaving the worklet's copy detached at length 0.
+ */
+function captureProcessor(rate = 48_000) {
+  const posted = []
+  let Processor = null
+  class AudioWorkletProcessor {
+    constructor() {
+      this.port = { postMessage: (buffer, transfer) => posted.push(new Int16Array(structuredClone(buffer, { transfer }))) }
+    }
+  }
+  new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', live.CAPTURE_WORKLET)(
+    AudioWorkletProcessor,
+    (name, cls) => {
+      assert.equal(name, live.CAPTURE_PROCESSOR)
+      Processor = cls
+    },
+    rate,
+  )
+  return { processor: new Processor(), posted }
+}
+
+test('the capture worklet keeps sending 100 ms pieces after the first (each post empties its buffer)', () => {
+  const { processor, posted } = captureProcessor(48_000)
+  // One second of a 440 Hz tone at 48 kHz, in the 128-sample blocks the audio thread delivers.
+  const block = 128
+  for (let start = 0; start < 48_000; start += block) {
+    const samples = new Float32Array(block)
+    for (let i = 0; i < block; i++) samples[i] = 0.5 * Math.sin((2 * Math.PI * 440 * (start + i)) / 48_000)
+    assert.equal(processor.process([[samples]]), true)
+  }
+  // A second of audio is ten pieces (the last may still be filling), each full and not silent.
+  assert.ok(posted.length >= 9, `only ${posted.length} piece(s) were posted`)
+  for (const piece of posted) {
+    assert.equal(piece.length, live.LIVE_CHUNK_SAMPLES)
+    assert.ok(Math.max(...piece.map(Math.abs)) > 10_000, 'a piece came out silent')
+  }
+})
+
+test('the capture worklet resamples a 44.1 kHz microphone to the same 16 kHz pieces', () => {
+  const { processor, posted } = captureProcessor(44_100)
+  for (let start = 0; start < 44_100; start += 128) processor.process([[new Float32Array(128).fill(0.25)]])
+  assert.ok(posted.length >= 9)
+  // The very first sample eases in from silence; every one after it is the steady level.
+  const level = Math.round(0.25 * 0x7fff)
+  assert.ok(posted.every((p, n) => p.length === live.LIVE_CHUNK_SAMPLES && p.every((v, i) => (n === 0 && i === 0) || Math.abs(v - level) <= 1)))
+})
