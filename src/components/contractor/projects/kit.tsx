@@ -8,6 +8,7 @@ import { twMerge } from 'tailwind-merge'
 import type { PortalResult } from '@/lib/contractor/guard'
 import type { ProjectSite, ProjectStage } from '@/lib/contractor/types'
 import { PROJECT_STAGE_LABEL } from '@/lib/contractor/types'
+import { PORTAL_LIGHT_CLASS } from '@/lib/contractor/theme'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { portalInput } from '@/components/portal/ui'
 import { InfoTip, type Help } from '../InfoTip'
@@ -157,6 +158,11 @@ export function Modal({
       const value = from.getPropertyValue(name).trim()
       if (value) el.style.setProperty(name, value)
     }
+    // The light look re-points Tailwind's colors inside .portal-light (globals.css), so fields, wells
+    // and error text read on white. A dialog is drawn outside that column, so it takes the class too.
+    const light = Boolean(anchor.current.closest(`.${PORTAL_LIGHT_CLASS}`))
+    el.classList.toggle(PORTAL_LIGHT_CLASS, light)
+    el.style.colorScheme = light ? 'light' : 'dark'
   }, [])
 
   const focusDialog = useCallback((el: HTMLDivElement | null) => {

@@ -1,8 +1,9 @@
 import { cache } from 'react'
 import { shopifyAdminGraphql } from '@/lib/shopify/admin'
-import { memo } from './cache'
-import { allLineItems, allOrders, lineSales, lineUnits, orderSales } from './sales'
-import { dayKey, monthKey } from './format'
+import { memo, memoLatest } from './cache'
+import { allLineItems, allOrders, inWindow, lineSales, lineUnits, orderSales } from './sales'
+import { dayKey, dayStartIso, monthKey } from './format'
+import { shiftDay, type Window } from './ranges'
 
 /**
  * Live Shopify reads for the admin: products, discounts and abandoned
@@ -70,46 +71,98 @@ export function getShopifyProducts(): Promise<ShopifyProduct[]> {
   })
 }
 
+type Sold = { units: number; sales: number }
+
 export interface ProductStats {
+  /** All time (the whole order history). */
   units: number
   sales: number
   orders: number
-  units30: number
-  sales30: number
+  /** In the dates picked. */
+  picked: Sold
+  /** In each window it's compared with, in the order asked for. */
+  compared: Sold[]
   lastSoldAt: string | null
 }
 
-const emptyStats = (): ProductStats => ({ units: 0, sales: 0, orders: 0, units30: 0, sales30: 0, lastSoldAt: null })
+type Span = Pick<Window, 'from' | 'to'>
 
-async function productStatsMap() {
+const emptyStats = (compareWith = 0): ProductStats => ({
+  units: 0,
+  sales: 0,
+  orders: 0,
+  picked: { units: 0, sales: 0 },
+  compared: Array.from({ length: compareWith }, () => ({ units: 0, sales: 0 })),
+  lastSoldAt: null,
+})
+
+const noneSold = (): Sold => ({ units: 0, sales: 0 })
+
+/**
+ * Each product's sales, plus every item sold in `picked` and in each of
+ * `compareWith`: deleted products too (a re-synced order line loses its
+ * product id once the product is gone), and custom items on staff orders.
+ */
+async function productStatsMap(picked: Span, compareWith: Span[]) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const byId = new Map(orders.map((o) => [o.shopify_id, o]))
-  const since30 = dayKey(new Date(Date.now() - 29 * 86_400_000))
+  const within = (day: string, w: Span) => day >= w.from && day <= w.to
   const stats = new Map<string, ProductStats & { orderIds: Set<string> }>()
+  const totals = noneSold()
+  const compared = compareWith.map(noneSold)
   for (const li of items) {
     const o = byId.get(li.order_shopify_id)
-    if (!o || o.cancelled_at || !li.product_shopify_id) continue
-    const s = stats.get(li.product_shopify_id) ?? { ...emptyStats(), orderIds: new Set<string>() }
+    if (!o || o.cancelled_at) continue
     const units = lineUnits(li)
     const sales = lineSales(li)
+    const day = dayKey(o.shopify_created_at)
+    if (within(day, picked)) {
+      totals.units += units
+      totals.sales += sales
+    }
+    compareWith.forEach((w, i) => {
+      if (!within(day, w)) return
+      compared[i].units += units
+      compared[i].sales += sales
+    })
+    // The rows: one per product still known by its id.
+    if (!li.product_shopify_id) continue
+    const s = stats.get(li.product_shopify_id) ?? { ...emptyStats(compareWith.length), orderIds: new Set<string>() }
     s.units += units
     s.sales += sales
     s.orderIds.add(o.shopify_id)
-    if (dayKey(o.shopify_created_at) >= since30) {
-      s.units30 += units
-      s.sales30 += sales
+    if (within(day, picked)) {
+      s.picked.units += units
+      s.picked.sales += sales
     }
+    compareWith.forEach((w, i) => {
+      if (!within(day, w)) return
+      s.compared[i].units += units
+      s.compared[i].sales += sales
+    })
     if (!s.lastSoldAt || o.shopify_created_at > s.lastSoldAt) s.lastSoldAt = o.shopify_created_at
     stats.set(li.product_shopify_id, s)
   }
-  return new Map([...stats].map(([k, { orderIds, ...s }]) => [k, { ...s, orders: orderIds.size }]))
+  return {
+    byProduct: new Map([...stats].map(([k, { orderIds, ...s }]) => [k, { ...s, orders: orderIds.size }])),
+    totals,
+    compared,
+  }
 }
 
-export async function getProductsWithStats() {
-  const [products, stats] = await Promise.all([getShopifyProducts(), productStatsMap()])
-  return products
-    .map((p) => ({ ...p, stats: stats.get(p.id) ?? emptyStats() }))
-    .sort((a, b) => b.stats.sales - a.stats.sales || a.title.localeCompare(b.title))
+/**
+ * The catalog with what each product sold: in `picked` (store-time days),
+ * in each of `compareWith`, and all time. Best sellers in the dates picked
+ * come first, then all time. `totals` and `compared` add up every item sold,
+ * including products since deleted from Shopify, so a product replaced by a
+ * new one doesn't drop out of the past it's compared with.
+ */
+export async function getProductsWithStats(picked: Span, compareWith: Span[] = []) {
+  const [catalog, { byProduct, totals, compared }] = await Promise.all([getShopifyProducts(), productStatsMap(picked, compareWith)])
+  const products = catalog
+    .map((p) => ({ ...p, stats: byProduct.get(p.id) ?? emptyStats(compareWith.length) }))
+    .sort((a, b) => b.stats.picked.sales - a.stats.picked.sales || b.stats.sales - a.stats.sales || a.title.localeCompare(b.title))
+  return { products, totals, compared }
 }
 
 export const getProductDetail = cache(async (legacyId: string) => {
@@ -256,19 +309,50 @@ export interface AbandonedCheckout {
   lineItems: { nodes: { title: string; quantity: number; variantTitle: string | null }[] }
 }
 
-export function getAbandonedCheckouts(): Promise<{ count: number; rows: AbandonedCheckout[]; last30: AbandonedCheckout[] }> {
-  return memo('shopify-abandoned', 3 * 60_000, async () => {
-    const data = await shopifyAdminGraphql<{ abandonedCheckoutsCount: { count: number }; abandonedCheckouts: { nodes: AbandonedCheckout[] } }>(
-      `{ abandonedCheckoutsCount { count } abandonedCheckouts(first: 100, reverse: true, sortKey: CREATED_AT) { nodes {
-          id name createdAt abandonedCheckoutUrl
-          totalPriceSet { shopMoney { amount } }
-          customer { legacyResourceId displayName defaultEmailAddress { emailAddress } }
-          billingAddress { provinceCode city }
-          lineItems(first: 10) { nodes { title quantity variantTitle } }
-        } } }`,
-    )
-    const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-    const rows = data.abandonedCheckouts.nodes
-    return { count: data.abandonedCheckoutsCount.count, rows, last30: rows.filter((r) => r.createdAt >= since) }
+/** At most this many pages of 100 checkouts are read for one set of dates (the newest 500 in them). */
+export const ABANDONED_PAGES = 5
+
+/**
+ * The abandoned checkouts started on the store-time days `w`, newest first
+ * (`capped` when there were more than the pages read), and `count`: how many
+ * Shopify keeps over every date. Shopify's search narrows the pages to the
+ * dates; the store-day check here decides what's listed, and reading stops
+ * at the first page that reaches back before them.
+ */
+export function getAbandonedCheckouts(w: Pick<Window, 'from' | 'to'>): Promise<{ count: number; rows: AbandonedCheckout[]; capped: boolean }> {
+  return memoLatest('shopify-abandoned', `${w.from}:${w.to}`, 3 * 60_000, async () => {
+    const instant = (day: string) => dayStartIso(day).replace(/\.\d{3}Z$/, 'Z')
+    const query = `created_at:>='${instant(w.from)}' created_at:<'${instant(shiftDay(w.to, 1))}'`
+    const rows: AbandonedCheckout[] = []
+    let count = 0
+    let cursor: string | null = null
+    for (let page = 0; page < ABANDONED_PAGES; page++) {
+      const data: {
+        abandonedCheckoutsCount?: { count: number }
+        abandonedCheckouts: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: AbandonedCheckout[] }
+      } = await shopifyAdminGraphql(
+        `query AbandonedCheckouts($cursor: String, $query: String, $first: Boolean!) {
+          abandonedCheckoutsCount @include(if: $first) { count }
+          abandonedCheckouts(first: 100, after: $cursor, reverse: true, sortKey: CREATED_AT, query: $query) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              id name createdAt abandonedCheckoutUrl
+              totalPriceSet { shopMoney { amount } }
+              customer { legacyResourceId displayName defaultEmailAddress { emailAddress } }
+              billingAddress { provinceCode city }
+              lineItems(first: 10) { nodes { title quantity variantTitle } }
+            }
+          }
+        }`,
+        { cursor, query, first: page === 0 },
+      )
+      if (data.abandonedCheckoutsCount) count = data.abandonedCheckoutsCount.count
+      const { nodes, pageInfo } = data.abandonedCheckouts
+      rows.push(...nodes.filter((r) => inWindow(r.createdAt, w)))
+      const oldest = nodes.at(-1)
+      if (!pageInfo.hasNextPage || !oldest || dayKey(oldest.createdAt) < w.from) return { count, rows, capped: false }
+      cursor = pageInfo.endCursor
+    }
+    return { count, rows, capped: true }
   })
 }

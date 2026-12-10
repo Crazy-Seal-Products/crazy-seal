@@ -67,6 +67,7 @@ import { RowLinks } from './RowLinks'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { adminTourSteps } from '@/components/onboarding/admin-tour'
+import { AdminHomeScreenPopup } from '@/components/home-screen/admin'
 
 const LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 
@@ -336,7 +337,18 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
   )
 
   return (
-    <TourProvider id="admin" userKey={admin.email} steps={tourSteps} home={sections.includes('overview') ? '/portal/admin/' : null} autoStart>
+    <TourProvider
+      id="admin"
+      userKey={admin.email}
+      steps={tourSteps}
+      home={sections.includes('overview') ? '/portal/admin/' : null}
+      autoStart
+      // A phone's menu or Activity drawer would sit over what the tour points at: closed when it opens.
+      onOpen={() => {
+        setDrawerPath(null)
+        setActivityPath(null)
+      }}
+    >
     {/* Crazy Curtis's tray and video recorder outlive the page, so a screen recording carries on across pages. */}
     <CurtisTrayProvider>
     <div data-theme={theme} className="cs-admin min-h-screen bg-adm-bg text-adm-ink">
@@ -435,6 +447,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
 
         {/* Crazy Curtis: the round seal button in the corner (data-tour="admin-feedback" is on it, for the tour). */}
         <CurtisLauncher firstName={admin.name.split(' ')[0]} email={admin.email} pageLabel={crumbs(pathname).join(' › ')} status={curtis} unreadTickets={badges.myTickets} />
+        {/* "Add the admin to your home screen" once in a while (on a computer, "to your phone"), and the steps a ?home-screen=1 link asks for (src/lib/home-screen/settings.ts). */}
+        <AdminHomeScreenPopup userKey={admin.email} />
 
         <AnimatePresence>
           {activityOpen && (
@@ -1111,7 +1125,7 @@ function ActivityRail({
         <>
           <div className="px-3 py-2.5">
             <Link
-              href="/portal/admin/orders/?tab=open"
+              href="/portal/admin/orders/?tab=open&range=all"
               onClick={onClose}
               className="group flex items-center gap-2.5 rounded-lg border border-adm-gold/45 bg-gradient-to-br from-adm-gold/15 to-adm-gold/[0.04] px-2.5 py-2 transition hover:border-adm-gold/70"
             >
@@ -1132,7 +1146,7 @@ function ActivityRail({
             title="Latest orders"
             help="The five newest orders, newest first, with who placed them, the total and how long ago. A cancelled order shows $0."
             aside={
-              <Link href="/portal/admin/orders/" onClick={onClose} className="normal-case tracking-normal text-adm-blue-bright hover:underline">
+              <Link href="/portal/admin/orders/?range=all" onClick={onClose} className="normal-case tracking-normal text-adm-blue-bright hover:underline">
                 All
               </Link>
             }

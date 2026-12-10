@@ -15,15 +15,27 @@ export interface GuideEntry {
   how: string[]
 }
 
+/**
+ * The date buttons every admin page with dates has (RangeControl and DateRangePicker,
+ * src/lib/portal/admin/ranges.ts): Today, Month to date, Year to date and Custom.
+ * Each page opens on Month to date.
+ */
+const DATES =
+  'The dates are the four buttons at the top: Today, Month to date (from the 1st of this month; the page opens on it), Year to date (from January 1), or Custom.'
+const CUSTOM =
+  'Custom opens a calendar: click the first day, then the last day (or type them in the Start and End boxes), then press Apply. For one day, click it and press Apply.'
+
 export const GUIDE: GuideEntry[] = [
   {
     section: 'overview',
-    keywords: ['dashboard', 'home', 'sales today', 'numbers', 'stats', 'chart', 'dates', 'month to date', 'year to date'],
+    keywords: ['dashboard', 'home', 'sales today', 'numbers', 'stats', 'chart', 'dates', 'month to date', 'year to date', 'custom', 'calendar'],
     what: 'A quick look at how sales are going, for the dates you pick.',
     how: [
-      'Pick the dates with the buttons at the top: one day, 7, 30 or 90 days, this year, or Custom (pick From and To, then Apply).',
-      '“Daily” shows one day hour by hour; use the arrows or the date box to move between days.',
-      'The small % under a number compares it with the time just before. Green is better, red is worse.',
+      DATES,
+      CUSTOM,
+      '“Today” shows today so far, hour by hour.',
+      'The small % numbers compare with the same days before (yesterday for Today, the same days last month for Month to date) and with the same days last year. The dates compared are named under the title. Red means it got worse.',
+      '“Orders to ship” counts orders from every date, not just the dates picked.',
       'Cancelled and test orders are left out of every number.',
     ],
   },
@@ -32,7 +44,9 @@ export const GUIDE: GuideEntry[] = [
     keywords: ['order', 'ship', 'shipping', 'shipped', 'tracking', 'fulfilled', 'unfulfilled', 'paid', 'refund', 'cancel', 'invoice', 'fedex'],
     what: 'Every order from Shopify, website orders and orders staff made for customers, newest first.',
     how: [
-      'Use the tabs for one kind of order and the date buttons for the dates (“All history” is the default).',
+      'The list opens on Month to date: the orders since the 1st of this month. Pick Today, Year to date or Custom at the top for other dates.',
+      CUSTOM,
+      'Use the tabs for one kind of order; the numbers on the tabs count the dates picked. Searching looks in the dates picked, and “Search every date” next to the count looks through every order.',
       'Click an order number to see what was bought, the payment, shipping and the address.',
       'On an order, the first badge is payment (Paid, Pending) and the second is shipping (Fulfilled means shipped).',
       'You can only look in the admin. To refund, ship, cancel or edit an order, press “Open in Shopify” on the order.',
@@ -46,6 +60,7 @@ export const GUIDE: GuideEntry[] = [
     how: [
       'Search by name, email or phone; use the tabs for one group and the sort buttons to reorder.',
       'Click a name to see their orders and details. Orders and spending count all time.',
+      'The “New” tab lists who joined on the dates picked: it opens on Month to date, and its date buttons (Today, Year to date, Custom) show when you open it. The other tabs always list every customer.',
       'To change a customer’s details, change them in Shopify.',
     ],
   },
@@ -54,6 +69,8 @@ export const GUIDE: GuideEntry[] = [
     keywords: ['lead', 'form', 'inquiry', 'contact', 'zoho', 'prospect', 'follow up', 'status'],
     what: 'People who filled in a form on the website: a price, working with us as a business, or a question.',
     how: [
+      'The list and numbers open on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date or Custom at the top for other dates.',
+      'When leads from other dates match the same tabs and search, “Showing” says how many and “Show all” lists them. “Never followed up” counts every lead still New, whatever the dates.',
       '“Open” shows New, Contacted and Qualified leads. Closed and Spam are hidden.',
       'Click a name to see the whole form. Change the Status at the top right as you follow up: it saves at once and emails nobody.',
       'Website leads also go to Zoho CRM; changing the status here doesn’t change Zoho.',
@@ -65,7 +82,8 @@ export const GUIDE: GuideEntry[] = [
     keywords: ['rep', 'sales rep', 'commission', 'my sales', 'leaderboard', 'month to date'],
     what: 'Our sales people and how much each one has sold.',
     how: [
-      'Pick the dates with the buttons at the top, or Custom.',
+      DATES,
+      'A % arrow compares with the same days before (yesterday for Today, the same days last month for Month to date) and with the same days last year.',
       'Dealer, Commercial, Residential and Warranty count only orders with that tag in Shopify.',
       'A sales rep sees their own numbers.',
     ],
@@ -74,13 +92,22 @@ export const GUIDE: GuideEntry[] = [
     section: 'products',
     keywords: ['product', 'item', 'sku', 'gallon', 'kit', 'stock', 'catalog'],
     what: 'Everything we sell, and how much of each has sold.',
-    how: ['The list comes from Shopify; change a product in Shopify.', 'Active (blue) is for sale. Draft and Archived (grey) are hidden from customers.'],
+    how: [
+      'The list comes from Shopify; change a product in Shopify.',
+      'Active (blue) is for sale. Draft and Archived (grey) are hidden from customers.',
+      'Units and Sales count the dates picked at the top (the page opens on Month to date; pick Today, Year to date or Custom for others).',
+    ],
   },
   {
     section: 'history',
     keywords: ['history', 'trend', 'compare', 'weekly', 'monthly', 'last year', 'year to date'],
     what: 'Sales over time by day, week or month, to compare one time with another.',
-    how: ['Pick Daily, Weekly or Monthly at the top right, then the dates (30 days, 90 days, Year to date, All history or Custom).', 'Sales are order totals after refunds, with tax and shipping.'],
+    how: [
+      'The page opens on Month to date. Pick Today, Year to date, or Custom for any dates back to the start of our order history.',
+      CUSTOM,
+      'Daily, Weekly or Monthly at the top right splits the dates into days, weeks or months. Until you pick one, it follows the dates.',
+      'Sales are order totals after refunds, with tax and shipping. The customer numbers stay all-time.',
+    ],
   },
   {
     section: 'discounts',
@@ -92,7 +119,11 @@ export const GUIDE: GuideEntry[] = [
     section: 'abandoned',
     keywords: ['abandoned', 'cart', 'checkout', 'did not finish', 'recover'],
     what: 'Shoppers who started paying in the online store but didn’t finish.',
-    how: ['Click a name to open the customer; “Guest” means there’s no customer record.', '“Open cart” opens their checkout with their items still in it.'],
+    how: [
+      'The list opens on Month to date. Pick Today, Year to date or Custom at the top for other dates. Shopify only keeps recent checkouts, so older dates may be empty.',
+      'Click a name to open the customer; “Guest” means there’s no customer record.',
+      '“Open cart” opens their checkout with their items still in it.',
+    ],
   },
   {
     section: 'quotes',
@@ -116,7 +147,12 @@ export const GUIDE: GuideEntry[] = [
     section: 'marketing',
     keywords: ['marketing', 'visits', 'traffic', 'ads', 'google', 'facebook', 'conversion'],
     what: 'How people find the website, and how many become leads and sales.',
-    how: ['Change the dates at the top right.', 'A visit ends after 30 minutes with no activity. The % arrows compare with the same number of days just before.'],
+    how: [
+      'Change the dates at the top right: Today, Month to date (the page opens on it), Year to date, or Custom.',
+      CUSTOM,
+      'The % arrows compare with the same days before (yesterday for Today, the same days last month for Month to date, the same number of days just before for Custom) and with the same days last year.',
+      'A visit ends after 30 minutes with no activity.',
+    ],
   },
   {
     section: 'contractors',
@@ -162,6 +198,7 @@ export const GUIDE: GuideEntry[] = [
     what: 'Warranty sign-ups to check and sort, plus claims and transfers.',
     how: [
       'Registrations are sign-ups with photos, a rating and a review. Claims say the product failed. Transfers are for new owners.',
+      'The Registrations list opens on Month to date. Pick Today, Year to date or Custom for other dates. Claims and Transfers always list every date, and the tiles at the top count every registration except “Came in”.',
       'Open one to see the photos and details. Saving changes there doesn’t email anyone.',
       '“Certificate” opens the customer’s warranty certificate. “Resend confirmation emails” sends the confirmation and certificate again.',
     ],
