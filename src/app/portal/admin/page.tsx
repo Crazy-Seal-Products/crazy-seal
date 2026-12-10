@@ -231,7 +231,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           meta={rangeLabel}
           help="The products that brought in the most money in the dates picked. The money is for the items only, without shipping or tax. Refunded items are taken off."
           actions={
-            <Link href="/portal/admin/products/" className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
+            <Link href={hrefWith('/portal/admin/products/', periodParams(period, o.window), {})} className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
               All products
             </Link>
           }

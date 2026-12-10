@@ -20,7 +20,7 @@ const product = (n, title) => ({ id: `gid://shopify/Product/${n}`, legacyResourc
 let n = 0
 const orders = []
 const items = []
-/** An order placed at `at` with one line of `units` of product `p` worth `total` (`left` units not refunded). */
+/** An order placed at `at` with one line of `units` of product `p` (null: no product id) worth `total` (`left` units not refunded). */
 function sold(at, p, units, total, { left = units, cancelled = false } = {}) {
   n += 1
   const id = `gid://shopify/Order/${n}`
@@ -37,11 +37,12 @@ function sold(at, p, units, total, { left = units, cancelled = false } = {}) {
     test: false,
     tags: [],
   })
-  items.push({ id: n, order_shopify_id: id, product_shopify_id: `gid://shopify/Product/${p}`, quantity: units, current_quantity: left, discounted_total: total })
+  items.push({ id: n, order_shopify_id: id, product_shopify_id: p == null ? null : `gid://shopify/Product/${p}`, quantity: units, current_quantity: left, discounted_total: total })
 }
 
 // Product 1 (Roof Coat) and 2 (Tape) are in the catalog; product 9 was deleted from Shopify.
 sold('2025-12-03T15:00:00Z', 1, 1, 30) // Dec 3, 2025: the same days last year
+sold('2025-12-05T15:00:00Z', null, 2, 20) // Dec 5, 2025: a deleted product's line, re-synced without its id
 sold('2026-11-02T15:00:00Z', 2, 4, 40) // Nov 2: the same days last month
 sold('2026-11-09T15:00:00Z', 1, 1, 1000) // Nov 9: outside both
 sold('2026-12-01T04:30:00Z', 2, 1, 7) // 11:30 PM Nov 30 in New York: last month
@@ -86,9 +87,10 @@ test('month to date: each product’s sales in the dates, the same days last mon
   assert.deepEqual(r.totals, { units: 11, sales: 560 })
   assert.equal(r.products.length, 2)
   // Same days last month (Nov 1–8, Nov 30's late order is outside) and last year (Dec 1–8, 2025).
+  // Last year includes the line that lost its product id.
   assert.deepEqual(r.compared, [
     { units: 4, sales: 40 },
-    { units: 1, sales: 30 },
+    { units: 3, sales: 50 },
   ])
   // All time, and the best seller in the dates first.
   assert.equal(coat.stats.sales, 1230)
