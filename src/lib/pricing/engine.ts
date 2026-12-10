@@ -67,16 +67,17 @@ export const RV_ROOF_WIDTH_FT = 8
 
 /**
  * The least Crazy Patch a roof gets, in gallons. Every Crazy Seal kit ships at least a gallon, for the
- * flashing, caps and penetrations every roof has; the builders customers and contractors use don't ask
- * for seams, so without this floor their quotes would have no Crazy Patch at all.
+ * flashing, caps and penetrations every roof has. The builders don't ask an RV for seams (the old website
+ * sold RVs kits by length), and a flat roof's seams are optional, so without this floor those quotes would
+ * have no Crazy Patch at all.
  */
 export const MIN_PATCH_GALLONS = 1
 /** From this size a direct-to-deck roof gets 2 gallons: the Direct-to-Deck kits ship 2 from their 30 ft (240 sq ft) size. */
 export const DECK_TWO_GALLON_SQFT = 240
 
 /**
- * The floor under a roof's Crazy Patch, from what Crazy Seal's kits ship. Seams a sales rep types in the
- * admin builder raise it once they need more: a gallon per patchFtPerGallon (70 ft).
+ * The floor under a roof's Crazy Patch, from what Crazy Seal's kits ship. Seams raise it once they need
+ * more: a gallon per patchFtPerGallon (70 ft), as the old website's calculator priced custom kits.
  */
 export function minPatchGallons(installMethod: InstallMethod, sqft: number): number {
   if (!(sqft > 0)) return 0

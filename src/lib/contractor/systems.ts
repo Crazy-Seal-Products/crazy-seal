@@ -46,7 +46,8 @@ export interface RoofSystem {
   notes: string[]
   guides: SystemGuide[]
   /** The sample job its cost is worked out on (editable on the page). */
-  sample: { sqft?: number; rvLengthFt?: number }
+  /** A sample job. Flat roofs have seams (the builders ask a flat roof for them); an RV isn't asked. */
+  sample: { sqft?: number; rvLengthFt?: number; seamsFt?: number }
 }
 
 const MEMBRANE_GUIDE: SystemGuide = { label: 'Membrane roof installation', href: '/installation/membrane-roof/' }
@@ -118,7 +119,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Screw-down metal roofs with aging washer gaskets', 'Rust at lap seams, ridge caps and penetrations', 'Shops, hangars and steel buildings of any footprint', 'Cutting summer heat gain with a reflective white finish'],
     notes: [],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 5000 },
+    sample: { sqft: 5000, seamsFt: 400 },
   },
   {
     id: 'flat-membrane',
@@ -137,7 +138,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Sunrooms, porch roofs, mobile homes and storage buildings', 'Flat residential roofs with living space right below'],
     notes: [NEW_TPO_SHORT],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 1200 },
+    sample: { sqft: 1200, seamsFt: 120 },
   },
   {
     id: 'commercial-flat',
@@ -156,7 +157,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Warehouses, plants and shops that can’t pause operations', 'Large roofs staged across budget cycles, section by section', 'Multi-building sites sealed one building at a time'],
     notes: [NEW_TPO_SHORT],
     guides: [MEMBRANE_GUIDE, MEMBRANE_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 15000 },
+    sample: { sqft: 15000, seamsFt: 800 },
   },
   {
     id: 'deck-buildings',
@@ -176,7 +177,7 @@ export const ROOF_SYSTEMS: readonly RoofSystem[] = [
     fits: ['Residential flat roofs down to bare wood decking', 'Tiny home roofs, on or off wheels, down to the deck'],
     notes: [HYBRID],
     guides: [DECK_GUIDE, DECK_PDF, TOOLS_PDF, PHOTO_PDF],
-    sample: { sqft: 600 },
+    sample: { sqft: 600, seamsFt: 120 },
   },
 ]
 
@@ -187,7 +188,7 @@ export const SYSTEM_WARRANTY = '50 year, fully transferable warranty'
  * Crazy Tape, in 25 ft rolls, for a roof going direct to deck, which quotes don't include: the deck's seams
  * and outline (predictSeams' linearFt + edgeFt, as if the deck is 4 by 8 ft sheets). That comes within a
  * roll of the Direct-to-Deck kits' tape at the top of each kit size (docs/pricing/seam-prediction.md).
- * No one types the seams, as quotes don't ask for them. 0 for a roof over an existing one.
+ * For an RV, which isn't asked for seams, or a flat deck whose seams no one typed. 0 over an existing roof.
  */
 export function deckTapeRolls(inputs: Pick<RoofInputs, 'application' | 'installMethod' | 'rvLengthFt' | 'sqft'>): number {
   if (inputs.installMethod !== 'direct-to-deck') return 0

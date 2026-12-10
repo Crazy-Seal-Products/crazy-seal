@@ -75,6 +75,7 @@ export const RV_LENGTH_BUCKETS = [
 
 // Material coverage formulas (from the legacy WP calculator)
 const SQFT_PER_GALLON_SEAL_PER_LAYER = 100
+const SEAM_FT_PER_GALLON_PATCH = 70
 const SQFT_PER_TUBE_CAULK = 400
 const SQFT_PER_GALLON_CLEAN = 1000
 
@@ -253,12 +254,14 @@ function splitGallons(gallons: number): Array<{ container: string; count: number
  */
 export function buildCustomKit(
   catalog: KitBuilderCatalog,
-  params: { sqft: number; installMethod: KitInstallMethod; color: KitColor }
+  params: { sqft: number; seams: number; installMethod: KitInstallMethod; color: KitColor }
 ): CustomKitBuild {
   const layersCount: number = 2
   const sealGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_SEAL_PER_LAYER) * layersCount
-  // No seams question: the quote engine's minimum, what Crazy Seal's own kits ship.
-  const patchGallons = minPatchGallons(params.installMethod, params.sqft)
+  // The seams size Crazy Patch, as the old website's calculator did, with the quote engine's minimum under it
+  // (what Crazy Seal's own kits ship) when they're left blank or need less.
+  const seamGallons = Math.ceil(Math.max(0, params.seams) / SEAM_FT_PER_GALLON_PATCH)
+  const patchGallons = Math.max(minPatchGallons(params.installMethod, params.sqft), seamGallons)
   const caulkTubes = Math.ceil(params.sqft / SQFT_PER_TUBE_CAULK)
   const cleanGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_CLEAN)
 
@@ -292,7 +295,7 @@ export function buildCustomKit(
         product: patch,
         variant,
         quantity: patchGallons,
-        detail: 'For flashing and penetrations',
+        detail: params.seams > 0 && seamGallons >= patchGallons ? `Covers ${params.seams} linear ft of seams` : 'For flashing and penetrations',
       })
     } else {
       missing.push('Crazy Patch')

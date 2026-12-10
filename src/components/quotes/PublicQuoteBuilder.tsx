@@ -33,9 +33,8 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * ship-to address from capture_address_at, either way. A visitor signed in
  * to their Crazy Seal account has their details filled in and the quote
  * saved to the account. /quote/#rep starts on "Speak to a sales rep".
- * It asks what the roof is, what the coating goes over, its size and the
- * color, and never for seams: a rep asks if the job needs more than the
- * minimum of Crazy Patch every roof gets (minPatchGallons).
+ * A flat roof is asked for its seams (optional); an RV isn't (see
+ * FLAT_QUESTIONS).
  */
 
 export interface QuoteAccount {
@@ -46,11 +45,15 @@ export interface QuoteAccount {
 }
 
 type Path = 'email' | 'rep'
-type StepKey = 'application' | 'method' | 'size' | 'color' | 'kit' | 'save'
+type StepKey = 'application' | 'method' | 'size' | 'seams' | 'color' | 'kit' | 'save'
 
-// No seams question: a sales rep asks for them if the job needs it (the engine gives every roof a minimum of Crazy Patch).
-const QUESTIONS: StepKey[] = ['application', 'method', 'size', 'color']
-const ORDER: StepKey[] = [...QUESTIONS, 'kit', 'save']
+// A flat roof is asked for its seams (optional): they size its Crazy Patch, as the old website's calculator did for
+// custom kits. An RV isn't, as the old site never asked (its kits went by length): it gets the engine's minimum of
+// Crazy Patch (minPatchGallons), what Crazy Seal's RV kits ship. Until something's picked, the longer list.
+const FLAT_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'seams', 'color']
+const RV_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'color']
+const questionsFor = (draft: RoofDraft): StepKey[] => (draft.application === 'rv' ? RV_QUESTIONS : FLAT_QUESTIONS)
+const orderFor = (draft: RoofDraft): StepKey[] => [...questionsFor(draft), 'kit', 'save']
 
 const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [
   { key: 'rv', title: 'RV', sub: 'Motorhomes, campers and trailers', icon: Caravan },
@@ -81,9 +84,9 @@ function lockedUntil(hours: number): string {
   return `${day} at ${time}`
 }
 
-/** The size question's error. */
-function sizeError(draft: RoofDraft): string | null {
-  const parsed = parseRoofInputs(draft)
+/** The size or seams question's error, checking only what's been asked so far. */
+function roofError(draft: RoofDraft, upTo: 'size' | 'seams'): string | null {
+  const parsed = parseRoofInputs(upTo === 'size' ? { ...draft, seamsFt: '' } : draft)
   return 'error' in parsed ? parsed.error : null
 }
 
@@ -239,6 +242,7 @@ function NumberAsk({
   hint,
   error,
   onNext,
+  skip,
 }: {
   label: string
   value: string
@@ -248,6 +252,7 @@ function NumberAsk({
   hint: React.ReactNode
   error: string | null
   onNext: () => void
+  skip?: { label: string; onClick: () => void }
 }) {
   return (
     <form
@@ -281,6 +286,11 @@ function NumberAsk({
       <button type="submit" className={twMerge(GREEN_BTN, 'mt-5 h-[3.25rem] w-full text-[15px]')}>
         Continue <ArrowRight className="h-4 w-4" />
       </button>
+      {skip && (
+        <button type="button" onClick={skip.onClick} className="mt-3 cursor-pointer text-[13px] font-semibold text-gray-500 underline-offset-4 transition hover:text-primary hover:underline">
+          {skip.label}
+        </button>
+      )}
     </form>
   )
 }
@@ -339,6 +349,8 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
   const needsAddress = total >= pricing.settings.capture_address_at
   const priced = Boolean(result && result.lines.length)
   const step = nav.step
+  const QUESTIONS = questionsFor(draft)
+  const ORDER = orderFor(draft)
   const qIndex = QUESTIONS.indexOf(step)
   const isRv = draft.application === 'rv'
 
@@ -436,7 +448,8 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
                 <Tile
                   key={t.key}
                   selected={draft.application === t.key}
-                  onClick={() => pick({ application: t.key }, 'method')}
+                  // An RV has no seams question, so it carries no seams from a flat roof picked before it.
+                  onClick={() => pick(t.key === 'rv' ? { application: t.key, seamsFt: '' } : { application: t.key }, 'method')}
                   title={t.title}
                   sub={t.sub}
                   art={<TileIcon icon={t.icon} on={draft.application === t.key} />}
@@ -482,9 +495,43 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               hint={rvSqft ? `About ${rvSqft.toLocaleString('en-US')} sq ft of roof` : isRv ? 'Most RVs are 20 to 40 ft.' : 'Not sure? A close guess is fine.'}
               error={stepError}
               onNext={() => {
-                const err = sizeError(draft)
+                const err = roofError(draft, 'size')
+                if (err) setStepError(err)
+                else go(isRv ? 'color' : 'seams')
+              }}
+            />
+          </Ask>
+        )
+      case 'seams':
+        return (
+          <Ask
+            eyebrow="Build your kit"
+            title="How many feet of seams?"
+            sub="Seams and flashing to patch first, in linear feet. They size your Crazy Patch."
+            focusTitle={false}
+          >
+            <NumberAsk
+              label="Seams in linear feet"
+              value={draft.seamsFt}
+              onChange={(v) => {
+                setStepError(null)
+                setDraft((d) => ({ ...d, seamsFt: v.replace(/[^\d,]/g, '') }))
+              }}
+              unit="ft"
+              placeholder="0"
+              hint="Not sure? Skip it: every roof gets at least a gallon of Crazy Patch, and a sales rep can add more."
+              error={stepError}
+              onNext={() => {
+                const err = roofError(draft, 'seams')
                 if (err) setStepError(err)
                 else go('color')
+              }}
+              skip={{
+                label: 'Not sure? Skip this one',
+                onClick: () => {
+                  setDraft((d) => ({ ...d, seamsFt: '' }))
+                  go('color')
+                },
               }}
             />
           </Ask>

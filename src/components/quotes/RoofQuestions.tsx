@@ -12,9 +12,9 @@ import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type Inst
  * questions the admin's builder asks. The preview is the pure engine run in
  * the browser on the prices the page was given (no costs, except in the admin
  * for roles that can open Pricing). The server prices the quote again when
- * it's saved. Only the admin's builder asks for seams, and only as an option
- * for the sales rep: the public and portal builders ask the roof, its size and
- * the color, and the engine gives every roof at least a gallon of Crazy Patch.
+ * it's saved. Seams are optional everywhere: the public and portal builders
+ * ask them only for a flat roof, the admin's for any roof, and the engine gives
+ * every roof at least a gallon of Crazy Patch (minPatchGallons).
  */
 
 export interface RoofDraft {

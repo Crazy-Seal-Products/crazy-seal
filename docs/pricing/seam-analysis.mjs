@@ -117,3 +117,31 @@ say(`"Always 250 ft": within 2x for ${usable.filter((x) => x.seams >= 125 && x.s
 // ─── Kits sold ───────────────────────────────────────────────────────────
 say(`\nShopify order copy: ${snap.counts.shopify_orders} orders, ${snap.shopify_orders_from} to ${snap.shopify_orders_to}.`)
 for (const [k, v] of Object.entries(snap.kitSales).sort((a, b) => a[0].localeCompare(b[0]))) say(`  ${String(v).padStart(5)}  ${k}`)
+
+// ─── Was seams a pricing anchor before the new quote builder? ────────────
+// The old website's calculator priced a custom kit (a flat roof over 500 sq ft) from its answers.
+const custom = iq.filter((e) => e.answers['Price Estimate for Your Custom Kit'])
+if (custom.length) {
+  const n = (e, k) => num(e.answers[k])
+  const withPatch = custom.filter((e) => e.answers['Gallons of Crazy Patch'] != null)
+  const rule = (f) => withPatch.filter((e) => n(e, 'Gallons of Crazy Patch') === f(n(e, 'Approximate Linear Footage of Seams') / 70)).length
+  say(`\nOld website custom kits: ${custom.length}; seams answered on ${custom.filter((e) => e.answers['Approximate Linear Footage of Seams'] != null).length}. Smallest roof ${Math.min(...custom.map((e) => n(e, 'Project Square Footage')))} sq ft.`)
+  say(`  Crazy Patch gallons = round(seams / 70): ${rule(Math.round)} of ${withPatch.length} (ceil: ${rule(Math.ceil)}, floor: ${rule(Math.floor)}).`)
+  const priced = custom.filter((e) => Math.abs(n(e, 'Gallons of Crazy Seal') * 225 + n(e, 'Gallons of Crazy Patch') * 225 + n(e, 'Tubes of Caulk') * 25 - n(e, 'Price Estimate for Your Custom Kit')) < 1)
+  say(`  Price = Seal x $225 + Patch x $225 + Caulk x $25: ${priced.length} of ${custom.length}.`)
+  const shares = custom.filter((e) => n(e, 'Gallons of Crazy Patch') > 0).map((e) => (n(e, 'Gallons of Crazy Patch') * 225) / n(e, 'Price Estimate for Your Custom Kit'))
+  say(`  With Crazy Patch: ${shares.length}; its share of the price median ${pct(q(shares, 0.5), 1)}, 90th percentile ${pct(q(shares, 0.9), 1)}.`)
+  const seamsOutside = iq.filter((e) => e.answers['Approximate Linear Footage of Seams'] != null && !e.answers['Price Estimate for Your Custom Kit']).length
+  say(`  Seams answered outside a custom kit (RVs, kits up to 500 sq ft): ${seamsOutside}.`)
+}
+// Sales reps: Crazy Patch on their draft orders, against the job's Crazy Seal.
+if (snap.orders) {
+  const reps = snap.orders.filter((o) => o.source === 'shopify_draft_order')
+  say(`\nOrders: ${snap.orders.length}; rep draft orders ${reps.length}.`)
+  const loose = reps.filter((o) => !o.kit && o.seal > 0)
+  for (const [lo, hi] of [[0, 10], [10, 1e9]]) {
+    const b = loose.filter((o) => o.seal >= lo && o.seal < hi)
+    const p = b.filter((o) => o.patch > 0).map((o) => o.patch)
+    say(`  Reps' loose orders with ${lo}${hi === 1e9 ? '+' : `-${hi}`} gal of Crazy Seal: ${b.length}, ${p.length} with Crazy Patch` + (p.length ? ` (${Math.min(...p)} to ${Math.max(...p)} gal, median ${q(p, 0.5)})` : ''))
+  }
+}

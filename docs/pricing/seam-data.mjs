@@ -46,6 +46,12 @@ const KEEP = [
   'Choose Number of Layers.',
   'Project Square Footage',
   'Approximate Linear Footage of Seams',
+  // What the old calculator worked out for a custom kit (flat roofs over 500 sq ft), and its price.
+  'Gallons of Crazy Seal',
+  'Gallons of Crazy Patch',
+  'Tubes of Caulk',
+  'Gallons of Crazy Clean',
+  'Price Estimate for Your Custom Kit',
 ]
 const instantQuote = (await all('legacy_gf_entries', 'submitted_at, entry_data', (q) => q.eq('gf_form_id', 10))).map((e) => ({
   submitted_at: e.submitted_at,
@@ -63,12 +69,27 @@ const leads = (await all('leads', 'created_at, project_type, rv_length, rv_year,
 }))
 
 // Kits sold, from the local copy of Shopify orders (products and sizes only).
-const lineItems = await all('shopify_order_line_items', 'product_handle, variant_title, quantity')
+const lineItems = await all('shopify_order_line_items', 'order_id, product_handle, variant_title, quantity')
 const kitSales = {}
 for (const r of lineItems) {
   if (!/rv-roofing-kit|deck|crazy-tape|double-layer/.test(r.product_handle ?? '')) continue
   const k = `${r.product_handle} | ${(r.variant_title ?? '').split('/')[0].trim()}`
   kitSales[k] = (kitSales[k] ?? 0) + (r.quantity ?? 1)
+}
+// How each order was made (a rep's draft order or the web store), and its Crazy Seal, Crazy Patch and kits: no
+// names, addresses or notes.
+const orderSource = new Map((await all('shopify_orders', 'id, source_name')).map((o) => [o.id, o.source_name]))
+const gal = (r) => {
+  const v = String(r.variant_title ?? '')
+  const each = Number(v.match(/(\d+)\s*Gallon/i)?.[1]) || (/quart/i.test(v) ? 0.25 : r.product_handle === 'crazy-seal-tote' ? 275 : 0)
+  return each * (r.quantity ?? 0)
+}
+const orderMix = {}
+for (const r of lineItems) {
+  const o = (orderMix[r.order_id] ??= { source: orderSource.get(r.order_id) ?? null, seal: 0, patch: 0, kit: false })
+  if (r.product_handle === 'crazy-seal' || r.product_handle === 'crazy-seal-tote') o.seal += gal(r)
+  if (r.product_handle === 'crazy-patch') o.patch += gal(r)
+  if (/kit/.test(r.product_handle ?? '')) o.kit = true
 }
 const first = await db.from('shopify_orders').select('shopify_created_at').order('shopify_created_at', { ascending: true }).limit(1)
 const last = await db.from('shopify_orders').select('shopify_created_at').order('shopify_created_at', { ascending: false }).limit(1)
@@ -85,6 +106,7 @@ const snapshot = {
   shopify_orders_from: first.data?.[0]?.shopify_created_at ?? null,
   shopify_orders_to: last.data?.[0]?.shopify_created_at ?? null,
   kitSales,
+  orders: Object.values(orderMix),
   leads,
   instantQuote,
 }

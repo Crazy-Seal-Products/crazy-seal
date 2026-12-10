@@ -379,7 +379,7 @@ export function AdminQuoteBuilder({
             </div>
           </Panel>
 
-          <Panel title="Roof" tone="sales" help="Questions about the roof. We use its size, and its seams if the customer knows them, to work out how much material it needs. Customers aren’t asked for seams on the website.">
+          <Panel title="Roof" tone="sales" help="Questions about the roof. We use its size and seams to work out how much material it needs. Seams are optional: the website asks them only for flat roofs, and a roof with none still gets a minimum of Crazy Patch.">
             <div className="p-3">
               <RoofQuestions theme="admin" draft={draft} onChange={setDraft} className="gap-4" />
               {preview.error && draft.application && <p className="mt-2 text-[12px] text-adm-warn">{preview.error}</p>}

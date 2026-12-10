@@ -106,7 +106,7 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
           label="Crazy Patch"
           value={c.patchFtPerGallon}
           suffix="ft of seam / gal"
-          hint={`For seams a rep types. Every roof gets at least 1 gallon (2 on bare decking from ${DECK_TWO_GALLON_SQFT} sq ft), set in code.`}
+          hint={`Seams add Crazy Patch at this rate. Every roof gets at least 1 gallon (2 on bare decking from ${DECK_TWO_GALLON_SQFT} sq ft), set in code.`}
         />
         <Field name="caulkSqftPerTube" label="Crazy Caulk" value={c.caulkSqftPerTube} suffix="sq ft / tube" />
         <Field name="cleanSqftPerGallon" label="Crazy Clean" value={c.cleanSqftPerGallon} suffix="sq ft / gal" />

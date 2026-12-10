@@ -1,8 +1,8 @@
-// Crazy Patch with no seams question (2026-12-09). The public and contractor-portal builders don't ask for
-// seams; a sales rep can type them in the admin builder. So the engine gives every roof the Crazy Patch
-// Crazy Seal's own kits ship: 1 gallon, and 2 on a bare deck from 240 sq ft (the Direct-to-Deck kits'
-// 30 ft size). Seams a rep types raise it once they need more. docs/pricing/engine-check.mjs checks the
-// priced lines (detail text, colours, the freight line) against a stand-in catalog.
+// Crazy Patch when seams aren't given (2026-12-09). The builders ask a flat roof for its seams, optionally, as
+// the old website's calculator did for custom kits, and don't ask an RV (the old site sold RVs kits by length).
+// So the engine gives every roof the Crazy Patch Crazy Seal's own kits ship: 1 gallon, and 2 on a bare deck
+// from 240 sq ft (the Direct-to-Deck kits' 30 ft size). Seams raise it once they need more, at 70 ft a gallon.
+// docs/pricing/engine-check.mjs checks the priced lines (detail text, colours, the freight line).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
@@ -46,7 +46,7 @@ test('RVs match Crazy Seal’s kits: 1 gallon over the old roof; on a bare deck 
   }
 })
 
-test('seams a rep types raise the amount once they need more than the minimum', () => {
+test('seams raise the amount once they need more than the minimum', () => {
   assert.equal(patch(roof({ seamsFt: 70 })), 1)
   assert.equal(patch(roof({ seamsFt: 71 })), 2)
   assert.equal(patch(roof({ seamsFt: 400 })), 6)
@@ -95,17 +95,25 @@ const catalog = {
   'crazy-clean': product('crazy-clean', [variant('k', '1 Gallon', null, 30)]),
 }
 
-test('old kit builder: a custom kit gets the same Crazy Patch minimum, in the roof’s colour', () => {
-  const over = buildCustomKit(catalog, { sqft: 2000, installMethod: 'over-existing', color: 'Tan' })
+test('old kit builder: a custom kit’s seams size its Crazy Patch, with the same minimum, in the roof’s colour', () => {
+  const over = buildCustomKit(catalog, { sqft: 2000, seams: 0, installMethod: 'over-existing', color: 'Tan' })
   assert.equal(over.patchGallons, 1)
   const line = over.lines.find((l) => l.product.handle === 'crazy-patch')
   assert.equal(line.variant.id, 'p-Tan')
   assert.equal(line.quantity, 1)
   assert.equal(line.detail, 'For flashing and penetrations')
   assert.deepEqual(over.missing, [])
-  const deck = buildCustomKit(catalog, { sqft: 2000, installMethod: 'direct-to-deck', color: 'White' })
+  const deck = buildCustomKit(catalog, { sqft: 2000, seams: 0, installMethod: 'direct-to-deck', color: 'White' })
   assert.equal(deck.patchGallons, 2)
   assert.equal(deck.lines.find((l) => l.product.handle === 'crazy-patch').quantity, 2)
+  // The old website's calculator: a gallon per 70 ft of seams (it rounded; this rounds up, as the engine does).
+  const seamed = buildCustomKit(catalog, { sqft: 2000, seams: 400, installMethod: 'over-existing', color: 'White' })
+  assert.equal(seamed.patchGallons, 6)
+  assert.equal(seamed.lines.find((l) => l.product.handle === 'crazy-patch').detail, 'Covers 400 linear ft of seams')
+  // Seams the minimum already covers don't claim to set it.
+  const few = buildCustomKit(catalog, { sqft: 2000, seams: 40, installMethod: 'direct-to-deck', color: 'White' })
+  assert.equal(few.patchGallons, 2)
+  assert.equal(few.lines.find((l) => l.product.handle === 'crazy-patch').detail, 'For flashing and penetrations')
 })
 
 // ─── The contractor Systems page: Crazy Tape for deck systems, with no seams typed ───

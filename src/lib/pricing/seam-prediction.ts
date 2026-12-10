@@ -1,6 +1,6 @@
 // Seam prediction: a RESEARCH PROTOTYPE. Its only use so far is the contractor
-// Systems page's Crazy Tape estimate for deck systems (deckTapeRolls in
-// src/lib/contractor/systems.ts); no builder asks for seams. It guesses
+// Systems page's Crazy Tape estimate for deck systems with no seams typed
+// (deckTapeRolls in src/lib/contractor/systems.ts). It guesses
 // a roof's seams from what the quote builders already ask (what's being
 // sealed, how it's installed, the RV's length or the roof's square feet,
 // and the roof type when there is one), so the "How many feet of seams?"
@@ -74,8 +74,9 @@
 // means show it only as a hint and still ask; 'none' means ask. A
 // prediction of 0 ft is always 'ask': a roof has penetrations and flashing
 // whatever its seams, and 0 would read as "measured, none". (Since
-// 2026-12-09 no builder asks for seams; the engine gives every roof at least
-// MIN_PATCH_GALLONS of Crazy Patch, and this stays as groundwork.)
+// 2026-12-09 the builders ask a flat roof for its seams, optionally, and an
+// RV not at all; the engine gives every roof a minimum of Crazy Patch,
+// minPatchGallons. This stays as groundwork.)
 
 import { RV_ROOF_WIDTH_FT } from './engine'
 import type { Application, InstallMethod } from './types'

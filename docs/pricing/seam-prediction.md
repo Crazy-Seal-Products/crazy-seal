@@ -2,31 +2,51 @@
 
 Research for brief 7b of the 2026-12-08 meeting (`docs/meetings/2026-12-08-build-list.md` in the main checkout). Written 2026-12-08.
 
-Until 2026-12-09 the quote builders asked "How many feet of seams?" (`src/components/quotes/PublicQuoteBuilder.tsx`, the `seams` step). The engine turns the answer into Crazy Patch: gallons = ceil(seam feet ÷ 70) (`src/lib/pricing/engine.ts`, `materialsFor`). Asking is friction, and many customers don't know the answer: on the old website, 43% of flat-roof quotes left it blank, and most answers were round numbers. This report looks at whether we can work the number out from what the builder already knows: what's being sealed, how it's installed, and the RV's length or the roof's square feet.
+The quote builders ask "How many feet of seams?" (`src/components/quotes/PublicQuoteBuilder.tsx`, the `seams` step; since 2026-12-09 only for flat roofs). The engine turns the answer into Crazy Patch: gallons = ceil(seam feet ÷ 70) (`src/lib/pricing/engine.ts`, `materialsFor`). Asking is friction, and many customers don't know the answer: on the old website, 22% of the custom-kit quotes it was asked on left it blank, and most answers were round numbers. This report looks at whether we can work the number out from what the builder already knows: what's being sealed, how it's installed, and the RV's length or the roof's square feet.
 
-The prototype is `predictSeams()` in `src/lib/pricing/seam-prediction.ts`, with tests in `tests/pricing/seam-prediction.test.mjs`. **It is not wired into the engine or the builders.** Thread 7 is adding hybrid installs to the engine.
+The prototype is `predictSeams()` in `src/lib/pricing/seam-prediction.ts`, with tests in `tests/pricing/seam-prediction.test.mjs`. **It is not wired into the engine or the builders.** (Since 2026-12-09 the contractor Systems page uses it for a deck's Crazy Tape when no seams are typed.) Thread 7 is adding hybrid installs to the engine.
 
-## Decision, 2026-12-09: don't ask for seams
+## Decision, 2026-12-09: ask flat roofs, not RVs
 
-After this research, the decision was simpler than any prediction: **the quote builders don't ask for seams at all.**
-- The public builder (`/quote/`) and the contractor portal's builder ask only what's being sealed, what the coating goes over, the size and the color.
-- A sales rep asks about seams when a job needs it, and can type them into the admin builder's Seams field, which is now optional.
-- A contractor project's seams stay on the project, for the contractor's records. They no longer carry into the portal's quotes.
-- A saved quote that already has seams (a rep's) shows them in the portal builder, with a button to remove them.
-- The old store kit builder (shown only when the public builder is off) drops its optional seams field too.
-- The contractor portal's Systems page no longer asks for seams either. Its deck systems' Crazy Tape now comes from `predictSeams` (seams plus outline, as in section 4), which is the only place the prototype is used. Nothing else below is wired in.
+The first decision that day was to stop asking for seams everywhere. The condition was that seams hadn't been a pricing anchor before the new quote builder. **They had been, for flat roofs**, so the question came back for flat roofs, the way the old website asked it. The numbers below come from `docs/pricing/seam-data.mjs` and `seam-analysis.mjs`, read-only, pulled 2026-12-09.
 
-**The engine change that came with it: every roof gets a minimum of Crazy Patch, matching Crazy Seal's own kits** (`minPatchGallons` in `src/lib/pricing/engine.ts`):
-- 1 gallon on every roof. Every kit we could read ships at least that (section 3), for the flashing, caps and penetrations every roof has.
-- 2 gallons direct to deck from 240 sq ft, as the Direct-to-Deck kits ship from their 30 ft size. RVs match those kits at every length from 5 to 60 ft.
-- The engine used to size Crazy Patch only from seams, so without the question no public or portal quote would have had any.
-- Seams a rep types raise the amount once they need more than the minimum: a gallon per 70 ft. Seams the minimum already covers change nothing.
+**The old website's Instant Quote calculator** (Gravity Forms form 10, 1,358 entries, 2021-12-31 to 2026-07-23):
+- **RVs, and flat roofs up to 500 sq ft:** a fixed kit, by length or by size. The kit's Crazy Patch came with it. Seams weren't asked: of the 150 seam answers, none is outside a custom kit.
+- **Flat roofs over 500 sq ft:** a custom kit, priced from the answers.
+  - The price was Crazy Seal × $225 + Crazy Patch × $225 + Crazy Caulk × $25, with Crazy Clean free. That matches 191 of the 192 custom-kit estimates; the other has 0 gallons of Crazy Seal.
+  - Crazy Patch was round(seams ÷ 70) gallons, which matches 143 of 143.
+  - The question was optional: 150 of the 192 answered it. A blank answer gave no Crazy Patch.
+  - Where there was Crazy Patch, it was a median of 13% of the price, and 36% at the 90th percentile.
+
+**Sales reps** made 354 of the 429 Shopify orders in our copy (draft orders, 2026-06-29 to 2026-12-09):
+- They sized loose Crazy Patch by the job. With under 10 gallons of Crazy Seal, 125 of 189 orders had Crazy Patch, a median of 1 gallon (0.25 to 4). With 10 gallons or more, 17 of 21 had it, a median of 3 gallons (1 to 20).
+- No order note or line mentions seams, so we can't tell whether reps counted seams or judged from the job.
+
+**The new quote builder** (November 2026) asked every roof for seams.
+
+**What the builders do now:**
+- **A flat roof is asked for its seams, optionally**, in:
+  - the public builder (`/quote/`);
+  - the contractor portal's builder, where a project's seams fill in;
+  - the old store kit builder, as on the old site;
+  - the Systems page's flat-roof estimates.
+- The seams size Crazy Patch at a gallon per 70 ft. The engine rounds up, where the old site rounded to the nearest gallon.
+- **An RV isn't asked**, as on the old site. Its Crazy Patch is the minimum below, which matches Crazy Seal's RV kits at every length from 5 to 60 ft.
+  - An RV project's seams don't carry into its quote.
+  - A saved RV quote that has seams (a rep's) shows them in the portal, with a button to remove them.
+  - On the Systems page, an RV deck system's Crazy Tape comes from `predictSeams` (`deckTapeRolls`).
+- **The admin builder** asks any roof for seams, optionally, as before. Its quote page says "no seams given, so Crazy Patch is at the minimum" when there are none, so a rep knows to ask.
+
+**The engine's minimum** (`minPatchGallons` in `src/lib/pricing/engine.ts`): every roof gets the Crazy Patch Crazy Seal's own kits ship, whatever the seams.
+- That's 1 gallon, or 2 on a bare deck from 240 sq ft (the Direct-to-Deck kits' 30 ft size).
+- Seams raise it once they need more.
+- The one difference from the old site: a custom kit with its seams left blank got no Crazy Patch there, and now gets the minimum.
 
 **Where the minimum isn't backed by a kit.**
-- **Over an existing roof above 500 sq ft:** the kits stop at 500 sq ft. How much more such a roof needs depends on its seams and flashing, which no one asks.
+- **A flat roof over an existing one above 500 sq ft, with its seams left blank:** the kits stop at 500 sq ft. How much more such a roof needs depends on its seams and flashing.
 - **Direct to deck at 225 to 239 sq ft:** the kits sold by square feet ship 2 gallons from their 225–300 sq ft size; the engine starts at 240, the 30 ft RV.
 
-**Who sees those roofs.**
+**Who sees those roofs** (quotes with no seams given).
 - **Public quotes always reach a sales rep.** A buyer's quote page has no checkout: the buyer orders by speaking to a rep (`src/components/quotes/BuyerQuoteActions.tsx`), who can ask about seams then.
 - **Contractors can place an order from the portal without staff**, below the freight line ($3,500 after the discount). Freight quotes go to staff, who can add Crazy Patch.
 - The admin quote page says "no seams given, so Crazy Patch is at the minimum" when a quote has none, so the rep knows to ask. The staff email doesn't say it: the site's email wording is pinned to what Crazy Seal approved (`tests/email/unchanged-wording.test.mjs`).
@@ -37,9 +57,9 @@ After this research, the decision was simpler than any prediction: **the quote b
 | 20% (26+ orders) | up to 800 sq ft | up to 600 sq ft |
 | 30% (51+ orders) | up to 1,000 sq ft, and again 1,500 to 1,600 sq ft (the project price starts at 1,500) | up to 675 sq ft |
 
-So a contractor can order an over-existing roof of 501 to 700 sq ft (up to 1,600 sq ft at 30% off) with 1 gallon of Crazy Patch and no one looking at its seams. Asking Mike and Amber how much Crazy Patch a bigger roof really takes would settle it (question 8 is the same question for flat roofs).
+So a contractor who skips the seams can order an over-existing roof of 501 to 700 sq ft (up to 1,600 sq ft at 30% off) with 1 gallon of Crazy Patch and no one looking at its seams. Asking Mike and Amber how much Crazy Patch a bigger roof really takes would settle it (question 8 is the same question for flat roofs).
 
-**The minimum also moves the freight line.** At the live offer it adds $202.50 over an existing roof (1 gallon), and $405 direct to deck from 240 sq ft (2 gallons). So some quotes that used to be under the line are now freight:
+**The minimum also moves the freight line, for quotes with no seams** (which used to get no Crazy Patch). At the live offer it adds $202.50 over an existing roof (1 gallon), and $405 direct to deck from 240 sq ft (2 gallons). So some of those quotes that used to be under the line are now freight:
 - At the 10% live offer: 701 to 800 sq ft over an existing roof, and 526 to 600 sq ft direct to deck.
 - At 20% off: 801 to 900 sq ft over an existing roof, and 601 to 675 sq ft direct to deck.
 - At 30% off: 676 to 750 sq ft direct to deck.
@@ -250,12 +270,12 @@ So there are **no real seam counts for RVs at all**, and there are 150 self-repo
 Every number here can be re-run: `docs/pricing/seam-data.mjs` pulls a snapshot (read-only, and without names, emails, phones or IPs), and `docs/pricing/seam-analysis.mjs` prints the figures from it. The numbers:
 
 **What was in them:**
-- 263 entries with square feet (139 residential flat roofs, 119 commercial flat roofs, 5 transportation); 150 (57%) answered the seams question.
+- 263 entries with square feet (139 residential flat roofs, 119 commercial flat roofs, 5 transportation). The form asked for seams only on the 192 custom kits (flat roofs over 500 sq ft): no entry outside one has an answer. 150 of those 192 (78%) answered.
 - 6 were exact same-day repeats.
 - 2 were impossible (6,305,181,089 ft of seams; a 15,003,000 sq ft roof).
 - 7 answered 0.
 - 4 typed the roof's square feet as its seams.
-- **27 of the 144 non-repeats (19%) are exactly 250 ft**, on roofs from 600 to 12,000 sq ft. That looks like a default or example value on the old form; we can't confirm which.
+- **27 of the 144 non-repeats (19%) are exactly 250 ft**, on roofs from 600 to 12,000 sq ft. That's probably the old form's example: the site's first port of the calculator (`src/components/InstantQuoteCalculator.tsx`, removed in commit 2d1115b) had the placeholder "e.g. 5 seams x 50 FT = 250".
 - 99 of the 144 are round numbers (multiples of 50).
 
 **What they show** (131 usable answers):
