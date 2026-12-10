@@ -138,7 +138,7 @@ export async function approveRegistration(id: string, input?: ClassificationInpu
   if ('error' in extra) return { ok: false, error: String(extra.error) }
 
   const now = new Date().toISOString()
-  const jobs = approvedJobs(id, { ...mailInputOf(reg), certificate_url: certificateUrl(id) }, randomUUID().slice(0, 8))
+  const jobs = approvedJobs(id, { ...mailInputOf(reg), certificate_url: certificateUrl(id) }, randomUUID().slice(0, 8), { portal: reg.source === 'portal' })
   const step = await reviewStep({
     id,
     from: REVIEWABLE,
@@ -220,6 +220,17 @@ export async function markNotApproved(id: string, input: { reason: string; note?
     event: { kind: 'not_approved', ...actor(admin), note, detail: { reason: input.reason, ...(Object.keys(extra).length ? { classification: extra } : {}) } },
   })
   if (!step.ok) return stepError(step)
+  // A request for more that hasn't gone yet (waiting for a retry, say) would ask them for photos the
+  // add-photos page no longer takes: take it back. One being sent right now still goes.
+  const now2 = new Date().toISOString()
+  const { error: takeBack } = await createAdminClient()
+    .from('outbox')
+    .update({ status: 'dismissed', locked_until: null, updated_at: now2, result: { dismissed_by: 'warranty review: marked Not approved', dismissed_at: now2 } })
+    .eq('subject_table', 'warranty_registrations')
+    .eq('subject_id', id)
+    .in('topic', ['warranty.info_request', 'warranty.info_request_installer'])
+    .in('status', ['pending', 'dead'])
+  if (takeBack) console.error('[warranty] could not take back a waiting request for more', id, takeBack.message)
   return done('Marked Not approved. No email went out: let the customer know.')
 }
 
@@ -305,7 +316,7 @@ export async function resendCertificate(id: string): Promise<ActionResult> {
   const tag = randomUUID().slice(0, 8)
   let jobs: OutboxJob[]
   if (reg.review_required) {
-    jobs = approvedJobs(id, mail, tag)
+    jobs = approvedJobs(id, mail, tag, { portal: reg.source === 'portal' })
   } else {
     const subject = { table: 'warranty_registrations' as const, id }
     const installer = installerConfirmationEmail(mail)

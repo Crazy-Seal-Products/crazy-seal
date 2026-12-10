@@ -73,9 +73,9 @@ export function reviewReceivedJobs(id: string, notification: Notification, mail:
  * installer address. That includes a contractor who filed it in the portal (their account's email
  * is the installer's unless they typed another): decided 2026-12-10.
  */
-export function approvedJobs(id: string, mail: WarrantyRegistrationMailInput, tag: string): OutboxJob[] {
+export function approvedJobs(id: string, mail: WarrantyRegistrationMailInput, tag: string, opts: { portal?: boolean } = {}): OutboxJob[] {
   const jobs = [emailJob('warranty.approved', registration(id), approvedCustomerEmail(mail), tag)]
-  const installer = approvedInstallerEmail(mail)
+  const installer = approvedInstallerEmail(mail, opts)
   if (installer) jobs.push(emailJob('warranty.approved_installer', registration(id), installer, tag))
   return jobs
 }

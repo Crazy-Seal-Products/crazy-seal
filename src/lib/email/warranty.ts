@@ -313,7 +313,7 @@ export function approvedCustomerEmail(data: WarrantyRegistrationMailInput): Emai
   }
 }
 
-export function approvedInstallerHtml(data: WarrantyRegistrationMailInput): string {
+export function approvedInstallerHtml(data: WarrantyRegistrationMailInput, opts: { portal?: boolean } = {}): string {
   const greeting = data.installer_name ? firstName(data.installer_name) : 'there'
   return brandedEmail({
     heading: 'Warranty Approved for Your Installation',
@@ -325,19 +325,26 @@ export function approvedInstallerHtml(data: WarrantyRegistrationMailInput): stri
       ${DETAILS_HEADING('Project details')}
       ${detailsTable(installerDetailRows(data))}
       ${photoGalleryHtml(data.photo_urls)}
-      <p style="margin-top:24px;">Thank you for installing Crazy Seal. If you want more jobs referred your way, learn about the Professional Partner program at <a href="${PROFESSIONALS_URL}" style="color:#003365;">crazyseal.com/professionals</a>.</p>
+      ${
+        opts.portal
+          ? `<p style="margin-top:24px;">Thank you for installing Crazy Seal. You’ll also find this warranty and its certificate under Warranties in your Crazy Seal portal.</p>`
+          : `<p style="margin-top:24px;">Thank you for installing Crazy Seal. If you want more jobs referred your way, learn about the Professional Partner program at <a href="${PROFESSIONALS_URL}" style="color:#003365;">crazyseal.com/professionals</a>.</p>`
+      }
       ${QUESTIONS}
     `,
   })
 }
 
-/** The installer's copy of the approval, or null when there's no separate installer address. */
-export function approvedInstallerEmail(data: WarrantyRegistrationMailInput): EmailMessage | null {
+/**
+ * The installer's copy of the approval, or null when there's no separate installer address.
+ * `portal`: a contractor filed it in the portal, so it points them there instead of the partner program.
+ */
+export function approvedInstallerEmail(data: WarrantyRegistrationMailInput, opts: { portal?: boolean } = {}): EmailMessage | null {
   if (!hasInstallerRecipient(data.installer_email, data.email) || !data.installer_email) return null
   return {
     to: data.installer_email.trim(),
     subject: `Warranty approved for your Crazy Seal installation — ${data.name}`,
-    html: approvedInstallerHtml(data),
+    html: approvedInstallerHtml(data, opts),
     replyTo: data.email,
   }
 }

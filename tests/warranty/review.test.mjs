@@ -497,6 +497,8 @@ test('approving a warranty a contractor filed in the portal sends the contractor
   const copy = mail().find((m) => m.to === 'rita@crew.example.com')
   assert.equal(copy.subject, 'Warranty approved for your Crazy Seal installation — Dana Owner')
   assert.match(copy.html, /, on a project you installed, has been approved/)
+  assert.match(copy.html, /under Warranties in your Crazy Seal portal/, 'a portal contractor is pointed at the portal')
+  assert.ok(!/Professional Partner program/.test(copy.html), 'not pitched the partner program they are already in')
   assert.match(copy.html, new RegExp(`/print/warranty-certificate/${id}/`))
   assert.ok(mail().some((m) => m.to === 'dana@example.com'))
   // Resending the certificate sends the contractor's copy again too.
@@ -513,4 +515,46 @@ test('Sales reps start with Warranties and Projects (they review warranties), st
   assert.ok(!DEFAULT_PERMISSIONS.sales_rep.includes('pricing'))
   await world()
   assert.ok((await sectionsForRole('sales_rep')).includes('warranties'), 'with nothing saved on Users & roles')
+})
+
+test('undoing an approval made from Not approved puts it back in Not approved', async () => {
+  const db = await world()
+  const row = await registered(db)
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'repair' })).ok, true)
+  assert.equal((await actions.approveRegistration(row.id)).ok, true)
+  globalThis.__cs.after.length = 0 // the certificate email hasn't gone yet
+  const undo = await actions.undoApproval(row.id)
+  assert.equal(undo.ok, true, undo.error)
+  assert.equal(row.status, 'not_approved')
+  assert.equal(db.tables.warranty_review_events.at(-1).detail.back_to, 'not_approved')
+})
+
+test('Not approved takes back a request for more that has not gone yet', async () => {
+  const db = await world()
+  const row = await registered(db)
+  globalThis.__cs.mailFails = 'ECONNRESET'
+  assert.equal((await actions.requestMoreInfo(row.id, { items: ['after_photos'] })).ok, true)
+  await runAfter()
+  globalThis.__cs.mailFails = false
+  const asks = db.tables.outbox.filter((o) => o.topic.startsWith('warranty.info_request'))
+  assert.equal(asks.length, 2)
+  assert.ok(asks.every((o) => o.status === 'pending'), 'waiting for a retry')
+  assert.equal((await actions.markNotApproved(row.id, { reason: 'duplicate' })).ok, true)
+  assert.ok(asks.every((o) => o.status === 'dismissed'), JSON.stringify(asks.map((o) => o.status)))
+  for (const o of asks) o.next_attempt_at = new Date(0).toISOString()
+  await deliverDue()
+  assert.equal(mail().length, 0, 'the retry never asks the customer for photos')
+})
+
+test('an order with a turned-down duplicate still shows the approved certificate in the portal', async () => {
+  const { registrationForOrder } = await import('@/lib/contractor/warranties')
+  const reg = (id, status, createdAt, certificateUrl = null) => ({ id, name: 'Dana', email: null, orderNumber: '#1234', status, createdAt, source: 'portal', project: null, filedBy: null, certificateUrl, moreInfoUrl: null })
+  const approved = reg('a', 'approved', '2026-12-01T00:00:00Z', 'https://crazyseal.com/print/warranty-certificate/a/?t=x')
+  const duplicate = reg('b', 'not_approved', '2026-12-02T00:00:00Z')
+  const pending = reg('c', 'submitted', '2026-12-03T00:00:00Z')
+  // Newest first, as the portal lists them.
+  assert.equal(registrationForOrder('#1234', [duplicate, approved])?.id, 'a')
+  assert.equal(registrationForOrder('1234', [pending, duplicate])?.id, 'c', 'one in review over one turned down')
+  assert.equal(registrationForOrder('#1234', [duplicate])?.id, 'b')
+  assert.equal(registrationForOrder('#9999', [approved]), null)
 })

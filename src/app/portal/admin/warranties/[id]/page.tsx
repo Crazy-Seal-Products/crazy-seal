@@ -12,7 +12,7 @@ import { certificateUrl } from '@/lib/warranty/certificate'
 import { hasInstallerRecipient } from '@/lib/email/warranty'
 import { ORDER_CHECK_LABEL, recordedOrderCheck } from '@/lib/warranty/order-check'
 import { CERTIFICATE_TOPICS, latestApproval, readInfoRequest, registrationEmails, reviewEvents, reviewIsOn, undoBlocker } from '@/lib/warranty/review'
-import { IN_REVIEW, infoItem, readNotApproved, REVIEW_QUEUES, REVIEW_STATUS_LABEL, reviewStatusLabel } from '@/lib/warranty/review-shared'
+import { IN_REVIEW, infoItem, isReviewStatus, readNotApproved, REVIEW_QUEUES, REVIEW_STATUS_LABEL, reviewStatusLabel } from '@/lib/warranty/review-shared'
 import { dateTime, money0, num } from '@/lib/portal/admin/format'
 import { pick, type SearchParams } from '@/lib/portal/admin/params'
 import { BackLink, Badge, CellLink, ExternalButton, HelpLabel, KV, PageHeader, Panel } from '@/components/portal/admin/ui'
@@ -69,6 +69,9 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
   // The approval, and whether it can still be taken back (only while nobody has the certificate).
   const approval = events ? latestApproval(events) : null
   const canUndo = reviewOn && !!r.review_required && status === 'approved' && !(await undoBlocker(r, events, emails))
+  // Undo puts it back where it was approved from (undoApproval): Not approved stays Not approved.
+  const approvedFrom = approval?.detail?.from
+  const undoBackTo = REVIEW_STATUS_LABEL[isReviewStatus(approvedFrom) && approvedFrom !== 'approved' ? approvedFrom : 'submitted']
   // How the customer's certificate is doing: the newest email that carried it to them.
   const approvedAt = approval ? Date.parse(approval.created_at) : r.approved_at ? Date.parse(r.approved_at) : 0
   const certificateEmails = emails.filter((e) => CERTIFICATE_TOPICS.has(e.topic) && e.to.toLowerCase().includes(r.email.toLowerCase()) && Date.parse(e.at) >= approvedAt)
@@ -140,7 +143,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
             'Pick the image type and review type, then click Approve (the customer gets their certificate by email) or Ask for more (they get an email asking for what’s missing).',
             'One we won’t approve (a repair, a duplicate, junk): click Not approved and pick why. No email goes out, so let the customer know yourself.',
             '“Next in queue” opens the next one waiting, so you can work through the list. The ? next to it lists the keyboard shortcuts.',
-            '“Certificate” opens the customer’s certificate in a new tab. Until it’s approved, the customer’s link shows “being reviewed” instead.',
+            '“Certificate” opens the customer’s certificate in a new tab. Until it’s approved, the customer’s link shows “being reviewed” instead (or, once it’s Not approved, “we couldn’t approve it, please call”).',
             'The timeline shows everything that happened to it, every email, and staff’s internal notes.',
           ],
         }}
@@ -285,7 +288,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
                   'Review type: what we can use for marketing (good photos, good review, use for website…). Press 1 to 6 to pick one.',
                   'Approve: emails the customer their certificate, and the installer (or the contractor who filed it) a copy. Your choices above are saved with it.',
                   'Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted. While it waits, “Send the same request again” re-sends that email.',
-                  'Not approved: for one we won’t approve (a repair, a duplicate, junk). Pick why. No email goes out: let the customer know yourself. It moves to the Not approved tab and can still be approved later.',
+                  'Not approved: for one we won’t approve (a repair, a duplicate, junk). Pick why. No email goes out: let the customer know yourself. It moves to the Not approved tab and can still be approved later. While it’s there, a contractor can’t file another registration for the same project: to let them send more, use Ask for more instead.',
                   'Save review: saves the image type and review type only. It never approves or emails anyone.',
                 ],
               }}
@@ -303,6 +306,7 @@ export default async function AdminWarrantyPage({ params, searchParams }: { para
                 approvedLine={approvedLine}
                 notApproved={notApproved}
                 canUndo={canUndo}
+                undoBackTo={undoBackTo}
                 nextHref={nextHref}
                 nextLabel={nextLabel}
                 prevHref={prevHref}

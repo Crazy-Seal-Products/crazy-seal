@@ -284,6 +284,7 @@ export function OrdersView({
                           ...(canRegister ? ['Register warranty opens the warranty form with this order filled in.'] : []),
                           'Certificate opens the order’s warranty certificate, once Crazy Seal has approved it.',
                           'Pending review means the warranty is registered and Crazy Seal’s team is reviewing it. Add photos means the team asked for more: tap it to send them.',
+                          'Not approved means Crazy Seal’s team couldn’t approve the warranty. Questions? Call (800) 963-0131.',
                           'Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay.',
                         ],
                       }}

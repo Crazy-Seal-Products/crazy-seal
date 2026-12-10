@@ -402,8 +402,19 @@ export async function loadPortalWarranties(
   }
 }
 
-/** Has this order a warranty registration among these? And its certificate. */
+/**
+ * Has this order a warranty registration among these? And its certificate. With more than one (a
+ * duplicate filing, say), the one whose certificate opens wins, then one still in review, and one
+ * marked Not approved last, so a duplicate turned down never hides the approved certificate. Newest
+ * first within each.
+ */
 export function registrationForOrder(orderName: string, registrations: PortalRegistration[]): PortalRegistration | null {
   const variants = new Set(orderNumberVariants(orderName).map((v) => v.toLowerCase()))
-  return registrations.find((r) => r.orderNumber && variants.has(r.orderNumber.trim().toLowerCase())) ?? null
+  const rank = (r: PortalRegistration) => (r.certificateUrl ? 0 : r.status === 'not_approved' ? 2 : 1)
+  let best: PortalRegistration | null = null
+  for (const r of registrations) {
+    if (!r.orderNumber || !variants.has(r.orderNumber.trim().toLowerCase())) continue
+    if (!best || rank(r) < rank(best)) best = r
+  }
+  return best
 }

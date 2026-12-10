@@ -314,6 +314,8 @@ export interface DeskProps {
   notApproved?: { line: string; reason: string | null; note: string | null; backTo: string } | null
   /** The approval can still be taken back (its certificate email hasn't gone). */
   canUndo: boolean
+  /** Where an undone approval goes back to: where it was approved from (Needs review, Not approved…). */
+  undoBackTo?: string
   nextHref: string | null
   /** When "next" crosses into another queue (Needs review into Resubmitted), what to call it. */
   nextLabel?: string | null
@@ -633,6 +635,7 @@ export function ReviewDesk(props: DeskProps) {
                       'No email goes out. Let the customer (and the contractor, if there is one) know yourself.',
                       'The reason and note are for staff only.',
                       'You can still approve it, ask for more, or put it back in the queue later.',
+                      'While it’s Not approved, a contractor can’t file another registration for the same project. To let them send more, use Ask for more instead.',
                     ],
                   }}
                 />
@@ -742,7 +745,12 @@ export function ReviewDesk(props: DeskProps) {
                   <button
                     type="button"
                     onClick={() => {
-                      if (window.confirm('Undo this approval? The certificate email hasn’t gone yet, and it won’t go. The registration goes back to the review queue. If the installer already opened the certificate in their portal, their link shows “being reviewed” again.')) run(() => undoApproval(id))
+                      if (
+                        window.confirm(
+                          `Undo this approval? The certificate email hasn’t gone yet, and it won’t go. The registration goes back to ${props.undoBackTo ?? 'Needs review'}, where it was before. If the installer already opened the certificate in their portal, their link stops showing it again.`,
+                        )
+                      )
+                        run(() => undoApproval(id))
                     }}
                     disabled={pending}
                     className={BUTTON.danger}
@@ -753,7 +761,7 @@ export function ReviewDesk(props: DeskProps) {
                   <InfoTip
                     label="Undo approval"
                     size="xs"
-                    help="Only while the certificate email hasn’t gone out yet (it failed, or is waiting to try again). Once the customer has their certificate by email, the approval stands, so they’re never left with a link that stops working. A contractor can open an approved certificate in their portal straight away: after an undo, their link shows “being reviewed” again until it’s approved."
+                    help={`Only while the certificate email hasn’t gone out yet (it failed, or is waiting to try again). It goes back to ${props.undoBackTo ?? 'Needs review'}, where it was before. Once the customer has their certificate by email, the approval stands, so they’re never left with a link that stops working. A contractor can open an approved certificate in their portal straight away: after an undo, their link stops showing it until it’s approved.`}
                   />
                 </>
               )}

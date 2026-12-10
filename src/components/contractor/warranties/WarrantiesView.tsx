@@ -52,6 +52,7 @@ const HELP = {
       'View: it’s approved. Tap to open the certificate, print it or share the link.',
       'Add photos: Crazy Seal needs more photos or details first. Tap to send them, from your phone if you like.',
       'After approval: Crazy Seal is still reviewing it. The certificate shows here once it’s approved.',
+      'Not approved: Crazy Seal’s team couldn’t approve it, so there’s no certificate. Questions? Call (800) 963-0131.',
     ],
   },
   claims: 'Problems reported on Crazy Seal roofs. “Open” counts the claims that are Submitted or In review.',

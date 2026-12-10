@@ -104,8 +104,11 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
     <div className="min-h-screen bg-gray-100 print:bg-white py-8 px-4 print:p-0">
       {staff && (
         <p className="max-w-3xl mx-auto mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
-          <strong>Staff preview.</strong> This warranty isn’t approved yet, so the customer sees a “being reviewed” page at this link instead. Approve it in
-          the admin’s Warranties section to send them the certificate.
+          <strong>Staff preview.</strong>{' '}
+          {reg.status === 'not_approved'
+            ? 'This warranty is marked Not approved, so the customer sees a “we couldn’t approve it, please call” page at this link instead.'
+            : 'This warranty isn’t approved yet, so the customer sees a “being reviewed” page at this link instead.'}{' '}
+          Approve it in the admin’s Warranties section to send them the certificate.
         </p>
       )}
       <div className="max-w-3xl mx-auto mb-6 flex justify-end print:hidden">
