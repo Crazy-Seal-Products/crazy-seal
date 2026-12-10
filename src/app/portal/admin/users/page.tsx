@@ -246,7 +246,7 @@ async function UsersTab({
                   <Th
                     className="hidden @md:table-cell"
                     help={{
-                      what: 'When they last signed in.',
+                      what: 'When they last signed in. For a portal login, the last day they used the portal counts too: portal sign-ins renew while they’re used.',
                       points: [
                         'Active: in the last 30 days. Idle 30d+: not for more than 30 days.',
                         'Never signed in: they can sign in, but haven’t yet.',

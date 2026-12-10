@@ -109,7 +109,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
                 <Th>Dealer</Th>
                 <Th
                   className="hidden @md:table-cell"
-                  help="“Active”: signed in within the last 30 days. “Idle 30d+”: last signed in more than 30 days ago. “Never signed in”: has a login but never used it. “No account”: no login yet.">
+                  help="“Active”: signed in or used the portal within the last 30 days. “Idle 30d+”: not for more than 30 days. “Never signed in”: has a login but never used it. “No account”: no login yet.">
                   Portal
                 </Th>
                 <Th

@@ -5,7 +5,10 @@
 //   1. Materials from the roof and pricing_settings.coverage (the kit
 //      builder's formulas, with the rates from settings):
 //        sealant gallons = ceil(sqft / rate for the install method) x coats
-//        patch gallons   = ceil(seams ft / patchFtPerGallon)
+//        patch gallons   = ceil(seams ft / patchFtPerGallon), at least
+//                          minPatchGallons: what Crazy Seal's kits ship for
+//                          an RV or a flat roof up to 500 sq ft (1; 2 direct
+//                          to deck from 240 sq ft), none for a bigger flat roof
 //        caulk tubes     = ceil(sqft / caulkSqftPerTube)
 //        cleaner gallons = ceil(sqft / cleanSqftPerGallon)
 //      An RV's roof is its length x RV_ROOF_WIDTH_FT.
@@ -38,7 +41,9 @@ import {
   INSTALL_METHODS,
   ROOF_COLORS,
   type Coverage,
+  type Application,
   type Handoff,
+  type InstallMethod,
   type MissingKey,
   type PriceBookRow,
   type PricingSettings,
@@ -62,6 +67,37 @@ export const QUOTE_HANDLES: readonly string[] = PRODUCT_KEYS.map((k) => QUOTE_PR
 /** Usable roof width of an RV, in feet. */
 export const RV_ROOF_WIDTH_FT = 8
 
+/**
+ * The least Crazy Patch a kit-sized roof gets, in gallons. Every Crazy Seal kit ships at least a gallon, for
+ * the flashing, caps and penetrations every roof has. The builders don't ask an RV for seams (the old website
+ * sold RVs kits by length), so without this an RV quote would have no Crazy Patch at all.
+ */
+export const MIN_PATCH_GALLONS = 1
+/** From this size a direct-to-deck roof gets 2 gallons: the Direct-to-Deck kits ship 2 from their 30 ft (240 sq ft) size. */
+export const DECK_TWO_GALLON_SQFT = 240
+/**
+ * The biggest flat roof the old website sold a kit for. Above it, its calculator priced a custom kit from the
+ * answers, with Crazy Patch from the seams alone (round(seams / 70) gallons), and none when they were left
+ * blank. The builders do the same (the user's decision of 2026-12-09: match the old site).
+ */
+export const FLAT_KIT_MAX_SQFT = 500
+
+/**
+ * The floor under a roof's Crazy Patch, matching the old website: what Crazy Seal's kits ship for an RV or a
+ * flat roof up to 500 sq ft, and nothing for a bigger flat roof, whose Crazy Patch comes from its seams.
+ * Seams raise it once they need more: a gallon per patchFtPerGallon (70 ft).
+ */
+export function minPatchGallons(application: Application, installMethod: InstallMethod, sqft: number): number {
+  if (!(sqft > 0)) return 0
+  if (application !== 'rv' && sqft > FLAT_KIT_MAX_SQFT) return 0
+  return installMethod === 'direct-to-deck' && sqft >= DECK_TWO_GALLON_SQFT ? 2 : MIN_PATCH_GALLONS
+}
+
+/** Gallons of Crazy Patch the seams alone need. */
+function seamPatchGallons(seamsFt: number, coverage: Coverage): number {
+  return seamsFt > 0 ? Math.ceil(seamsFt / (coverage.patchFtPerGallon || 70)) : 0
+}
+
 /** The discount names quotes show (quotes.tier_name). */
 export const OFFER_NAME = 'Live offer'
 export const STAFF_TIER_NAME = 'Staff price'
@@ -84,7 +120,7 @@ export function parseRoofInputs(raw: unknown): RoofInputs | { error: string } {
   if (!color) return { error: 'Choose a color.' }
   const num = (v: unknown) => (v === '' || v == null ? NaN : Number(String(v).replace(/,/g, '')))
   const seams = r.seamsFt === '' || r.seamsFt == null ? 0 : num(r.seamsFt)
-  if (!Number.isFinite(seams) || seams < 0 || seams > 100_000) return { error: 'Enter the seams in feet (0 if none).' }
+  if (!Number.isFinite(seams) || seams < 0 || seams > 100_000) return { error: 'Enter the seams in feet, or leave it blank.' }
   const roofType = typeof r.roofType === 'string' && r.roofType.trim() ? r.roofType.trim().slice(0, 60) : null
 
   if (application === 'rv') {
@@ -126,7 +162,7 @@ export function materialsFor(inputs: RoofInputs, coverage: Coverage): Materials 
   return {
     sqft,
     sealGallons: sqft > 0 ? Math.ceil(sqft / rate) * coats : 0,
-    patchGallons: inputs.seamsFt > 0 ? Math.ceil(inputs.seamsFt / (coverage.patchFtPerGallon || 70)) : 0,
+    patchGallons: sqft > 0 ? Math.max(minPatchGallons(inputs.application, inputs.installMethod, sqft), seamPatchGallons(inputs.seamsFt, coverage)) : 0,
     caulkTubes: sqft > 0 ? Math.ceil(sqft / (coverage.caulkSqftPerTube || 400)) : 0,
     cleanGallons: sqft > 0 ? Math.ceil(sqft / (coverage.cleanSqftPerGallon || 1000)) : 0,
   }
@@ -287,6 +323,15 @@ interface MaterialPick {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
+/** The Crazy Patch line's note: the seams when they set the amount, otherwise what the minimum is for (an RV's caps too). */
+function patchDetail(inputs: RoofInputs, gallons: number, forSeams: number): string {
+  const seams = `${inputs.seamsFt.toLocaleString('en-US')} ft of seams`
+  if (inputs.seamsFt > 0 && forSeams >= gallons) return `${plural(gallons, 'gallon')} for ${seams}`
+  const parts = inputs.application === 'rv' ? ['flashing', 'caps', 'penetrations'] : ['flashing', 'penetrations']
+  if (inputs.seamsFt > 0) parts.push(seams)
+  return `For ${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`
+}
+
 function pickMaterials(inputs: RoofInputs, coverage: Coverage, catalog: KitBuilderCatalog, prices: PriceMap, m: Materials) {
   const picks: MaterialPick[] = []
   const unavailable: string[] = []
@@ -311,7 +356,12 @@ function pickMaterials(inputs: RoofInputs, coverage: Coverage, catalog: KitBuild
 
   const want: Array<{ product: ProductKey; need: number; color: string | null; detail: string }> = [
     { product: 'seal', need: sealNeed, color: inputs.color, detail: sealNeed === m.sealGallons ? sealDetail : `The other ${plural(sealNeed, 'gallon')}, in pails` },
-    { product: 'patch', need: m.patchGallons, color: inputs.color, detail: `${plural(m.patchGallons, 'gallon')} for ${inputs.seamsFt.toLocaleString('en-US')} ft of seams` },
+    {
+      product: 'patch',
+      need: m.patchGallons,
+      color: inputs.color,
+      detail: patchDetail(inputs, m.patchGallons, seamPatchGallons(inputs.seamsFt, coverage)),
+    },
     { product: 'caulk', need: m.caulkTubes, color: inputs.color, detail: 'For penetrations and attachment points' },
     { product: 'clean', need: m.cleanGallons, color: null, detail: 'Preps the roof so the membrane bonds' },
   ]

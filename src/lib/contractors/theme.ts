@@ -16,7 +16,8 @@
 import type { CSSProperties } from 'react'
 
 export const THEMES = {
-  seal: { label: 'Crazy Seal', primary: '#003365', accent: '#f9ea1c' },
+  // The standard look for a contractor who hasn't picked one (it was called "Crazy Seal"; their page is white-label).
+  seal: { label: 'Navy', primary: '#003365', accent: '#f9ea1c' },
   ember: { label: 'Ember', primary: '#7a1f2b', accent: '#e0a23b' },
   forest: { label: 'Forest', primary: '#1d4433', accent: '#9bd15b' },
   slate: { label: 'Slate', primary: '#1e293b', accent: '#f97316' },
@@ -83,6 +84,9 @@ export function brandStyle(brand: Pick<ContractorBrand, 'theme' | 'primary' | 'a
 
 export function initialsOf(name: string): string {
   return name
+    // An accented letter counts as its plain letter ("Ébano & Sons" → "ES").
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
     .replace(/[^A-Za-z0-9 ]/g, ' ')
     .split(/\s+/)
     .filter((w) => w && !/^(llc|inc|co|the|and|of)$/i.test(w))

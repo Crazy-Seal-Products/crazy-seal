@@ -23,8 +23,10 @@ import {
 import { claimsLeads, getMyStaffId, leadPermissions, mayWorkLead } from '@/lib/portal/admin/lead-owners'
 import { markAllLeadsSeen } from '@/lib/portal/admin/lead-actions'
 import { getLeadViewPref } from '@/lib/portal/admin/lead-view'
-import { dateShort, dateTime, money0, num, pct } from '@/lib/portal/admin/format'
+import { dateShort, dateTime, dayKey, money0, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   BORDER,
@@ -87,13 +89,17 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   const q = one(sp.q)
   const page = pageNum(sp.page)
   let board = view === 'board' ? group : null
+  const today = dayKey(new Date())
+  // Month to date, like every other page. The list shows the leads that came in on these dates; the board
+  // shows every open lead whatever its date, and the closed stages from these dates (see getLeads).
+  const period = parsePeriod(sp, { today })
 
-  let data = await getLeads({ type, status, source, owner, hot, q, page, board, me, mark })
+  let data = await getLeads({ type, status, source, owner, hot, q, page, board, me, mark, period })
   // Before migration 058 there are no owners to group by: the board shows the stages.
   if (!data.ready && board === 'owner') {
     group = 'status'
     board = 'status'
-    data = await getLeads({ type, status, source, owner, hot, q, page, board, me, mark })
+    data = await getLeads({ type, status, source, owner, hot, q, page, board, me, mark, period })
   }
   const perms = await leadPermissions(admin, data.ready)
   const ready = data.ready
@@ -107,8 +113,29 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
     owner: owner === defaultOwner ? undefined : owner,
     hot: hot ? '1' : undefined,
     q,
+    ...periodParams(period, data.window),
   }
   const link = (patch: Record<string, string | undefined>) => hrefWith(BASE, params, { page: undefined, ...patch })
+  /** The same view over every date. */
+  const allDates = (patch: Record<string, string | undefined> = {}) => link({ range: 'all', from: undefined, to: undefined, ...patch })
+  const datesLabel = periodLabel(period.key, data.window, today)
+  const s = data.summary
+  // The leads still marked New count every date (a to-do); "Show all" lists them all, whoever has them.
+  const allNew = s.untouchedElsewhere > 0 && (
+    <CellLink href={allDates({ view: 'list', group: undefined, status: 'new', type: undefined, source: undefined, hot: undefined, q: undefined, owner: owner === 'all' ? undefined : 'all' })} className="font-medium">
+      Show all {num(s.untouched)}
+    </CellLink>
+  )
+  // Leads matching the same filters and search outside what's shown (an open lead from last month in the list, a
+  // lead won last month on the board).
+  const elsewhere = data.elsewhere > 0 && (
+    <>
+      {num(data.elsewhere)} more from other dates ·{' '}
+      <CellLink href={allDates()} className="font-medium">
+        Show all
+      </CellLink>
+    </>
+  )
   const scopes = OWNER_SCOPES.filter((s) => perms.canClaim || (s.key !== 'mine' && s.key !== 'mine_open'))
   const scopeParam = (key: string) => (key === defaultOwner ? undefined : key)
   const oneRep = data.reps.some((r) => r.id === owner) ? owner : ''
@@ -121,7 +148,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
       <LeadToaster />
       <PageHeader
         title="Leads"
-        description="People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person."
+        description={`${datesLabel} · People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person.`}
         help={{
           what: 'People who filled in a form on our website, asked for a quote, or were quoted by our team on the phone. Each one is a lead (someone who might buy).',
           points: [
@@ -130,6 +157,10 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             'The status is where the lead is in the sales pipeline: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it.',
             'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card.',
             'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
+            'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
+            'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Won, Lost and Spam show the dates picked.',
+            '“Never followed up”, “Unclaimed” and “Hot leads” count every date: they are your to-do list. “Show all” lists the leads still New.',
+            'When leads from other dates match the same filters and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too.',
           ],
         }}
         actions={
@@ -160,35 +191,57 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
         )}
 
         <StatGrid>
-          <Stat hero label="Never followed up" value={num(data.summary.untouched)} sub={`of ${num(data.summary.total)} leads · status New`} help="All leads still marked New: nobody has moved them on yet. It counts every lead, not only the ones showing." />
+          <Stat
+            hero
+            label="Never followed up"
+            value={num(s.untouched)}
+            sub={allNew ? <>{num(s.untouchedElsewhere)} from other dates · {allNew}</> : 'status New · every date'}
+            help="All leads still marked New: nobody has moved them on yet. It counts every lead, whatever the dates picked. “Show all” lists them, from every date."
+          />
           {ready ? (
-            <Stat label="Unclaimed" value={num(data.summary.unclaimed)} sub="open, nobody working them" tone="dealers" help="Open leads (New, Contacted, Qualified or Quoted) that no sales rep has claimed yet. It counts every lead, not only the ones showing." />
+            <Stat
+              label="Unclaimed"
+              value={num(s.unclaimed)}
+              sub="open · every date"
+              tone="dealers"
+              help="Open leads (New, Contacted, Qualified or Quoted) that no sales rep has claimed yet. It counts every lead, whatever the dates picked."
+            />
           ) : (
-            <Stat label="Dealer / partner" value={num(data.summary.business)} tone="dealers" help="All leads, of any status, from businesses that want to work with us, such as dealers and contractors." />
+            <Stat label="Dealer / partner" value={num(s.business)} tone="dealers" help="Leads from the dates picked, of any status, from businesses that want to work with us, such as dealers and contractors." />
           )}
           <Stat
             label="Hot leads"
-            value={num(data.summary.hot)}
-            sub="open, worth a call now"
+            value={num(s.hot)}
+            sub="open · every date"
             tone="dealers"
             help={{
-              what: 'Open leads that stand out:',
+              what: 'Open leads that stand out, whatever day they came in:',
               points: [
-                data.settings.hotWantsCall ? 'the buyer asked for a sales rep to call;' : 'asking for a call doesn’t count right now;',
+                data.settings.hotWantsCall ? 'the buyer asked for a sales rep to call, and nobody has yet;' : 'asking for a call doesn’t count right now;',
                 data.settings.hotQuoteOver > 0 ? `an open quote of ${money0(data.settings.hotQuoteOver)} or more;` : 'big quotes don’t count right now;',
                 data.settings.hotExpiringHours > 0 ? `an open quote whose price lock ends within ${data.settings.hotExpiringHours} hours.` : 'price locks ending soon don’t count right now.',
                 'An admin can change these under Settings.',
               ],
             }}
           />
-          <Stat label="Last 30 days" value={num(data.summary.last30)} help="How many leads came in over the last 30 days, of any type or status." />
-          <Stat label="Purchase quotes" value={num(data.summary.quotes)} tone="info" help="All leads, of any status, from people who want a price or help choosing what to buy." />
+          <Stat label="Came in" value={num(s.total)} sub={`${num(s.quotes)} purchase quotes`} help="How many leads came in on the dates picked, of any type or status, and how many of them want a price." />
           <Stat
             label="Sent to Zoho"
-            value={num(data.summary.inZoho)}
-            sub={pct(data.summary.total ? data.summary.inZoho / data.summary.total : 0)}
+            value={num(s.inZoho)}
+            sub={pct(s.total ? s.inZoho / s.total : 0)}
             tone="info"
-            help="How many leads reached Zoho CRM, and their share of all leads. Requests from a contractor’s page and staff quotes made before Zoho was set up aren’t sent, so they lower the %."
+            help="How many leads from the dates picked reached Zoho CRM, and their share of those leads. Requests from a contractor’s page aren’t sent, so they lower the %."
+          />
+          <Stat
+            label="Showing"
+            value={num(data.total)}
+            sub={elsewhere || 'with these filters'}
+            tone="info"
+            help={
+              board
+                ? 'How many leads are on the board: every open lead, and those Won, Lost or Spam from the dates picked. When more match from other dates, the small line says how many, and “Show all” lists them with every date.'
+                : 'How many leads match the tabs, search and dates you picked. When leads from other dates match the same tabs and search, the small line says how many, and “Show all” lists them with every date.'
+            }
           />
         </StatGrid>
 
@@ -253,6 +306,25 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
           )}
           <Segmented options={LEAD_TYPES.map((t) => ({ ...t, count: data.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />
           {board !== 'status' && <Segmented options={LEAD_STATUS_FILTERS.filter((s) => s.key === 'open' || s.key === 'all' || options.some((o) => o.key === s.key)).map((s) => ({ ...s, count: data.statusCounts[s.key] }))} value={status} param="status" base={BASE} params={params} />}
+          <RangeControl
+            value={period.key}
+            window={data.window}
+            today={today}
+            min={data.firstDay}
+            base={BASE}
+            params={params}
+            help={{
+              what: 'Pick which days the list and the numbers cover: the leads that came in on those days.',
+              points: [
+                'Today: today so far.',
+                'Month to date: from the 1st of this month to today.',
+                'Year to date: from January 1 to today.',
+                'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
+                'On the Board, every lead still open shows whatever day it came in; Won, Lost and Spam show these dates.',
+                '“Never followed up”, “Unclaimed” and “Hot leads” always count every date.',
+              ],
+            }}
+          />
         </Toolbar>
         <Toolbar>
           {ready && data.reps.length > 0 && (
@@ -300,7 +372,12 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
       </PageHeader>
 
       {board ? (
-        <LeadBoard
+        <>
+          <p className="mb-2 text-[12px] text-adm-muted">
+            Every open lead, whatever day it came in.{board === 'status' ? ` Won, Lost and Spam: ${datesLabel}.` : ''}
+            {elsewhere && <> {elsewhere}</>}
+          </p>
+          <LeadBoard
             group={board}
             columns={data.columns}
             perms={{ ready, myStaffId: perms.myStaffId, canClaim: perms.canClaim, canAssign: perms.canAssign, limitedToOwn: perms.limitedToOwn }}
@@ -309,12 +386,22 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             canOpenQuotes={canOpenQuotes}
             mark={mark}
             seeAll={Object.fromEntries(
-              data.columns.map((c) => [
-                c.key,
-                board === 'status' ? link({ view: 'list', group: undefined, status: c.key }) : link({ view: 'list', group: undefined, owner: c.key === 'unclaimed' ? 'unclaimed' : c.key }),
-              ]),
+              data.columns.map((c) => {
+                // An open column holds leads from every date, so its list does too; a closed one keeps the dates.
+                const toList = { view: 'list', group: undefined }
+                const href =
+                  board === 'status'
+                    ? c.closed
+                      ? link({ ...toList, status: c.key })
+                      : allDates({ ...toList, status: c.key })
+                    : status === 'open'
+                      ? allDates({ ...toList, owner: c.key })
+                      : link({ ...toList, owner: c.key })
+                return [c.key, href]
+              }),
             )}
           />
+        </>
       ) : (
         <Panel>
           {data.rows.length ? (
@@ -418,7 +505,10 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
               </TBody>
             </Table>
           ) : (
-            <Empty>{q || hot || type !== 'all' || source !== 'all' ? 'No leads match these filters.' : owner === 'mine' ? 'You have no leads yet. Claim one from Unclaimed.' : 'No leads match.'}</Empty>
+            <Empty>
+              {q || hot || type !== 'all' || source !== 'all' ? 'No leads match these filters' : owner === 'mine' && !elsewhere ? 'You have no leads yet. Claim one from Unclaimed' : 'No leads match'}
+              {elsewhere ? ' in these dates' : ''}.{elsewhere && <> {elsewhere}</>}
+            </Empty>
           )}
           <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="leads" />
           {/* Owners and statuses others change show up here within half a minute (the board has its own). */}

@@ -1,7 +1,9 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAllRows, forget, memo } from './cache'
-import { allCustomers } from './sales'
+import { dayKey } from './format'
+import { windowFor, type Period } from './ranges'
+import { allCustomers, inWindow } from './sales'
 import {
   ageLabel,
   hotFlags,
@@ -268,18 +270,21 @@ const PAGE_SIZE = 50
 export interface LeadQuery {
   type: LeadTypeFilter
   status: LeadStatusFilter
-  source: LeadSourceFilter
-  /** A scope, or one rep's staff id. */
-  owner: OwnerScope | string
-  hot: boolean
+  /** Any source when left out. */
+  source?: LeadSourceFilter
+  /** A scope, or one rep's staff id. Everyone's when left out. */
+  owner?: OwnerScope | string
+  hot?: boolean
   q?: string
   page: number
-  /** The board grouped by stage ignores the status filter: the stages are its columns. */
-  board: BoardGroup | null
+  /** The board grouped by stage ignores the status filter: the stages are its columns. The list when left out. */
+  board?: BoardGroup | null
   /** The signed-in admin's staff id (for Mine). */
-  me: string | null
+  me?: string | null
   /** leadsMark() as the page read it: a cached copy older than that is read again. */
   mark?: string
+  /** The days the leads came in on (store time); none: every day. See getLeads for what follows it. */
+  period?: Period
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -293,7 +298,20 @@ const hotFirst = (a: LeadItem, b: LeadItem) => Number(b.hot.length > 0) - Number
 /** The leadsMark() the cached leads were read under (this server only). */
 let cachedUnder: string | null = null
 
-export async function getLeads(opts: LeadQuery) {
+/**
+ * The Leads page's data. `period` picks the days leads came in on:
+ *   - the list shows the leads from those days;
+ *   - the board shows every open lead (New, Contacted, Qualified, Quoted),
+ *     whatever day it came in, since it's the reps' to-do list, and the
+ *     closed stages (Won, Lost, Closed, Spam) from those days;
+ *   - the to-dos count every date: Never followed up (still New), Unclaimed,
+ *     Hot, and the leads assigned to you;
+ *   - the other numbers (came in, quotes, Zoho) count the days picked.
+ * `elsewhere` counts leads that match the same filters and search outside
+ * what's shown, so nothing still open (or searched for) is out of sight.
+ */
+export async function getLeads(query: LeadQuery) {
+  const opts = { ...query, source: query.source ?? 'all', owner: query.owner ?? 'all', hot: query.hot ?? false, board: query.board ?? null, me: query.me ?? null }
   // Leads changed since the copy this server holds: read them again, so the page is never older
   // than the mark it carries (LiveRefresh would otherwise not ask again).
   if (opts.mark && opts.mark !== cachedUnder) {
@@ -301,9 +319,18 @@ export async function getLeads(opts: LeadQuery) {
     forget('lead-quotes')
     cachedUnder = opts.mark
   }
-  const [{ rows, ready }, quotes, settings, owners, reps] = await Promise.all([allLeads(), leadQuotes(), getLeadSettings(), ownerMap().catch(() => new Map<string, OwnerRef>()), salesReps().catch(() => [] as OwnerRef[])])
+  const [{ rows: every, ready }, quotes, settings, owners, reps] = await Promise.all([allLeads(), leadQuotes(), getLeadSettings(), ownerMap().catch(() => new Map<string, OwnerRef>()), salesReps().catch(() => [] as OwnerRef[])])
   const now = Date.now()
-  const referred = ready ? await contractorNames(rows.flatMap((r) => (r.referred_contractor_id ? [r.referred_contractor_id] : []))) : new Map<string, string>()
+  const referred = ready ? await contractorNames(every.flatMap((r) => (r.referred_contractor_id ? [r.referred_contractor_id] : []))) : new Map<string, string>()
+
+  // The dates (Month to date unless the page picks others) and what of them each view shows.
+  const today = dayKey(new Date(now))
+  const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
+  const firstDay = oldest ? dayKey(oldest) : null
+  const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
+  const inDates = (r: LeadRow) => !opts.period || inWindow(r.created_at, window)
+  const inView = (r: LeadRow) => inDates(r) || (opts.board !== null && OPEN_STATUSES.includes(leadStatus(r)))
+  const rows = every.filter(inView)
 
   const items = new Map<string, LeadItem>()
   const toItem = (r: LeadRow): LeadItem => {
@@ -338,12 +365,10 @@ export async function getLeads(opts: LeadQuery) {
   }
 
   const q = opts.q?.toLowerCase()
-  const searched = q
-    ? rows.filter((r) =>
-        // The company and number of its quote too: the staff builder saves the company there.
-        [r.name, r.email, r.phone, r.location, r.business_name, r.message, r.rv_make, r.project_type, quotes.get(r.id)?.company, quotes.get(r.id)?.number].some((v) => v?.toLowerCase().includes(q)),
-      )
-    : rows
+  const matches = (r: LeadRow) =>
+    // The company and number of its quote too: the staff builder saves the company there.
+    !q || [r.name, r.email, r.phone, r.location, r.business_name, r.message, r.rv_make, r.project_type, quotes.get(r.id)?.company, quotes.get(r.id)?.number].some((v) => v?.toLowerCase().includes(q))
+  const searched = rows.filter(matches)
 
   const byType = (t: LeadTypeFilter) => (r: LeadRow) => t === 'all' || leadType(r) === t
   const bySource = (s: LeadSourceFilter) => (r: LeadRow) => s === 'all' || leadSource(r) === s
@@ -362,7 +387,11 @@ export async function getLeads(opts: LeadQuery) {
 
   const base = searched.filter(bySource(opts.source)).filter(byHot)
   const filtered = base.filter(byType(opts.type)).filter(byStatus(opts.status)).filter(byOwner(opts.owner))
-  const since30 = new Date(now - 30 * 86_400_000).toISOString()
+  const dated = every.filter(inDates)
+  const untouched = every.filter((r) => leadStatus(r) === 'new')
+  const elsewhere = every.filter(
+    (r) => !inView(r) && matches(r) && bySource(opts.source)(r) && byHot(r) && byType(opts.type)(r) && byStatus(opts.status)(r) && byOwner(opts.owner)(r),
+  ).length
 
   // The board: one column per stage (every status, whatever the status filter) or per owner.
   let columns: BoardColumn[] = []
@@ -403,6 +432,10 @@ export async function getLeads(opts: LeadQuery) {
     reps,
     rows: filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE).map(toItem),
     total: filtered.length,
+    /** Leads matching the same filters and search outside what's shown (other dates). */
+    elsewhere,
+    window,
+    firstDay,
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
     columns,
     typeCounts: Object.fromEntries(
@@ -419,16 +452,18 @@ export async function getLeads(opts: LeadQuery) {
     ) as Record<LeadStatusFilter, number>,
     scopeCounts: Object.fromEntries(OWNER_SCOPES.map((s) => [s.key, base.filter(byType(opts.type)).filter(byStatus(opts.status)).filter(byOwner(s.key)).length])) as Record<OwnerScope, number>,
     /** Leads assigned to the signed-in rep that they haven't opened yet. */
-    notices: ready && opts.me ? rows.filter((r) => r.owner_staff_id === opts.me && r.owner_notice_at).map(toItem) : [],
+    notices: ready && opts.me ? every.filter((r) => r.owner_staff_id === opts.me && r.owner_notice_at).map(toItem) : [],
     summary: {
-      total: rows.length,
-      last30: rows.filter((r) => r.created_at >= since30).length,
-      untouched: rows.filter((r) => leadStatus(r) === 'new').length,
-      unclaimed: ready ? rows.filter((r) => !r.owner_staff_id && OPEN_STATUSES.includes(leadStatus(r))).length : 0,
-      hot: rows.filter((r) => toItem(r).hot.length > 0).length,
-      quotes: rows.filter((r) => leadType(r) === 'quote').length,
-      business: rows.filter((r) => leadType(r) === 'business').length,
-      inZoho: rows.filter((r) => r.zoho_lead_id).length,
+      // The days picked:
+      total: dated.length,
+      quotes: dated.filter((r) => leadType(r) === 'quote').length,
+      business: dated.filter((r) => leadType(r) === 'business').length,
+      inZoho: dated.filter((r) => r.zoho_lead_id).length,
+      // To-dos, every date:
+      untouched: untouched.length,
+      untouchedElsewhere: opts.period ? untouched.filter((r) => !inDates(r)).length : 0,
+      unclaimed: ready ? every.filter((r) => !r.owner_staff_id && OPEN_STATUSES.includes(leadStatus(r))).length : 0,
+      hot: every.filter((r) => toItem(r).hot.length > 0).length,
     },
   }
 }
