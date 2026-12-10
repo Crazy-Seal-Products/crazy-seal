@@ -147,7 +147,9 @@ function Player({ video, source, step, className }: { video: Video; source: NonN
         <div className="mt-4 flex flex-wrap items-center gap-3">
           {step.viewAs ? (
             <p className="text-sm text-[var(--p-muted)]">You’re viewing as this contractor: they tick this themselves after watching.</p>
-          ) : !step.canMark ? null : failed ? (
+          ) : !step.canMark ? (
+            <p className="text-sm text-[var(--p-muted)]">Your role can’t tick this step. Ask your company’s owner or an admin to do it; it counts for everyone.</p>
+          ) : failed ? (
             <span className="flex flex-wrap items-center gap-3">
               <span className="text-sm text-[var(--p-muted)]">This video won’t play on this phone or browser. Carry on for now; you can watch it later on a computer.</span>
               <button type="button" onClick={watched} disabled={pending} className={portalButton}>

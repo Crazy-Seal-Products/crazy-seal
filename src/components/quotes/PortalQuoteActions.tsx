@@ -36,7 +36,7 @@ const REFRESH_HELP: Help = {
 }
 
 const UNLOCKED_HELP: Help = {
-  what: 'This quote was priced before your company was Qualified, so it left out a contractor discount you get now.',
+  what: 'This quote was priced while one of your contractor discounts was waiting for Qualified. That discount applies now.',
   points: [
     'Refresh prices the same materials again at today’s prices, with your discount, and holds the new price again.',
     'You only see this when the new price is lower than the one held now.',
@@ -115,7 +115,7 @@ export function PortalQuoteActions({
   invoiceUrl: string | null
   /** When a contractor on terms already asked Crazy Seal to invoice this quote. */
   orderRequestedAt: string | null
-  /** Priced before the contractor was Qualified, and they are now: a refresh adds the discount (lockedSincePriced). */
+  /** Priced while a discount waited for Qualified, and it applies now (Qualified, or they keep their discounts): a refresh adds it (lockedSincePriced). */
   unlocked?: boolean
   /** What the early refresh would price it at now (lower than the held price). */
   refreshTo?: number | null
@@ -245,7 +245,7 @@ export function PortalQuoteActions({
       {unlocked && !expired && canEdit && (status === 'open' || status === 'checkout') && (
         <div className="space-y-2">
           <Note tone="good">
-            You’re Qualified now. Refresh this quote to add your contractor discount{refreshTo != null ? `: ${usd(refreshTo)} at today’s prices` : ''}. The new price is held again.
+            Your contractor discount applies now. Refresh this quote to add it{refreshTo != null ? `: ${usd(refreshTo)} at today’s prices` : ''}. The new price is held again.
           </Note>
           <WithTip label="Refresh my price" help={UNLOCKED_HELP}>
             <button type="button" className={BIG} disabled={pending} onClick={() => run('refresh', () => refreshPortalQuote(quoteId))}>

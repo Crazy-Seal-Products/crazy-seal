@@ -118,7 +118,9 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
         {canChange ? (
           <>
             <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
-            {(record.discountsKeptAt || (gated.length > 0 && !qualified)) && <KeptDiscountsControl contractorId={contractorId} name={name} kept={Boolean(record.discountsKeptAt)} />}
+            {(record.discountsKeptAt ? record.discountsKeptBy !== KEPT_ALREADY_HAD : gated.length > 0 && !qualified) && (
+              <KeptDiscountsControl contractorId={contractorId} name={name} kept={Boolean(record.discountsKeptAt)} canStop={record.discountsKeptBy !== KEPT_ALREADY_HAD} />
+            )}
           </>
         ) : (
           <p className="text-[12px] text-adm-muted">Only an Admin can change Qualified or keep their discounts (Pricing says only Admins change tiers and terms). Ask an Admin.</p>

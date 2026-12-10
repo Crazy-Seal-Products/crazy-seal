@@ -25,7 +25,8 @@ const { buildOnboardingView } = await import('@/lib/onboarding/view')
 const { createQuote } = await import('@/lib/quotes/create')
 const { refreshPortalQuote } = await import('@/lib/quotes/portal-actions')
 const { earlyRefreshTotal, lockedSincePriced } = await import('@/lib/onboarding/requote')
-const { carryOnboarding } = await import('@/lib/onboarding/carry')
+const { carryOnboarding, snapshotOnboarding } = await import('@/lib/onboarding/carry')
+const { syncProAccounts } = await import('@/lib/contractor/link')
 const { createSession } = await import('@/lib/pro/auth')
 const { startViewAs } = await import('@/lib/pro/view-as')
 const { getPortalAdmin } = await import('@/lib/portal/admin/auth')
@@ -301,6 +302,7 @@ test('staff mark a contractor Qualified and take it away; taking it away restart
 
   assert.deepEqual(await admin.setContractorQualified(US, false), { ok: true, message: 'Qualified taken away' })
   assert.equal(db.tables.contractor_onboarding[0].qualified_at, null)
+  assert.equal(db.tables.contractor_onboarding[0].note, 'First order by phone', 'no new reason: the last one stays')
   assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'they start getting started again')
 
   // With "Admins only" on for tiers and terms, a sales rep can't change Qualified either.
@@ -397,7 +399,7 @@ test('moving from an automatic company carries the steps and Qualified to the re
     },
   })
   db.unique.contractor_onboarding_steps = [['contractor_id', 'step']]
-  await carryOnboarding(AUTO, US)
+  await carryOnboarding(await snapshotOnboarding(AUTO), US)
   const real = db.tables.contractor_onboarding_steps.filter((s) => s.contractor_id === US)
   assert.deepEqual(real.map((s) => s.step).sort(), ['marketing', 'page'])
   assert.equal(real.find((s) => s.step === 'marketing').completed_by_name, 'Riley', 'a step the real company already had stays as it was')
@@ -407,7 +409,8 @@ test('moving from an automatic company carries the steps and Qualified to the re
   assert.equal(head.discounts_kept_at, at, 'keeping their discounts comes along too')
 
   // Nothing to carry: nothing changes.
-  await carryOnboarding('66666666-6666-4666-8666-666666666666', US)
+  assert.equal(await snapshotOnboarding('66666666-6666-4666-8666-666666666666'), null)
+  await carryOnboarding(null, US)
   assert.equal(db.tables.contractor_onboarding_steps.filter((s) => s.contractor_id === US).length, 2)
 })
 
@@ -532,6 +535,11 @@ test('ticking order-count discounts keeps them for the contractors who reach a l
     order(1, 'cust-third'), order(2, 'cust-third'), order(3, 'cust-third'), order(4, 'cust-third'),
   )
   assert.deepEqual(await contractorsWithDiscount(['jobs'], { jobLevels: [{ minOrders: 3, pct: 20 }], tiers: [] }), [US], 'three orders; a cancelled one and an unverified customer don’t count')
+  // A member's own verified Shopify customer, found by their email (not linked, not saved on the account), counts as quotes count it.
+  db.tables.shopify_customers.push({ shopify_id: 'cust-third-own', email: 'third@example.com', verified_email: true, deleted_at: null })
+  db.tables.shopify_orders.push(order(1, 'cust-third-own'), order(2, 'cust-third-own'), order(3, 'cust-third-own'))
+  assert.deepEqual((await contractorsWithDiscount(['jobs'], { jobLevels: [{ minOrders: 3, pct: 20 }], tiers: [] })).sort(), [US, THIRD].sort(), 'orders through a member’s verified email count')
+  db.tables.shopify_orders.splice(-3, 3)
   signInAdmin(db)
   assert.equal((await admin.saveQualifiedDiscounts(['jobs'])).message, 'Saved. 1 contractor who already gets it keeps their discounts.')
   assert.deepEqual(db.tables.contractor_onboarding.map((r) => r.contractor_id), [US])
@@ -568,6 +576,13 @@ test('staff keep one contractor’s discounts while they get started, or stop; t
   assert.deepEqual(await admin.setDiscountsKept(US, false), { ok: true, message: 'Their discounts wait for Qualified' })
   assert.equal(db.tables.contractor_onboarding[0].discounts_kept_at, null)
   assert.equal(db.tables.contractor_onboarding[0].note, 'Long-time dealer, linked late', 'no new reason: the last one stays')
+
+  // Someone who already had the discount when Pricing ticked it keeps it: nobody is held back.
+  Object.assign(db.tables.contractor_onboarding[0], { discounts_kept_at: '2026-12-10T00:00:00Z', discounts_kept_by: 'already_had' })
+  const held = await admin.setDiscountsKept(US, false)
+  assert.equal(held.ok, false)
+  assert.match(held.error, /keep it/)
+  assert.ok(db.tables.contractor_onboarding[0].discounts_kept_at)
   db.tables.pricing_settings[0].account_terms_admin_only = true
   db.tables.staff[0].role = 'sales_rep'
   db.tables.admin_role_permissions.push({ role: 'sales_rep', section: 'contractors', allowed: true })
@@ -575,4 +590,42 @@ test('staff keep one contractor’s discounts while they get started, or stop; t
   const refused = await admin.setDiscountsKept(US, true)
   assert.equal(refused.ok, false)
   assert.match(refused.error, /Only an Admin/)
+})
+
+test('the staff sync moves an account off its automatic company with its onboarding, though the release deletes it', async () => {
+  const AUTO = '55555555-5555-4555-8555-555555555555'
+  const REAL = '99999999-9999-4999-8999-999999999999'
+  const at = '2026-12-08T00:00:00Z'
+  const db = await world({
+    as: null,
+    tables: {
+      pro_users: [{ id: 'pro-solo', email: 'solo@example.com', display_name: 'Sam Solo', shopify_customer_id: null, password_hash: null }],
+      contractors: [contractorRow(AUTO, { import_key: 'auto:pro-solo', email: 'solo@example.com' }), contractorRow(REAL, { email: 'solo@example.com' })],
+      contractor_members: [{ pro_user_id: 'pro-solo', contractor_id: AUTO, role: 'owner', status: 'active' }],
+      contractor_member_removals: [],
+      pro_magic_links: [{ id: 1, email: 'solo@example.com', used_at: at }],
+      contractor_onboarding: [{ contractor_id: AUTO, qualified_at: at, qualified_by: 'onboarding', discounts_kept_at: null, discounts_kept_by: null }],
+      contractor_onboarding_steps: ['marketing', 'page'].map((step) => ({ contractor_id: AUTO, step, completed_at: at, completed_by: 'pro-solo', completed_by_name: 'Sam Solo', data: {} })),
+    },
+  })
+  // As in Postgres (051 and 065): releasing deletes the automatic company, and its onboarding with it.
+  db.functions.release_auto_company = ({ p_user }, fake) => {
+    const member = fake.rows('contractor_members').find((m) => m.pro_user_id === p_user)
+    if (!member) return true
+    const id = member.contractor_id
+    for (const table of ['contractor_members', 'contractor_onboarding', 'contractor_onboarding_steps', 'contractors']) {
+      const rows = fake.rows(table)
+      for (let i = rows.length - 1; i >= 0; i--) if ((table === 'contractors' ? rows[i].id : rows[i].contractor_id) === id) rows.splice(i, 1)
+    }
+    return true
+  }
+  db.functions.claim_contractor_owner = ({ p_user, p_contractor }, fake) => {
+    fake.rows('contractor_members').push({ pro_user_id: p_user, contractor_id: p_contractor, role: 'owner', status: 'active' })
+    return 'linked'
+  }
+  const report = await syncProAccounts('Sam Admin')
+  assert.deepEqual(report.linked.map((l) => l.contractorId), [REAL])
+  assert.equal(db.tables.contractors.some((c) => c.id === AUTO), false, 'the automatic company is gone')
+  assert.deepEqual(db.tables.contractor_onboarding_steps.filter((r) => r.contractor_id === REAL).map((r) => r.step).sort(), ['marketing', 'page'])
+  assert.equal(db.tables.contractor_onboarding.find((r) => r.contractor_id === REAL)?.qualified_at, at, 'Qualified came along')
 })

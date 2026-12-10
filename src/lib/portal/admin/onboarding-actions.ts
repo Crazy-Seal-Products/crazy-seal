@@ -6,7 +6,7 @@ import type { ActionResult } from '@/components/portal/admin/controls'
 import { logContractorActivity } from '@/lib/contractor/activity'
 import { savePricingChange } from '@/lib/pricing/audited'
 import { getPricingSettings } from '@/lib/pricing/settings'
-import { missingTable, readOnboarding } from '@/lib/onboarding/data'
+import { KEPT_ALREADY_HAD, missingTable, readOnboarding } from '@/lib/onboarding/data'
 import { keepExistingDiscounts } from '@/lib/onboarding/keep'
 import { listTiers } from '@/lib/pricing/tiers'
 import { INTRO_VIDEO_TITLE, parseVideo } from '@/lib/onboarding/content-shared'
@@ -72,7 +72,8 @@ export async function setContractorQualified(contractorId: string, qualified: bo
       contractor_id: contractorId,
       qualified_at: qualified ? at : null,
       qualified_by: qualified ? admin.email : null,
-      note: reason,
+      // No new reason: the last one stays.
+      ...(reason ? { note: reason } : {}),
       updated_at: at,
       updated_by: by,
     },
@@ -154,7 +155,9 @@ export async function saveQualifiedDiscounts(picked: unknown): Promise<ActionRes
 /**
  * Keep one contractor's discounts while they get started (their discounts
  * that need Qualified apply now), or stop keeping them. Same "Admins only"
- * rule as Qualified. They still see getting started either way.
+ * rule as Qualified. They still see getting started either way. Stopping only
+ * undoes a keep staff made: a contractor who already had the discount when
+ * Pricing ticked it keeps it ("no contractor should be held back").
  */
 export async function setDiscountsKept(contractorId: string, keep: boolean, note?: string): Promise<ActionResult> {
   const admin = await requirePortalAdmin('contractors')
@@ -172,6 +175,7 @@ export async function setDiscountsKept(contractorId: string, keep: boolean, note
   const record = await readOnboarding(contractorId)
   if (!record.available) return { ok: false, error: NEEDS_065 }
   if (keep === Boolean(record.discountsKeptAt)) return { ok: true, message: keep ? 'Already keeping their discounts' : 'Not keeping their discounts' }
+  if (!keep && record.discountsKeptBy === KEPT_ALREADY_HAD) return { ok: false, error: 'They already had this discount when Pricing started asking for Qualified, so they keep it.' }
 
   const at = new Date().toISOString()
   const by = staffName(admin)

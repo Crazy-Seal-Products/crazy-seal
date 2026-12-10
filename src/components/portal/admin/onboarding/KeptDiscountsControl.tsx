@@ -13,12 +13,24 @@ const HELP = {
   points: [
     'Contractors who already got a discount when Pricing ticked it in Needs Qualified keep it automatically.',
     'Keep their discounts: their discounts apply on their next quote. They still see the getting-started steps.',
-    'Stop keeping them: those discounts wait until they finish getting started (or you mark them Qualified).',
+    'Stop keeping them: undoes Keep their discounts. Those discounts wait until they finish getting started (or you mark them Qualified).',
+    'A contractor who already had their discount when Pricing ticked it always keeps it.',
   ],
 }
 
-/** Keep a contractor's discounts while they get started, or stop (setDiscountsKept). */
-export function KeptDiscountsControl({ contractorId, name, kept }: { contractorId: string; name: string; kept: boolean }) {
+/** Keep a contractor's discounts while they get started, or undo a keep staff made (setDiscountsKept). */
+export function KeptDiscountsControl({
+  contractorId,
+  name,
+  kept,
+  canStop,
+}: {
+  contractorId: string
+  name: string
+  kept: boolean
+  /** Staff kept them (not "already had it when Pricing ticked it"), so it can be undone. */
+  canStop: boolean
+}) {
   const [pending, start] = useTransition()
   const [result, setResult] = useState<ActionResult | null>(null)
 
@@ -28,6 +40,7 @@ export function KeptDiscountsControl({ contractorId, name, kept }: { contractorI
     start(async () => setResult(await setDiscountsKept(contractorId, next)))
   }
 
+  if (kept && !canStop) return null
   return (
     <div className="flex flex-wrap items-center gap-2">
       {kept ? (

@@ -16,7 +16,8 @@ import type { GatedDiscount } from './gate'
  *
  * Who gets it today: an assigned tier that's an active contractor tier with a
  * discount; an order count at or over the first order-count level (counted as
- * quotes count it, contractorOrderCount). Server only. Throws when it can't
+ * quotes count it, contractorOrderCount, including orders through a team
+ * member's verified Shopify customer). Server only. Throws when it can't
  * tell, so the tick isn't saved half-checked.
  */
 
@@ -68,45 +69,46 @@ export async function contractorsWithDiscount(kinds: readonly GatedDiscount[], c
   const levels = ctx.jobLevels.filter((l) => Number(l.pct) > 0 && Number.isFinite(l.minOrders))
   if (kinds.includes('jobs') && levels.length) {
     const first = Math.min(...levels.map((l) => l.minOrders))
-    // A quick upper bound first: every order of every customer linked to the contractor or its active members.
-    // Only those it puts at the first level or over are counted exactly, the way quotes count them.
-    const members = await every<{ contractor_id: string; pro_user_id: string }>(
+    // Counted the way quotes count them (contractorOrderCount). A contractor with team members can have
+    // orders through a member's verified Shopify customer, which only that count finds, so every one of
+    // those is counted. One with no members has only its linked customers: a quick total of their
+    // orders first, and an exact count only for those it puts at the first level or over.
+    const members = await every<{ contractor_id: string }>(
       (a, b) => db.from('contractor_members').select('contractor_id, pro_user_id').eq('status', 'active').order('pro_user_id').range(a, b),
       'contractor_members',
     )
-    const savedBy = new Map<string, string>()
-    for (const ids of chunks([...new Set(members.map((m) => m.pro_user_id))])) {
-      const { data, error } = await db.from('pro_users').select('id, shopify_customer_id').in('id', ids)
-      if (error) throw new Error(`pro_users: ${error.message}`)
-      for (const u of (data ?? []) as { id: string; shopify_customer_id: string | null }[]) if (u.shopify_customer_id) savedBy.set(u.id, u.shopify_customer_id)
-    }
-    const orders = await every<{ customer_shopify_id: string | null }>(
-      (a, b) =>
-        db
-          .from('shopify_orders')
-          .select('shopify_id, customer_shopify_id')
-          .not('customer_shopify_id', 'is', null)
-          .is('deleted_at', null)
-          .is('cancelled_at', null)
-          .eq('test', false)
-          .order('shopify_id')
-          .range(a, b),
-      'shopify_orders',
-    )
+    const withMembers = new Set(members.map((m) => m.contractor_id))
+    const linked = contractors.filter((c) => !withMembers.has(c.id) && (c.shopify_customer_ids ?? []).some(Boolean))
     const perCustomer = new Map<string, number>()
-    for (const o of orders) if (o.customer_shopify_id) perCustomer.set(o.customer_shopify_id, (perCustomer.get(o.customer_shopify_id) ?? 0) + 1)
-    const memberCustomers = new Map<string, string[]>()
-    for (const m of members) {
-      const id = savedBy.get(m.pro_user_id)
-      if (id) memberCustomers.set(m.contractor_id, [...(memberCustomers.get(m.contractor_id) ?? []), id])
+    if (linked.length) {
+      const orders = await every<{ customer_shopify_id: string | null }>(
+        (a, b) =>
+          db
+            .from('shopify_orders')
+            .select('shopify_id, customer_shopify_id')
+            .not('customer_shopify_id', 'is', null)
+            .is('deleted_at', null)
+            .is('cancelled_at', null)
+            .eq('test', false)
+            .order('shopify_id')
+            .range(a, b),
+        'shopify_orders',
+      )
+      for (const o of orders) if (o.customer_shopify_id) perCustomer.set(o.customer_shopify_id, (perCustomer.get(o.customer_shopify_id) ?? 0) + 1)
     }
-    for (const c of contractors) {
-      if (out.has(c.id)) continue
-      const ids = new Set([...(c.shopify_customer_ids ?? []).filter(Boolean), ...(memberCustomers.get(c.id) ?? [])])
+    const toCount = contractors.filter((c) => {
+      if (out.has(c.id)) return false
+      if (withMembers.has(c.id)) return true
       let most = 0
-      for (const id of ids) most += perCustomer.get(id) ?? 0
-      if (most < first) continue
-      if ((await contractorOrderCount({ id: c.id, shopify_customer_ids: c.shopify_customer_ids ?? [] })) >= first) out.add(c.id)
+      for (const id of new Set((c.shopify_customer_ids ?? []).filter(Boolean))) most += perCustomer.get(id) ?? 0
+      return most >= first
+    })
+    // A few at a time, so a long list doesn't run one by one (or all at once).
+    for (const batch of chunks(toCount, 8)) {
+      const counts = await Promise.all(batch.map((c) => contractorOrderCount({ id: c.id, shopify_customer_ids: c.shopify_customer_ids ?? [] })))
+      batch.forEach((c, k) => {
+        if (counts[k] >= first) out.add(c.id)
+      })
     }
   }
   return [...out]

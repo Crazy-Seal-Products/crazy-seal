@@ -13,6 +13,7 @@ import { SettingsForm } from '@/components/portal/admin/pricing/SettingsForm'
 import { TiersEditor } from '@/components/portal/admin/pricing/TiersEditor'
 import { QualifiedDiscountsForm } from '@/components/portal/admin/onboarding/QualifiedDiscountsForm'
 import { qualifiedCount } from '@/lib/onboarding/data'
+import { getOnboardingContent } from '@/lib/onboarding/content'
 
 export const metadata: Metadata = { title: 'Pricing' }
 
@@ -32,7 +33,7 @@ function changeText(changes: Record<string, [unknown, unknown]>): string {
  */
 export default async function PricingPage() {
   await requirePortalAdmin('pricing')
-  const [settings, tiers, book, log, usageRows, qualified] = await Promise.all([
+  const [settings, tiers, book, log, usageRows, qualified, onboarding] = await Promise.all([
     getPricingSettings(),
     listTiers(),
     getPriceBook(),
@@ -43,6 +44,7 @@ export default async function PricingPage() {
       .not('pricing_tier_id', 'is', null)
       .then((r) => r.data ?? []),
     qualifiedCount(),
+    getOnboardingContent(),
   ])
   const catalog = await getQuoteCatalog().catch((err) => {
     console.error('[pricing] catalog load failed', err)
@@ -167,6 +169,11 @@ export default async function PricingPage() {
             }}
           >
             <QualifiedDiscountsForm initial={settings.qualified_discounts} available={settings.has_onboarding_gate} />
+            {settings.has_onboarding_gate && !onboarding.video && (
+              <p className="border-t border-adm-line px-3 py-2 text-[12px] text-adm-muted">
+                No welcome video yet. Until one is added in Contractors &gt; Training, contractors finish getting started without watching it.
+              </p>
+            )}
           </Panel>
           <Panel
             title="Tiers"

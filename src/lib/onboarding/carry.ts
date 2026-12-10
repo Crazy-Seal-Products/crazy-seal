@@ -1,23 +1,39 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { readOnboarding } from './data'
+import { readOnboarding, type OnboardingRecord } from './data'
 
 /**
  * An account that got started on its own automatic company and has since been
- * moved to its real contractor (getViewerState, src/lib/contractor/viewer.ts)
- * keeps what it did: its finished steps are copied to the real contractor
- * (steps that company already has stay as they are), and when the automatic
- * company was Qualified and the real one isn't, the real one becomes
- * Qualified with the same date (and likewise for keeping their discounts).
- * Practice makes none of the records that keep
- * an automatic company from being released, so without this the move would
- * lose it all. Best effort: logged, never thrown, so a sign-in never fails
- * over it. Server only.
+ * moved to its real contractor (getViewerState, src/lib/contractor/viewer.ts;
+ * the staff sync, src/lib/contractor/link.ts) keeps what it did: its finished
+ * steps are copied to the real contractor (steps that company already has
+ * stay as they are), and when the automatic company was Qualified and the
+ * real one isn't, the real one becomes Qualified with the same date (and
+ * likewise for keeping their discounts).
+ *
+ * Releasing the automatic company deletes its contractors row, and with it
+ * (ON DELETE CASCADE) its onboarding, so the caller reads it first
+ * (snapshotOnboarding) and carries the snapshot once the move worked.
+ * Practice makes none of the records that keep an automatic company from
+ * being released, so without this the move would lose it all. Best effort:
+ * logged, never thrown, so a sign-in never fails over it. Server only.
  */
-export async function carryOnboarding(fromContractorId: string, toContractorId: string): Promise<void> {
+
+/** The automatic company's onboarding, read before it's released. Null when there's nothing to carry or it can't be read. */
+export async function snapshotOnboarding(contractorId: string): Promise<OnboardingRecord | null> {
   try {
-    const from = await readOnboarding(fromContractorId)
+    const record = await readOnboarding(contractorId)
+    const empty = !Object.keys(record.steps).length && !record.qualifiedAt && !record.discountsKeptAt
+    return record.available && !empty ? record : null
+  } catch (err) {
+    console.error('[onboarding] carry snapshot', err)
+    return null
+  }
+}
+
+export async function carryOnboarding(from: OnboardingRecord | null, toContractorId: string): Promise<void> {
+  try {
+    if (!from) return
     const steps = Object.entries(from.steps)
-    if (!from.available || (!steps.length && !from.qualifiedAt && !from.discountsKeptAt)) return
     const db = createAdminClient()
     if (steps.length) {
       const { error } = await db.from('contractor_onboarding_steps').upsert(
