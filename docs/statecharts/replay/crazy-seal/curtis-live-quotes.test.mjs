@@ -1,0 +1,123 @@
+// Curtis Live's quote tools against Crazy Seal's real quote code (createAdminQuote, resendQuoteLink,
+// the pricing engine), with the quote-checkout replay's fakes: a fake database, a fake Shopify, Gmail
+// recording each email, and a fake admin sign-in. Nothing reaches a real system.
+//
+// What a rep sees on the board is what is saved and sent: the draft priced by the engine is the
+// quote createAdminQuote saves; saving sends nothing; Send emails the address the quote has now (it
+// may have been edited on its page), and the board says so.
+// Run with: node --import ./quote-checkout.register.mjs --test curtis-live-quotes.test.mjs
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { liveDrafts, newDb, newShop } from './quote-checkout.fakes.mjs'
+
+process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
+
+const { LIVE_TOOLS } = await import('@/lib/agent/live/tools')
+const { clearAdminCache } = await import('@/lib/portal/admin/cache')
+
+const AMBER = { id: '44444444-4444-4444-8444-444444444444', name: 'Amber', staff_email: 'amber@crazyseal.com', is_active: true }
+const REP_ADMIN = { email: 'amber@crazyseal.com', name: 'Amber Zep', role: 'sales_rep', via: 'staff' }
+const ACTOR = { kind: 'staff', email: 'amber@crazyseal.com', name: 'Amber Zep', role: 'sales_rep', sections: ['today', 'quotes', 'leads', 'customers', 'help'], viewAs: null }
+
+function setup() {
+  const db = newDb()
+  db.tables.sales_reps.push(AMBER)
+  db.tables.leads = []
+  db.tables.staff = [{ id: 'staff-amber', email: 'amber@crazyseal.com', name: 'Amber Zep', role: 'sales_rep', is_active: true }]
+  db.tables.agent_actions = []
+  globalThis.__cs = { db, shop: newShop(), mail: [], admin: REP_ADMIN, rep: AMBER, viewer: null, after: [] }
+  clearAdminCache()
+  const work = []
+  const ctx = {
+    agent: 'curtis-live',
+    conversationId: null,
+    live: {
+      work,
+      files: [],
+      proposedThisTurn: new Set(),
+      card: () => {},
+      emit: (item) => {
+        const at = work.findIndex((w) => w.id === item.id)
+        if (at >= 0) work[at] = item
+        else work.push(item)
+      },
+    },
+  }
+  return { db, ctx, work }
+}
+const tool = (name) => LIVE_TOOLS.find((t) => t.name === name)
+const mail = () => globalThis.__cs.mail
+
+/** The quote tool, as the model calls it: what it heard, priced on the board. */
+async function heard(ctx, input) {
+  const t = tool('quote')
+  const parsed = t.parse(input)
+  assert.equal(typeof parsed, 'object', parsed)
+  return JSON.parse(await t.run(ACTOR, parsed, ctx))
+}
+/** A write tool's card and, as Confirm (or a direct write) does, its run with the card's own input. */
+async function proposeAndRun(ctx, name, input = {}) {
+  const t = tool(name)
+  const proposal = await t.propose(ACTOR, t.parse(input), ctx)
+  assert.equal(typeof proposal, 'object', proposal)
+  const result = await t.execute(ACTOR, t.parse(proposal.input), ctx)
+  return { proposal, result }
+}
+
+test('the quote Curtis builds is the quote that is saved, and saving sends nothing', async () => {
+  const { db, ctx, work } = setup()
+  const report = await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  assert.equal(report.still_needed, 'nothing: ready to save')
+  const priced = work[0].preview.total
+
+  const { proposal, result } = await proposeAndRun(ctx, 'save_quote')
+  assert.equal(proposal.note, 'Saved only: the customer gets nothing until it’s sent.')
+  assert.equal(result.ok, true, result.error)
+  const quote = db.tables.quotes[0]
+  assert.equal(quote.total, priced, 'the price on the board is the price saved')
+  assert.equal(quote.email, 'dana@example.com')
+  assert.equal(quote.rep_id, AMBER.id, 'the rep who built it owns it')
+  assert.equal(db.tables.leads.length, 1, 'a customer quote is also a lead')
+  assert.equal(mail().length, 0, 'no email')
+  assert.equal(liveDrafts().length, 0, 'no Shopify checkout')
+  assert.equal(result.work.status, 'saved')
+  assert.equal(result.work.saved.number, quote.number)
+})
+
+test('Send emails the quote as it is now: an address edited on its page since is the one on the card, in the email and on the board', async () => {
+  const { db, ctx } = setup()
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const saved = await proposeAndRun(ctx, 'save_quote')
+  ctx.live.emit(saved.result.work)
+  db.tables.quotes[0].email = 'dana.lopez@example.com'
+
+  const { proposal, result } = await proposeAndRun(ctx, 'send_quote')
+  assert.equal(proposal.lines.find((l) => l.label === 'To').value, 'Dana Lopez <dana.lopez@example.com>')
+  assert.equal(result.ok, true, result.error)
+  assert.deepEqual(mail().map((m) => m.to), ['dana.lopez@example.com'])
+  assert.equal(result.work.status, 'sent')
+  assert.equal(result.work.sent.to, 'dana.lopez@example.com')
+  assert.equal(liveDrafts().length, 1, 'with its pay link')
+})
+
+test('Send on a quote not saved yet saves and emails it once, and the board keeps its kit', async () => {
+  const { db, ctx } = setup()
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const { result } = await proposeAndRun(ctx, 'send_quote')
+  assert.equal(result.ok, true, result.error)
+  assert.equal(db.tables.quotes.length, 1)
+  assert.deepEqual(mail().map((m) => m.to), ['dana@example.com'])
+  assert.equal(result.work.status, 'sent')
+  assert.ok(result.work.preview?.lines.length, 'the kit stays on the board')
+})
+
+test('a rep can’t send another rep’s quote from the board', async () => {
+  const { db, ctx } = setup()
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const saved = await proposeAndRun(ctx, 'save_quote')
+  ctx.live.emit(saved.result.work)
+  db.tables.quotes[0].rep_id = '55555555-5555-4555-8555-555555555555'
+  const t = tool('send_quote')
+  assert.equal(await t.propose(ACTOR, t.parse({}), ctx), 'That quote belongs to another rep.')
+  assert.equal(mail().length, 0)
+})

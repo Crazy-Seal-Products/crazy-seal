@@ -8,13 +8,14 @@ import { checkBeforeTurn, curtisStatus } from '@/lib/agent/limits'
 import { writeAudit } from '@/lib/agent/audit'
 import { staffActor } from '@/lib/agent/staff/agent'
 import { CURTIS_LIVE } from '@/lib/agent/live/agent'
+import { LIVE_DIRECT_TOOLS } from '@/lib/agent/live/tools'
 import { isLiveChat, LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
 import { cleanWork } from '@/lib/agent/live/work'
 import { readAttachments } from '@/lib/support/attachments'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 /**
- * Curtis Live (docs/agents/architecture.md, section 8): one message, with the
+ * Curtis Live (docs/agents/architecture.md, section 7b): one message, with the
  * work board as the browser has it and any pictures or PDFs sent with it.
  * Any signed-in staff member, from this site only; what he can do is what
  * their role can (his tools are filtered by it). The same switch and limits as
@@ -61,7 +62,7 @@ export async function POST(request: NextRequest) {
     if (!conversation) return NextResponse.json({ error: 'That conversation wasn’t found. Start a new one.', restart: true }, { status: 404 })
   }
   const turnsSoFar = conversation ? (await getMessages(conversation.id)).filter((m) => m.role === 'user').length : 0
-  const limit = await checkBeforeTurn({ agent: CURTIS_LIVE.id, who: actor.email, turnsSoFar })
+  const limit = await checkBeforeTurn({ agent: CURTIS_LIVE.id, who: actor.email, turnsSoFar, floors: CURTIS_LIVE.limitFloors })
   if (!limit.ok) {
     await writeAudit([{ agent: CURTIS_LIVE.id, conversationId: conversation?.id ?? null, actor, tool: 'limits', risk: null, outcome: 'capped', detail: limit.limit }])
     return NextResponse.json({ error: limit.message.replace(/ File a ticket below.*$/, ''), limit: limit.limit }, { status: limit.status })
@@ -94,5 +95,7 @@ export async function GET(request: NextRequest) {
   if (!actor) return NextResponse.json({ error: 'Your session ended. Sign in again.' }, { status: 401 })
   const conversation = await ownChat(request.nextUrl.searchParams.get('conversationId'), actor.email)
   if (!conversation) return NextResponse.json({ error: 'Conversation not found' }, { status: 404 })
-  return NextResponse.json({ conversationId: conversation.id, ...(await conversationView(conversation.id)) }, { headers: { 'Cache-Control': 'no-store' } })
+  // Direct writes are recorded as actions but were never cards (their outcome was on the board).
+  const view = await conversationView(conversation.id, { hideDone: LIVE_DIRECT_TOOLS })
+  return NextResponse.json({ conversationId: conversation.id, ...view }, { headers: { 'Cache-Control': 'no-store' } })
 }

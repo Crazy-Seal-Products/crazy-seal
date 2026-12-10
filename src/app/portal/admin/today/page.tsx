@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { openFollowUps } from '@/lib/notes/staff-notes'
+import { myRecentNotes, openFollowUps } from '@/lib/notes/staff-notes'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -24,7 +24,7 @@ const greeting = (hour: number) => (hour < 12 ? 'Good morning' : hour < 17 ? 'Go
 export default async function YourDayPage() {
   const admin = await requirePortalAdmin('today')
   confirmOrdersSoon()
-  const [roster, canLeads, canQuotes, followUps] = await Promise.all([getRepRoster(), adminCan('leads'), adminCan('quotes'), openFollowUps(admin.email, 20)])
+  const [roster, canLeads, canQuotes, followUps, recentNotes] = await Promise.all([getRepRoster(), adminCan('leads'), adminCan('quotes'), openFollowUps(admin.email, 20), myRecentNotes(admin.email, 5)])
   const rep = repForAdmin(admin, roster)
   const now = new Date().getTime()
   const day = await getMyDay(admin, rep?.id ?? null, now)
@@ -60,6 +60,7 @@ export default async function YourDayPage() {
       canLeads={canLeads}
       canQuotes={canQuotes}
       followUps={followUps}
+      recentNotes={recentNotes}
       unlinkedRep={!rep?.id && admin.role === 'sales_rep'}
     />
   )

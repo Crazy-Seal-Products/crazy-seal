@@ -33,6 +33,7 @@ export function YourDayView({
   canLeads,
   canQuotes = true,
   followUps = [],
+  recentNotes = [],
   unlinkedRep,
 }: {
   greeting: string
@@ -46,6 +47,8 @@ export function YourDayView({
   canQuotes?: boolean
   /** Their open follow-ups (staff notes with a day), overdue first. */
   followUps?: StaffNote[]
+  /** The last few notes they logged (Curtis Live), so a note without a follow-up day is still in sight. */
+  recentNotes?: StaffNote[]
   /** A Sales rep whose login isn't linked to a rep yet. */
   unlinkedRep: boolean
 }) {
@@ -196,6 +199,38 @@ export function YourDayView({
                     <span className="block truncate text-[11.5px] text-adm-muted">{n.body}</span>
                   </span>
                   <FollowUpDone id={n.id} />
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
+      )}
+
+      {recentNotes.length > 0 && (
+        <Panel
+          title="Your recent notes"
+          tone="info"
+          className="mb-3"
+          help="The last calls and notes you logged with Curtis Live, newest first. Each is also under Staff notes on its record’s page."
+        >
+          <ul className="divide-y divide-adm-line-soft">
+            {recentNotes.map((n) => {
+              const href = recordHref(n.recordType, n.recordId)
+              return (
+                <li key={n.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                  <span className="w-28 shrink-0 text-[11.5px] text-adm-muted">{dateShort(n.createdAt)}</span>
+                  <span className="min-w-0 flex-1 basis-56">
+                    <span className="block truncate text-[13px] font-semibold text-adm-ink">
+                      {href ? (
+                        <Link href={href} className="hover:underline">
+                          {n.recordLabel || 'Note'}
+                        </Link>
+                      ) : (
+                        n.recordLabel || 'Note'
+                      )}
+                    </span>
+                    <span className="block truncate text-[11.5px] text-adm-muted">{n.body}</span>
+                  </span>
                 </li>
               )
             })}

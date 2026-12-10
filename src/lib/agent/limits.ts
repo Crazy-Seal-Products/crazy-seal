@@ -126,6 +126,20 @@ export function agentSettings(): Promise<AgentSettings> {
   })
 }
 
+/**
+ * The limits for one agent: the shared ones, raised to the agent's own floors (Curtis Live: every
+ * thing said hands-free is a message) wherever the usage page hasn't set that limit itself. A value
+ * set on the usage page always wins, so it can still slow everyone down.
+ */
+export function limitsWithFloors(settings: Pick<AgentSettings, 'limits' | 'stored'>, floors: Partial<AgentLimits> | undefined): AgentLimits {
+  if (!floors) return settings.limits
+  const out = { ...settings.limits }
+  for (const [key, floor] of Object.entries(floors) as [keyof AgentLimits, number][]) {
+    if (settings.stored[key] == null && typeof floor === 'number') out[key] = Math.min(Math.max(out[key], floor), LIMIT_MAX[key] ?? Infinity)
+  }
+  return out
+}
+
 export function forgetAgentSettings() {
   forget(SETTINGS_KEY)
 }
@@ -175,10 +189,10 @@ const FORM = 'You can still file a ticket: it goes straight to the developers.'
  * person's and everyone's message rates (this message counts), and what's
  * left of today's tokens and cost.
  */
-export async function checkBeforeTurn(input: { agent: string; who: string; turnsSoFar: number }): Promise<LimitHit> {
+export async function checkBeforeTurn(input: { agent: string; who: string; turnsSoFar: number; floors?: Partial<AgentLimits> }): Promise<LimitHit> {
   const status = await curtisStatus()
   if (!status.available) return { ok: false, limit: 'off', message: status.message, fallback: true, status: 503 }
-  const { limits } = await agentSettings()
+  const limits = limitsWithFloors(await agentSettings(), input.floors)
   if (input.turnsSoFar >= limits.turnsPerChat) {
     return { ok: false, limit: 'turns', message: 'This chat is getting long. Start a new chat so I can keep up.', fallback: false, status: 429 }
   }

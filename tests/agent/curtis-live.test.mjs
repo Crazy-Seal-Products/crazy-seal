@@ -46,6 +46,14 @@ function decisions(body, { asked = 0.97, down = false } = {}) {
 
 const LEAD = '6a5e1c1e-0000-4000-8000-00000000a001'
 const QUOTE = '6a5e1c1e-0000-4000-8000-00000000b001'
+const MIKES_QUOTE = '6a5e1c1e-0000-4000-8000-00000000b002'
+const ROOF_INPUTS = { application: 'rv', installMethod: 'over-existing', rvLengthFt: 28, sqft: null, seamsFt: 0, color: 'White' }
+const quoteRow = (extra = {}) => ({
+  id: QUOTE, number: 'Q-1042', token: 'a'.repeat(32), audience: 'public', source: 'admin', status: 'open', revision: 1, rep_id: null, contractor_id: null,
+  name: 'Dana Lopez', email: 'dana.new@example.com', phone: null, inputs: ROOF_INPUTS, lines: [], total: 812, subtotal_full: 900, discount_pct: 10, discount_total: 88,
+  shipping: 'free', shipping_total: 0, missing: [], handoff: null, created_by_staff: 'amber@crazyseal.com', expires_at: new Date(Date.now() + 48 * 3_600_000).toISOString(),
+  priced_at: new Date().toISOString(), created_at: new Date().toISOString(), ...extra,
+})
 
 function world({ model = [], role = 'sales_rep', asked, down } = {}) {
   resetLocalRateLimits()
@@ -66,6 +74,7 @@ function world({ model = [], role = 'sales_rep', asked, down } = {}) {
       staff_notes: [],
       leads: [{ id: LEAD, created_at: '2026-12-01T12:00:00Z', name: 'Dana Lopez', email: 'dana@example.com', phone: '813-555-0144', status: 'new', lead_type: 'quote' }],
       quote_events: [],
+      quotes: [quoteRow(), quoteRow({ id: MIKES_QUOTE, number: 'Q-1043', rep_id: '44444444-4444-4444-8444-0000000000aa' })],
       sales_reps: [],
     },
     functions: { ai_search_knowledge: () => [] },
@@ -262,6 +271,8 @@ test('sending waits for their yes: send_quote shows a card, and with no card wai
   const card = ev.find((e) => e.t === 'proposal')
   assert.ok(card)
   assert.equal(card.card.title, 'Email Q-1042 to Dana Lopez?')
+  // The card shows the quote as the database has it (edited on its page since), not the board's copy.
+  assert.deepEqual(card.card.lines.find((l) => l.label === 'To'), { label: 'To', value: 'Dana Lopez <dana.new@example.com>' })
   assert.equal(card.card.status, 'proposed')
   assert.equal(db.tables.agent_actions.find((a) => a.tool === 'send_quote').status, 'proposed', 'nothing sent before a yes')
 })
@@ -277,28 +288,114 @@ test('coming back: the conversation reopens with its cards, only for its owner a
   assert.equal((await reopen(request(`/api/admin/curtis/live/?conversationId=${id}`))).status, 404, 'a support Curtis chat isn’t reopened here')
 })
 
-test('a spoken yes presses the waiting send card: confirm_send runs it with Curtis Live’s tools and shows the card’s outcome', async () => {
-  // The saved quote on the board isn't in this database, so the send itself fails ("not found"): what's
-  // checked is the path, from the person's yes to the card's Confirm and back to the chat.
+test('a spoken yes in the next message presses the waiting send card, and the board shows what the database sent', async () => {
+  // The board's copy has Dana's old email; the quote was edited on its page since (dana.new@example.com).
   const saved = { kind: 'quote', id: 'q-1', status: 'saved', draft: { audience: 'public', buyer: { name: 'Dana Lopez', email: 'dana@example.com' }, roof: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 28, color: 'White' } }, saved: { quoteId: QUOTE, number: 'Q-1042', total: 812 } }
   const { db } = world({
     model: [
       modelTurn({ id: 1, call: { name: 'send_quote', input: {} } }),
       modelTurn({ id: 2, text: 'Say yes or press Send quote.' }),
       modelTurn({ id: 3, call: { name: 'confirm_send', input: {} } }),
-      modelTurn({ id: 4, text: 'It didn’t go: the quote wasn’t found.' }),
+      modelTurn({ id: 4, text: 'Sent.' }),
     ],
   })
   const first = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Send it to her', { work: [saved] }) })))
   const card = first.find((e) => e.t === 'proposal').card
+  assert.match(card.lines.find((l) => l.label === 'To').value, /dana\.new@example\.com/, 'the card shows where it will really go')
   const conversationId = first[0].conversationId
   const second = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Yes, go ahead', { conversationId, work: [saved] }) })))
   const updated = second.find((e) => e.t === 'proposal')
   assert.ok(updated, 'the card comes back with its outcome')
   assert.equal(updated.card.id, card.id, 'the same card, not a new one')
-  assert.equal(updated.card.status, 'failed')
-  const row = db.tables.agent_actions.find((a) => a.id === card.id)
-  assert.equal(row.status, 'failed', 'claimed and run once by the spoken yes')
-  assert.ok(db.tables.agent_actions.some((a) => a.tool === 'confirm_send'), 'the yes itself is recorded')
-  assert.ok(db.tables.agent_audit.some((a) => a.tool === 'send_quote' && a.outcome === 'failed'))
+  assert.equal(updated.card.status, 'done')
+  assert.equal(db.tables.agent_actions.find((a) => a.id === card.id).status, 'done', 'claimed and run once by the spoken yes')
+  assert.ok(db.tables.agent_actions.some((a) => a.tool === 'confirm_send' && a.status === 'done'), 'the yes itself is recorded')
+  const sent = second.find((e) => e.t === 'work')
+  assert.equal(sent.item.status, 'sent')
+  assert.equal(sent.item.sent.to, 'dana.new@example.com', 'the board says where it actually went')
+})
+
+
+test('a spoken yes can’t press a card made in the same message: the person sees it first', async () => {
+  const saved = { kind: 'quote', id: 'q-1', status: 'saved', draft: { buyer: { name: 'Dana Lopez', email: 'dana@example.com' } }, saved: { quoteId: QUOTE, number: 'Q-1042', total: 812 } }
+  const { db, seen } = world({
+    model: [
+      modelTurn({ id: 1, call: { name: 'send_quote', input: {} } }),
+      modelTurn({ id: 2, call: { name: 'confirm_send', input: {} } }),
+      modelTurn({ id: 3, text: 'Check the card and say yes.' }),
+    ],
+  })
+  await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Send it to Dana and go ahead', { work: [saved] }) })))
+  const refused = seen.model[2].input.filter((i) => i.type === 'function_call_output').at(-1)
+  assert.match(refused.output, /haven’t seen that card yet/)
+  assert.equal(db.tables.agent_actions.find((a) => a.tool === 'send_quote').status, 'proposed', 'still waiting for them')
+})
+
+/** A Curtis Live chat already there, and a waiting card row in agent_actions. */
+const CHAT = '6a5e1c1e-0000-4000-8000-00000000c0c0'
+const liveChat = () => ({ id: CHAT, assistant: 'staff', staff_email: 'amber@crazyseal.com', prompt_version: LIVE_PROMPT_VERSION, title: 'Live', model: 'gpt-6-luna', message_count: 0, sampled: false, created_at: new Date().toISOString(), last_message_at: new Date().toISOString() })
+const waitingCard = (extra = {}) => ({
+  id: crypto.randomUUID(), agent: 'curtis-live', conversation_id: CHAT, actor_email: 'amber@crazyseal.com', actor_role: 'sales_rep', view_as_admin: null, tool: 'send_quote', risk: 'write',
+  input: { quote_id: 'q-1' }, summary: { title: 'Email Q-1042 to Dana?', lines: [], confirmLabel: 'Send quote', action: 'Email the price quote Q-1042 to Dana' }, status: 'proposed', result: null, error: null,
+  created_at: new Date(Date.now() - 60_000).toISOString(), expires_at: new Date(Date.now() + 600_000).toISOString(), decided_at: null, ...extra,
+})
+
+test('a spoken yes presses only this person’s card, in this chat, before it expires', async () => {
+  const { db, seen } = world({ model: [modelTurn({ id: 1, call: { name: 'confirm_send', input: {} } }), modelTurn({ id: 2, text: 'No card is waiting.' })] })
+  db.tables.ai_conversations.push(liveChat())
+  db.tables.agent_actions.push(
+    waitingCard({ actor_email: 'mike@crazyseal.com' }),
+    waitingCard({ conversation_id: crypto.randomUUID() }),
+    waitingCard({ expires_at: new Date(Date.now() - 1000).toISOString() }),
+  )
+  await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Yes, send it', { conversationId: CHAT }) })))
+  const answer = seen.model[1].input.find((i) => i.type === 'function_call_output')
+  assert.match(answer.output, /no send card waiting/)
+  assert.ok(db.tables.agent_actions.filter((a) => a.tool === 'send_quote').every((a) => a.status === 'proposed'), 'none of them was pressed')
+})
+
+test('changing the quote cancels the send card waiting for it, and the chat shows it cancelled', async () => {
+  const draft = { kind: 'quote', id: 'q-1', status: 'draft', draft: { buyer: { name: 'Dana Lopez', email: 'dana@example.com' }, roof: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 28 } } }
+  const { db } = world({ model: [modelTurn({ id: 1, call: { name: 'quote', input: { quote_id: 'q-1', email: 'dana.lopez@example.com' } } }), modelTurn({ id: 2, text: 'Updated her email.' })] })
+  db.tables.ai_conversations.push(liveChat())
+  const card = waitingCard()
+  db.tables.agent_actions.push(card)
+  const ev = await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Her email is dana.lopez@example.com', { conversationId: CHAT, work: [draft] }) })))
+  assert.equal(db.tables.agent_actions.find((a) => a.id === card.id).status, 'cancelled', 'the old card can’t send the old address any more')
+  const shown = ev.find((e) => e.t === 'proposal')
+  assert.deepEqual([shown.card.id, shown.card.status], [card.id, 'cancelled'])
+})
+
+test('log: a rep can’t note another rep’s quote, nor a record that isn’t there', async () => {
+  const { db } = world({
+    model: [
+      modelTurn({ id: 1, call: { name: 'log', input: { about_type: 'quote', about_id: MIKES_QUOTE, about_label: 'Q-1043', kind: 'note', note: 'Called them.' } } }),
+      modelTurn({ id: 2, call: { name: 'log', input: { about_type: 'lead', about_id: '6a5e1c1e-0000-4000-8000-0000000fffff', about_label: 'Nobody', kind: 'call', note: 'Called.' } } }),
+      modelTurn({ id: 3, text: 'I couldn’t log those.' }),
+    ],
+  })
+  await events(await live(request('/api/admin/curtis/live/', { method: 'POST', body: body('Log a note on Q-1043 and a call with that lead') })))
+  assert.equal(db.tables.staff_notes.length, 0)
+  const denied = db.tables.agent_audit.filter((a) => a.tool === 'log' && a.outcome === 'denied').map((a) => a.detail)
+  assert.equal(denied.length, 2)
+  assert.match(denied[0], /another rep/)
+  assert.match(denied[1], /wasn’t found/)
+})
+
+test('saving a contractor’s quote waits for a card (it shows in their portal at once); a customer’s saves directly', async () => {
+  const { LIVE_TOOLS } = await import('@/lib/agent/live/tools')
+  const save = LIVE_TOOLS.find((t) => t.name === 'save_quote')
+  const item = (audience) => ({ kind: 'quote', id: 'q-1', status: 'draft', draft: { audience, contractor: audience === 'contractor' ? { id: '6a5e1c1e-0000-4000-8000-00000000d001', name: 'Roadside RV' } : null } })
+  assert.equal(save.direct({ quote_id: 'q-1', item: item('contractor') }), false)
+  assert.equal(save.direct({ quote_id: 'q-1', item: item('public') }), true)
+})
+
+test('hands-free talk gets its own floors: a long Curtis Live chat and quick messages are fine', async () => {
+  world()
+  const { checkBeforeTurn } = await import('@/lib/agent/limits')
+  const { LIVE_LIMIT_FLOORS } = await import('@/lib/agent/live/agent')
+  assert.equal((await checkBeforeTurn({ agent: 'curtis-staff', who: 'amber@crazyseal.com', turnsSoFar: 45 })).limit, 'turns', 'the support chat stops at 40')
+  assert.equal((await checkBeforeTurn({ agent: 'curtis-live', who: 'amber@crazyseal.com', turnsSoFar: 45, floors: LIVE_LIMIT_FLOORS })).ok, true)
+  for (let i = 0; i < 40; i++) await checkBeforeTurn({ agent: 'curtis-live', who: 'amber@crazyseal.com', turnsSoFar: 1, floors: LIVE_LIMIT_FLOORS })
+  assert.equal((await checkBeforeTurn({ agent: 'curtis-live', who: 'amber@crazyseal.com', turnsSoFar: 1, floors: LIVE_LIMIT_FLOORS })).ok, true, '42 messages in five minutes is under the floor of 60')
 })

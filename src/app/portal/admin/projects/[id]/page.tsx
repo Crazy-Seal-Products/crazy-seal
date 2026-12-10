@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import { notFound } from 'next/navigation'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getProject, nextProjectNumber } from '@/lib/portal/admin/projects'
@@ -58,6 +59,7 @@ export default async function AdminProjectPage({ params }: { params: Params }) {
         }
       />
       <ProjectEditor key={project?.id ?? 'new'} project={project} nextNumber={next} categories={PROJECT_CATEGORIES} />
+      {!isNew && <StaffNotesPanel type="project" id={id} className="mt-2" />}
     </>
   )
 }

@@ -78,12 +78,15 @@ export const GUIDE: GuideEntry[] = [
   },
   {
     section: 'leads',
-    keywords: ['lead', 'form', 'inquiry', 'contact', 'zoho', 'prospect', 'follow up', 'status'],
+    keywords: ['lead', 'form', 'inquiry', 'contact', 'zoho', 'prospect', 'follow up', 'status', 'claim', 'owner', 'board', 'pipeline', 'hot', 'called them'],
     what: 'People who filled in a form on the website: a price, working with us as a business, or a question.',
     how: [
       'The list and numbers open on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date or Custom at the top for other dates.',
       'When leads from other dates match the same tabs and search, “Showing” says how many and “Show all” lists them. “Never followed up” counts every lead still New, whatever the dates.',
-      '“Open” shows New, Contacted and Qualified leads. Closed and Spam are hidden.',
+      'Each lead has an owner: the sales rep working it. Sales reps press Claim to take an unclaimed lead, so nobody else calls; admins give or move a lead with the Owner menu.',
+      'The status is the pipeline stage: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it.',
+      'Gold cards are hot: they asked for a call, the quote is big, or its price lock is ending. After calling someone back, press “Called them”.',
+      '“Open” shows the leads still in play (New, Contacted, Qualified and Quoted). Won, Lost, Closed and Spam are hidden.',
       'Click a name to see the whole form. Change the Status at the top right as you follow up: it saves at once and emails nobody.',
       'Website leads also go to Zoho CRM; changing the status here doesn’t change Zoho.',
       'If a Shopify customer has the same email, you see what they bought under “Shopify customer”.',
@@ -142,7 +145,8 @@ export const GUIDE: GuideEntry[] = [
     keywords: ['quote', 'estimate', 'price', 'proposal', 'reprice', 'checkout link', 'send quote', 'new quote', 'live offer', 'expired', 'call in', 'phone'],
     what: 'Every price quote for roof materials, from the website builder, contractors and staff, from first price to paid order.',
     how: [
-      '“New quote” (top right of Quotes) builds a quote for a caller: find or add the customer, enter the roof, see the price, and send it.',
+      '“New quote” (top right of Quotes, or the quote form on the Dashboard) builds a quote for a caller: find or add the customer, answer the roof questions, see the price, then Save or Save and send.',
+      'Or tell Curtis Live on the Dashboard who it’s for and about the roof: he builds it while you talk, saves it when you say, and sends it when you say “send it” and then yes.',
       'A price is a “live offer” that holds for a set time. After that, open the quote and press Reprice for today’s prices.',
       'The buyer pays through a checkout link (a Shopify draft order). When it’s paid, the quote turns Ordered by itself.',
       '“Buyer’s page” opens what the buyer sees. Resend the link from the quote if they lost the email.',

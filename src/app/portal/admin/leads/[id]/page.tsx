@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import { notFound } from 'next/navigation'
 import { DollarSign, PhoneCall, Timer } from 'lucide-react'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
@@ -321,6 +322,8 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
           </Panel>
         </div>
       </div>
+      {/* Calls, notes and follow-ups staff logged about it (Curtis Live). */}
+      <StaffNotesPanel type="lead" id={r.id} className="mt-2" />
       {/* Changes others make (a new owner, a new status) show up here within half a minute. */}
       <LiveRefresh mark={mark} />
       <LeadToaster />

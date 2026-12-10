@@ -20,7 +20,7 @@ import { readLive, saveLive } from './live-store'
 import { WorkBoard } from './WorkBoard'
 
 /**
- * Curtis Live's page (docs/agents/architecture.md, section 8): talk (or type)
+ * Curtis Live's page (docs/agents/architecture.md, section 7b): talk (or type)
  * on the left, and watch the work happen on the right. Hands-free, each thing
  * the person finishes saying goes to Curtis by itself; what they say while he
  * works waits and goes next. He answers in short text. Pictures and PDFs can
@@ -71,7 +71,22 @@ const SUGGESTIONS: { key: keyof typeof LIVE_STARTERS; label: string }[] = [
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf'
 
-export function CurtisLive({ email, firstName, start, unavailable }: { email: string; firstName: string; start: string | null; unavailable: string | null }) {
+export function CurtisLive({
+  email,
+  firstName,
+  start,
+  unavailable,
+  canQuotes = true,
+  canLeads = true,
+}: {
+  email: string
+  firstName: string
+  start: string | null
+  unavailable: string | null
+  /** The Quotes and Leads sections: only the starting points the role can use are offered. */
+  canQuotes?: boolean
+  canLeads?: boolean
+}) {
   const router = useRouter()
   const [items, setItems] = useState<Item[]>([])
   const [work, setWork] = useState<WorkItem[]>([])
@@ -82,11 +97,16 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
   const [tab, setTab] = useState<'talk' | 'work'>('talk')
   const [workNews, setWorkNews] = useState(false)
   const [restoring, setRestoring] = useState(false)
+  // Curtis's latest finished answer, read out by screen readers (the conversation itself isn't a live region).
+  const [announce, setAnnounce] = useState('')
   const conversationId = useRef<string | null>(null)
   const workRef = useRef<WorkItem[]>([])
   const busyRef = useRef(false)
-  // What they said while Curtis was working: sent together when he's done.
+  // What they said while Curtis was working (or a file was uploading): sent together when he's done.
   const queue = useRef<string[]>([])
+  const uploadingRef = useRef(false)
+  // The cards already in the chat, so a card shown again (a spoken yes confirmed it) replaces its old self.
+  const cardIds = useRef<Set<string>>(new Set())
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -115,7 +135,7 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
     onUtterance: (said) => {
       const words = said.trim()
       if (!words) return
-      if (busyRef.current) queue.current.push(words)
+      if (busyRef.current || uploadingRef.current) queue.current.push(words)
       else void sendRef.current(words)
     },
   })
@@ -134,7 +154,7 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
 
   function restore() {
     const stored = readLive(sessionStore(), email)
-    if (stored && !start) {
+    if (stored) {
       workRef.current = stored.work
       setWork(stored.work)
       if (stored.id) {
@@ -151,16 +171,18 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
               ...data.messages.map((m) => ({ at: m.at, item: (m.role === 'user' ? { id: nextId(), kind: 'user', text: m.content } : { id: nextId(), kind: 'assistant', text: m.content || 'Sorry, that answer didn’t come through.', failed: m.failed }) as Item })),
               ...data.cards.map((c) => ({ at: c.createdAt, item: { id: nextId(), kind: 'card', card: c } as Item })),
             ].sort((a, b) => a.at.localeCompare(b.at))
-            setItems(merged.map((m) => m.item))
+            for (const c of data.cards) cardIds.current.add(c.id)
+            // Anything sent while this loaded stays after what came back.
+            setItems((prev) => [...merged.map((m) => m.item), ...prev])
           })
           .catch(() => undefined)
           .finally(() => setRestoring(false))
       }
     }
-    // A dashboard card's starting point (?start=quote): a fresh conversation that opens with it.
-    if (start && LIVE_STARTERS[start] && !unavailable) {
-      saveLive(sessionStore(), email, null)
-      void sendRef.current(LIVE_STARTERS[start])
+    // A dashboard card's starting point (?start=quote): said in the conversation this tab has (a quote
+    // already being built stays on the board), or a new one.
+    if (start) {
+      if (Object.prototype.hasOwnProperty.call(LIVE_STARTERS, start) && !unavailable) void sendRef.current(LIVE_STARTERS[start])
       router.replace('/portal/admin/live/', { scroll: false })
     }
   }
@@ -170,10 +192,13 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
   }, [items, status, live.text])
 
   const newConversation = () => {
+    const unsaved = workRef.current.some((w) => w.kind === 'quote' && w.status === 'draft' && (w.draft.buyer.name || w.draft.roof.application))
+    if (unsaved && !window.confirm('Start a new conversation? The quote being built isn’t saved, and it will be cleared from this page.')) return
     live.cancel()
     dictation.cancel()
     queue.current = []
     conversationId.current = null
+    cardIds.current = new Set()
     setItems([])
     setInput('')
     setFiles([])
@@ -199,16 +224,22 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
     }
   }
 
-  async function send(text: string) {
+  /** Sends a message: what was typed (fromBox: the box is cleared) or said hands-free (the box is left alone). */
+  async function send(text: string, opts: { fromBox?: boolean } = {}) {
     const typed = text.trim()
     const ready = files.filter((f) => f.handle)
-    if ((!typed && !ready.length) || busyRef.current) return
-    if (files.some((f) => !f.handle && !f.error)) return
+    if (!typed && !ready.length) return
+    // Busy, or a file still uploading: what was said waits and goes next (typed text stays in the box).
+    if (busyRef.current || uploadingRef.current) {
+      if (!opts.fromBox && typed) queue.current.push(typed)
+      return
+    }
     busyRef.current = true
     setBusy(true)
     setStatus(null)
-    setInput('')
+    if (opts.fromBox) setInput('')
     setFiles([])
+    let answer = ''
     let current = nextId()
     setItems((prev) => [...prev, { id: nextId(), kind: 'user', text: typed || 'Here you go.', files: ready.map((f) => f.name) }, { id: current, kind: 'assistant', text: '' }])
     const patchCurrent = (fn: (i: Extract<Item, { kind: 'assistant' }>) => Extract<Item, { kind: 'assistant' }>) =>
@@ -251,27 +282,23 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
             saveLive(sessionStore(), email, { id: ev.conversationId, work: workRef.current })
           } else if (ev.t === 'text') {
             setStatus(null)
+            answer += ev.d
             patchCurrent((i) => ({ ...i, text: i.text + ev.d }))
           } else if (ev.t === 'tool') {
             setStatus(ev.label)
           } else if (ev.t === 'work') {
             putWork(ev.item)
           } else if (ev.t === 'proposal') {
-            // A card already in the chat (a spoken yes confirmed it) is replaced; a new one goes after what was said so far.
-            let replaced = false
-            setItems((prev) => {
-              if (prev.some((i) => i.kind === 'card' && i.card.id === ev.card.id)) {
-                replaced = true
-                return prev.map((i) => (i.kind === 'card' && i.card.id === ev.card.id ? { ...i, card: ev.card } : i))
-              }
-              return prev
-            })
-            if (!replaced) {
+            // A card already in the chat (a spoken yes confirmed it, or a newer one replaced it) is updated
+            // where it is; a new one goes after what was said so far, and anything said after it is a new bubble.
+            if (cardIds.current.has(ev.card.id)) {
+              setItems((prev) => prev.map((i) => (i.kind === 'card' && i.card.id === ev.card.id ? { ...i, card: ev.card } : i)))
+            } else {
+              cardIds.current.add(ev.card.id)
               const after = nextId()
               const prevCurrent = current
               current = after
               setItems((prev) => {
-                if (prev.some((i) => i.kind === 'card' && i.card.id === ev.card.id)) return prev
                 const at = prev.findIndex((i) => i.id === prevCurrent)
                 const copy = [...prev]
                 copy.splice(at + 1, 0, { id: nextId(), kind: 'card', card: ev.card }, { id: after, kind: 'assistant', text: '' })
@@ -282,9 +309,11 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
             setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: ev.message }])
           } else if (ev.t === 'done') {
             saveLive(sessionStore(), email, { id: conversationId.current, work: workRef.current })
+            if (answer.trim()) setAnnounce(answer.trim())
           } else if (ev.t === 'error') {
             patchCurrent((i) => (i.text ? i : { ...i, text: ev.message, failed: true }))
             if (ev.retry) setItems((prev) => [...prev, { id: nextId(), kind: 'notice', text: 'Try again, or carry on: the pages’ own buttons work too.', retry: typed }])
+            setAnnounce(ev.message)
           }
         }
       }
@@ -306,6 +335,14 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
   sendRef.current = send
 
   const uploading = files.some((f) => !f.handle && !f.error)
+  uploadingRef.current = uploading
+  // What was said during an upload goes once it's done (and Curtis isn't busy).
+  useEffect(() => {
+    if (busy || uploading || !queue.current.length) return
+    const waiting = queue.current.join(' ')
+    queue.current = []
+    void sendRef.current(waiting)
+  }, [busy, uploading])
   const canSend = !busy && !uploading && (input.trim().length > 0 || files.some((f) => f.handle)) && !dictation.working
 
   const toggleTalk = () => {
@@ -320,7 +357,6 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
     <div className="flex min-h-0 flex-1 flex-col">
       <div
         ref={scroller}
-        aria-live="polite"
         className="min-h-0 flex-1 space-y-3 overflow-y-auto px-1 py-2"
         onClick={(e) => {
           const a = (e.target as HTMLElement).closest('a')
@@ -338,11 +374,11 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={MASCOT_HEAD} alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a]" />
               <div className="adm-glass rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-text">
-                Hi {firstName || 'there'}! Tap <strong>Talk</strong> and tell me what you need: a quote for someone, a call to log, a new lead. I’ll do it while you talk, and you’ll see it on the right.
+                Hi {firstName || 'there'}! Tap <strong>Talk</strong> and tell me what you need: a quote for someone, a call to log, a new lead. I’ll do it while you talk, and you’ll see it on the board (Work, on a phone).
               </div>
             </div>
             <div className="flex flex-wrap gap-1.5 pl-10">
-              {SUGGESTIONS.map((s) => (
+              {SUGGESTIONS.filter((s) => (s.key !== 'quote' || canQuotes) && (s.key !== 'lead' || canLeads)).map((s) => (
                 <button key={s.key} type="button" onClick={() => void send(LIVE_STARTERS[s.key])} className="rounded-full border border-adm-line bg-adm-input px-3 py-1.5 text-[12.5px] text-adm-text transition hover:border-adm-gold/60 hover:text-adm-ink">
                   {s.label}
                 </button>
@@ -407,6 +443,10 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
         )}
       </div>
 
+      {/* Curtis's latest answer, for screen readers (the conversation itself isn't a live region). */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {announce}
+      </p>
       {/* The composer: Talk (hands-free), or type, with pictures and PDFs. */}
       <div className="border-t border-adm-line pt-3">
         {files.length > 0 && (
@@ -455,7 +495,7 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
-                if (canSend) void send(input)
+                if (canSend) void send(input, { fromBox: true })
               }
             }}
             placeholder={listening ? 'Listening… or type' : 'Talk or type'}
@@ -466,11 +506,26 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
             <Paperclip className="h-5 w-5" />
           </button>
           <input ref={fileInput} type="file" accept={ACCEPT} multiple className="hidden" onChange={(e) => void addFiles(e.target.files).finally(() => (e.target.value = ''))} />
-          <button type="button" onClick={() => void send(input)} disabled={!canSend} aria-label="Send" className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-adm-blue-bright text-white transition hover:brightness-110 disabled:opacity-40">
+          <button type="button" onClick={() => void send(input, { fromBox: true })} disabled={!canSend} aria-label="Send" className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-adm-blue-bright text-white transition hover:brightness-110 disabled:opacity-40">
             <ArrowUp className="h-5 w-5" />
           </button>
         </div>
-        <div className="mt-1.5 min-h-[1.25rem] text-[12px] text-adm-muted" aria-live="polite">
+        <div className="mt-1.5 flex min-h-[1.25rem] items-start gap-1.5 text-[12px] text-adm-muted" aria-live="polite">
+          <InfoTip
+            label="talking to Curtis Live"
+            size="xs"
+            className="-my-0.5 shrink-0"
+            help={{
+              what: 'The buttons along the bottom.',
+              points: [
+                'Gold microphone (Talk): tap it and just speak. Each thing you finish saying goes to him by itself. Tap ■ to stop.',
+                'If live talk can’t connect, the microphone records instead: tap, talk, tap again, and your words are written in the box. Then Send.',
+                'Paperclip: add a photo or a PDF (a measurement sheet, a picture of the roof). He reads it with your next message.',
+                'Blue arrow: send what you typed. Enter sends too; Shift and Enter starts a new line.',
+              ],
+            }}
+          />
+          <span className="min-w-0 flex-1">
           {live.error ? (
             <span className="text-adm-red">
               {live.error}
@@ -485,6 +540,7 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
           ) : uploading ? (
             'Uploading…'
           ) : null}
+          </span>
         </div>
       </div>
     </div>
@@ -511,7 +567,7 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
               'The right side (Work on a phone) shows what he builds, live: the quote with its kit and price, notes, new leads.',
               'Quotes are saved when you say so, and go to the customer only when you tell him to send and say yes (or press Send quote on the card).',
               'Add a photo or PDF with the paperclip (a measurement sheet, a picture of the roof): he reads it.',
-              'He can only do what your role can. Everything he does shows on the record’s own page too.',
+              'He can only do what your role can. Notes he logs show on the record’s page under Staff notes (and on your Dashboard); quotes are in Quotes.',
               'New conversation clears this page. What was saved, sent or logged stays in the admin.',
             ],
           }}
@@ -526,9 +582,11 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
         {(['talk', 'work'] as const).map((t) => (
           <button
             key={t}
+            id={`live-tab-${t}`}
             type="button"
             role="tab"
             aria-selected={tab === t}
+            aria-controls={`live-panel-${t}`}
             onClick={() => {
               setTab(t)
               if (t === 'work') setWorkNews(false)
@@ -542,10 +600,10 @@ export function CurtisLive({ email, firstName, start, unavailable }: { email: st
       </div>
 
       <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)]">
-        <section aria-label="Conversation" className={twMerge('min-h-0 min-w-0 flex-col', tab === 'talk' ? 'flex' : 'hidden lg:flex')}>
+        <section id="live-panel-talk" role="tabpanel" aria-labelledby="live-tab-talk" aria-label="Conversation" className={twMerge('min-h-0 min-w-0 flex-col', tab === 'talk' ? 'flex' : 'hidden lg:flex')}>
           {conversation}
         </section>
-        <section aria-label="Work" className={twMerge('min-h-0 min-w-0 overflow-y-auto pb-4', tab === 'work' ? 'block' : 'hidden lg:block')}>
+        <section id="live-panel-work" role="tabpanel" aria-labelledby="live-tab-work" aria-label="Work" className={twMerge('min-h-0 min-w-0 overflow-y-auto pb-4', tab === 'work' ? 'block' : 'hidden lg:block')}>
           <WorkBoard work={work} busy={busy} />
         </section>
       </div>

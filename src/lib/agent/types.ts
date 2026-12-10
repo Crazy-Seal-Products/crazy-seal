@@ -59,8 +59,10 @@ export interface LiveContext {
   emit: (item: WorkItem) => void
   /** Pictures and PDFs sent with this message: links the tools can keep (a quote's notes, a log). */
   files: { kind: 'image' | 'pdf'; url: string; name: string }[]
-  /** A card that changed during the turn (confirmed by a spoken yes): shown again with its new status. */
+  /** A card that changed during the turn (confirmed by a spoken yes, or replaced): shown again with its new status. */
   card: (card: ProposalView) => void
+  /** Cards proposed in this very message: a spoken yes can't press one (the person hasn't seen it yet). */
+  proposedThisTurn: Set<string>
 }
 
 /** A choice the person can change on a confirm card (a ticket's type and urgency). */
@@ -118,9 +120,15 @@ export interface AgentTool<I extends Record<string, unknown> = Record<string, un
    * A write that happens at once, without a card: one that changes only the back office (saving a
    * quote nobody has been sent, logging a call). It still needs the person to have asked for it in
    * their own words (the policy check), is recorded as an action and audited. Anything that reaches
-   * a customer, or can't be taken back, keeps its card.
+   * a customer, or can't be taken back, keeps its card. A function decides per proposal (a quote for
+   * a customer is direct; one for a contractor shows in their portal at once, so it keeps its card).
    */
-  direct?: boolean
+  direct?: boolean | ((proposalInput: Record<string, unknown>) => boolean)
+  /**
+   * How sure the policy check must be that the person asked for it (default: the check's own bar,
+   * 0.5). Higher for a write that stands in for the person's own press of a button (confirm_send).
+   */
+  minPolicy?: number
   /** Card fields the person may change before confirming (parsed again with parse()). */
   editable?: string[]
   /**

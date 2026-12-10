@@ -2,7 +2,7 @@
 
 How Crazy Seal's AI agents are put together. **Crazy Curtis**, the staff support agent in the admin, is the first one to use it. The contractor portal and, later, the customer site plug into the same pieces. Written 2026-12-08, from the team meeting's direction that the back office of both portals becomes agent-first and conversation-based.
 
-The rule underneath everything: **the model talks, the server decides.** The model only ever sees the tools the person is allowed to use. Every call is checked again on the server and written to the audit log. A tool that changes anything never runs because the model asked for it: it runs only after the person presses Confirm on a card that shows exactly what will happen. The one exception is Curtis Live's back-office-only writes (section 7b): saving a quote nobody has been sent, logging a call, adding a lead. Those run once the policy check finds the person asked for them in their own words, and are recorded like a confirmed card. Anything a customer sees still waits for the person's yes.
+The rule underneath everything: **the model talks, the server decides.** The model only ever sees the tools the person is allowed to use. Every call is checked again on the server and written to the audit log. A tool that changes anything never runs because the model asked for it: it runs only after the person presses Confirm on a card that shows exactly what will happen. The one exception is Curtis Live's back-office-only writes (section 7b): saving a customer's quote nobody has been sent, logging a call, adding a lead. Those run once the policy check finds the person asked for them in their own words, and are recorded like a confirmed card. Anything a customer sees still waits for the person's yes.
 
 ```
 browser (Curtis panel)                      server
@@ -235,13 +235,27 @@ typed message + photos/PDFs  ──┴─POST──▶  /api/admin/curtis/live  
 - **Tools** (`tools.ts`) wrap the admin's own server functions:
   - `find_buyer`: the staff builder's search (customers, contractors, past quotes).
   - `quote`: merges what was heard into the draft and prices it with `priceQuote` (`quote.ts`), at the buyer's price. A read: nothing is saved.
-  - `save_quote` (direct): `createAdminQuote`, not sent.
-  - `send_quote` (card): `createAdminQuote` with `send`, or `resendQuoteLink` for a saved one. The email, the pay link and a Shopify checkout reach the customer only after the person's yes.
-  - `confirm_send` (direct): the person said yes in their own words. It presses the newest waiting send card in this chat (`latestWaiting`, then `decideAction` with Curtis Live's tools) and shows the card's outcome.
-  - `log` (direct): a call, note, email, text, visit or meeting about any record, with an optional follow-up day. Written to `staff_notes`; a quote's note also goes on its history, and a lead's call marks it called (058).
+  - `save_quote`: `createAdminQuote`, not emailed. It runs directly for a customer's quote. A contractor's quote shows in their portal as soon as it's saved, so that one keeps its card.
+  - `send_quote` (card): `createAdminQuote` with `send`, or `resendQuoteLink` for a saved one.
+    - The email, the pay link and a Shopify checkout reach the customer only after the person's yes.
+    - A saved quote's card is built from the quote as the database has it now, with the rep rule of its page. It may have been edited since the board saw it.
+    - One send card per quote: a new one, or any change to the quote, cancels the one waiting (`cancelWaitingFor`), so an old card can't send an old address.
+  - `confirm_send` (direct): the person said yes in their own words. It presses the newest waiting send card in this chat (`latestWaiting`, then `decideAction` with Curtis Live's tools) and shows the card's outcome. Its guards:
+    - never a card made in the same message (`proposedThisTurn`): the person must have seen it;
+    - never a card whose copy of the quote no longer matches the board;
+    - only when the policy check is at least 0.8 sure (`minPolicy`).
+  - `log` (direct): a call, note, email, text, visit or meeting about any record, with an optional follow-up day.
+    - It's written to `staff_notes`. A quote's note also goes on its history, and a lead's call marks it called (058).
+    - Its `scope` checks that the record exists and, for a quote, that a Sales rep may open it.
+    - Notes show under Staff notes on the record's page (`StaffNotesPanel`), and in the person's recent notes and follow-ups on the Dashboard.
   - `add_lead` (direct): a new lead from a call (a Sales rep's is claimed for them).
   - `follow_ups`, `finish_follow_up` (direct), plus the support Curtis's lookups.
-- **Direct writes** (`AgentTool.direct`, `runDirect` in the registry): propose, then policy check, then record the action, then run, then finish and audit (`confirmed`, detail `direct: …`). If the decisions layer is down, the policy check can't answer and the write becomes a card instead. The person still says yes.
+- **Direct writes** (`AgentTool.direct`, `runDirect` in the registry): propose, then policy check, then record the action, then run, then finish and audit (`confirmed`, detail `direct: …`).
+  - `direct` can depend on the proposal (`save_quote`), and a run gets at least 40 s.
+  - If the decisions layer is down, the policy check can't answer and the write becomes a card instead. The person still says yes.
+  - The policy check's transcript is one line per turn, so a turn's text can't fake a "Staff member:" line.
+  - A conversation that reopens doesn't show direct writes as cards, since their outcome is on the board.
+- **Limits**: the support Curtis's limits, counted as `curtis-live`, with higher floors (`LIVE_LIMIT_FLOORS`), because hands-free everything said is a message. The floors are 60 messages in 5 minutes, 800 a day, 250 in a chat and 6 million tokens a day. A value set on the usage page still wins.
 - **Talking**: the page's Talk button streams the microphone to `microsoft/mai-transcribe-2-streaming` through the AI Gateway (a single-use token from `/api/admin/curtis/live-token`). Words show as they're said. In hands-free mode each finished thought (a pause of about 1.2 s) goes to Curtis by itself, and anything said while he works goes next. He answers in short text, not voice; GPT-Live (talk-back) can sit on the same tools later, as Vibration Fit's VIVA Plus does with delegation. If the live connection fails, the button records and transcribes instead (`useDictation`).
 - **Model**: `gpt-6-luna` at low effort through the gateway (`AI_LIVE_MODEL`, `AI_LIVE_EFFORT`). It was benchmarked on 2026-12-10 against the gateway's OpenAI models on six spoken-style tasks with his real prompt and tools. It got 87 of 87 checks right, at 3.9 s a turn median and $0.001 a turn; the table is in `config.ts`.
 - **Follow-ups** show on the Dashboard with Done (`finishFollowUpAction`, only the person's own).

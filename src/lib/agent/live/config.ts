@@ -2,7 +2,7 @@ import type { AssistantSettings, Effort } from '@/lib/ai/config'
 
 /**
  * Curtis Live: the Crazy Curtis who does the work (docs/agents/architecture.md,
- * section 8). Staff talk (or type) and he builds quotes, sends them when told,
+ * section 7b). Staff talk (or type) and he builds quotes, sends them when told,
  * logs calls and follow-ups and adds leads, with the work showing live beside
  * the conversation. The support Curtis in the corner stays as he is.
  *
@@ -15,7 +15,7 @@ export const LIVE_NAME = 'Curtis Live'
 export const LIVE_AGENT_ID = 'curtis-live'
 
 /** Bump when the prompt changes. Curtis Live's chats are told apart from the support Curtis's by it. */
-export const LIVE_PROMPT_VERSION = 'curtis-live-2026-12-10.2'
+export const LIVE_PROMPT_VERSION = 'curtis-live-2026-12-10.3'
 
 export function isLiveChat(c: { prompt_version?: string | null }): boolean {
   return String(c.prompt_version ?? '').startsWith('curtis-live')

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import { notFound } from 'next/navigation'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getCustomerDetail } from '@/lib/portal/admin/details'
@@ -298,6 +299,8 @@ export default async function AdminCustomerPage({ params }: { params: Params }) 
           </Panel>
         </div>
       </div>
+      {/* Calls, notes and follow-ups staff logged about it (Curtis Live). */}
+      <StaffNotesPanel type="customer" id={id} className="mt-2" />
     </>
   )
 }

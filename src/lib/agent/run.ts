@@ -9,7 +9,7 @@ import { ADMIN_SECTIONS, roleLabel } from '@/lib/portal/admin/sections'
 import { readAttachments, describeAttachment } from '@/lib/support/attachments'
 import { conversationActions, type ProposalView } from './actions'
 import { writeAudit, type AuditEntry } from './audit'
-import { agentSettings, chargeUsage } from './limits'
+import { agentSettings, chargeUsage, limitsWithFloors, type AgentLimits } from './limits'
 import { chatToolsFor } from './registry'
 import type { Actor, AgentTool, LiveContext, ToolContext, Turn } from './types'
 import { describeWork, MAX_WORK_ITEMS, type WorkItem } from './live/work'
@@ -53,6 +53,8 @@ export interface AgentDefinition {
   maxToolRounds?: number
   /** At least this many tool calls per message, whatever the usage page's limit (Curtis Live builds in several steps). */
   minToolCallsPerTurn?: number
+  /** Its own floors for the shared limits, where the usage page hasn't set them (limitsWithFloors). */
+  limitFloors?: Partial<AgentLimits>
   /** Curtis Live: keep a work board (./live/work.ts) and tell the model what's on it. */
   live?: boolean
 }
@@ -168,8 +170,8 @@ export function agentTurnResponse(def: AgentDefinition, actor: Actor, conversati
 
 async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Conversation, input: TurnInput, send: (e: AgentEvent) => void, audits: AuditEntry[]) {
   const settings = def.settings?.() ?? assistantSettings(def.assistant)
-  const stored = await agentSettings()
-  const limits = def.minToolCallsPerTurn ? { ...stored.limits, toolCallsPerTurn: Math.max(stored.limits.toolCallsPerTurn, def.minToolCallsPerTurn) } : stored.limits
+  const floored = limitsWithFloors(await agentSettings(), def.limitFloors)
+  const limits = def.minToolCallsPerTurn ? { ...floored, toolCallsPerTurn: Math.max(floored.toolCallsPerTurn, def.minToolCallsPerTurn) } : floored
   const previous = await getMessages(conversation.id)
   const files = input.files ?? []
   // The files themselves are read only in the turn they came with; later turns know they were sent.
@@ -210,6 +212,8 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
 
   const turns: Turn[] = [...toHistory(previous, 12), { role: 'user', content: input.message }]
   let live: LiveContext | undefined
+  // Cards proposed in this message (a spoken yes can't press one: confirm_send).
+  const proposedThisTurn = new Set<string>()
   if (def.live) {
     const work = (input.work ?? []).slice(-MAX_WORK_ITEMS)
     live = {
@@ -223,6 +227,7 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
         send({ t: 'work', item })
       },
       card: (card) => send({ t: 'proposal', card }),
+      proposedThisTurn,
     }
   }
   const ctx: ToolContext = { agent: def.id, conversationId: conversation.id, page: input.page, attachments: input.attachments, turns, browser: input.browser, limits, logDecision, live }
@@ -231,7 +236,10 @@ async function runAgentTurn(def: AgentDefinition, actor: Actor, conversation: Co
     actor,
     ctx,
     families: route.families,
-    onProposal: (card) => send({ t: 'proposal', card }),
+    onProposal: (card) => {
+      proposedThisTurn.add(card.id)
+      send({ t: 'proposal', card })
+    },
     onAudit: (entry) => audits.push(entry),
   })
 
@@ -316,8 +324,13 @@ export async function recordCardOutcome(conversationId: string, text: string): P
 }
 
 /** A chat as the panel shows it when it reopens: the turns and the cards. */
-export async function conversationView(conversationId: string): Promise<{ messages: { role: 'user' | 'assistant'; content: string; failed: boolean; at: string }[]; cards: ProposalView[] }> {
-  const [messages, cards] = await Promise.all([getMessages(conversationId), conversationActions(conversationId)])
+export async function conversationView(
+  conversationId: string,
+  opts: { hideDone?: string[] } = {},
+): Promise<{ messages: { role: 'user' | 'assistant'; content: string; failed: boolean; at: string }[]; cards: ProposalView[] }> {
+  const [messages, all] = await Promise.all([getMessages(conversationId), conversationActions(conversationId)])
+  // Curtis Live's direct writes are recorded as actions, but were never cards: their outcome is on the board.
+  const cards = opts.hideDone ? all.filter((c) => c.status === 'proposed' || !opts.hideDone!.includes(c.tool)) : all
   return {
     messages: messages
       .filter((m) => m.model !== 'agent-action' && (m.content || m.error))

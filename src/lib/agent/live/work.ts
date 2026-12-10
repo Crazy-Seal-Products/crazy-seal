@@ -2,7 +2,7 @@ import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type Inst
 
 /**
  * Curtis Live's work: what he is building or has done in this conversation,
- * shown live on the right of his page (docs/agents/architecture.md, section 8).
+ * shown live on the right of his page (docs/agents/architecture.md, section 7b).
  * Plain module: the browser and the server both use it.
  *
  * The browser keeps the list and sends it with each message, so a tool can

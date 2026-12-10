@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { Star } from 'lucide-react'
@@ -259,6 +260,8 @@ export default async function AdminWarrantyPage({ params }: { params: Params }) 
           </Panel>
         </div>
       </div>
+      {/* Calls, notes and follow-ups staff logged about it (Curtis Live). */}
+      <StaffNotesPanel type="warranty" id={r.id} className="mt-2" />
     </>
   )
 }

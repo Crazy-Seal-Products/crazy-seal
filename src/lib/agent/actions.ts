@@ -211,3 +211,25 @@ export async function latestWaiting(conversationId: string, email: string, tools
   if (error && !isMissingTable(error)) console.error('[agent] waiting action not read', error.message)
   return ((data ?? []) as ActionRow[])[0] ?? null
 }
+
+/**
+ * Cancels a chat's waiting cards from `tool` whose input names `quoteId` (Curtis Live: a send card
+ * is replaced when its quote changes or a new send card is made for it, so an old one can't be
+ * confirmed). Returns the cancelled cards, to show them as cancelled.
+ */
+export async function cancelWaitingFor(conversationId: string, email: string, tool: string, quoteId: string): Promise<ProposalView[]> {
+  const db = createAdminClient()
+  const { data, error } = await db.from('agent_actions').select('*').eq('conversation_id', conversationId).eq('actor_email', email.toLowerCase()).eq('tool', tool).eq('status', 'proposed')
+  if (error) {
+    if (!isMissingTable(error)) console.error('[agent] waiting actions not read', error.message)
+    return []
+  }
+  const mine = ((data ?? []) as ActionRow[]).filter((r) => r.input?.quote_id === quoteId)
+  const out: ProposalView[] = []
+  for (const row of mine) {
+    const { data: done } = await db.from('agent_actions').update({ status: 'cancelled', decided_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'proposed').select()
+    const fresh = ((done ?? []) as ActionRow[])[0]
+    if (fresh) out.push(toView(fresh))
+  }
+  return out
+}

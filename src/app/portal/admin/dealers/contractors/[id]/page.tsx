@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { ArrowUpRight, CircleCheck, Plus } from 'lucide-react'
@@ -343,6 +344,8 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
           <Empty>No quote requests yet.</Empty>
         )}
       </Panel>
+      {/* Calls, notes and follow-ups staff logged about it (Curtis Live). */}
+      <StaffNotesPanel type="contractor" id={id} className="mt-2" />
     </>
   )
 }

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import type { ReactNode } from 'react'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { confirmOrdersSoon } from '@/lib/quotes/confirmation'
@@ -329,6 +330,8 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
           </Panel>
         </div>
       </div>
+      {/* Calls, notes and follow-ups staff logged about it (Curtis Live). */}
+      <StaffNotesPanel type="quote" id={quote.id} className="mt-2" />
     </>
   )
 }

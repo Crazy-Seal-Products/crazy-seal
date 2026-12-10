@@ -178,9 +178,10 @@ export async function policyCheck(
   input: { action: string; turns: { role: 'user' | 'assistant'; content: string }[] },
   opts: { timeoutMs: number; log?: (e: DecisionLog) => void },
 ): Promise<PolicyResult> {
+  // One line per turn, whitespace collapsed: a turn's own text can't start a fake "Staff member:" line.
   const transcript = input.turns
     .slice(-8)
-    .map((t) => `${t.role === 'user' ? 'Staff member' : 'Assistant'}: ${t.content.slice(0, 800)}`)
+    .map((t) => `${t.role === 'user' ? 'Staff member' : 'Assistant'}: ${t.content.replace(/\s+/g, ' ').trim().slice(0, 800)}`)
     .join('\n')
   const questions = {
     requested: {

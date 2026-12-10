@@ -6,8 +6,11 @@ import { resendQuoteLink } from '@/lib/quotes/admin-actions'
 import { addQuoteEvent } from '@/lib/quotes/events'
 import { claimLead, markLeadCalled } from '@/lib/portal/admin/lead-actions'
 import { usd } from '@/lib/pricing/types'
+import { roofSummary } from '@/lib/pricing/engine'
+import { getQuote } from '@/lib/quotes/data'
+import { repSeesQuote, type QuoteRow } from '@/lib/quotes/types'
 import { finishFollowUp, logStaffNote, openFollowUps, recordHref } from '@/lib/notes/staff-notes'
-import { latestWaiting } from '../actions'
+import { cancelWaitingFor, latestWaiting } from '../actions'
 import { writeAudit, type AuditEntry } from '../audit'
 import { decideAction } from '../registry'
 import { STAFF_TOOLS } from '../staff/tools'
@@ -16,7 +19,7 @@ import { applyChanges, draftLine, draftMissing, newQuoteItem, previewDraft, toAd
 import { cleanWork, LIVE_LOG_TYPES, LIVE_RECORD_TYPES, newWorkId, type LiveLeadItem, type LiveLogItem, type LiveLogType, type LiveQuoteItem, type LiveRecordType } from './work'
 
 /**
- * Curtis Live's tools (docs/agents/architecture.md, section 8). They wrap the
+ * Curtis Live's tools (docs/agents/architecture.md, section 7b). They wrap the
  * same server functions the admin's own buttons use, so every rule those keep
  * (a rep's own quotes, the price lock, who may claim a lead) holds here too.
  *
@@ -149,7 +152,7 @@ const QUOTE_FIELDS: Record<string, unknown> = {
   rv_length_ft: { type: ['number', 'null'], description: 'RVs: the length in feet (5 to 60).' },
   seams_ft: { type: ['number', 'null'], description: 'Flat roofs only, optional: linear feet of seams.' },
   color: { type: ['string', 'null'], enum: ['White', 'Gray', 'Tan', null] },
-  notes: { type: ['string', 'null'], description: 'Notes for the quote (the buyer sees them).' },
+  notes: { type: ['string', 'null'], description: 'Notes for staff on the quote (the customer never sees them).' },
 }
 
 const quoteTool: AgentTool<QuoteToolInput> = {
@@ -205,7 +208,7 @@ const quoteTool: AgentTool<QuoteToolInput> = {
     return out
   },
   allowed: inSections('quotes'),
-  run: async (_actor, input, ctx) => {
+  run: async (actor, input, ctx) => {
     const live = liveOf(ctx)
     let item = input.new_quote ? null : quoteItem(ctx, input.quote_id)
     if (input.quote_id && !item) return `There’s no quote ${input.quote_id} on the board. Leave quote_id out to work on the open one.`
@@ -217,21 +220,45 @@ const quoteTool: AgentTool<QuoteToolInput> = {
     const { preview, problem } = await previewDraft(draft)
     const next: LiveQuoteItem = { ...item, draft, preview, problem, missing: draftMissing(draft), updatedAt: new Date().toISOString() }
     live.emit(next)
+    // A send card made for the quote before this change would send the old one: it's cancelled.
+    if (ctx.conversationId && JSON.stringify(draft) !== JSON.stringify(item.draft)) {
+      for (const card of await cancelWaitingFor(ctx.conversationId, actor.email, 'send_quote', item.id)) live.card(card)
+    }
     return quoteReport(next)
   },
   label: 'Working on the quote…',
 }
 
 /** A quote tool's input: the board id, plus (once proposed) the board's copy of the quote, kept for Confirm. */
-type QuoteRef = { quote_id: string | null; item?: unknown }
-const parseRef = (raw: Record<string, unknown>): QuoteRef => ({ quote_id: text(raw.quote_id, 64), ...(raw.item && typeof raw.item === 'object' ? { item: raw.item } : {}) })
+type QuoteRef = { quote_id: string | null; item?: unknown; quote_db_id?: string }
+const parseRef = (raw: Record<string, unknown>): QuoteRef => ({
+  quote_id: text(raw.quote_id, 64),
+  ...(raw.item && typeof raw.item === 'object' ? { item: raw.item } : {}),
+  ...(typeof raw.quote_db_id === 'string' && UUID_RE.test(raw.quote_db_id) ? { quote_db_id: raw.quote_db_id } : {}),
+})
+
+/** The board item a card carries, as it was when the card was made (cleaned like anything else). */
+const itemOf = (input: Record<string, unknown>): LiveQuoteItem | null => {
+  const item = cleanWork([input.item])[0]
+  return item?.kind === 'quote' ? item : null
+}
+
+/** A saved quote as the database has it now, if this person may send it (the same rule as the quote's page). */
+async function savedQuoteFor(actor: Actor, id: string): Promise<{ ok: true; quote: QuoteRow } | { ok: false; error: string }> {
+  const quote = await getQuote(id)
+  if (!quote) return { ok: false, error: 'That quote isn’t there any more.' }
+  if (actor.role === 'sales_rep' && !repSeesQuote(quote, repForAdmin(actor, await getRepRoster())?.id ?? null)) return { ok: false, error: 'That quote belongs to another rep.' }
+  return { ok: true, quote }
+}
 
 const saveQuote: AgentTool<QuoteRef> = {
   name: 'save_quote',
-  description: 'Save the quote on the board (complete: nothing still needed). It is saved, not sent: the buyer gets nothing yet. Use when they want the quote made.',
+  description:
+    'Save the quote on the board (complete: nothing still needed). It is saved, not emailed. A customer gets nothing yet; a contractor sees it in their portal at once, so that one asks the person first. Use when they want the quote made.',
   family: 'actions',
   risk: 'write',
-  direct: true,
+  // A customer's saved quote stays in the back office; a contractor's shows in their portal at once, so it keeps its card.
+  direct: (input) => itemOf(input)?.draft.audience !== 'contractor',
   parameters: { type: 'object', properties: { quote_id: { type: 'string', description: 'Leave out for the open quote.' } } },
   parse: parseRef,
   allowed: inSections('quotes'),
@@ -243,21 +270,22 @@ const saveQuote: AgentTool<QuoteRef> = {
     if (missing.length) return `Not ready to save. Still needed: ${missing.join('; ')}.`
     const { preview, problem } = await previewDraft(item.draft)
     if (problem || !preview) return `It can’t be priced: ${problem ?? 'the roof isn’t complete'}.`
+    const contractor = item.draft.audience === 'contractor'
     return {
-      title: 'Save this quote?',
+      title: contractor ? `Save this quote for ${item.draft.contractor?.name ?? 'the contractor'}?` : 'Save this quote?',
       lines: [
         { label: 'For', value: draftLine(item.draft) },
         { label: 'Total', value: usd(preview.total) },
       ],
       confirmLabel: 'Save quote',
-      note: 'Saved only: the buyer gets nothing until it’s sent.',
-      action: `Save a price quote (not sent to anyone) for ${draftLine(item.draft)}, total ${usd(preview.total)}`,
+      note: contractor ? 'The contractor sees it in their portal as soon as it’s saved (no email goes).' : 'Saved only: the customer gets nothing until it’s sent.',
+      action: `Save a price quote (not emailed) for ${draftLine(item.draft)}, total ${usd(preview.total)}`,
       input: { quote_id: item.id, item },
     }
   },
   execute: async (_actor, input) => {
-    const item = cleanWork([input.item])[0] as LiveQuoteItem | undefined
-    if (!item || item.kind !== 'quote') return { ok: false, error: 'That quote is gone from the board.' }
+    const item = itemOf(input)
+    if (!item) return { ok: false, error: 'That quote is gone from the board.' }
     const r = await createAdminQuote(toAdminQuoteInput(item.draft, false))
     if (!r.ok) return { ok: false, error: r.error }
     const { preview } = await previewDraft(item.draft).catch(() => ({ preview: null }))
@@ -269,7 +297,7 @@ const saveQuote: AgentTool<QuoteRef> = {
       saved: { quoteId: r.id, number: r.number, href: `/portal/admin/quotes/${r.id}/`, buyerLink: r.link, total: r.total, expiresAt: r.expiresAt },
       updatedAt: new Date().toISOString(),
     }
-    return { ok: true, message: `${r.number} saved, ${usd(r.total)}. Not sent yet.`, link: { href: next.saved!.href, label: r.number }, work: next }
+    return { ok: true, message: `${r.number} saved, ${usd(r.total)}. Not emailed yet.`, link: { href: next.saved!.href, label: r.number }, work: next }
   },
   label: 'Saving the quote…',
 }
@@ -283,47 +311,80 @@ const sendQuote: AgentTool<QuoteRef> = {
   parameters: { type: 'object', properties: { quote_id: { type: 'string', description: 'Leave out for the open quote.' } } },
   parse: parseRef,
   allowed: inSections('quotes'),
-  propose: async (_actor, { quote_id }, ctx) => {
+  propose: async (actor, { quote_id }, ctx) => {
     const item = quoteItem(ctx, quote_id)
     if (!item) return 'There’s no quote on the board to send.'
+    // One send card per quote: an older one waiting for this quote is replaced by this one.
+    if (ctx.conversationId) for (const card of await cancelWaitingFor(ctx.conversationId, actor.email, 'send_quote', item.id)) ctx.live?.card(card)
+
+    if (item.saved) {
+      // A saved quote is sent as the database has it now (it may have been edited on its page since).
+      const found = await savedQuoteFor(actor, item.saved.quoteId)
+      if (!found.ok) return found.error
+      const q = found.quote
+      if (q.status !== 'open' && q.status !== 'checkout') return `${q.number} is ${q.status}, so there’s nothing to send.`
+      return {
+        title: item.status === 'sent' ? `Send ${q.number} again?` : `Email ${q.number} to ${q.name || q.email}?`,
+        lines: [
+          { label: 'To', value: `${q.name || q.email} <${q.email}>` },
+          { label: 'Quote', value: `${q.number} · ${roofSummary(q.inputs)}` },
+          { label: 'Total', value: usd(q.total) },
+        ],
+        confirmLabel: 'Send quote',
+        note: 'The customer gets an email with the quote and its pay link. The price holds for 72 hours.',
+        action: `Email the price quote ${q.number} to ${q.name || q.email} <${q.email}>`,
+        input: { quote_id: item.id, item, quote_db_id: q.id },
+      }
+    }
+
     const to = item.draft.buyer.email
     if (!to) return 'It has no email to send to. Ask for the buyer’s email.'
-    if (item.status === 'draft') {
-      const missing = draftMissing(item.draft)
-      if (missing.length) return `Not ready to send. Still needed: ${missing.join('; ')}.`
-    }
-    const { preview } = item.status === 'draft' ? await previewDraft(item.draft) : { preview: item.preview }
+    const missing = draftMissing(item.draft)
+    if (missing.length) return `Not ready to send. Still needed: ${missing.join('; ')}.`
+    const { preview } = await previewDraft(item.draft)
     const name = item.draft.buyer.name ?? to
     return {
-      title: item.status === 'sent' ? `Send ${item.saved?.number} again?` : item.saved ? `Email ${item.saved.number} to ${name}?` : `Save and email this quote to ${name}?`,
+      title: `Save and email this quote to ${name}?`,
       lines: [
         { label: 'To', value: `${name} <${to}>` },
-        { label: 'Quote', value: item.saved?.number ?? draftLine(item.draft) },
-        ...(preview || item.saved ? [{ label: 'Total', value: usd(preview?.total ?? item.saved?.total ?? null) }] : []),
+        { label: 'Quote', value: draftLine(item.draft) },
+        ...(preview ? [{ label: 'Total', value: usd(preview.total) }] : []),
       ],
       confirmLabel: 'Send quote',
       note: 'The customer gets an email with the quote and its pay link. The price holds for 72 hours.',
-      action: `Email the price quote ${item.saved?.number ?? ''} to ${name} <${to}>`.replace(/\s+/g, ' '),
+      action: `Email the price quote to ${name} <${to}>`,
       input: { quote_id: item.id, item },
     }
   },
-  execute: async (_actor, input) => {
-    const item = cleanWork([input.item])[0] as LiveQuoteItem | undefined
-    if (!item || item.kind !== 'quote') return { ok: false, error: 'That quote is gone from the board.' }
+  execute: async (actor, input) => {
+    const item = itemOf(input)
+    if (!item) return { ok: false, error: 'That quote is gone from the board.' }
     const at = new Date().toISOString()
-    if (item.saved) {
-      const r = await resendQuoteLink(item.saved.quoteId)
+    const dbId = typeof input.quote_db_id === 'string' ? input.quote_db_id : null
+    if (dbId) {
+      const r = await resendQuoteLink(dbId)
       if (!r.ok) return { ok: false, error: r.error }
-      const next: LiveQuoteItem = { ...item, status: 'sent', sent: { to: item.draft.buyer.email ?? '', at, emailed: true, payUrl: null }, updatedAt: at }
-      return { ok: true, message: r.message ?? `Sent to ${item.draft.buyer.email}`, link: { href: item.saved.href, label: item.saved.number }, work: next }
+      // The board shows what was actually sent: the quote as it is now.
+      const found = await savedQuoteFor(actor, dbId)
+      const q = found.ok ? found.quote : null
+      const next: LiveQuoteItem = {
+        ...item,
+        status: 'sent',
+        saved: item.saved && q ? { ...item.saved, number: q.number, total: q.total, expiresAt: q.expires_at } : item.saved,
+        sent: { to: q?.email ?? item.draft.buyer.email ?? '', at, emailed: true, payUrl: q?.invoice_url ?? null },
+        updatedAt: at,
+      }
+      return { ok: true, message: r.message ?? `Sent to ${next.sent!.to}`, link: { href: `/portal/admin/quotes/${dbId}/`, label: q?.number ?? 'Quote' }, work: next }
     }
     const r = await createAdminQuote(toAdminQuoteInput(item.draft, true))
     if (!r.ok) return { ok: false, error: r.error }
     const saved = { quoteId: r.id, number: r.number, href: `/portal/admin/quotes/${r.id}/`, buyerLink: r.link, total: r.total, expiresAt: r.expiresAt }
+    const { preview } = await previewDraft(item.draft).catch(() => ({ preview: null }))
     const next: LiveQuoteItem = {
       ...item,
       status: r.emailed ? 'sent' : 'saved',
       saved,
+      preview,
       sent: r.sent ? { to: r.sent.to, at: r.sent.at, emailed: r.sent.emailed, payUrl: r.sent.payUrl } : null,
       missing: [],
       updatedAt: at,
@@ -336,10 +397,13 @@ const sendQuote: AgentTool<QuoteRef> = {
 
 const confirmSend: AgentTool<{ action_id?: string }> = {
   name: 'confirm_send',
-  description: 'The person just said yes to the waiting send card ("yes", "go ahead", "send it"): this presses its button for them. Only right after they say yes to it.',
+  description:
+    'The person just said yes to a send card they were shown in an earlier message ("yes", "go ahead", "send it"): this presses its button for them. Never in the same message as send_quote: they must see the card first.',
   family: 'actions',
   risk: 'write',
   direct: true,
+  // It stands in for the person's own press of Send quote: the check must be sure they said yes.
+  minPolicy: 0.8,
   parameters: { type: 'object', properties: {} },
   // The card's id is the server's own (set in propose), kept when a card is parsed again on Confirm.
   parse: (raw) => (typeof raw.action_id === 'string' && UUID_RE.test(raw.action_id) ? { action_id: raw.action_id } : {}),
@@ -347,7 +411,16 @@ const confirmSend: AgentTool<{ action_id?: string }> = {
   propose: async (actor, _input, ctx) => {
     if (!ctx.conversationId) return 'There’s no card waiting.'
     const row = await latestWaiting(ctx.conversationId, actor.email, ['send_quote'])
-    if (!row) return 'There’s no send card waiting (it may have expired, or been pressed). Call send_quote again if they still want it sent.'
+    if (!row) return 'There’s no send card waiting (it may have expired, been pressed, or been replaced). Call send_quote again if they still want it sent.'
+    // A card made in this same message hasn't been seen yet: the yes has to come after it.
+    if (ctx.live?.proposedThisTurn.has(row.id)) return 'They haven’t seen that card yet. Tell them to check it and say yes (or press Send quote); don’t press it for them now.'
+    // The card's copy of the quote must still be the board's: otherwise it would send something else.
+    const card = itemOf(row.input)
+    const now = card ? (ctx.live?.work.find((w) => w.id === card.id) as LiveQuoteItem | undefined) : undefined
+    if (card && now && (JSON.stringify(now.draft) !== JSON.stringify(card.draft) || now.saved?.quoteId !== card.saved?.quoteId)) {
+      for (const c of await cancelWaitingFor(ctx.conversationId, actor.email, 'send_quote', card.id)) ctx.live?.card(c)
+      return 'The quote changed after that card was made, so the card was cancelled. Call send_quote again to show them the new one.'
+    }
     return {
       title: row.summary.title,
       lines: row.summary.lines,
@@ -378,6 +451,27 @@ const SECTION_OF: Record<LiveRecordType, Parameters<typeof inSections>[0] | null
   warranty: 'warranties',
   project: 'projects',
   other: null,
+}
+
+/** Where each kind of record lives, by the id in its admin page's address. */
+const RECORD_TABLE: Record<Exclude<LiveRecordType, 'other' | 'quote'>, { table: string; column: string; uuid: boolean }> = {
+  lead: { table: 'leads', column: 'id', uuid: true },
+  customer: { table: 'shopify_customers', column: 'legacy_resource_id', uuid: false },
+  contractor: { table: 'contractors', column: 'id', uuid: true },
+  order: { table: 'shopify_orders', column: 'legacy_resource_id', uuid: false },
+  warranty: { table: 'warranty_registrations', column: 'id', uuid: true },
+  project: { table: 'projects', column: 'id', uuid: true },
+}
+
+async function recordExists(type: Exclude<LiveRecordType, 'other' | 'quote'>, id: string): Promise<boolean> {
+  const where = RECORD_TABLE[type]
+  if (where.uuid && !UUID_RE.test(id)) return false
+  const { data, error } = await createAdminClient().from(where.table).select(where.column).eq(where.column, id).limit(1)
+  if (error) {
+    console.error(`[curtis live] ${type} not checked`, error.message)
+    return false
+  }
+  return (data ?? []).length > 0
 }
 
 type LogInput = {
@@ -425,7 +519,14 @@ const logTool: AgentTool<LogInput> = {
   allowed: (actor) => actor.kind === 'staff',
   scope: async (actor, input) => {
     const section = SECTION_OF[input.about_type]
-    return !section || actor.sections.includes(section) ? true : `Their role can’t open ${input.about_type}s, so they can’t log about one.`
+    if (section && !actor.sections.includes(section)) return `Their role can’t open ${input.about_type}s, so they can’t log about one.`
+    if (input.about_type === 'other' || !input.about_id) return true
+    // The record must be real (a made-up id would leave a note nobody finds), and a quote one this person may open.
+    if (input.about_type === 'quote') {
+      const found = UUID_RE.test(input.about_id) ? await savedQuoteFor(actor, input.about_id) : ({ ok: false, error: 'That quote wasn’t found.' } as const)
+      return found.ok ? true : found.error
+    }
+    return (await recordExists(input.about_type, input.about_id)) ? true : `That ${input.about_type} wasn’t found. Look it up first and use the id in its admin_link.`
   },
   propose: async (_actor, input) => ({
     title: `Log ${input.kind}`,
@@ -611,6 +712,9 @@ const finishFollowUpTool: AgentTool<{ note_id: string }> = {
   execute: async (actor, input) => ((await finishFollowUp(String(input.note_id), actor.email)) ? { ok: true, message: 'Marked done.' } : { ok: false, error: 'That follow-up wasn’t found, or was done already.' }),
   label: 'Marking it done…',
 }
+
+/** The tools whose writes happen without a card (most of the time): hidden when a conversation reopens. */
+export const LIVE_DIRECT_TOOLS = ['save_quote', 'confirm_send', 'log', 'add_lead', 'finish_follow_up']
 
 /** The support Curtis's lookups Curtis Live keeps. */
 const LOOKUPS = ['backoffice_help', 'search_knowledge', 'find_orders', 'get_order', 'find_customers', 'find_quotes', 'find_leads', 'find_warranties', 'find_contractors']

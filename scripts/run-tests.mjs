@@ -22,6 +22,7 @@ const REPLAYS = [
   ['register-quote-requests.mjs', 'quote-requests.test.mjs'],
   ['quote-checkout.register.mjs', 'quote-checkout.test.mjs'],
   ['quote-checkout.register.mjs', 'staff-quote-flow.test.mjs'],
+  ['quote-checkout.register.mjs', 'curtis-live-quotes.test.mjs'],
 ]
 
 function walk(dir) {

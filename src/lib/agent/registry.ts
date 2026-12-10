@@ -4,6 +4,7 @@ import { cancelAction, claimAction, finishAction, getAction, recordBlocked, save
 import type { AuditEntry } from './audit'
 import type { Actor, AgentTool, Proposal, ToolContext, ToolFamily } from './types'
 import type { WorkItem } from './live/work'
+import { clearAdminCache } from '@/lib/portal/admin/cache'
 
 /**
  * The tool registry: what the model is given, and what happens when it calls
@@ -24,6 +25,8 @@ import type { WorkItem } from './live/work'
 
 /** Longest tool answer given to the model. */
 const MAX_RESULT_CHARS = 8000
+/** The least time a direct write gets (a quote's save can take a while; cut off, it may still finish). */
+const DIRECT_TIMEOUT_MS = 40_000
 
 export class ToolTimeout extends Error {}
 /** An error already written to the audit (a refusal): told to the model, not audited twice. */
@@ -74,13 +77,15 @@ export function chatToolsFor(opts: {
     }
     let result: Awaited<ReturnType<NonNullable<AgentTool['execute']>>>
     try {
-      result = await withTimeout(tool.execute(actor, proposal.input, { agent: ctx.agent, conversationId: ctx.conversationId, live: ctx.live }), ctx.limits.toolTimeoutMs)
+      // Longer than a lookup's limit: a save that is cut off while it carries on would invite a second one.
+      result = await withTimeout(tool.execute(actor, proposal.input, { agent: ctx.agent, conversationId: ctx.conversationId, live: ctx.live }), Math.max(ctx.limits.toolTimeoutMs, DIRECT_TIMEOUT_MS))
     } catch (err) {
       console.error(`[agent] ${tool.name} failed`, err)
       result = { ok: false, error: err instanceof ToolTimeout ? 'It took too long and may not have finished. Check before trying again.' : 'That didn’t work.' }
     }
     await finishAction(saved.row.id, result.ok ? { status: 'done', input: proposal.input, result: { message: result.message, ...(result.link ? { link: result.link } : {}) } } : { status: 'failed', input: proposal.input, error: result.error })
     audit(tool, result.ok ? 'confirmed' : 'failed', { input: proposal.input, actionId: saved.row.id, detail: result.ok ? `direct: ${result.message}` : result.error, ms: Date.now() - started })
+    if (result.ok) clearAdminCache()
     if (result.ok && result.work) ctx.live?.emit(result.work)
     return result.ok ? `Done: ${result.message}${result.link ? ` (link: ${result.link.href})` : ''}` : `It didn’t work: ${result.error}`
   }
@@ -127,14 +132,16 @@ export function chatToolsFor(opts: {
             return proposal
           }
           const policy = await policyCheck({ action: proposal.action, turns: ctx.turns }, { timeoutMs: ctx.limits.decisionTimeoutMs, log: ctx.logDecision })
-          if (!policy.allowed) {
+          const underBar = tool.minPolicy != null && policy.probability !== null && policy.probability < tool.minPolicy
+          if (!policy.allowed || underBar) {
             await recordBlocked({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal, why: `policy check ${policy.probability}` })
             audit(tool, 'blocked', { input: proposal.input, detail: `The person didn’t ask for this (policy check ${policy.probability})`, ms: Date.now() - started })
             return 'Not offered: the check before every action found the person didn’t ask for this themselves. Don’t offer it again unless they ask for it in their own words.'
           }
           // A direct write runs only when the check actually answered: if decisions are down it
           // becomes a card like any other write, so the person still says yes to it.
-          if (tool.direct && policy.probability !== null) return await runDirect(tool, input, proposal, started)
+          const direct = typeof tool.direct === 'function' ? tool.direct(proposal.input) : Boolean(tool.direct)
+          if (direct && policy.probability !== null) return await runDirect(tool, input, proposal, started)
           const saved = await saveProposal({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal, minutes: ctx.limits.proposalMinutes })
           if (!saved.ok) {
             audit(tool, 'error', { input: proposal.input, detail: saved.missing ? 'agent_actions missing' : 'proposal not saved', ms: Date.now() - started })
