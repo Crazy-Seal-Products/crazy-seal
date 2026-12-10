@@ -40,14 +40,15 @@ export const ROOF_STEPS = ['application', 'method', 'size', 'seams', 'color'] as
 export type RoofStepKey = (typeof ROOF_STEPS)[number]
 
 /**
- * The roof questions a builder asks for this roof. Seams are optional everywhere
- * (they size the Crazy Patch). The public builder asks them only for a flat roof,
- * as the old website did: an RV gets what Crazy Seal's RV kits ship
- * (minPatchGallons). Staff ask them of any roof, as the admin's builder always
- * did, in case the customer knows them. Until something's picked, the longer list.
+ * The roof questions the public builder asks for this roof. Seams are optional
+ * (they size the Crazy Patch) and asked only of a flat roof, as the old website
+ * did: an RV gets what Crazy Seal's RV kits ship (minPatchGallons). Until
+ * something's picked, the longer list. The staff builder asks all of ROOF_STEPS,
+ * seams of any roof, as the admin's builder always did, in case the customer
+ * knows them.
  */
-export function roofStepsFor(draft: RoofDraft, voice: 'buyer' | 'staff' = 'buyer'): RoofStepKey[] {
-  return voice === 'buyer' && draft.application === 'rv' ? ROOF_STEPS.filter((s) => s !== 'seams') : [...ROOF_STEPS]
+export function roofStepsFor(draft: RoofDraft): RoofStepKey[] {
+  return draft.application === 'rv' ? ROOF_STEPS.filter((s) => s !== 'seams') : [...ROOF_STEPS]
 }
 
 export const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [

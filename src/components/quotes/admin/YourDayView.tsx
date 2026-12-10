@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ArrowRight, Clock, Inbox, Phone, Plus, ShoppingBag } from 'lucide-react'
-import { dateShort, dateTime, money, num } from '@/lib/portal/admin/format'
+import { dateShort, dateTime, dayKey, money, num } from '@/lib/portal/admin/format'
+import { shiftDay } from '@/lib/portal/admin/ranges'
 import { roofSummary } from '@/lib/pricing/engine'
 import type { MyDay, MyLead } from '@/lib/quotes/my-day'
 import { SEND_STATUS_LABEL, SEND_STATUS_TONE, type QuoteSendState } from '@/lib/quotes/send-state'
@@ -35,6 +36,12 @@ export function YourDayView({
   /** A Sales rep whose login isn't linked to a rep yet. */
   unlinkedRep: boolean
 }) {
+  // Orders and Leads open on Month to date; these links ask for the days this page lists instead: the
+  // last 30 days of orders (a Custom range), and leads of any date (range=all), so nothing listed here is
+  // out of sight there.
+  const day0 = dayKey(new Date(now))
+  const ordersHref = `/portal/admin/orders/?${new URLSearchParams({ range: 'custom', from: shiftDay(day0, -30), to: day0 })}`
+  const leadsHref = `/portal/admin/leads/?${new URLSearchParams(day.leadsBy === 'owner' ? { owner: 'mine', range: 'all' } : { range: 'all' })}`
   const quoteRow = (q: QuoteRow, extra?: React.ReactNode) => {
     const state = states[q.id]
     return (
@@ -178,7 +185,7 @@ export function YourDayView({
           tone="sales"
           meta="last 30 days"
           actions={
-            <Link href="/portal/admin/orders/" className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-blue-bright hover:underline">
+            <Link href={ordersHref} className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-blue-bright hover:underline">
               <ShoppingBag className="h-3.5 w-3.5" /> Orders
             </Link>
           }
@@ -197,7 +204,7 @@ export function YourDayView({
             tone="info"
             meta={day.leadsBy === 'owner' ? 'yours, still open' : 'from your quotes'}
             actions={
-              <Link href={day.leadsBy === 'owner' ? '/portal/admin/leads/?owner=mine' : '/portal/admin/leads/'} className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-blue-bright hover:underline">
+              <Link href={leadsHref} className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-blue-bright hover:underline">
                 <Inbox className="h-3.5 w-3.5" /> All leads
               </Link>
             }

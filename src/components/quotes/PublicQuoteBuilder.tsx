@@ -48,7 +48,6 @@ export interface QuoteAccount {
 type Path = 'email' | 'rep'
 type StepKey = RoofStepKey | 'kit' | 'save'
 
-
 const INPUT =
   'h-12 w-full rounded-xl border border-gray-200 bg-slate-50/80 px-3.5 text-base text-gray-900 shadow-[inset_0_1px_2px_rgb(0_32_67/0.06)] outline-none transition placeholder:text-gray-400 focus-visible:outline-none focus:border-accent focus:bg-white focus:ring-4 focus:ring-accent/15 sm:text-sm'
 const LABEL = 'block space-y-1.5 text-left text-[13px] font-semibold text-gray-800'

@@ -47,8 +47,8 @@ import { MobilePriceBar, PriceRail, type RailStep } from './PriceRail'
  * Admin > Quotes > New quote (and a quote's Edit): the sales rep's phone
  * call, one question at a time like the website's Quote mode, in the
  * admin's colours. Who's calling (search Shopify customers, contractors and
- * past quotes, or add someone new), then the same roof questions as the
- * public builder (QuoteFlow), then the kit with the staff's extras (a staff
+ * past quotes, or add someone new), then the public builder's roof
+ * questions (QuoteFlow), with seams asked of an RV too (optional), then the kit with the staff's extras (a staff
  * price, freight, ship-to, notes), then Send: the quote, its 72-hour price
  * lock and a pay link, by email; "Copy link" to text it. The live price is
  * always in view (a rail on wide screens, a bar along the bottom on phones),
@@ -272,7 +272,7 @@ export function StaffQuoteBuilder({
   const closesPayLink = Boolean(editing) && (priceWillChange || detailsWillChange || lockEnded)
 
   const customerReady = who === 'details' && Boolean(buyer.name.trim()) && EMAIL_RE.test(buyer.email.trim()) && (isCustomer || Boolean(picked))
-  const answered = (s: RoofStepKey, d = draft, chosen = colorChosen) => seen.has(s) && roofStepAnswered(s, d, chosen)
+  const answered = (s: RoofStepKey, d = draft, chosen = colorChosen, seenNow = seen) => seenNow.has(s) && roofStepAnswered(s, d, chosen)
   const roofReady = ROOF_STEPS.every((s) => answered(s))
   const pricingLabel = isCustomer ? 'Customer price · our website’s' : c ? `Contractor · ${c.priceLabel}` : 'Contractor price'
 
@@ -295,12 +295,12 @@ export function StaffQuoteBuilder({
   }
 
   /** After a step: the next one still to answer, or the kit when the roof is done. */
-  function nextAfter(from: Step, d = draft, chosen = colorChosen): Step {
+  function nextAfter(from: Step, d = draft, chosen = colorChosen, seenNow = seen): Step {
     const i = ORDER.indexOf(from)
     for (const s of ORDER.slice(i + 1)) {
       if (s === 'kit' || s === 'send') return 'kit'
       if (s === 'customer') continue
-      if (!answered(s as RoofStepKey, d, chosen)) return s
+      if (!answered(s as RoofStepKey, d, chosen, seenNow)) return s
     }
     return 'kit'
   }
@@ -315,9 +315,13 @@ export function StaffQuoteBuilder({
   function choose(patch: Partial<RoofDraft>) {
     const nextDraft = { ...draft, ...patch }
     const chosen = colorChosen || 'color' in patch
+    // Seams given for a flat roof don't fit an RV, or the other way round: switching asks them again.
+    const switched = Boolean(patch.application && draft.application) && (patch.application === 'rv') !== (draft.application === 'rv')
+    const nextSeen = switched ? new Set([...seen].filter((s) => s !== 'seams')) : seen
+    if (switched) setSeen(nextSeen)
     setDraft(nextDraft)
     window.clearTimeout(timer.current)
-    const target = nextAfter(step, nextDraft, chosen)
+    const target = nextAfter(step, nextDraft, chosen, nextSeen)
     timer.current = window.setTimeout(() => go(target), reduce ? 0 : 320)
   }
 
@@ -1115,7 +1119,7 @@ export function StaffQuoteBuilder({
               ]
             : [
                 'Who’s calling: search our customers, contractors and past quotes, or add someone new.',
-                'Then the same roof questions as our website. The price on the right updates as you go.',
+                'Then the roof questions from our website, plus seams for an RV (optional: only if they know them). The price on the right updates as you go.',
                 'The kit: check the materials, and add a staff price, freight, the ship-to address or notes.',
                 `Send: they get an email with the quote, the ${hours}-hour price lock and a Pay now link. Copy the link to text it too.`,
                 'When they pay, the quote turns Ordered and the order shows in Orders by itself.',
