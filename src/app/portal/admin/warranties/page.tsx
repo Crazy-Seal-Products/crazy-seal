@@ -18,12 +18,15 @@ import {
 } from '@/lib/portal/admin/warranty'
 import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails } from '@/lib/portal/admin/warranty-actions'
 import { readNotApproved, REVIEW_QUEUES, reviewStatusLabel } from '@/lib/warranty/review-shared'
-import { dateShort, dateTime, num, pct } from '@/lib/portal/admin/format'
+import { dateShort, dateTime, dayKey, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
+import { parsePeriod, periodParams } from '@/lib/portal/admin/ranges'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   CellLink,
   Empty,
+  hrefWith,
   InfoTip,
   PageHeader,
   Pagination,
@@ -164,9 +167,14 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
   const review = pick(sp.review, REVIEW_FILTERS, 'all')
   const install = pick(sp.install, INSTALL_FILTERS, 'all')
   const page = pageNum(sp.page)
+  const today = dayKey(new Date())
+  // Approved, Not approved and All start on Month to date. The queues that wait on someone (Needs
+  // review, Needs more info, Resubmitted) list every date, so the dates never hide one still to review.
+  const period = parsePeriod(sp, { today })
 
-  const [data, claims, transfers] = await Promise.all([getRegistrations({ queue, review, install, q, page }), getClaims(), getTransfers()])
+  const [data, claims, transfers] = await Promise.all([getRegistrations({ queue, review, install, q, page, period }), getClaims(), getTransfers()])
   const s = data.summary
+  const dates = periodParams(period, data.window)
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
   const openTransfers = transfers.filter((t) => t.status === 'submitted').length
   // Before migration 060 there's no review: every registration is listed, newest first.
@@ -177,7 +185,28 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
     review: review === 'all' ? undefined : review,
     install: install === 'all' ? undefined : install,
     q,
+    ...dates,
   }
+  // The to-dos the tiles count over every date, listed from every date.
+  const notClassifiedAll = s.notClassifiedElsewhere > 0 && (
+    <CellLink href={hrefWith(BASE, {}, { queue: 'all', review: 'needs_review', range: 'all' })} className="font-medium">
+      Show all {num(s.notClassified)}
+    </CellLink>
+  )
+  const editsAll = s.needsEditsElsewhere > 0 && (
+    <CellLink href={hrefWith(BASE, {}, { queue: 'all', review: 'needs_edits', range: 'all' })} className="font-medium">
+      Show all
+    </CellLink>
+  )
+  // Registrations in this queue matching the same filters and search on other dates (an older approved one searched for).
+  const elsewhere = data.elsewhere > 0 && (
+    <>
+      {num(data.elsewhere)} more from other dates ·{' '}
+      <CellLink href={hrefWith(BASE, params, { range: 'all', from: undefined, to: undefined, page: undefined })} className="font-medium">
+        Show all
+      </CellLink>
+    </>
+  )
   const reviewHref = (id: string) => `${BASE}${id}/${shownQueue === 'all' ? '' : `?queue=${shownQueue}`}`
   const working = data.reviewOn && (shownQueue === 'review' || shownQueue === 'resubmitted' || shownQueue === 'info')
 
@@ -193,7 +222,10 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             'Work the review queue from the left: Needs review first, oldest at the top. Open one, check the photos, then Approve it or Ask for more. One that won’t be approved (a repair, a duplicate, junk) can be marked Not approved.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
-            'The tiles at the top count every registration, whatever filters you pick below.',
+            'The dates (Today, Month to date, Year to date or Custom) pick which registrations Approved, Not approved and All list; they start on Month to date. Needs review, Needs more info and Resubmitted always list every date, so nothing waiting is out of sight. Claims and Transfers list every date.',
+            'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under a tile lists those registrations from every date.',
+            'The number on the Registrations tab counts the dates picked; Claims and Transfers count every date.',
+            'When registrations from other dates match the same queue, filters and search, the list says how many, and “Show all” lists them too.',
           ],
         }}
       >
@@ -205,19 +237,23 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             sub={data.reviewOn ? `${num(s.needsInfo)} waiting on the customer` : 'review not switched on yet'}
             help="Registrations nobody has approved yet: new ones (Needs review) and ones the customer sent more for (Resubmitted). The small line counts the ones we asked for more on, waiting on the customer."
           />
-          <Stat label="Last 30 days" value={num(s.last30)} help="Registrations sent to us in the last 30 days, counting back from today." />
+          <Stat label="Came in" value={num(s.received)} help="Registrations sent to us on the dates picked below." />
           <Stat
             label="Not classified"
             value={num(s.notClassified)}
-            sub={`of ${num(s.total)} registrations`}
-            help="Registrations nobody has sorted for marketing yet (no “Reviews for marketing” value). The small line shows how many registrations there are in all."
+            sub={notClassifiedAll ? <>{num(s.notClassifiedElsewhere)} from other dates · {notClassifiedAll}</> : `of ${num(s.total)} registrations`}
+            help="Registrations nobody has sorted for marketing yet (no “Reviews for marketing” value), from every date. “Show all” lists them all; otherwise the small line shows how many registrations there are in all."
           />
           <Stat
             label="Marketing-ready"
             value={num(s.marketing)}
-            sub={`${num(s.needsEdits)} still need edited photos`}
+            sub={
+              <>
+                {num(s.needsEdits)} still need edited photos{editsAll && <> · {editsAll}</>}
+              </>
+            }
             tone="dealers"
-            help="Registrations marked “Use For Marketing/Website”. The small line counts ones marked for marketing or good photos that have no edited photos yet."
+            help="Registrations marked “Use For Marketing/Website”, from every date. The small line counts ones marked for marketing or good photos that have no edited photos yet; “Show all” lists them from every date."
           />
           <Stat
             label="Average rating"
@@ -234,11 +270,11 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
         </StatGrid>
         <Toolbar>
           <Segmented
-            options={TABS.map((t) => ({ ...t, count: t.key === 'claims' ? claims.length : t.key === 'transfers' ? transfers.length : s.total }))}
+            options={TABS.map((t) => ({ ...t, count: t.key === 'claims' ? claims.length : t.key === 'transfers' ? transfers.length : s.received }))}
             value={tab}
             param="tab"
             base={BASE}
-            params={{}}
+            params={dates}
           />
         </Toolbar>
       </PageHeader>
@@ -264,6 +300,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                     'Resubmitted: the customer sent what we asked for. Review it again.',
                     'Approved: the customer has their certificate. Registrations from before the review began are here too.',
                     'Not approved: we won’t approve it (a repair, a duplicate, junk). No email goes out: the sales rep tells the customer. It stays here, out of the queue, and can still be approved later.',
+                    'Needs review, Needs more info and Resubmitted list every date, whatever dates you pick. Approved, Not approved and All list the dates picked.',
                   ],
                 }}
               />
@@ -287,7 +324,25 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                   '“Needs edited photos”: marked for marketing or good photos, but no edited photos are uploaded yet.',
                   '“Marketing-ready”: marked “Use For Marketing/Website”.',
                   '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
-                  'A search looks through every queue unless you pick one.',
+                  'A search looks through every queue unless you pick one, in the dates picked (Approved, Not approved and All) or every date (the queues still waiting).',
+                ],
+              }}
+            />
+            <RangeControl
+              value={period.key}
+              window={data.window}
+              today={today}
+              min={data.firstDay}
+              base={BASE}
+              params={params}
+              help={{
+                what: 'Pick which days of registrations to list, by the day they came in.',
+                points: [
+                  'Today: today so far.',
+                  'Month to date: from the 1st of this month to today.',
+                  'Year to date: from January 1 to today.',
+                  'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
+                  'The dates narrow Approved, Not approved and All, and the “Came in” tile. Needs review, Needs more info and Resubmitted always list every date, so nothing waiting is hidden.',
                 ],
               }}
             />
@@ -295,7 +350,17 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
           </Toolbar>
           <Panel
             title={`${num(data.total)} registrations`}
-            meta={data.pages > 1 ? `page ${page} of ${data.pages}` : undefined}
+            meta={
+              data.pages > 1 || elsewhere || (data.everyDate && data.reviewOn) ? (
+                <>
+                  {data.everyDate && data.reviewOn && 'every date'}
+                  {data.everyDate && data.reviewOn && data.pages > 1 && ' · '}
+                  {data.pages > 1 && `page ${page} of ${data.pages}`}
+                  {data.pages > 1 && elsewhere && ' · '}
+                  {elsewhere}
+                </>
+              ) : undefined
+            }
             actions={
               <>
                 <ReviewLauncher registrations={data.rows}>Sort photos on this page</ReviewLauncher>
@@ -317,7 +382,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             help={
               working
                 ? 'The registrations in this queue, oldest first, so nobody waits longest. Click a name to open it and review it.'
-                : 'The registrations that match your filters, newest first. Click a name to open it.'
+                : 'The registrations that match your filters, in the dates picked, newest first. Click a name to open it.'
             }
           >
             {data.rows.length ? (
@@ -446,7 +511,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                     'Nothing waiting here. Nice work.'
                   )
                 ) : (
-                  'No registrations match.'
+                  <>
+                    No registrations match{elsewhere ? ' in these dates' : ''}.{elsewhere && <> {elsewhere}</>}
+                  </>
                 )}
               </Empty>
             )}

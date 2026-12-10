@@ -16,6 +16,7 @@
 const PRIVATE_PREFIXES = [
   '/portal/admin', // customer ids and search terms in its URLs
   '/print/', // warranty certificates: /print/warranty-certificate/<id>?t=<signature>
+  '/portal/print/', // a contractor's proposal: its title carries the customer's name
   '/warranty/more-info', // adding photos a warranty reviewer asked for: /warranty/more-info/<id>?t=<signature>
   '/pro/reset', // Pro Hub set-password and reset links: ?token=…
   '/portal/set-password', // staff set-password links

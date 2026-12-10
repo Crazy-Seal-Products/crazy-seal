@@ -5,8 +5,11 @@
 
 const SAFE = /^\/portal\/[A-Za-z0-9\-._~/?=&%]*$/
 
-/** The contractor portal's sign-in (the Pro Hub's, then the portal). Same as PORTAL_SIGN_IN in ./guard, for client code. */
-export const CONTRACTOR_SIGN_IN = '/pro/login/?next=/portal/'
+/**
+ * The contractor portal's sign-in, then the portal. /portal/sign-in/ is the same page as the Pro Hub's
+ * /pro/login/, at an address inside the portal's home screen app. PORTAL_SIGN_IN in ./guard is this.
+ */
+export const CONTRACTOR_SIGN_IN = '/portal/sign-in/?next=/portal/'
 
 /** The `next` path if it's a safe contractor portal page, else null. */
 export function safePortalNext(value: unknown): string | null {

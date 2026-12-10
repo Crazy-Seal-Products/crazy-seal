@@ -4,7 +4,9 @@ import { needsClassification } from '@/lib/warranty/classification'
 import { MISSING_COLUMN, reviewIsOn } from '@/lib/warranty/review'
 import { queueOf, REVIEW_QUEUES, type ReviewQueue } from '@/lib/warranty/review-shared'
 import { fetchAllRows, memo } from './cache'
-import { allCustomers, allOrders } from './sales'
+import { dayKey } from './format'
+import { windowFor, type Period } from './ranges'
+import { allCustomers, allOrders, inWindow } from './sales'
 
 /**
  * Warranty registrations, claims and transfers (the same tables the site
@@ -209,50 +211,76 @@ export function inQueueOrder(rows: Registration[], queue: ReviewQueue, reviewOn:
   return [...picked].sort((a, b) => (oldestFirst ? at(a).localeCompare(at(b)) : at(b).localeCompare(at(a))) || a.id.localeCompare(b.id))
 }
 
-export async function getRegistrations(opts: { queue: ReviewQueue; review: ReviewFilter; install: string; q?: string; page: number }) {
-  const [rows, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+/** The queues that wait on someone: they list every date, so the dates never hide a warranty still to review. */
+export const WORK_QUEUES: readonly ReviewQueue[] = ['review', 'info', 'resubmitted']
+
+/**
+ * One page of a review queue. `period` picks the days registrations were sent (store time; no
+ * period: every day). It narrows Approved, Not approved and All, their tab counts and
+ * `summary.received`; Needs review, Needs more info and Resubmitted always list (and count) every
+ * date, so nothing waiting is out of sight. `elsewhere` counts the registrations in the queue that
+ * match the same filters and search on other dates. The rest of the summary counts every
+ * registration; `notClassifiedElsewhere` and `needsEditsElsewhere` count those to-dos from outside
+ * the dates.
+ */
+export async function getRegistrations(opts: { queue: ReviewQueue; review: ReviewFilter; install: string; q?: string; page: number; period?: Period }) {
+  const [every, reviewOn] = await Promise.all([allRegistrations(), reviewIsOn()])
+  const today = dayKey(new Date())
+  const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
+  const firstDay = oldest ? dayKey(oldest) : null
+  const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
+  const inDates = (r: Registration) => !opts.period || inWindow(r.created_at, window)
+  // Before migration 060 there's no review queue: everything, newest first, in the dates picked.
+  const queue: ReviewQueue = reviewOn ? opts.queue : 'all'
+  const datesFor = (key: ReviewQueue) => !reviewOn || !WORK_QUEUES.includes(key)
+  const shownIn = (key: ReviewQueue) => (r: Registration) => !datesFor(key) || inDates(r)
+
   const q = opts.q?.trim().toLowerCase().replace(/^#/, '')
   // Spacing and punctuation don't count, so "Aqua RV" finds "AquaRV" and "Aqua-RV".
   const squash = (v: string) => v.toLowerCase().replace(/[^a-z0-9@]/g, '')
   const qs = q ? squash(q) : ''
-  const searched = q
-    ? rows.filter((r) =>
-        [r.name, r.email, r.phone, r.order_number?.replace(/^#/, ''), r.installer_name, r.installer_email, r.customer_details].some(
-          (v) => !!v && (v.toLowerCase().includes(q) || (!!qs && squash(v).includes(qs))),
-        ),
-      )
-    : rows
+  const matches = (r: Registration) =>
+    !q ||
+    [r.name, r.email, r.phone, r.order_number?.replace(/^#/, ''), r.installer_name, r.installer_email, r.customer_details].some(
+      (v) => !!v && (v.toLowerCase().includes(q) || (!!qs && squash(v).includes(qs))),
+    )
   const byInstall = (r: Registration) => opts.install === 'all' || (opts.install === 'contractor' ? r.install_type === 'contractor' : r.install_type !== 'contractor')
-  const base = searched.filter(byInstall)
-  const classified = base.filter((r) => matchesReview(r, opts.review))
-  // Before migration 060 there's no review queue: everything, newest first.
-  const queue: ReviewQueue = reviewOn ? opts.queue : 'all'
-  const filtered = inQueueOrder(classified, queue, reviewOn)
-  const rated = rows.filter((r) => r.rating != null)
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
   const inQueue = (r: Registration, key: ReviewQueue) => key === 'all' || reviewQueueOf(r, reviewOn) === key
+  // Every date, searched and filtered: each queue then takes its own dates.
+  const base = every.filter((r) => matches(r) && byInstall(r))
+  const classified = base.filter((r) => matchesReview(r, opts.review))
+  const filtered = inQueueOrder(classified.filter(shownIn(queue)), queue, reviewOn)
+  const elsewhere = datesFor(queue) ? classified.filter((r) => inQueue(r, queue) && !inDates(r)).length : 0
+  const rated = every.filter((r) => r.rating != null)
 
   return {
     reviewOn,
     rows: await withDetails(filtered.slice((opts.page - 1) * PAGE_SIZE, opts.page * PAGE_SIZE)),
     total: filtered.length,
+    elsewhere,
+    /** This queue lists every date (it waits on someone), whatever dates are picked. */
+    everyDate: !datesFor(queue),
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
     /** The first registration in this queue, for "Start reviewing". */
     firstId: filtered[0]?.id ?? null,
-    queueCounts: Object.fromEntries(REVIEW_QUEUES.map((x) => [x.key, classified.filter((r) => inQueue(r, x.key)).length])) as Record<ReviewQueue, number>,
-    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => inQueue(r, queue) && matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
+    queueCounts: Object.fromEntries(REVIEW_QUEUES.map((x) => [x.key, classified.filter((r) => inQueue(r, x.key) && shownIn(x.key)(r)).length])) as Record<ReviewQueue, number>,
+    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => inQueue(r, queue) && shownIn(queue)(r) && matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
     summary: {
-      total: rows.length,
-      last30: rows.filter((r) => r.created_at >= since30).length,
-      waiting: rows.filter((r) => ['review', 'resubmitted'].includes(reviewQueueOf(r, reviewOn))).length,
-      needsInfo: rows.filter((r) => reviewQueueOf(r, reviewOn) === 'info').length,
-      notApproved: rows.filter((r) => reviewQueueOf(r, reviewOn) === 'not_approved').length,
-      notClassified: rows.filter((r) => needsClassification(r)).length,
-      marketing: rows.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
-      needsEdits: rows.filter(needsEditedPhotos).length,
+      total: every.length,
+      received: every.filter(inDates).length,
+      waiting: every.filter((r) => ['review', 'resubmitted'].includes(reviewQueueOf(r, reviewOn))).length,
+      needsInfo: every.filter((r) => reviewQueueOf(r, reviewOn) === 'info').length,
+      notApproved: every.filter((r) => reviewQueueOf(r, reviewOn) === 'not_approved').length,
+      notClassified: every.filter((r) => needsClassification(r)).length,
+      notClassifiedElsewhere: every.filter((r) => needsClassification(r) && !inDates(r)).length,
+      marketing: every.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
+      needsEdits: every.filter(needsEditedPhotos).length,
+      needsEditsElsewhere: every.filter((r) => needsEditedPhotos(r) && !inDates(r)).length,
       avgRating: rated.length ? rated.reduce((n, r) => n + (r.rating ?? 0), 0) / rated.length : null,
-      contractorShare: rows.length ? rows.filter((r) => r.install_type === 'contractor').length / rows.length : 0,
+      contractorShare: every.length ? every.filter((r) => r.install_type === 'contractor').length / every.length : 0,
     },
+    window,
+    firstDay,
   }
 }
 

@@ -61,7 +61,7 @@ export default async function AdminSearchPage({ searchParams }: { searchParams: 
               meta={`${num(orders.total)} found`}
               tone="sales"
               help="Orders that match your search, from all dates, newest first."
-              actions={orders.total > 10 ? <CellLink href={`/portal/admin/orders/?q=${encodeURIComponent(q)}`} className="text-[11.5px] font-medium">See all</CellLink> : undefined}
+              actions={orders.total > 10 ? <CellLink href={`/portal/admin/orders/?q=${encodeURIComponent(q)}&range=all`} className="text-[11.5px] font-medium">See all</CellLink> : undefined}
             >
               {orders.rows.length ? (
                 <Table>

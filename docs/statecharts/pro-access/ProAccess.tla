@@ -51,6 +51,15 @@
 \* Abstractions: one email address, which is also the email on one contractor record with no owner
 \* yet. The owner can read its inbox; the stranger can't. A link is used in two steps (a request
 \* arrives with it while it is unused, then marks it used).
+\*
+\* Sessions never run out here: one lasts until an action above ends it. In the code a session also
+\* ends 30 days after it was last used, and a year after sign-in at the latest. Using it renews it
+\* (renewSession in src/lib/pro/auth.ts, since wave2/13-home-screen, 2026-12-09), which only ever
+\* moves a live session's end later. That runs after the credential-version check, and only on a
+\* row that still exists and hasn't ended, so it can't bring back a session an action ended.
+\* Running out only ends sessions sooner, so leaving it out keeps every rule at least as strict.
+\* The portal's sign-in page is also at /portal/sign-in/ (the same page as /pro/login/, inside the
+\* portal's home screen app); the model doesn't depend on a page's address.
 EXTENDS Naturals
 
 \* PriorLink = TRUE (with TakenOver): the owner had opened a sign-in link before the stranger set the
