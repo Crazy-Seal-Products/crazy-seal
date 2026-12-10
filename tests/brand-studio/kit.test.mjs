@@ -668,3 +668,24 @@ test('a download with Crazy Seal’s photos unreachable isn’t made with holes 
     console.warn = warn
   }
 })
+
+test('the studio’s own pictures (the live preview’s photos, the design team’s samples) are there, light and labelled made-up', async () => {
+  const fs = await import('node:fs')
+  const read = (f) => fs.readFileSync(path.join(root, f), 'utf8')
+  const preview = read('src/components/contractor/brand/LivePreview.tsx')
+  const design = read('src/components/contractor/brand/DesignRequest.tsx')
+  const pictures = [...new Set([...`${preview}\n${design}`.matchAll(/'(\/brand-studio\/(?:preview|custom)\/[\w.-]+)'/g)].map((m) => m[1]))]
+  assert.ok(pictures.filter((p) => p.includes('/preview/')).length >= 2, 'a photo for each kind of roofs')
+  assert.equal(pictures.filter((p) => p.includes('/custom/')).length, 3, 'three samples')
+  for (const p of pictures) {
+    const file = path.join(root, 'public', p)
+    assert.ok(fs.existsSync(file), `${p} is in public/`)
+    const meta = await sharp(file).metadata()
+    assert.equal(meta.format, 'jpeg', p)
+    assert.ok(meta.width >= 1200 && meta.width <= 1800, `${p} is ${meta.width} wide`)
+    assert.ok(fs.statSync(file).size < 250_000, `${p} is light enough for the page`)
+  }
+  // The samples are made up, and the page says so; none is Crazy Seal's own work or name.
+  assert.match(design, /made-up compan/)
+  assert.doesNotMatch(design.slice(design.indexOf('DESIGN_EXAMPLES')), /company: '[^']*Crazy Seal/)
+})

@@ -209,55 +209,83 @@ function LogoField({ value, surface, onChange }: { value: string; surface: strin
     }
   }
 
+  // The whole box is the button (and takes a dropped file); Remove sits beside it.
+  const [dragging, setDragging] = useState(false)
   return (
     <div className="mt-4">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-[var(--p-line,rgba(255,255,255,0.14))] p-4">
-        <span className="portal-own-colors grid h-14 w-32 shrink-0 place-items-center rounded-lg p-1.5" style={{ background: surface }}>
-          {value && brokenLogo === value ? (
-            <span className="px-1 text-center text-[11px] font-semibold leading-tight" style={{ color: readableOn(surface) }}>
-              Logo won’t load
-            </span>
-          ) : value ? (
-            <span className="block h-full w-full overflow-hidden rounded-md bg-[#fff] p-1">
-              <img src={value} alt="Your logo" className="h-full w-full object-contain" onError={() => setBrokenLogo(value)} />
-            </span>
-          ) : (
-            <span className="text-[11px] font-semibold" style={{ color: readableOn(surface) }}>
-              No logo yet
-            </span>
+      <span className="mb-1.5 flex items-center gap-0.5 text-xs font-semibold text-[var(--p-muted,#9DA3AB)]">
+        Logo
+        <InfoTip label="Logo" help={HELP.logo} size="xs" className="-my-1.5" />
+      </span>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => fileRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault()
+            setDragging(true)
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault()
+            setDragging(false)
+            const file = e.dataTransfer.files?.[0]
+            if (file) void upload(file)
+          }}
+          className={twMerge(
+            // Its insides ignore the pointer, so a file dragged across them doesn't flicker the highlight.
+            'group flex min-w-0 flex-1 flex-col items-start gap-3 rounded-xl border-2 border-dashed border-[var(--p-line,rgba(255,255,255,0.14))] p-4 text-left transition *:pointer-events-none sm:flex-row sm:items-center sm:gap-4',
+            'hover:border-[var(--p-primary,#6DC015)] hover:bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_7%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]',
+            'disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-[var(--p-line,rgba(255,255,255,0.14))] disabled:hover:bg-transparent',
+            dragging && 'border-[var(--p-primary,#6DC015)] bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_10%,transparent)]',
           )}
-        </span>
-        <span className="min-w-0 flex-1 text-sm">
+        >
+          <span className="portal-own-colors grid h-14 w-32 shrink-0 place-items-center rounded-lg p-1.5" style={{ background: surface }}>
+            {value && brokenLogo === value ? (
+              <span className="px-1 text-center text-[11px] font-semibold leading-tight" style={{ color: readableOn(surface) }}>
+                Logo won’t load
+              </span>
+            ) : value ? (
+              <span className="block h-full w-full overflow-hidden rounded-md bg-[#fff] p-1">
+                <img src={value} alt="Your logo" className="h-full w-full object-contain" onError={() => setBrokenLogo(value)} />
+              </span>
+            ) : (
+              <span className="text-[11px] font-semibold" style={{ color: readableOn(surface) }}>
+                No logo yet
+              </span>
+            )}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-sm font-semibold text-[var(--p-ink,#F5F1EC)] transition group-hover:text-[var(--p-primary,#6DC015)]">
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageUp className="h-4 w-4" />}
+              {busy ? 'Uploading…' : value ? 'Replace your logo' : 'Upload your logo'}
+            </span>
+            <span className="mt-0.5 block text-xs text-[var(--p-muted,#9DA3AB)]">
+              {value ? 'Tap here to choose another file, or drop one here.' : 'Tap anywhere here to choose a file, or drop one here.'} PNG, JPEG or WebP, under 2 MB.
+            </span>
+          </span>
+        </button>
+        {value && (
           <button
             type="button"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-            className="flex items-center gap-1.5 font-semibold text-[var(--p-ink,#F5F1EC)] hover:text-[var(--p-primary,#6DC015)] disabled:opacity-60"
+            onClick={() => onChange('')}
+            className="inline-flex items-center gap-1 self-end rounded-lg px-2 py-2 text-sm text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)] sm:self-center"
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageUp className="h-4 w-4" />}
-            {busy ? 'Uploading…' : value ? 'Replace your logo' : 'Upload your logo'}
-          </button>
-          <span className="mt-0.5 flex items-center gap-0.5 text-xs text-[var(--p-muted,#9DA3AB)]">
-            PNG, JPEG or WebP, under 2 MB
-            <InfoTip label="Logo" help={HELP.logo} size="xs" className="-my-1.5" />
-          </span>
-        </span>
-        {value && (
-          <button type="button" onClick={() => onChange('')} className="inline-flex items-center gap-1 text-sm text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
             <X className="h-4 w-4" /> Remove
           </button>
         )}
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0]
-            if (file) void upload(file)
-          }}
-        />
       </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (file) void upload(file)
+        }}
+      />
       {error && (
         <p role="alert" className="mt-1.5 text-xs text-[#FF9C8F]">
           {error}

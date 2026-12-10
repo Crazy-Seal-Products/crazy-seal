@@ -67,6 +67,7 @@ export const HELP = {
       'Our design team gets in touch with you. Their replies also show in Support.',
     ],
   },
+  designExamples: 'Three sample looks for made-up companies, to show what our design team can do with the same page: a new logo, new colors and a new style. Tap one to see it bigger. Yours is designed with you, around your company.',
   designRequest: 'Your name, email and phone are filled in for you; change them if someone else should hear back. Describe what you’d like in your own words. It goes to Crazy Seal’s team, who will contact you.',
   readOnly: 'Only your company’s owner or an admin can change your brand. You can still download and share everything in the marketing kit.',
 } satisfies Record<string, Help>
