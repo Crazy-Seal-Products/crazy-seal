@@ -469,7 +469,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           meta={rangeLabel}
           className="lg:col-span-2 xl:col-span-1"
           help={{
-            what: 'Leads in the dates picked, by type, not counting ones marked Spam. Click one to open Leads on the same dates and type, any status: it also lists any marked Spam, so it can show a few more.',
+            what: 'Leads in the dates shown, by type, not counting ones marked Spam. Click one to open Leads on the same dates and type, any status: it also lists any marked Spam, so it can show a few more.',
             points: [
               'Purchase quotes: someone got a price for materials.',
               'Dealer / partner: someone asking about becoming a dealer or partner.',
