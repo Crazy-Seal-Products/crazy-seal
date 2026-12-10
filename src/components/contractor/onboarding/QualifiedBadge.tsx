@@ -1,8 +1,10 @@
 import { BadgeCheck } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
+import { STORE_TZ } from '@/lib/portal/admin/format'
 
+/** The day, as the admin shows it (Crazy Seal's time zone), whichever server renders it. */
 export function qualifiedDate(at: string): string {
-  return new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+  return new Date(at).toLocaleDateString('en-US', { timeZone: STORE_TZ, month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 /** "Qualified": the company finished getting started (or Crazy Seal marked it), so its contractor discounts apply. */

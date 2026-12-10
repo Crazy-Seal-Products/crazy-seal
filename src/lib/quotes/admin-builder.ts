@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { contactName } from '@/lib/contractors/types'
 import { clientPricing, loadPricing, type ClientPricing, type PricingContext } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { discountsUnlocked } from '@/lib/onboarding/data'
+import { unlockedIfGated } from '@/lib/onboarding/data'
 import { gateDiscounts } from '@/lib/onboarding/gate'
 import type { ShipTo } from '@/lib/pricing/types'
 import type { RepRoster } from '@/lib/portal/admin/reps'
@@ -175,14 +175,15 @@ export async function adminQuoteContractorContext(
   const found = await quoteContractorRecord(id)
   if (!found) return null
   const { record: c, contractor } = found
+  const pricingLoad = opts.ctx ? Promise.resolve(opts.ctx) : loadPricing()
   const [ctx, orderCount, unlocked, projects] = await Promise.all([
-    opts.ctx ?? loadPricing(),
+    pricingLoad,
     // Only the preview's discount depends on it; createQuote counts again when the quote is saved.
     contractorOrderCount({ id: c.id, shopify_customer_ids: contractor.shopify_customer_ids ?? [] }).catch((err) => {
       console.error('[admin quotes] order count failed', err)
       return null
     }),
-    discountsUnlocked(c.id),
+    unlockedIfGated(c.id, pricingLoad.then((p) => p.settings)),
     openProjects(c.id),
   ])
   // The discounts that need onboarding's Qualified are left out until they are, as createQuote prices it.

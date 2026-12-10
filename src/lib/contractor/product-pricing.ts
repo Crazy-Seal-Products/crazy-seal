@@ -1,7 +1,7 @@
 import { pickDiscount, type Discount } from '@/lib/pricing/engine'
 import { clientPricing, loadPricing, type ClientPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { discountsUnlocked } from '@/lib/onboarding/data'
+import { unlockedIfGated } from '@/lib/onboarding/data'
 import { gateDiscounts, type GatedDiscount } from '@/lib/onboarding/gate'
 import { clientPriceList, type ClientPriceList } from '@/lib/pricing/price-list-2027'
 import { getPricingSettings } from '@/lib/pricing/settings'
@@ -37,16 +37,17 @@ export interface ContractorPricing {
 
 export async function loadContractorPricing(viewer: ContractorViewer): Promise<ContractorPricing> {
   const c = viewer.contractor
+  const pricingLoad = loadPricing().catch((err) => {
+    console.error('[portal products] pricing load failed', err)
+    return null
+  })
   const [ctx, counted, unlocked] = await Promise.all([
-    loadPricing().catch((err) => {
-      console.error('[portal products] pricing load failed', err)
-      return null
-    }),
+    pricingLoad,
     contractorOrderCount(c).catch((err) => {
       console.error('[portal products] order count failed', err)
       return null
     }),
-    discountsUnlocked(c.id),
+    unlockedIfGated(c.id, pricingLoad.then((p) => p?.settings)),
   ])
   // Without the live catalog the prices still come from the database (an error there is the page's error, as on quotes).
   const [settings, tiers] = ctx ? [ctx.settings, ctx.tiers] : await Promise.all([getPricingSettings(), listTiers()])

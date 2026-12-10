@@ -5,7 +5,7 @@ import { requirePortal } from '@/lib/contractor/guard'
 import { can } from '@/lib/contractor/roles'
 import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { discountsUnlocked } from '@/lib/onboarding/data'
+import { unlockedIfGated } from '@/lib/onboarding/data'
 import { gateDiscounts } from '@/lib/onboarding/gate'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listContractorQuotes } from '@/lib/quotes/data'
@@ -46,17 +46,18 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   const seesQuotes = can(viewer.role, 'quotes.view')
   const mine = !can(viewer.role, 'sales.view_all')
 
+  const pricingLoad = loadPricing().catch((err) => {
+    console.error('[portal quotes] pricing load failed', err)
+    return null
+  })
   const [ctx, orderCount, unlocked, projects, quotes] = await Promise.all([
-    loadPricing().catch((err) => {
-      console.error('[portal quotes] pricing load failed', err)
-      return null
-    }),
+    pricingLoad,
     // Only the preview's discount depends on it; the server counts again when the quote is saved.
     contractorOrderCount(viewer.contractor).catch((err) => {
       console.error('[portal quotes] order count failed', err)
       return null
     }),
-    discountsUnlocked(viewer.contractor.id),
+    unlockedIfGated(viewer.contractor.id, pricingLoad.then((p) => p?.settings)),
     quotableProjects(viewer),
     seesQuotes
       ? listContractorQuotes(viewer.contractor.id, { createdBy: mine ? viewer.proUserId : null, limit: RECENT }).catch((err) => {

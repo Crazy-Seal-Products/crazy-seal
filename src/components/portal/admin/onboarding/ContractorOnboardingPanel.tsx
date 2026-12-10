@@ -117,7 +117,7 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
         )}
         {canChange ? (
           <>
-            <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} />
+            <QualifiedControls contractorId={contractorId} name={name} qualified={qualified} kept={Boolean(record.discountsKeptAt)} />
             {(record.discountsKeptAt ? record.discountsKeptBy !== KEPT_ALREADY_HAD : gated.length > 0 && !qualified) && (
               <KeptDiscountsControl contractorId={contractorId} name={name} kept={Boolean(record.discountsKeptAt)} canStop={record.discountsKeptBy !== KEPT_ALREADY_HAD} />
             )}

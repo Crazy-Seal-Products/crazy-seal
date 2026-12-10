@@ -141,6 +141,16 @@ export async function discountsUnlocked(contractorId: string, opts: { strict?: b
   return Boolean(data?.qualified_at || data?.discounts_kept_at)
 }
 
+/**
+ * discountsUnlocked for a page, read only when Pricing has a discount ticked
+ * (from the settings the page loads anyway): with nothing ticked there's
+ * nothing to unlock, so no read. When the settings didn't load, it's read.
+ */
+export async function unlockedIfGated(contractorId: string, settings: PromiseLike<{ qualified_discounts: readonly string[] } | null | undefined>): Promise<boolean> {
+  const s = await settings
+  return s && !s.qualified_discounts.length ? true : discountsUnlocked(contractorId)
+}
+
 export interface OnboardingSummary {
   qualifiedAt: string | null
   qualifiedBy: string | null

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { requirePortal } from '@/lib/contractor/guard'
-import { discountsUnlocked, getOnboarding } from '@/lib/onboarding/data'
+import { getOnboarding, unlockedIfGated } from '@/lib/onboarding/data'
 import { gateDiscounts } from '@/lib/onboarding/gate'
 import { readPracticeKit } from '@/lib/onboarding/practice'
 import { STEP_INFO } from '@/lib/onboarding/steps'
@@ -27,18 +27,19 @@ export const metadata: Metadata = { title: 'Practice kit' }
 export default async function PracticeKitPage() {
   const viewer = await requirePortal()
   const c = viewer.contractor
+  const pricingLoad = loadPricing().catch((err) => {
+    console.error('[get started] pricing load failed', err)
+    return null
+  })
   const [view, record, ctx, orderCount, unlocked] = await Promise.all([
     loadOnboardingView(viewer),
     getOnboarding(c.id),
-    loadPricing().catch((err) => {
-      console.error('[get started] pricing load failed', err)
-      return null
-    }),
+    pricingLoad,
     contractorOrderCount(c).catch((err) => {
       console.error('[get started] order count failed', err)
       return null
     }),
-    discountsUnlocked(c.id),
+    unlockedIfGated(c.id, pricingLoad.then((p) => p?.settings)),
   ])
   const step = view.steps.find((s) => s.key === 'quote')
   const banner = (ready: boolean) => <PracticeBanner number={stepNumber(view, 'quote')} title={STEP_INFO.quote.title} viewAs={view.viewAs} back={!ready} />

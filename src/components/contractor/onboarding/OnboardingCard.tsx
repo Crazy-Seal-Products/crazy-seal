@@ -38,7 +38,8 @@ function qualifiedHelp(gatesDiscounts: boolean): Help {
 export function OnboardingCard({ view }: { view: OnboardingView }) {
   if (!view.available) return null
 
-  if (view.qualifiedAt) {
+  // Marked Qualified by staff with steps left: the badge, and still the next step (everyone gets started).
+  if (view.qualifiedAt && !(view.qualifiedByStaff && view.next)) {
     return (
       // Stacked on a phone, side by side from sm.
       <div className="flex flex-col items-start gap-2 rounded-2xl border border-[var(--p-line)] bg-white/[0.03] px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
@@ -84,6 +85,12 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
               <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
               <span>Finish to unlock {lockedPhrase(view.locked)}.</span>
             </p>
+          )}
+          {view.qualifiedAt && (
+            <div className="mt-3 flex flex-col items-start gap-1.5 text-sm text-[var(--p-ink)]">
+              <QualifiedBadge at={view.qualifiedAt} />
+              <span>Crazy Seal marked your company Qualified, so your contractor discounts apply. These steps still show you how everything works.</span>
+            </div>
           )}
           {view.discountsKept && (
             <p className="mt-3 flex items-start gap-2 text-sm text-[var(--p-ink)]">

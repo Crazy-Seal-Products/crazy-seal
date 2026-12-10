@@ -15,6 +15,9 @@ import { QualifiedDiscountsForm } from '@/components/portal/admin/onboarding/Qua
 import { qualifiedCount } from '@/lib/onboarding/data'
 import { getOnboardingContent } from '@/lib/onboarding/content'
 
+// Ticking a discount in Needs Qualified first checks every contractor's discount (src/lib/onboarding/keep.ts).
+export const maxDuration = 120
+
 export const metadata: Metadata = { title: 'Pricing' }
 
 function changeText(changes: Record<string, [unknown, unknown]>): string {
@@ -162,7 +165,7 @@ export default async function PricingPage() {
               points: [
                 'Nothing ticked: no discount waits for Qualified. This is how it starts.',
                 'Ticked: a new contractor doesn’t get that discount on quotes until they’re Qualified. Quotes already priced keep their price.',
-                'Contractors who already get it when you tick it keep their discounts. They still go through getting started like everyone.',
+                'Contractors who already get it when you tick it keep their discounts: all of them, including any you tick later. They still go through getting started like everyone.',
                 'To give someone their discounts now, use Keep their discounts (or Mark Qualified) on their page.',
                 'The sale everyone gets, public tiers and a staff price still apply as usual.',
               ],

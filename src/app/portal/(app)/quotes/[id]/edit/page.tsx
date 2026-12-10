@@ -6,7 +6,8 @@ import { requirePortal } from '@/lib/contractor/guard'
 import { getContractorViewer } from '@/lib/contractor/viewer'
 import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { discountsUnlocked } from '@/lib/onboarding/data'
+import { unlockedIfGated } from '@/lib/onboarding/data'
+import { LockedDiscountNote } from '@/components/contractor/onboarding/LockedDiscountNote'
 import { gateDiscounts } from '@/lib/onboarding/gate'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listQuoteEvents } from '@/lib/quotes/events'
@@ -59,16 +60,17 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
     )
   }
 
+  const pricingLoad = loadPricing().catch((err) => {
+    console.error('[portal quotes] pricing load failed', err)
+    return null
+  })
   const [ctx, orderCount, unlocked, quotable] = await Promise.all([
-    loadPricing().catch((err) => {
-      console.error('[portal quotes] pricing load failed', err)
-      return null
-    }),
+    pricingLoad,
     contractorOrderCount(viewer.contractor).catch((err) => {
       console.error('[portal quotes] order count failed', err)
       return null
     }),
-    discountsUnlocked(viewer.contractor.id),
+    unlockedIfGated(viewer.contractor.id, pricingLoad.then((p) => p?.settings)),
     quotableProjects(viewer),
   ])
   if (!ctx) {
@@ -100,7 +102,9 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
   const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })
 
   return (
-    <PortalQuoteBuilder
+    <>
+      <LockedDiscountNote locked={own.locked} />
+      <PortalQuoteBuilder
       key={`${quote.id}:${quote.revision}`}
       pricing={pricing}
       projects={projects}
@@ -120,6 +124,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
         notes: quote.notes,
         checkoutOpen: Boolean(quote.shopify_draft_order_id),
       }}
-    />
+      />
+    </>
   )
 }

@@ -14,13 +14,14 @@ import { BUTTON, inputCls } from '../styles'
  * last note. The contractor never sees it (their Activity says only what
  * changed).
  */
-export function QualifiedControls({ contractorId, name, qualified }: { contractorId: string; name: string; qualified: boolean }) {
+export function QualifiedControls({ contractorId, name, qualified, kept = false }: { contractorId: string; name: string; qualified: boolean; kept?: boolean }) {
   const [note, setNote] = useState('')
   const [pending, start] = useTransition()
   const [result, setResult] = useState<ActionResult | null>(null)
 
   function run(next: boolean) {
-    if (!next && !window.confirm(`Take away ${name}’s Qualified? Any discounts that need Qualified stop on their next quote, and they start getting started again from step 1.`)) return
+    const stop = kept ? 'They keep their discounts.' : 'Any discounts that need Qualified stop on their next quote.'
+    if (!next && !window.confirm(`Take away ${name}’s Qualified? ${stop} They start getting started again from step 1.`)) return
     setResult(null)
     start(async () => {
       const r = await setContractorQualified(contractorId, next, note)

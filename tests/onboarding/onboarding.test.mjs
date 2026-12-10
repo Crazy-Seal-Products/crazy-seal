@@ -19,7 +19,7 @@ const gate = await import('@/lib/onboarding/gate')
 const content = await import('@/lib/onboarding/content-shared')
 const actions = await import('@/lib/onboarding/actions')
 const admin = await import('@/lib/portal/admin/onboarding-actions')
-const { readOnboarding, onboardingSummaries } = await import('@/lib/onboarding/data')
+const { readOnboarding, onboardingSummaries, unlockedIfGated } = await import('@/lib/onboarding/data')
 const { contractorsWithDiscount } = await import('@/lib/onboarding/keep')
 const { buildOnboardingView } = await import('@/lib/onboarding/view')
 const { createQuote } = await import('@/lib/quotes/create')
@@ -669,4 +669,20 @@ test('the staff sync moves an account off its automatic company with its onboard
   assert.equal(db.tables.contractors.some((c) => c.id === AUTO), false, 'the automatic company is gone')
   assert.deepEqual(db.tables.contractor_onboarding_steps.filter((r) => r.contractor_id === REAL).map((r) => r.step).sort(), ['marketing', 'page'])
   assert.equal(db.tables.contractor_onboarding.find((r) => r.contractor_id === REAL)?.qualified_at, at, 'Qualified came along')
+})
+
+test('a quote priced while its discount was locked can be refreshed early once Pricing unticks it; pages skip the Qualified read when nothing is ticked', async () => {
+  const db = await world({ settings: { qualified_discounts: ['tier'] } })
+  db.tables.contractors[0].pricing_tier_id = TIER
+  const contractor = { id: US, pricing_tier_id: TIER, payment_terms: 'card', rep_id: null, shopify_customer_ids: [] }
+  const q = await createQuote({ audience: 'contractor', source: 'portal', inputs: KIT.inputs, buyer: { name: 'Chase', email: 'chase@roadsiderv.com', shipTo: KIT.shipTo }, contractor, createdByProUser: 'pro-owner' }, 'test')
+  assert.equal(await lockedSincePriced(q), false, 'still ticked and not Qualified')
+  db.tables.pricing_settings[0].qualified_discounts = []
+  assert.equal(await lockedSincePriced(q), true, 'unticked: the discount applies to them again')
+
+  db.hooks.before.push(({ table, query }) => {
+    if (table === 'contractor_onboarding') query.failWith = { code: '08006', message: 'fake: should not be read' }
+  })
+  assert.equal(await unlockedIfGated(US, Promise.resolve({ qualified_discounts: [] })), true, 'nothing ticked: no read')
+  assert.equal(await unlockedIfGated(US, Promise.resolve({ qualified_discounts: ['tier'] })), false, 'ticked: read (and a failed read is locked)')
 })
