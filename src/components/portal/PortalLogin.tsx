@@ -18,6 +18,7 @@ import {
 import { twMerge } from 'tailwind-merge'
 import { portalSignIn, type SignInState } from '@/lib/portal/actions'
 import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
+import { HomeScreenWantedNote } from '@/components/home-screen/HomeScreenWantedNote'
 import { EASE_OUT_EXPO, GlowOrb } from '@/components/motion'
 import { portalInput } from './ui'
 
@@ -44,9 +45,10 @@ function FieldError({ message }: { message?: string }) {
 /**
  * /portal/login: Crazy Seal staff sign in to the admin here. Contractors sign
  * in to their contractor portal with their Pro Hub account instead
- * (CONTRACTOR_SIGN_IN), linked at the top.
+ * (CONTRACTOR_SIGN_IN), linked at the top. `wantsSteps`: opened from the code
+ * the admin shows a computer, so the home screen steps follow signing in.
  */
-export function PortalLogin() {
+export function PortalLogin({ wantsSteps = false }: { wantsSteps?: boolean }) {
   const [state, formAction, pending] = useActionState<SignInState, FormData>(portalSignIn, {})
   const [email, setEmail] = useState('')
   const passwordRef = useRef<HTMLInputElement>(null)
@@ -132,6 +134,7 @@ export function PortalLogin() {
 
 
           <form action={formAction} className="mt-6 space-y-4">
+            {wantsSteps && <HomeScreenWantedNote app="admin" />}
             <label className="block">
               <span className="mb-1.5 block text-xs font-semibold text-blue-100/60">Email</span>
               <span className="relative block">

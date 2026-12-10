@@ -22,6 +22,7 @@ import {
 } from '@/lib/home-screen/rules'
 import { HOME_SCREEN_POPUP } from '@/lib/home-screen/settings'
 import { homeScreenSteps } from '@/lib/home-screen/steps'
+import { forgetStepsWanted, stepsWanted } from '@/lib/home-screen/wanted'
 import { StepPicture } from './StepPicture'
 import {
   closeSteps,
@@ -32,6 +33,7 @@ import {
   rememberAdded,
   rememberOnDevice,
   requestSteps,
+  showInstalled,
   useHomeScreen,
   useStepsRequest,
   wasAdded,
@@ -227,9 +229,7 @@ export function PhoneOffer({
   const link = phoneLink(app, window.location.origin)
   const address = shortAddress(app)
   const opens = a.labels.opens.charAt(0).toUpperCase() + a.labels.opens.slice(1)
-  // The portal's sign-in comes back to the page asked for, steps included; the staff sign-in always
-  // goes to the admin's home, so there the steps are theirs to open after signing in.
-  const keepsPage = app === 'portal'
+  // Both sign-ins end with the steps: the code opens a page that keeps the request (apps.ts, phonePage).
   const at = <span className="font-semibold text-[var(--hs-ink)]">{address}</span>
   return (
     <div className="grid gap-4 text-[var(--hs-ink)]">
@@ -237,18 +237,10 @@ export function PhoneOffer({
         <QrCode text={link} label={`A code to scan with your phone. It opens ${address}.`} size={compact ? 'h-28 w-28' : 'h-36 w-36'} />
         <div className="grid min-w-0 gap-2">
           <p className={compact ? 'text-[13px] leading-snug' : 'text-[15px] leading-snug'}>
-            Scan this with your phone’s camera. {opens} opens on your phone{keepsPage ? ' (sign in if it asks),' : ''} and shows you how to add it to the home screen.
+            Scan this with your phone’s camera. {opens} opens on your phone (sign in if it asks), and shows you how to add it to the home screen.
           </p>
           <p className={`${compact ? 'text-[12px]' : 'text-[13px]'} leading-snug text-[var(--hs-muted)]`}>
-            {keepsPage ? (
-              <>
-                Or on your phone, go to {at}, then {a.labels.findIt}.
-              </>
-            ) : (
-              <>
-                Asked to sign in first? Sign in, then {a.labels.findIt}. Or go to {at} on your phone and do the same.
-              </>
-            )}
+            Or on your phone, go to {at}, then {a.labels.findIt}.
           </p>
         </div>
       </div>
@@ -322,7 +314,10 @@ export function useHomeScreenItem(app: HomeScreenApp, { off = false }: { off?: b
       // A phone's or tablet's one tap installs straight away; a computer shows the phone's code first.
       if (info.touch && info.way.kind === 'one-tap') {
         const r = await installNow()
-        if (r === 'accepted') return rememberAdded(app)
+        if (r === 'accepted') {
+          rememberAdded(app)
+          return showInstalled(app, returnTo)
+        }
         if (r === 'dismissed') return
       }
       requestSteps(app, returnTo)
@@ -331,6 +326,16 @@ export function useHomeScreenItem(app: HomeScreenApp, { off = false }: { off?: b
 }
 
 /* ───────────────────────── the pop-up ───────────────────────── */
+
+/**
+ * After a one-tap install on a phone or tablet. Android puts the app in the apps list, and whether it
+ * lands on the home screen too is the phone's choice (Samsung's leaves new apps off it unless "Add new
+ * apps to Home screen" is on), so this says how to put it there.
+ */
+export function notOnHomeScreen(app: HomeScreenApp): string {
+  const name = HOME_SCREEN_APPS[app].labels.iconName
+  return `Not there? Some phones, Samsung Galaxy among them, put new apps only in the apps list. Swipe up on your home screen to see all your apps, then press and hold ${name} and tap Add to Home, or drag it onto your home screen.`
+}
 
 /** The pop-up's buttons: stacked full width on a phone with the main one on top, in a row on bigger screens. */
 export const BUTTONS = 'flex flex-col-reverse gap-2 [&>button]:w-full [&>button]:justify-center sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:[&>button]:w-auto'
@@ -450,20 +455,25 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
     }
   }, [eligible, open, paused, tourOpen, app, userKey, key, pathname, s.maxTimes])
 
-  // Opened from the computer's code (?home-screen=1): the steps for this device once the screen is
-  // clear (the welcome tour opens a second after the page, so it goes first), and the address loses
-  // the ?home-screen=1, so going back or reloading doesn't ask again.
+  // Opened from the computer's code (?home-screen=1), or signed in after a sign-in page noted it
+  // (wanted.ts): the steps for this device once the screen is clear (the welcome tour opens a second
+  // after the page, so it goes first). The address loses the ?home-screen=1 and the note is
+  // forgotten, so going back or reloading doesn't ask again.
   const hasInfo = info !== null
   useEffect(() => {
     if (off || !hasInfo || open || paused || tourOpen) return
     let every: number | undefined
     const check = (): boolean => {
       const url = new URL(window.location.href)
-      if (url.searchParams.get(ADD_PARAM) !== '1') return true
+      const fromLink = url.searchParams.get(ADD_PARAM) === '1'
+      if (!fromLink && !stepsWanted(app)) return true
       if (screenBusy()) return false
-      url.searchParams.delete(ADD_PARAM)
-      // null, as Next's docs do: the router takes the new address in (a state of its own it would skip).
-      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+      forgetStepsWanted(app)
+      if (fromLink) {
+        url.searchParams.delete(ADD_PARAM)
+        // null, as Next's docs do: the router takes the new address in (a state of its own it would skip).
+        window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+      }
       if (offerFor(currentHomeScreenInfo())) requestSteps(app, null)
       return true
     }
@@ -501,7 +511,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       if (rec) store(key, noteAnswer(rec, 'added', Date.now()))
       rememberAdded(app)
     }
-    closeSteps()
+    closeSteps({ keepInstalled: true })
     // Only when the browser says so, not again when the pop-up opens or closes later.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [justAdded])
@@ -511,33 +521,42 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
     if (!state) return
     if (currentHomeScreenInfo().way.kind === 'one-tap') {
       const r = await installNow()
-      if (r !== 'unavailable') return answer(r === 'accepted' ? 'added' : 'later')
+      if (r === 'accepted') {
+        answer('added')
+        return showInstalled(app)
+      }
+      if (r !== 'unavailable') return answer('later')
       // The prompt was used up: this browser's steps instead.
     }
     setState({ ...state, view: 'steps' })
-  }, [state, answer])
+  }, [state, answer, app])
 
-  /** The asked-for steps: closed, or added (from them, or the one tap they offer). */
+  /** The asked-for steps: closed, or added (from them, or on a computer), or installed by the one tap they offer. */
   const closeAsked = useCallback(() => closeSteps(), [])
   const addedAsked = useCallback(() => {
     rememberAdded(app)
     closeSteps()
   }, [app])
+  const installedAsked = useCallback(() => {
+    rememberAdded(app)
+    showInstalled(app)
+  }, [app])
 
   return {
     info: off ? null : info,
     timed: justAdded ? null : state,
-    asked: !off && request.open ? { returnTo: request.returnTo } : null,
+    asked: !off && request.open ? { returnTo: request.returnTo, kind: request.kind } : null,
     add,
     answer,
     closeAsked,
     addedAsked,
+    installedAsked,
   }
 }
 
 /** The pop-up itself, and the asked-for steps, in a place's skin. */
 export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; skin: HomeScreenSkin; popup: ReturnType<typeof useHomeScreenPopup> }) {
-  const { info, timed, asked, add, answer, closeAsked, addedAsked } = popup
+  const { info, timed, asked, add, answer, closeAsked, addedAsked, installedAsked } = popup
   if (!info || (!timed && !asked)) return null
   const a = HOME_SCREEN_APPS[app]
   const portal = app === 'portal'
@@ -564,6 +583,28 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
       </p>
     </div>
   )
+
+  // After the browser's one tap on a phone or tablet: where it went, and how to put it on the home
+  // screen where the phone left it in the apps list.
+  if (asked?.kind === 'installed') {
+    return (
+      <Frame title={`${a.labels.iconName} is installed`} help={homeScreenHelp(app)} onClose={closeAsked} returnTo={asked.returnTo}>
+        <div className="grid gap-4 text-[var(--hs-ink)]">
+          <div className="flex items-center gap-3.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={a.icons.apple} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-contain shadow-md ring-1 ring-[var(--hs-line)]" />
+            <p className="text-[15px] leading-snug">Look for {a.labels.iconName} on your home screen, and open it from there from now on.</p>
+          </div>
+          <p className="text-[13px] leading-snug text-[var(--hs-muted)]">{notOnHomeScreen(app)}</p>
+          <div className={BUTTONS}>
+            <button type="button" onClick={closeAsked} className={skin.primary} autoFocus>
+              Got it
+            </button>
+          </div>
+        </div>
+      </Frame>
+    )
+  }
 
   if (timed) {
     return (
@@ -668,7 +709,7 @@ export function HomeScreenPopupView({ app, skin, popup }: { app: HomeScreenApp; 
                 className={skin.primary}
                 onClick={async () => {
                   // Cancelled: stays open. Used up: the steps take its place (the info changes).
-                  if ((await installNow()) === 'accepted') addedAsked()
+                  if ((await installNow()) === 'accepted') installedAsked()
                 }}
               >
                 {addLabel(info)}

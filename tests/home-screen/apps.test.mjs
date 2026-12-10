@@ -190,12 +190,57 @@ test('the portal app covers the portal only, and its sign-in page is inside it',
   for (const page of ['/portal/admin/', '/portal/login/', '/portal/']) assert.ok(inScope(page, manifestFor('admin').scope), page)
 })
 
-test("the code on a computer's pop-up opens the start page with the steps, and survives signing in", () => {
+test("the code on a computer's pop-up opens a page with the steps, and survives signing in", () => {
   assert.equal(phoneLink('portal', 'https://crazyseal.com'), `https://crazyseal.com/portal/?${ADD_PARAM}=1`)
-  assert.equal(phoneLink('admin', 'https://crazyseal.com'), `https://crazyseal.com/portal/admin/?${ADD_PARAM}=1`)
+  // The admin's pages send someone signed out to sign in without it, so the admin's code opens the staff
+  // sign-in itself, which notes it (and goes straight on to the admin, with it, if they're signed in).
+  assert.equal(phoneLink('admin', 'https://crazyseal.com'), `https://crazyseal.com/portal/login/?${ADD_PARAM}=1`)
+  for (const app of ['portal', 'admin']) assert.ok(inScope(new URL(phoneLink(app, 'https://crazyseal.com')).pathname, manifestFor(app).scope), app)
   // Signed out on the phone: the sign-in page's ?next= keeps the whole address, steps included.
   const back = new URL(phoneLink('portal', 'https://crazyseal.com'))
   assert.equal(safePortalNext(back.pathname + back.search), `/portal/?${ADD_PARAM}=1`)
+})
+
+test('the staff sign-in, opened from the code, notes the steps or goes on to the admin with them', () => {
+  const page = readFileSync(path.resolve(import.meta.dirname, '../../src/app/portal/login/page.tsx'), 'utf8')
+  assert.match(page, /const wantsSteps = \(await searchParams\)\[ADD_PARAM\] === '1'/)
+  assert.match(page, /redirect\(wantsSteps \? `\/portal\/admin\/\?\$\{ADD_PARAM\}=1` : '\/portal\/admin\/'\)/)
+  assert.match(page, /<PortalLogin wantsSteps=\{wantsSteps\} \/>/)
+  const form = readFileSync(path.resolve(import.meta.dirname, '../../src/components/portal/PortalLogin.tsx'), 'utf8')
+  assert.match(form, /\{wantsSteps && <HomeScreenWantedNote app="admin" \/>\}/)
+  const pro = readFileSync(path.resolve(import.meta.dirname, '../../src/app/pro/login/page.tsx'), 'utf8')
+  assert.match(pro, /const wantsSteps = signInWantsSteps\(params\)/)
+  assert.match(pro, /\{wantsSteps && <HomeScreenWantedNote app="portal" \/>\}/)
+})
+
+test('what a sign-in page notes lasts through signing in, an hour at most, for its own app, and once', async () => {
+  const { noteStepsWanted, stepsWanted, forgetStepsWanted, signInWantsSteps, WANTED_FOR_MS } = await import('@/lib/home-screen/wanted')
+  const box = new Map()
+  const store = { getItem: (k) => (box.has(k) ? box.get(k) : null), setItem: (k, v) => box.set(k, String(v)), removeItem: (k) => box.delete(k) }
+  const t = Date.parse('2026-12-10T03:00:00Z')
+  assert.equal(stepsWanted('admin', t, store), false)
+  noteStepsWanted('admin', t, store)
+  assert.equal(stepsWanted('admin', t + 5 * 60_000, store), true, 'signed in five minutes later')
+  assert.equal(stepsWanted('portal', t + 5 * 60_000, store), false, "the other app's pop-up doesn't take it")
+  assert.equal(stepsWanted('admin', t + WANTED_FOR_MS, store), false, 'an hour on, forgotten')
+  assert.equal(stepsWanted('admin', t - 1000, store), false, 'a clock that went back')
+  forgetStepsWanted('admin', store)
+  assert.equal(stepsWanted('admin', t + 1000, store), false, 'shown once, then forgotten')
+  // Storage that throws (private browsing, storage off): nothing noted, nothing breaks.
+  const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') }, removeItem: () => { throw new Error('denied') } }
+  noteStepsWanted('admin', t, broken)
+  assert.equal(stepsWanted('admin', t, broken), false)
+  forgetStepsWanted('admin', broken)
+  assert.equal(stepsWanted('admin', t, null), false)
+  // Which sign-in addresses ask for it: on the page itself, or on the page it opens next.
+  const q = (s) => new URLSearchParams(s)
+  assert.equal(signInWantsSteps(q(`${ADD_PARAM}=1`)), true)
+  assert.equal(signInWantsSteps(q(`next=${encodeURIComponent(`/portal/?${ADD_PARAM}=1`)}`)), true)
+  assert.equal(signInWantsSteps(q('next=/portal/')), false)
+  assert.equal(signInWantsSteps(q(`${ADD_PARAM}=0`)), false)
+  assert.equal(signInWantsSteps(q('')), false)
+  // The portal's real sign-in address for a phone that scanned the code (the guard's, below).
+  assert.equal(signInWantsSteps(new URL(`/portal/sign-in/?next=${encodeURIComponent(`/portal/?${ADD_PARAM}=1`)}`, 'https://crazyseal.com').searchParams), true)
 })
 
 test('a signed-out phone that scanned the code signs in inside the portal app and comes back to the steps', async () => {

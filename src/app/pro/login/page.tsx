@@ -8,6 +8,8 @@ import { InfoTip } from '@/components/contractor/InfoTip'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { useProTurnstile } from '@/components/pro-hub/useProTurnstile'
 import { HomeScreenSignInNote } from '@/components/home-screen/HomeScreenSignInNote'
+import { HomeScreenWantedNote } from '@/components/home-screen/HomeScreenWantedNote'
+import { signInWantsSteps } from '@/lib/home-screen/wanted'
 import { nextQuery, pageAfterSignIn, safePortalNext } from '@/lib/contractor/next-path'
 
 export default function ProLoginPage() {
@@ -24,6 +26,7 @@ function ProLoginForm() {
   const expired = params.get('error') === 'expired'
   // A contractor portal page to open after signing in (only /portal/ pages; see safePortalNext).
   const next = safePortalNext(params.get('next'))
+  const wantsSteps = signInWantsSteps(params)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [sent, setSent] = useState(false)
@@ -146,6 +149,8 @@ function ProLoginForm() {
         <form onSubmit={handlePasswordLogin} className="space-y-4">
           {/* Only inside the iPhone or iPad home screen app: use the password there, not an emailed link. */}
           <HomeScreenSignInNote />
+          {/* Opened from the code a computer shows: the home screen steps follow signing in. */}
+          {wantsSteps && <HomeScreenWantedNote app="portal" />}
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-white/75 mb-1">
               Email
