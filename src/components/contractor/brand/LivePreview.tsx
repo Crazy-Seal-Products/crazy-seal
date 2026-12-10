@@ -26,10 +26,10 @@ export const PREVIEW_PHOTOS: Record<Segment, string | null> = {
  * a browser window, every color easing to each change. It has what their page has, worded as it
  * is: the bar (logo, name, tagline, phone, Get a quote), the hero (eyebrow, headline, lead, Call
  * and Request a quote, the promises) and the footer line; only the photo is the preview's own.
- * The words always sit on their solid main color (the photo is a band above them in a narrow
- * preview, which is the studio's on every screen up to its widest, beside them from 672px), so they
- * read whatever the photo and colors. White-label:
- * Crazy Seal is only the faint "Powered by" line.
+ * The words always sit on their solid main color, so they read whatever the photo and colors: the
+ * photo is a band above them in a narrow preview (the two-column studio's, and phones'), and beside
+ * them from 672px (the one-column studio on a tablet or small laptop). White-label: Crazy Seal is
+ * only the faint "Powered by" line.
  */
 export function LivePreview({ brand, host }: { brand: StudioBrand; host: string }) {
   const copy = SEGMENT_COPY[brand.segment]
