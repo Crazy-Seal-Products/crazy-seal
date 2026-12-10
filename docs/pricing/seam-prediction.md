@@ -2,9 +2,28 @@
 
 Research for brief 7b of the 2026-12-08 meeting (`docs/meetings/2026-12-08-build-list.md` in the main checkout). Written 2026-12-08.
 
-The quote builders ask "How many feet of seams?" (`src/components/quotes/PublicQuoteBuilder.tsx`, the `seams` step). The engine turns the answer into Crazy Patch: gallons = ceil(seam feet ÷ 70) (`src/lib/pricing/engine.ts`, `materialsFor`). Asking is friction, and many customers don't know the answer: on the old website, 43% of flat-roof quotes left it blank, and most answers were round numbers. This report looks at whether we can work the number out from what the builder already knows: what's being sealed, how it's installed, and the RV's length or the roof's square feet.
+Until 2026-12-09 the quote builders asked "How many feet of seams?" (`src/components/quotes/PublicQuoteBuilder.tsx`, the `seams` step). The engine turns the answer into Crazy Patch: gallons = ceil(seam feet ÷ 70) (`src/lib/pricing/engine.ts`, `materialsFor`). Asking is friction, and many customers don't know the answer: on the old website, 43% of flat-roof quotes left it blank, and most answers were round numbers. This report looks at whether we can work the number out from what the builder already knows: what's being sealed, how it's installed, and the RV's length or the roof's square feet.
 
 The prototype is `predictSeams()` in `src/lib/pricing/seam-prediction.ts`, with tests in `tests/pricing/seam-prediction.test.mjs`. **It is not wired into the engine or the builders.** Thread 7 is adding hybrid installs to the engine.
+
+## Decision, 2026-12-09: don't ask for seams
+
+After this research, the decision was simpler than any prediction: **the quote builders don't ask for seams at all.**
+- The public builder (`/quote/`) and the contractor portal's builder ask only what's being sealed, what the coating goes over, the size and the color.
+- A sales rep asks about seams when a job needs it, and can type them into the admin builder's Seams field, which is now optional.
+- Nothing below is wired in. `predictSeams` stays as groundwork in case a seam number comes back.
+
+**One change in the engine came with it: every roof gets at least 1 gallon of Crazy Patch** (`MIN_PATCH_GALLONS` in `src/lib/pricing/engine.ts`).
+- The engine used to size Crazy Patch only from seams. With the question gone, no public or portal quote would have included any Crazy Patch.
+- Every Crazy Seal kit we could read ships at least a gallon (section 3), for the flashing, caps and penetrations every roof has.
+- Seams a rep types add more, at a gallon per 70 ft.
+- A contractor project's seams, if it lists any, still carry into its quote.
+
+**Where 1 gallon is less than the kits ship.** A rep has to add more for:
+- **Direct-to-deck RVs from 30 ft.** Their kits ship 2 gallons.
+- **Larger flat roofs.** Their seams usually need more than a gallon. A public quote ships freight from about 710 sq ft over an existing roof, or 530 sq ft direct to deck (the $3,500 threshold, at the live offer), and staff take over a freight quote anyway. Below that, 1 gallon is what Crazy Seal's own flat-roof kits ship.
+
+Crazy Tape still isn't on quotes, so question 1 (section 8) still matters for direct-to-deck jobs. The rest of this report is the research as written on 2026-12-08.
 
 ## Short answer
 
@@ -29,8 +48,8 @@ What the data check found:
    - The 2020 instructions also put **Crazy Caulk** under the tape, "at seams where wood sheets meet", and the kits' caulk grows with length while the engine gives an RV one tube (two from 51 ft).
    - The engine sizes Crazy Patch from the seam feet. The contractor portal's Systems page already adds a roll of Crazy Tape per 25 ft of seams to its deck-system estimates, on top of that patch.
    - This is question 1 for Mike and Amber (section 8), with what changes in the engine under each answer.
-2. **A predicted or blank 0 must never remove Crazy Patch.**
-   - Today an over-existing quote with seams left blank comes out with no Crazy Patch, because the engine skips a product it needs 0 of.
+2. **A predicted or blank 0 must never remove Crazy Patch.** (Done 2026-12-09: the engine now gives every roof at least a gallon.)
+   - Until then, an over-existing quote with seams left blank came out with no Crazy Patch, because the engine skips a product it needs 0 of.
    - The over-existing RV kits ship 1 gallon of it, for the caps and penetrations.
    - If thread 7 hides the seam question for over-existing RV jobs as planned, it should fill in the two caps (16 ft, one gallon) rather than 0.
 
@@ -310,9 +329,9 @@ Every prediction carries a one-sentence `explanation`, worded so it works in a c
 
 ## 5. Recommendation
 
-1. **Settle which products seam feet size (question 1) before any prediction reaches the engine.** By the instructions, a bare deck's seams take Crazy Tape (with Crazy Caulk under it in 2020), and Crazy Patch goes on the caps and penetrations. Then make sure a 0, predicted or typed, can't remove Crazy Patch from a quote.
+1. **Settle which products seam feet size (question 1) before any prediction reaches the engine.** By the instructions, a bare deck's seams take Crazy Tape (with Crazy Caulk under it in 2020), and Crazy Patch goes on the caps and penetrations. Then make sure a 0, predicted or typed, can't remove Crazy Patch from a quote (done 2026-12-09: at least a gallon on every roof).
 2. **RV over the existing roof: stop asking, and treat 16 ft as a floor.**
-   - Fill in 2 caps × 8 ft = 16 ft silently. That restores the gallon of Crazy Patch the over-existing RV kits ship for the cap termination strips and penetrations. Today a blank answer gives 0.
+   - Fill in 2 caps × 8 ft = 16 ft silently. That restores the gallon of Crazy Patch the over-existing RV kits ship for the cap termination strips and penetrations. On 2026-12-08 a blank answer gave 0; the engine's 1-gallon minimum now gives the same gallon.
    - Accuracy is as good as the team's own description of the job, for a membrane roof. Whether the side edges count is still open (question 7).
    - **An aluminum or metal roof has panel seams the count leaves out, but nothing can tell them apart yet.** No builder asks an RV's roof type: `roofType` only comes from a contractor project, whose list has "RV roof" and "Metal" but no "Aluminum" (`src/lib/contractor/types.ts`). With no roof type, or one that doesn't name a membrane or metal (such as "RV roof", the one RV type the app can pass today), the prototype assumes a one-piece roof and says so in its assumptions.
    - The choice: accept 16 ft as a floor for every over-existing RV (what the kits do today), or add a roof-type question for over-existing RVs ("rubber or TPO, fiberglass, aluminum") so aluminum roofs can be asked. Question 7 decides it.
@@ -425,9 +444,9 @@ predictSeams({ application: 'commercial', installMethod: 'over-existing', sqft: 
 - **What the seams size.** By Crazy Seal's own instructions, a bare deck's seams take Crazy Tape (with Crazy Caulk under it in 2020), and Crazy Patch goes on the cap termination strips and penetrations. Question 1 above settles it. Until then, don't drop Crazy Patch for direct-to-deck jobs if seams move to tape.
 - **Caulk.** The Direct-to-Deck RV kits ship 1 to 6 tubes of Crazy Caulk by length; the engine gives one tube (one per 400 sq ft) to any RV up to 50 ft. Question 1 covers this too.
 - **Tape.** Seams plus the whole outline (`linearFt + edgeFt`) comes within one roll of the Direct-to-Deck RV kits' Crazy Tape at the top of each kit size; the kits ship more lower in each range (at 39 ft, 7 rolls against the kit's 9). It's an empirical fit: the cap lines are in both numbers.
-- **Seams for over-existing RVs.** Hiding the seam question for over-existing jobs leaves seamsFt at 0 and drops Crazy Patch from the quote. For RVs, fill in 2 caps × width (16 ft) instead, to keep the gallon the kits ship. No builder asks an RV's roof type, so this applies to every RV until one does (recommendation 2).
+- **Seams for over-existing RVs.** Hiding the seam question for over-existing jobs leaves seamsFt at 0, which on 2026-12-08 dropped Crazy Patch from the quote (since 2026-12-09 the engine gives every roof a gallon). For RVs, fill in 2 caps × width (16 ft) instead, to keep the gallon the kits ship. No builder asks an RV's roof type, so this applies to every RV until one does (recommendation 2).
 - **Seams for over-existing flat roofs.** This report departs from brief 7 here: keep the seam question for flat roofs, because square feet alone can't predict it. If the question is hidden anyway, never let it drop Crazy Patch to 0; penetrations and flashing still need it.
-- **The RV seam hint.** The builders' hint "Front, back and side seams" and the Systems page's 60 ft sample for a 30 ft RV count the sides, which the meeting said not to. Change them once question 7 is answered.
+- **The RV seam hint.** The builders' hint "Front, back and side seams" went with the seam question on 2026-12-09. The Systems page's 60 ft sample for a 30 ft RV still counts the sides, which the meeting said not to. Change it once question 7 is answered.
 - **Hybrid inputs.** The prototype's optional inputs `directToDeckFt` and `directToDeckSqft` are named after the brief's "the direct-to-deck part". Rename them freely if the engine picks other names. An install method the prototype doesn't know returns "ask".
 
 ## Sources

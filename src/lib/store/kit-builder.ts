@@ -73,7 +73,6 @@ export const RV_LENGTH_BUCKETS = [
 
 // Material coverage formulas (from the legacy WP calculator)
 const SQFT_PER_GALLON_SEAL_PER_LAYER = 100
-const SEAM_FT_PER_GALLON_PATCH = 70
 const SQFT_PER_TUBE_CAULK = 400
 const SQFT_PER_GALLON_CLEAN = 1000
 
@@ -252,11 +251,12 @@ function splitGallons(gallons: number): Array<{ container: string; count: number
  */
 export function buildCustomKit(
   catalog: KitBuilderCatalog,
-  params: { sqft: number; seams: number; color: KitColor }
+  params: { sqft: number; color: KitColor }
 ): CustomKitBuild {
   const layersCount: number = 2
   const sealGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_SEAL_PER_LAYER) * layersCount
-  const patchGallons = Math.ceil(params.seams / SEAM_FT_PER_GALLON_PATCH)
+  // No seams question: a gallon of Crazy Patch, as every Crazy Seal kit ships (the quote engine's MIN_PATCH_GALLONS).
+  const patchGallons = 1
   const caulkTubes = Math.ceil(params.sqft / SQFT_PER_TUBE_CAULK)
   const cleanGallons = Math.ceil(params.sqft / SQFT_PER_GALLON_CLEAN)
 
@@ -290,7 +290,7 @@ export function buildCustomKit(
         product: patch,
         variant,
         quantity: patchGallons,
-        detail: `Covers ${params.seams} linear ft of seams`,
+        detail: 'For flashing, caps and penetrations',
       })
     } else {
       missing.push('Crazy Patch')

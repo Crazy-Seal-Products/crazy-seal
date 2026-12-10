@@ -7,10 +7,14 @@ import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 
 /**
- * The roof questions the builders ask (the public /quote/, the contractor
- * portal's new quote and the admin's), and the live price preview: the pure
- * engine run in the browser on the prices the page was given (no costs,
- * except in the admin for roles that can open Pricing). The server prices the quote again when it's saved.
+ * The roof draft and live price preview the builders share (the public
+ * /quote/, the contractor portal's new quote and the admin's), and the roof
+ * questions the admin's builder asks. The preview is the pure engine run in
+ * the browser on the prices the page was given (no costs, except in the admin
+ * for roles that can open Pricing). The server prices the quote again when
+ * it's saved. Only the admin's builder asks for seams, and only as an option
+ * for the sales rep: the public and portal builders ask the roof, its size and
+ * the color, and the engine gives every roof at least a gallon of Crazy Patch.
  */
 
 export interface RoofDraft {
@@ -127,9 +131,9 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
             </label>
           )}
           <label className="block">
-            <span className={t.label}>Seams (linear ft)</span>
-            <input className={t.input} inputMode="numeric" placeholder="0" value={draft.seamsFt} onChange={(e) => set({ seamsFt: e.target.value.replace(/[^\d,]/g, '') })} />
-            <span className={t.hint}>{isRv ? 'Front, back and side seams. Leave 0 if you’re not sure.' : 'Seams and flashing to patch first. 0 if none.'}</span>
+            <span className={t.label}>Seams (linear ft, optional)</span>
+            <input className={t.input} inputMode="numeric" placeholder="Optional" value={draft.seamsFt} onChange={(e) => set({ seamsFt: e.target.value.replace(/[^\d,]/g, '') })} />
+            <span className={t.hint}>Only if the customer knows them. Left blank, the roof still gets 1 gallon of Crazy Patch.</span>
           </label>
         </div>
       )}

@@ -186,7 +186,7 @@ test('flat roofs over the existing roof: seams per square foot by type', () => {
     const p = flat(10_000, roofType)
     assert.equal(p.linearFt, 0, roofType)
     assert.match(p.explanation, /^A [a-z -]+ roof usually has no field seams to patch: (its|it’s) /)
-    assert.equal(p.suggestion, 'ask', '0 ft must never be filled in: the engine would drop Crazy Patch')
+    assert.equal(p.suggestion, 'ask', '0 ft must never be filled in: it would read as measured, none')
     assert.ok(p.assumptions.some((a) => /must not take Crazy Patch off the quote/.test(a)))
   }
   for (const [sqft, roofType] of [[1_000, 'Modified bitumen'], [12_345, 'TPO'], [800, 'Corrugated metal'], [20_000, 'Metal']]) {

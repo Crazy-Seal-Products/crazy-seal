@@ -23,8 +23,9 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * The contractor portal's quote builder, for a new materials quote
  * (/portal/quotes/new/) or a saved one (/portal/quotes/<id>/edit/), laid out
  * like Thermo's quote builder: the roof questions on the left (project,
- * application and install method as toggle cards, size and seams as sliders
- * with a number, color swatches, ship-to), and on the right the live
+ * application and install method as toggle cards, size as a slider with a
+ * number, color swatches, ship-to; no seams question: a project's seams, if it
+ * lists any, size the Crazy Patch, and every roof gets at least a gallon), and on the right the live
  * "Material proposal" (the full price less the contractor's best discount:
  * the live offer, shown as "Sale", their order-count level or their tier)
  * with the save box (QuoteSavePanel). "Save quote" saves it and stays here,
@@ -124,11 +125,6 @@ const SIZE_RANGE: Record<Application, { min: number; max: number; step: number }
   rv: { min: 5, max: 60, step: 1 },
   residential: { min: 100, max: 8000, step: 50 },
   commercial: { min: 500, max: 100000, step: 500 },
-}
-const SEAM_RANGE: Record<Application, { min: number; max: number; step: number }> = {
-  rv: { min: 0, max: 200, step: 5 },
-  residential: { min: 0, max: 1500, step: 10 },
-  commercial: { min: 0, max: 6000, step: 25 },
 }
 
 const toNum = (s: string) => {
@@ -448,7 +444,7 @@ export function PortalQuoteBuilder({
               help={
                 saved
                   ? 'The job this quote is for. Picking another job here doesn’t change your answers below.'
-                  : 'The job this quote is for. Pick one and its roof size, seams, color and address fill in. Pick “No project” to just check a price.'
+                  : 'The job this quote is for. Pick one and its roof size, color and address fill in (and its seams, if it lists any, size the Crazy Patch). Pick “No project” to just check a price.'
               }
             >
               <select className={selectCls} value={projectId} onChange={(e) => pickProject(e.target.value)} aria-label="Project">
@@ -460,7 +456,7 @@ export function PortalQuoteBuilder({
                 ))}
               </select>
               <p className="mt-2 text-[11px] leading-relaxed text-[var(--p-muted)]">
-                {saved ? 'Quoting a project in Lead moves it to Quoted. Your answers below stay as they are.' : 'Quoting a project in Lead moves it to Quoted. Its size, seams, color and site fill in below.'}
+                {saved ? 'Quoting a project in Lead moves it to Quoted. Your answers below stay as they are.' : 'Quoting a project in Lead moves it to Quoted. Its size, color and site fill in below.'}
               </p>
             </Step>
 
@@ -502,13 +498,10 @@ export function PortalQuoteBuilder({
                 >
                   <Step
                     n={3}
-                    title="Size and seams"
+                    title="Size"
                     help={{
                       what: isRv ? `The RV’s length in feet. We figure the roof at ${RV_ROOF_WIDTH_FT} ft wide.` : 'The roof area to coat, in square feet (length × width).',
-                      points: [
-                        'Seams and flashing: the feet of seams to patch first, or 0 if none. It sets how much Crazy Patch you need.',
-                        'Drag the slider, or type the exact number in the box.',
-                      ],
+                      points: ['Drag the slider, or type the exact number in the box.', 'No need to measure seams. Every roof gets at least a gallon of Crazy Patch, and more if its project lists seams.'],
                     }}
                   >
                     <div className="space-y-5">
@@ -525,15 +518,6 @@ export function PortalQuoteBuilder({
                       ) : (
                         <RangeField label="Roof area" unit="sq ft" placeholder="2,400" value={draft.sqft} onChange={(sqft) => set({ sqft })} range={SIZE_RANGE[app]} hint="Length × width to coat" />
                       )}
-                      <RangeField
-                        label="Seams and flashing"
-                        unit="ft"
-                        placeholder="0"
-                        value={draft.seamsFt}
-                        onChange={(seamsFt) => set({ seamsFt })}
-                        range={SEAM_RANGE[app]}
-                        hint={isRv ? 'Front, back and side seams' : 'To patch first · 0 if none'}
-                      />
                     </div>
                   </Step>
 

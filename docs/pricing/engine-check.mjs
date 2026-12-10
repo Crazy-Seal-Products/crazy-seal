@@ -122,6 +122,15 @@ test('materials from coverage', () => {
   assert.deepEqual(materialsFor(roof({ seamsFt: 100 }), DEFAULT_COVERAGE), { sqft: 1000, sealGallons: 20, patchGallons: 2, caulkTubes: 3, cleanGallons: 1 })
   assert.equal(materialsFor(roof({ installMethod: 'direct-to-deck' }), DEFAULT_COVERAGE).sealGallons, 28)
   assert.equal(materialsFor(roof({ application: 'rv', sqft: null, rvLengthFt: 30 }), DEFAULT_COVERAGE).sealGallons, 6)
+  // No seams (the public and portal builders don't ask): still a gallon of Crazy Patch, as every kit ships.
+  assert.equal(materialsFor(roof({ seamsFt: 0 }), DEFAULT_COVERAGE).patchGallons, 1)
+  assert.equal(materialsFor(roof({ application: 'rv', sqft: null, rvLengthFt: 32, seamsFt: 0 }), DEFAULT_COVERAGE).patchGallons, 1)
+  assert.equal(materialsFor(roof({ seamsFt: 70 }), DEFAULT_COVERAGE).patchGallons, 1)
+  assert.equal(materialsFor(roof({ seamsFt: 71 }), DEFAULT_COVERAGE).patchGallons, 2)
+  const noSeams = quote(roof({ seamsFt: 0 }))
+  assert.equal(line(noSeams, 'p1w').quantity, 1)
+  assert.equal(line(noSeams, 'p1w').detail, 'For flashing, caps and penetrations')
+  assert.equal(line(quote(roof({ seamsFt: 100 })), 'p1w').detail, '2 gallons for 100 ft of seams')
 })
 
 test('retail below 1,500 sq ft and for RVs; each project band at its boundaries', () => {
@@ -164,7 +173,7 @@ test('totes: whole 275-gallon totes once a job needs 275, pails at the band pric
   // 13,700 sq ft x 2 coats at 100 = 274 gallons: no tote.
   const under = quote(roof({ sqft: 13_700 }))
   assert.equal(under.lines.some((l) => l.variant_id === 'tw'), false)
-  assert.deepEqual(qty(under), { s5w: 54, s3w: 1, s1w: 1, c1w: 35, k1: 14 })
+  assert.deepEqual(qty(under), { s5w: 54, s3w: 1, s1w: 1, p1w: 1, c1w: 35, k1: 14 })
   // 13,800 sq ft: 276 gallons = one tote ($27,500) + 1 gallon at the band's $120.
   const one = quote(roof({ sqft: 13_800 }))
   assert.equal(line(one, 'tw').quantity, 1)

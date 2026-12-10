@@ -85,7 +85,6 @@ export function KitBuilder({ catalog }: { catalog: KitBuilderCatalog }) {
   const [installMethod, setInstallMethod] = useState<KitInstallMethod | ''>('')
   const [rvLength, setRvLength] = useState('')
   const [sqft, setSqft] = useState('')
-  const [seams, setSeams] = useState('')
   const [color, setColor] = useState<KitColor>('White')
 
   const { addItem } = useCart()
@@ -100,7 +99,6 @@ export function KitBuilder({ catalog }: { catalog: KitBuilderCatalog }) {
   const isRv = applicationType === 'rv' || applicationType === 'transportation'
   const isDeck = installMethod === 'direct-to-deck'
   const sqftNum = parseInt(sqft, 10) || 0
-  const seamsNum = parseInt(seams, 10) || 0
 
   // Direct-to-deck RV kits carry FT ranges as their own live size option
   const rvLengthOptions = useMemo(() => {
@@ -131,8 +129,8 @@ export function KitBuilder({ catalog }: { catalog: KitBuilderCatalog }) {
 
   const custom = useMemo(() => {
     if (!needsCustomKit || !sqftNum) return null
-    return buildCustomKit(catalog, { sqft: sqftNum, seams: seamsNum, color })
-  }, [catalog, color, needsCustomKit, seamsNum, sqftNum])
+    return buildCustomKit(catalog, { sqft: sqftNum, color })
+  }, [catalog, color, needsCustomKit, sqftNum])
 
   const commercialKit = useMemo(
     () => (needsCustomKit && !isDeck ? findCommercialKit(catalog, sqftNum) : null),
@@ -148,7 +146,6 @@ export function KitBuilder({ catalog }: { catalog: KitBuilderCatalog }) {
         : null,
       isRv && rvLength ? `- Roof length: ${rvLength}` : null,
       !isRv && sqftNum ? `- Square footage: ${sqftNum}` : null,
-      seamsNum ? `- Seams: ${seamsNum} linear FT` : null,
       `- Color: ${color}`,
       kit
         ? `- Recommended kit: ${kit.product.title} (${kit.sizeLabel}) — ${usd(kit.variant.price)}`
@@ -306,20 +303,6 @@ export function KitBuilder({ catalog }: { catalog: KitBuilderCatalog }) {
               value={color}
               onChange={(e) => setColor(e.target.value as KitColor)}
               options={KIT_COLORS.map((c) => ({ value: c, label: c }))}
-            />
-          </div>
-        )}
-
-        {!isRv && applicationType && (
-          <div className="animate-fade-up">
-            <Input
-              label="Seams, linear ft (optional)"
-              type="number"
-              min={0}
-              placeholder="e.g. 250"
-              className={fieldClass}
-              value={seams}
-              onChange={(e) => setSeams(e.target.value)}
             />
           </div>
         )}

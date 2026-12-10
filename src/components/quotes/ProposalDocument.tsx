@@ -80,11 +80,12 @@ export function ProposalDocument({ number, backHref, inputs, proposal: p, breakd
   const contact = [c.phone, c.email].filter(Boolean)
   const components = b.components.filter((x) => x.rows.length)
   const sqft = roofSqft(inputs)
+  // Seams only when someone measured them: the builders don't ask, so 0 means "not measured", not "none".
   const spec: Array<[string, string]> = [
     ['Roof', APPLICATIONS.find((a) => a.key === inputs.application)?.label ?? 'Roof'],
     ['Area', inputs.application === 'rv' && inputs.rvLengthFt ? `${inputs.rvLengthFt} ft RV (${sqft.toLocaleString('en-US')} sq ft)` : `${sqft.toLocaleString('en-US')} sq ft`],
     ['Applied', INSTALL_METHODS.find((m) => m.key === inputs.installMethod)?.label ?? ''],
-    ['Seams & flashing', inputs.seamsFt > 0 ? `${inputs.seamsFt.toLocaleString('en-US')} ln ft` : 'None to patch'],
+    ...(inputs.seamsFt > 0 ? [['Seams & flashing', `${inputs.seamsFt.toLocaleString('en-US')} ln ft`] as [string, string]] : []),
     ['Finish', `${inputs.color} silicone`],
     ['System', 'Crazy Seal fiber-infused silicone'],
   ]

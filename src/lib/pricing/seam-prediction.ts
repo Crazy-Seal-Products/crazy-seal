@@ -70,8 +70,10 @@
 // What the prediction is worth: confidence 'high' or 'medium' means the
 // builder could fill the number in (suggestion 'hide' or 'prefill'); 'low'
 // means show it only as a hint and still ask; 'none' means ask. A
-// prediction of 0 ft is always 'ask': the engine drops Crazy Patch at 0, and
-// penetrations and flashing still need it.
+// prediction of 0 ft is always 'ask': a roof has penetrations and flashing
+// whatever its seams, and 0 would read as "measured, none". (Since
+// 2026-12-09 no builder asks for seams; the engine gives every roof at least
+// MIN_PATCH_GALLONS of Crazy Patch, and this stays as groundwork.)
 
 import { RV_ROOF_WIDTH_FT } from './engine'
 import type { Application, InstallMethod } from './types'
@@ -284,7 +286,7 @@ function weaker(a: SeamConfidence, b: SeamConfidence): SeamConfidence {
   return order[Math.min(order.indexOf(a), order.indexOf(b))]
 }
 
-/** What to do with a prediction. 0 ft is always 'ask': the engine would drop Crazy Patch entirely. */
+/** What to do with a prediction. 0 ft is always 'ask': it would read as "measured, none". */
 function suggestionFor(confidence: SeamConfidence, rule: SeamRule, linearFt: number): SeamSuggestion {
   if (linearFt <= 0) return 'ask'
   if (confidence === 'high') return rule === 'rv-caps' ? 'hide' : 'prefill'
