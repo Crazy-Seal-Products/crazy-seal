@@ -7,7 +7,17 @@
 export const PRO_HUB_NAME = 'Crazy Seal Pro Portal'
 export const PRO_HUB_PATH = '/pro'
 export const SESSION_COOKIE = 'cs_pro_session'
+/**
+ * How long a sign-in lasts unused. Using it renews it (at most once a day; renewSession in
+ * ./auth), so someone who opens the portal at least this often stays signed in.
+ */
 export const SESSION_DAYS = 30
+/**
+ * The longest one sign-in lasts however much it's used: renewing never goes past this many days
+ * after signing in, and the browser's cookie ends then too. Then it asks for the password (or an
+ * emailed link) once more.
+ */
+export const SESSION_MAX_DAYS = 365
 export const MAGIC_LINK_MINUTES = 20
 export const MAGIC_LINK_COOLDOWN_SECONDS = 60
 export const MIN_PASSWORD_LENGTH = 8

@@ -27,6 +27,10 @@ const SECURITY_HEADERS = [
 
 const nextConfig: NextConfig = {
   trailingSlash: true,
+  // The brand studio draws its downloads with these font files (src/lib/brand-studio/render.ts reads them).
+  outputFileTracingIncludes: {
+    "/api/portal/brand/**": ["./src/lib/brand-studio/fonts/**/*"],
+  },
   async redirects() {
     return REDIRECTS;
   },

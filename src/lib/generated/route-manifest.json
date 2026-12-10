@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T21:03:41.884Z",
+  "generatedAt": "2026-12-10T06:44:45.162Z",
   "routes": [
     {
       "path": "/",
@@ -607,6 +607,11 @@
       "admin": false
     },
     {
+      "path": "/portal/print/proposal/[id]/",
+      "dynamic": true,
+      "admin": false
+    },
+    {
       "path": "/portal/projects/",
       "dynamic": false,
       "admin": false
@@ -698,6 +703,11 @@
     },
     {
       "path": "/portal/set-password/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/sign-in/",
       "dynamic": false,
       "admin": false
     },
