@@ -14,6 +14,7 @@ import type { Segment } from '@/lib/contractors/types'
 import { AssetDialog } from './AssetDialog'
 import { BrandForm, type BrandDraft } from './BrandForm'
 import { DesignPreview } from './DesignPreview'
+import { DesignRequest } from './DesignRequest'
 import { HELP } from './help'
 import { LivePreview } from './LivePreview'
 import { MarketingKit, type KitLinks } from './MarketingKit'
@@ -34,14 +35,15 @@ export interface StudioCompany {
  * The brand studio, Thermo's ("Make it unmistakably yours") brought to Crazy
  * Seal. White-label, like Thermo's: the contractor's logo and colors lead on
  * their page and their marketing, and Crazy Seal is only a faint "Powered by
- * Crazy Seal". Two tabs:
+ * Crazy Seal". Two tabs, Your brand first:
  *
+ *   Your brand      Thermo's editor and live site preview: identity, colors and
+ *                   the contact details, published with "Publish brand"
+ *                   (saveBrand), which puts them on the public page and the kit.
+ *                   Owners and admins change it; others see it. Its last card
+ *                   asks Crazy Seal's design team for more (DesignRequest).
  *   Marketing kit   posts, stories and flyers with the contractor's brand on
  *                   them, to download or share. Every role with Resources has it.
- *   Your brand      Thermo's editor and live preview: identity, colors and the
- *                   contact details, published with "Publish brand" (saveBrand),
- *                   which puts them on the public page and the kit. Owners and
- *                   admins change it; others see it.
  *
  * The kit's previews follow the draft as it's edited (Thermo's live studio);
  * downloads carry the published brand, so they wait while there are changes.
@@ -53,6 +55,7 @@ export function BrandStudio({
   initialTab,
   links,
   host,
+  you,
 }: {
   initial: BrandDraft
   company: StudioCompany
@@ -60,6 +63,8 @@ export function BrandStudio({
   initialTab: StudioTab
   links: KitLinks
   host: string
+  /** The signed-in person (the design request form starts with their name and email). */
+  you: { name: string; email: string }
 }) {
   const router = useRouter()
   const [tab, setTab] = useState<StudioTab>(initialTab)
@@ -151,7 +156,7 @@ export function BrandStudio({
     setTab(next)
     // Keep the address in step so a reload or a shared link opens the same tab.
     const url = new URL(window.location.href)
-    if (next === 'brand') url.searchParams.set('tab', 'brand')
+    if (next === 'kit') url.searchParams.set('tab', 'kit')
     else url.searchParams.delete('tab')
     window.history.replaceState(window.history.state, '', url)
   }
@@ -204,8 +209,8 @@ export function BrandStudio({
             value={tab}
             onChange={switchTab}
             options={[
-              { key: 'kit', label: 'Marketing kit', icon: Sparkles, count: kitCount },
               { key: 'brand', label: 'Your brand', icon: Palette },
+              { key: 'kit', label: 'Marketing kit', icon: Sparkles, count: kitCount },
             ]}
           />
           <InfoTip label="Brand studio’s two parts" help={HELP.tabs} size="xs" />
@@ -220,60 +225,63 @@ export function BrandStudio({
       {result && <FormNotice state={result} className="mb-5" />}
 
       {tab === 'kit' ? (
-        <div role="tabpanel" aria-label="Marketing kit">
+        <div role="tabpanel" aria-label="Marketing kit" className="pb-10 md:pb-16">
           <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} standardColors={standardColors} />
         </div>
       ) : (
-        <div role="tabpanel" aria-label="Your brand" className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
-          <div className="min-w-0 space-y-5">
-            {!canManage && (
-              <p className="flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm ring-1 ring-[var(--p-line,rgba(255,255,255,0.1))] bg-white/[0.03] text-[var(--p-ink,#F5F1EC)]">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
-                {HELP.readOnly}
-              </p>
-            )}
-            <BrandForm
-              draft={draft}
-              set={set}
-              name={company.name}
-              pageAddress={brand.pageLabel}
-              email={company.email}
-              disabled={!canManage || pending}
-            />
-            {canManage && (
-              <div className="flex flex-wrap items-center gap-2 xl:hidden">
-                <button type="button" onClick={publish} disabled={!dirty || pending} className={portalButton}>
-                  {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  Publish brand
-                </button>
-                <button type="button" onClick={reset} disabled={!dirty || pending} className={portalGhostButton}>
-                  <RotateCcw className="h-4 w-4" /> Reset
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="min-w-0 space-y-5 xl:sticky xl:top-6">
-            <Panel delay={0.12}>
-              <PanelTitle help={HELP.preview}>Live preview</PanelTitle>
-              <LivePreview brand={brand} host={host} />
-            </Panel>
-            <Panel delay={0.18}>
-              <PanelTitle
-                help={HELP.kitSample}
-                action={
-                  <button type="button" onClick={() => switchTab('kit')} className="text-xs font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
-                    See your whole kit
+        <div role="tabpanel" aria-label="Your brand" className="space-y-5 pb-10 md:pb-16">
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-2">
+            <div className="min-w-0 space-y-5">
+              {!canManage && (
+                <p className="flex items-start gap-2.5 rounded-2xl px-4 py-3 text-sm ring-1 ring-[var(--p-line,rgba(255,255,255,0.1))] bg-white/[0.03] text-[var(--p-ink,#F5F1EC)]">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-primary,#6DC015)]" />
+                  {HELP.readOnly}
+                </p>
+              )}
+              <BrandForm
+                draft={draft}
+                set={set}
+                name={company.name}
+                pageAddress={brand.pageLabel}
+                email={company.email}
+                disabled={!canManage || pending}
+              />
+              {canManage && (
+                <div className="flex flex-wrap items-center gap-2 xl:hidden">
+                  <button type="button" onClick={publish} disabled={!dirty || pending} className={portalButton}>
+                    {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                    Publish brand
                   </button>
-                }
-              >
-                On your marketing
-              </PanelTitle>
-              <button type="button" onClick={() => setOpen(sample)} className="mx-auto block w-full max-w-[340px] overflow-hidden rounded-xl text-left shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]" aria-label={`Open ${sample.title}`}>
-                <DesignPreview asset={sample} brand={brand} eager />
-              </button>
-            </Panel>
+                  <button type="button" onClick={reset} disabled={!dirty || pending} className={portalGhostButton}>
+                    <RotateCcw className="h-4 w-4" /> Reset
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 space-y-5 xl:sticky xl:top-6">
+              <Panel delay={0.12}>
+                <PanelTitle help={HELP.preview}>Live site preview</PanelTitle>
+                <LivePreview brand={brand} host={host} />
+              </Panel>
+              <Panel delay={0.18}>
+                <PanelTitle
+                  help={HELP.kitSample}
+                  action={
+                    <button type="button" onClick={() => switchTab('kit')} className="text-xs font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+                      See your whole kit
+                    </button>
+                  }
+                >
+                  On your marketing
+                </PanelTitle>
+                <button type="button" onClick={() => setOpen(sample)} className="mx-auto block w-full max-w-[340px] overflow-hidden rounded-xl text-left shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)]" aria-label={`Open ${sample.title}`}>
+                  <DesignPreview asset={sample} brand={brand} eager />
+                </button>
+              </Panel>
+            </div>
           </div>
+          <DesignRequest you={you} company={company} phone={draft.phone} />
         </div>
       )}
 

@@ -244,7 +244,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
               help={brandHelp}
               action={
                 canBrand ? (
-                  <Link href="/portal/brand/?tab=brand" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
+                  <Link href="/portal/brand/" className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--p-primary,#6DC015)] hover:underline">
                     Brand studio <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 ) : null
@@ -269,7 +269,7 @@ export function CustomerView({ name, segment, page, brand, phone, place, proposa
               {brand.custom ? `Your own colors, on the ${brand.themeLabel} look.` : `The ${brand.themeLabel} look. Printed proposals use Crazy Seal’s colors until you pick your own.`} {brand.logoUrl ? '' : 'No logo yet: your initials show instead.'}
             </p>
             {canBrand ? (
-              <Link href="/portal/brand/?tab=brand" className={twMerge(portalGhostButton, 'mt-4 w-full')}>
+              <Link href="/portal/brand/" className={twMerge(portalGhostButton, 'mt-4 w-full')}>
                 <Palette className="h-4 w-4" /> Change your logo and colors
               </Link>
             ) : (

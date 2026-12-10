@@ -5,8 +5,8 @@ export const HELP = {
   tabs: {
     what: 'The brand studio has two parts.',
     points: [
-      'Marketing kit: ready-made posts, stories and flyers with your logo, colors and phone already on them. Download or share them.',
       'Your brand: your logo, colors, tagline and contact details. They go on your own page, where your customers come, and on everything in your kit.',
+      'Marketing kit: ready-made posts, stories and flyers with your logo, colors and phone already on them. Download or share them.',
     ],
   },
   reset: 'Throws away the changes you haven’t published yet and goes back to your brand as it is now.',
@@ -38,7 +38,7 @@ export const HELP = {
   phone: 'The number on your page’s Call buttons, the Find a Contractor map, your proposals and your marketing kit. It also changes the company phone Crazy Seal has for you.',
   website: 'Your own website, if you have one, like yourcompany.com. It goes on your flyers and posts. Leave it empty and they show your page’s address instead.',
   email: 'The email on your flyers. It’s the company email Crazy Seal has for you; to change it, call Crazy Seal.',
-  preview: 'A live look at the top of your page with your changes, before you publish. The big headline comes with your page; you can’t change it here.',
+  preview: 'A live look at the top of your page on the website, with your changes, before you publish. The big headline comes with your page; you can’t change it here.',
   kitSample: 'One piece of your marketing kit with your changes, so you can see how your colors and logo look on a post.',
   kit: {
     what: 'Ready-made marketing with your logo, colors and contact details already on it. It speaks for your company: Crazy Seal shows only as a small, faint “Powered by Crazy Seal”.',
@@ -49,7 +49,6 @@ export const HELP = {
       'Crazy Seal’s own brochures and video ads are in Resources.',
     ],
   },
-  filter: 'Show one kind only. Social: square posts, wide posts and stories for Facebook, Instagram and the like. Print: flyers to print or send.',
   download: 'Saves the file to your phone or computer, with your brand on it. On a phone, look in your Photos or Files.',
   downloadPdf: 'Saves a PDF, ready to print on letter paper or to email.',
   share: 'Opens your phone’s share menu, so you can post the picture straight to Facebook, Instagram, Messages or email. The caption is copied for you to paste.',
@@ -60,5 +59,14 @@ export const HELP = {
   sharePage: 'Posts a link to your page, where customers can ask you for a quote.',
   unpublished: 'You have changes you haven’t published. Downloads carry your published brand, so publish first to put your changes on them.',
   connections: 'Where to go next: your page, your training on marketing, Crazy Seal’s brochures and videos in Resources, and ready-made emails and AI prompts for writing ads.',
+  designHelp: {
+    what: 'Want something the studio can’t do on its own? Crazy Seal’s design team can help.',
+    points: [
+      'For example: a new or cleaned-up logo, colors to match your trucks or shop, or a piece made just for you.',
+      'Tap the button, tell us what you have in mind and how to reach you, and send it.',
+      'Our design team gets in touch with you. Their replies also show in Support.',
+    ],
+  },
+  designRequest: 'Your name, email and phone are filled in for you; change them if someone else should hear back. Describe what you’d like in your own words. It goes to Crazy Seal’s team, who will contact you.',
   readOnly: 'Only your company’s owner or an admin can change your brand. You can still download and share everything in the marketing kit.',
 } satisfies Record<string, Help>

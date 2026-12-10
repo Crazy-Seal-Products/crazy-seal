@@ -326,6 +326,22 @@ test('a contractor page’s tab icon is their initials on their accent color, or
   assert.match(renderToStaticMarkup(pageIconElement({ name: '!!!', brand: { theme: 'seal', primary: null, accent: null, logoUrl: null, tagline: null } })), />!</, 'never Crazy Seal’s CS')
 })
 
+test('a design request needs a name, an email and an idea, and names the company', async () => {
+  const { designRequestProblem, designRequestTicket, DESIGN_IDEA_MAX } = await import('@/lib/brand-studio/design-request')
+  const ok = { name: 'Pat', email: 'pat@example.com', phone: '', idea: 'A new logo' }
+  assert.equal(designRequestProblem(ok), null)
+  assert.match(designRequestProblem({ ...ok, name: ' ' }), /name/)
+  assert.match(designRequestProblem({ ...ok, email: 'pat@' }), /email/)
+  assert.match(designRequestProblem({ ...ok, idea: '' }), /in mind/)
+  assert.match(designRequestProblem({ ...ok, idea: 'x'.repeat(DESIGN_IDEA_MAX + 1) }), /under/)
+  const t = designRequestTicket(ok, { name: 'Gulf Coast Roof Co.', segment: 'commercial', slug: 'gulf-coast-roof-co', listed: false })
+  assert.equal(t.kind, 'dealer_support')
+  assert.equal(t.subject, 'Custom design request: Gulf Coast Roof Co.')
+  assert.match(t.body, /Phone: not given/)
+  assert.match(t.body, /Commercial roofing/)
+  assert.match(t.body, /not public yet \(\/contractor\/gulf-coast-roof-co\/\)/)
+})
+
 test('an accented name gets its letters as initials', async () => {
   const { initialsOf } = await import('@/lib/contractors/theme')
   assert.equal(initialsOf('Ébano & Sons'), 'ES')

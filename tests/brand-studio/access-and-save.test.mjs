@@ -106,6 +106,27 @@ test('a contractor page’s tab icon is drawn from their row (their initials), a
   }
 })
 
+test('a design request from Your brand goes to the Crazy Seal team as a support ticket with every detail', async () => {
+  const { POST } = await import('@/app/api/pro/support/route')
+  const { designRequestTicket } = await import('@/lib/brand-studio/design-request')
+  await world()
+  Object.assign(globalThis.__cs.db.tables, { support_tickets: [], support_messages: [], support_reviewers: [{ staff_email: 'support@crazyseal.com' }] })
+  const ticket = designRequestTicket(
+    { name: 'Chase Stiver', email: 'chase@roadsiderv.com', phone: '(205) 555-0101', idea: 'A cleaned-up logo and colors to match our trucks.' },
+    { name: 'Roadside RV Repair', segment: 'rv', slug: 'roadside-rv-repair', listed: true },
+  )
+  const res = await POST(request('/api/pro/support/', { method: 'POST', body: ticket }))
+  assert.equal(res.status, 200)
+  const [row] = globalThis.__cs.db.tables.support_tickets
+  assert.equal(row.kind, 'dealer_support')
+  assert.equal(row.subject, 'Custom design request: Roadside RV Repair')
+  const [message] = globalThis.__cs.db.tables.support_messages
+  for (const part of ['A cleaned-up logo and colors to match our trucks.', 'Name: Chase Stiver', 'Email: chase@roadsiderv.com', 'Phone: (205) 555-0101', 'https://crazyseal.com/contractor/roadside-rv-repair/']) {
+    assert.ok(message.body.includes(part), part)
+  }
+  assert.ok(globalThis.__cs.mail.some((m) => [m.to].flat().includes('support@crazyseal.com')), 'the team is emailed as it arrives')
+})
+
 test('each company gets 120 files every ten minutes', async () => {
   await world()
   globalThis.__cs.db.tables.rate_limits = []

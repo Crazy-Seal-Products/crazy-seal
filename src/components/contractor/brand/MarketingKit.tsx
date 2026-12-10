@@ -6,21 +6,12 @@ import { motion } from 'framer-motion'
 import { ArrowUpRight, ChevronDown, GraduationCap, FolderOpen, Globe, Link2, Mail, Palette, Printer, Sparkles, type LucideIcon } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
-import { InfoTip, Panel, PanelTitle } from '@/components/portal/ui'
-import { Segmented } from '@/components/contractor/Segmented'
+import { Panel, PanelTitle } from '@/components/portal/ui'
 import { KIND_LABEL, assetsFor, FORMATS, type StudioAsset } from '@/lib/brand-studio/catalog'
 import type { StudioBrand } from '@/lib/brand-studio/brand'
 import { SEGMENT_LABEL, type Segment } from '@/lib/contractors/types'
 import { DesignPreview } from './DesignPreview'
 import { HELP } from './help'
-
-type Filter = 'all' | 'social' | 'print'
-
-const FILTER_KINDS: Record<Filter, StudioAsset['kind'][]> = {
-  all: ['post', 'wide', 'story', 'flyer'],
-  social: ['post', 'wide', 'story'],
-  print: ['flyer'],
-}
 
 // Nudges put away on this browser: kept in localStorage, and in memory where that's blocked.
 const putAway = new Set<string>()
@@ -83,12 +74,11 @@ export function MarketingKit({
   /** Their brand is still on the standard navy look: the kit nudges them to pick their own colors. */
   standardColors: boolean
 }) {
-  const [filter, setFilter] = useState<Filter>('all')
   const [showOthers, setShowOthers] = useState(false)
+  // Every piece, posts, stories and flyers together (no kinds to pick between).
   const all = useMemo(() => assetsFor(segment), [segment])
-  const inFilter = all.filter((a) => FILTER_KINDS[filter].includes(a.kind))
-  const mine = inFilter.filter((a) => a.segments.includes(segment))
-  const others = inFilter.filter((a) => !a.segments.includes(segment))
+  const mine = all.filter((a) => a.segments.includes(segment))
+  const others = all.filter((a) => !a.segments.includes(segment))
   const otherSegment: Segment = segment === 'rv' ? 'commercial' : 'rv'
   // What the kit is missing that customers would look for on it.
   const missing =
@@ -160,26 +150,9 @@ export function MarketingKit({
 
       <Panel>
         <PanelTitle help={HELP.kit}>Your marketing kit</PanelTitle>
-        <p className="-mt-3 mb-4 text-[13px] text-[var(--p-muted,#9DA3AB)]">
+        <p className="-mt-3 mb-5 text-[13px] text-[var(--p-muted,#9DA3AB)]">
           Posts, stories and flyers with your logo, colors and phone on them. Tap one to download or share it.
         </p>
-        <div className="mb-5 flex items-center gap-1">
-          <Segmented
-            id="brand-kit-filter"
-            label="Kinds of marketing"
-            value={filter}
-            onChange={(f) => {
-              setFilter(f)
-              setShowOthers(false)
-            }}
-            options={[
-              { key: 'all', label: 'All' },
-              { key: 'social', label: 'Social' },
-              { key: 'print', label: 'Print' },
-            ]}
-          />
-          <InfoTip label="Kinds of marketing" help={HELP.filter} size="xs" />
-        </div>
 
         <KitGrid items={mine} brand={brand} onOpen={onOpen} />
 
@@ -201,7 +174,6 @@ export function MarketingKit({
             )}
           </div>
         )}
-        {!inFilter.length && <p className="py-8 text-center text-sm text-[var(--p-muted,#9DA3AB)]">Nothing of this kind yet.</p>}
       </Panel>
 
       <Connections links={links} />
@@ -255,7 +227,7 @@ function Thumb({ asset, brand }: { asset: StudioAsset; brand: StudioBrand }) {
 
 /** Where the kit leads: their page, the training's marketing module, and Crazy Seal's own materials (brochures, videos) elsewhere in the portal. */
 function Connections({ links }: { links: KitLinks }) {
-  const cards: { href: string; external: boolean; icon: LucideIcon; title: string; body: string }[] = []
+  const cards: { href: string; external: boolean; icon: LucideIcon; title: string; body: string; cta: string }[] = []
   if (links.page)
     cards.push({
       href: links.page,
@@ -263,6 +235,7 @@ function Connections({ links }: { links: KitLinks }) {
       icon: Globe,
       title: 'Your customer page',
       body: 'Where customers find you on the map and ask you for a quote. Share it with your posts.',
+      cta: 'Open your page',
     })
   else if (links.customerView)
     cards.push({
@@ -271,6 +244,7 @@ function Connections({ links }: { links: KitLinks }) {
       icon: Globe,
       title: 'Your customer page',
       body: 'See how your page will look. Crazy Seal turns it on for the public.',
+      cta: 'See how it looks',
     })
   if (links.training)
     cards.push({
@@ -279,6 +253,7 @@ function Connections({ links }: { links: KitLinks }) {
       icon: GraduationCap,
       title: 'Learn to market',
       body: 'Short lessons on running Crazy Seal’s campaigns and ads.',
+      cta: 'Start the lessons',
     })
   if (links.resources)
     cards.push({
@@ -287,6 +262,7 @@ function Connections({ links }: { links: KitLinks }) {
       icon: FolderOpen,
       title: 'More downloads',
       body: 'Brochures, guides, presentation pages and videos from your training.',
+      cta: 'Open Resources',
     })
   // The library's marketing hub: ready-made emails, AI prompts, video and picture packs (a public page, so a new tab).
   cards.push({
@@ -295,28 +271,38 @@ function Connections({ links }: { links: KitLinks }) {
     icon: Mail,
     title: 'Emails and AI prompts',
     body: 'Ready-made marketing emails, prompts to write your own ads, and the full video and picture packs.',
+    cta: 'Open the library',
   })
   if (!cards.length) return null
   return (
     <Panel delay={0.08}>
       <PanelTitle help={HELP.connections}>Keep going</PanelTitle>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-4">
+      <p className="-mt-3 mb-5 text-[13px] text-[var(--p-muted,#9DA3AB)]">More ways to put your brand to work.</p>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {cards.map((c) => {
           const inner = (
             <>
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_14%,transparent)] text-[var(--p-primary,#6DC015)]">
-                <c.icon className="h-5 w-5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-1 text-sm font-semibold text-[var(--p-ink,#F5F1EC)]">
-                  {c.title}
-                  <ArrowUpRight className="h-3.5 w-3.5 opacity-60 transition group-hover:rotate-45" />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_16%,transparent)] opacity-50 blur-2xl transition duration-500 group-hover:opacity-100"
+              />
+              <span className="relative flex items-start gap-4">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[color-mix(in_oklab,var(--p-primary,#6DC015)_14%,transparent)] text-[var(--p-primary,#6DC015)] ring-1 ring-[color-mix(in_oklab,var(--p-primary,#6DC015)_26%,transparent)]">
+                  <c.icon className="h-6 w-6" />
                 </span>
-                <span className="mt-0.5 block text-xs text-[var(--p-muted,#9DA3AB)]">{c.body}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-base font-semibold text-[var(--p-ink,#F5F1EC)]">{c.title}</span>
+                  <span className="mt-1 block text-sm leading-relaxed text-[var(--p-muted,#9DA3AB)]">{c.body}</span>
+                </span>
+              </span>
+              <span className="relative mt-auto flex items-center gap-1.5 pt-5 text-sm font-semibold text-[var(--p-primary,#6DC015)]">
+                {c.cta}
+                <ArrowUpRight className="h-4 w-4 transition duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
               </span>
             </>
           )
-          const cls = 'group flex items-start gap-3 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] p-4 transition hover:border-[var(--p-primary,#6DC015)]'
+          const cls =
+            'group relative flex min-h-[168px] flex-col overflow-hidden rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.03] p-5 transition duration-300 hover:-translate-y-0.5 hover:border-[var(--p-primary,#6DC015)] hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary,#6DC015)] md:p-6'
           return c.external ? (
             <a key={c.title} href={c.href} target="_blank" rel="noopener noreferrer" className={cls}>
               {inner}
@@ -328,7 +314,7 @@ function Connections({ links }: { links: KitLinks }) {
           )
         })}
       </div>
-      <p className="mt-3 flex items-center gap-1.5 text-xs text-[var(--p-muted,#9DA3AB)]">
+      <p className="mt-5 flex items-center gap-1.5 text-xs text-[var(--p-muted,#9DA3AB)]">
         <Printer className="h-3.5 w-3.5" /> Flyers print on letter paper from any printer.
       </p>
     </Panel>
