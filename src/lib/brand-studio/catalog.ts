@@ -78,16 +78,15 @@ const P = {
   rvBeforeAfter: photo('2019/07/Square-Monaco-Front-to-Back.jpg', 1, 'bottom', true),
   rvAerial: photo('2019/07/Square-Winnebago-Arial-Before-After.jpg', 1, 'bottom', true),
   rvAfter: photo('2019/07/Winnebago-After-1-1024x1024.jpg', 1, 'center'),
-  rvBefore: photo('2019/07/Winnebago-Before-1-1024x1024.jpg', 1, 'center'),
   rvRoller: photo('2019/06/100-Roller.jpg', 960 / 540, 'center'),
   rvCaulk: photo('2019/06/045-Caulk-Seams.jpg', 960 / 540, 'center'),
   rvPatch: photo('2019/06/049-Patch-After.jpg', 960 / 540, 'center'),
   comBefore: photo('2022/01/Left-1-Before-Square-1024x1024.jpg', 1, 'center'),
   comAfter: photo('2022/01/Left-1-After-Square-1024x1024.jpg', 1, 'center'),
   comFlat: photo('2022/01/Center-Full-2-After-1024x576.jpg', 1024 / 576, 'center'),
-  comPhase1: photo('2024/02/Restaurant-Phase-1-1024x576.jpg', 1024 / 576, 'center'),
-  comPhase3: photo('2024/02/Restaurant-Phase-3-1024x576.jpg', 1024 / 576, 'center'),
-  comPhase4: photo('2024/02/Restaurant-Phase-4-Complete-1024x576.jpg', 1024 / 576, 'center'),
+  // The commercial steps (as on the contractor page): the same roof before, a finished section, a whole finished roof.
+  comFlatBefore: photo('2022/01/Center-Full-2-Before-1024x576.jpg', 1024 / 576, 'center'),
+  comFull: photo('2022/01/Full-1-After-Line-0-1024x576.jpg', 1024 / 576, 'center'),
   sunroom: photo('2022/01/Non-RV-Sunroom-1.jpg', 1, 'bottom', true),
 }
 
@@ -149,7 +148,7 @@ export const DESIGNS: DesignAsset[] = [
     headline: ['One seamless membrane.', 'Maintenance free.'],
     photos: [P.rvRoller],
     points: TRAITS,
-    application: 'roof',
+    application: 'RV or building',
   },
   {
     id: 'commercial-before-after',
@@ -273,7 +272,7 @@ export const DESIGNS: DesignAsset[] = [
     segments: ['commercial'],
     kicker: COMMERCIAL.eyebrow,
     headline: COMMERCIAL.heroLines,
-    photos: [P.comFlat, P.comPhase1, P.comPhase3, P.comPhase4],
+    photos: [P.comFlat, P.comFlatBefore, P.comAfter, P.comFull],
     points: COMMERCIAL.trust,
     application: 'commercial roof',
   },

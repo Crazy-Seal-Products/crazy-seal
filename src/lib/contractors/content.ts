@@ -131,17 +131,18 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
       {
         title: 'Spec the roof',
         body: 'Square footage, current problems and your budget cycle shape a custom kit and a staged plan.',
-        image: `${MEDIA}/2024/02/Restaurant-Phase-1-1024x576.jpg`,
+        // Real roofs with nothing lettered on them (the restaurant drawings say "Completed Crazy Seal roof").
+        image: `${MEDIA}/2022/01/Center-Full-2-Before-1024x576.jpg`,
       },
       {
         title: 'Install in stages',
         body: 'Each stage goes over the existing roof, so you can spread the cost across budget years.',
-        image: `${MEDIA}/2024/02/Restaurant-Phase-3-1024x576.jpg`,
+        image: `${MEDIA}/2022/01/Left-1-After-Square-1024x1024.jpg`,
       },
       {
         title: 'One membrane',
         body: 'Every repair chemically bonds to the last until the whole roof is one permanent membrane.',
-        image: `${MEDIA}/2024/02/Restaurant-Phase-4-Complete-1024x576.jpg`,
+        image: `${MEDIA}/2022/01/Full-1-After-Line-0-1024x576.jpg`,
       },
     ],
     traits: TRAITS,

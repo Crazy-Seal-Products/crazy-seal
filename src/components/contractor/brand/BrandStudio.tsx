@@ -157,7 +157,8 @@ export function BrandStudio({
   }
 
   const kitCount = assetsFor(company.segment).length
-  const sample = DESIGNS.find((d) => d.kind === 'post' && d.segments.includes(company.segment)) ?? DESIGNS[0]
+  // Their own kind of roofs first (assetsFor), so a commercial contractor's sample is a commercial post.
+  const sample = assetsFor(company.segment).find((d) => d.kind === 'post') ?? DESIGNS[0]
   // Still on the standard navy look (no palette or colors of their own picked): the kit suggests picking some.
   const standardColors = draft.theme === 'seal' && !draft.primary && !draft.accent
   const pageHelp: Help = {

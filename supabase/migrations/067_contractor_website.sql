@@ -2,8 +2,8 @@
 -- Brand studio (Wave 2, brief 12): the contractor's own website.
 --
 -- The brand studio puts a contractor's logo, colors and contact details on the
--- marketing kit they download and share (social posts, flyers, Crazy Seal's
--- brochures, video end cards). Their phone, email, logo, colors and tagline are
+-- marketing kit they download and share (social posts, stories and flyers).
+-- Their phone, email, logo, colors and tagline are
 -- already on the contractors row; this adds the one contact detail it didn't
 -- have: the address of their own website, if they have one.
 --

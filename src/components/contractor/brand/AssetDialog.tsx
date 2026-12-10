@@ -214,45 +214,45 @@ function DialogBody({
 
       {/* Caption */}
       <div>
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <span className="flex items-center gap-0.5 text-sm font-bold text-[var(--p-ink,#F5F1EC)]">
-              Caption to post with it
-              <InfoTip label="Caption" help={HELP.caption} size="xs" className="-my-1.5" />
-            </span>
-            <label className="flex items-center gap-2 text-xs text-[var(--p-muted,#9DA3AB)]">
-              For
-              <select
-                value={platform}
-                onChange={(e) => setPlatform(e.target.value as Platform)}
-                className={twMerge(portalInput, 'w-auto py-1.5 pr-8')}
-                aria-label="Where you’re posting"
-              >
-                {PLATFORMS.map((p) => (
-                  <option key={p.key} value={p.key} style={OPTION_STYLE}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <textarea
-            value={text}
-            onChange={(e) => setCaption({ platform, text: e.target.value })}
-            rows={7}
-            className={twMerge(portalInput, 'resize-y leading-relaxed')}
-            aria-label="Caption"
-          />
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => copy('caption', text)} className={portalGhostButton}>
-              {copied === 'caption' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'caption' ? 'Copied' : 'Copy caption'}
-            </button>
-            {caption && caption.platform === platform && caption.text !== filled && (
-              <button type="button" onClick={() => setCaption(null)} className="text-xs font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
-                Start over
-              </button>
-            )}
-          </div>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-0.5 text-sm font-bold text-[var(--p-ink,#F5F1EC)]">
+            Caption to post with it
+            <InfoTip label="Caption" help={HELP.caption} size="xs" className="-my-1.5" />
+          </span>
+          <label className="flex items-center gap-2 text-xs text-[var(--p-muted,#9DA3AB)]">
+            For
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value as Platform)}
+              className={twMerge(portalInput, 'w-auto py-1.5 pr-8')}
+              aria-label="Where you’re posting"
+            >
+              {PLATFORMS.map((p) => (
+                <option key={p.key} value={p.key} style={OPTION_STYLE}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
+        <textarea
+          value={text}
+          onChange={(e) => setCaption({ platform, text: e.target.value })}
+          rows={7}
+          className={twMerge(portalInput, 'resize-y leading-relaxed')}
+          aria-label="Caption"
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => copy('caption', text)} className={portalGhostButton}>
+            {copied === 'caption' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {copied === 'caption' ? 'Copied' : 'Copy caption'}
+          </button>
+          {caption && caption.platform === platform && caption.text !== filled && (
+            <button type="button" onClick={() => setCaption(null)} className="text-xs font-semibold text-[var(--p-muted,#9DA3AB)] hover:text-[var(--p-ink,#fff)]">
+              Start over
+            </button>
+          )}
+        </div>
+      </div>
 
       <SharePage brand={brand} copied={copied === 'link'} onCopy={(url) => copy('link', url)} />
     </div>

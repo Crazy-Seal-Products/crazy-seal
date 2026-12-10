@@ -285,7 +285,8 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
               <BrandMark name={name} logoUrl={form.logoUrl || null} size="sm" />
               <span className="min-w-0">
                 <span className="block truncate text-[13px] font-extrabold">{name}</span>
-                <span className="block text-[9px] font-semibold uppercase tracking-[0.16em] opacity-60">Certified Crazy Seal installer</span>
+                {/* As their page's header shows it (white-label: their tagline, never a Crazy Seal badge). */}
+                {form.tagline.trim() && <span className="block truncate text-[9.5px] font-semibold opacity-70">{form.tagline.trim()}</span>}
               </span>
             </div>
             <div className="px-3.5 pb-4 pt-5">

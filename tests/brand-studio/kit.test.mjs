@@ -62,6 +62,10 @@ function cdn({ logo = PNG_1x1, logoType = 'image/png' } = {}) {
   return asked
 }
 
+// Photos with Crazy Seal lettered on them: the restaurant drawings ("PHASE 1", "COMPLETED CRAZY SEAL
+// ROOF") and the ones named for Crazy Seal. A white-label piece or page never uses them.
+const LETTERED = /Restaurant-Phase|Crazy-Seal/i
+
 const pngSize = (bytes) => {
   const b = Buffer.from(bytes)
   assert.equal(b.subarray(1, 4).toString(), 'PNG', 'a PNG file')
@@ -76,7 +80,10 @@ test('the catalog is the contractor’s own: unique ids, Crazy Seal’s CDN phot
     assert.ok(['post', 'wide', 'story', 'flyer'].includes(d.kind), `${d.id}: a design, not one of Crazy Seal's own brochures or videos`)
     assert.ok(FORMATS[d.format], `${d.id}: a known format`)
     assert.ok(d.photos.length, `${d.id}: has a photo`)
-    for (const p of d.photos) assert.match(p.src, /^https:\/\/media\.crazyseal\.com\/site-assets\/wp-media\//, `${d.id}: photos from the marketing library`)
+    for (const p of d.photos) {
+      assert.match(p.src, /^https:\/\/media\.crazyseal\.com\/site-assets\/wp-media\//, `${d.id}: photos from the marketing library`)
+      assert.doesNotMatch(p.src, LETTERED, `${d.id}: a photo with Crazy Seal lettered on it`)
+    }
     assert.ok(d.headline[0] && d.kicker && d.application, `${d.id}: has its words`)
     assert.deepEqual(designImages(d), [...new Set(d.photos.map((p) => p.src))], `${d.id}: only its photos are fetched (no Crazy Seal logo)`)
     const words = [d.title, d.description, d.kicker, ...d.headline, ...d.points, d.application]
@@ -88,8 +95,10 @@ test('the catalog is the contractor’s own: unique ids, Crazy Seal’s CDN phot
   assert.equal(findAsset('../etc/passwd'), null)
 })
 
-test('the contractor’s page speaks for them: its shared words never name Crazy Seal', () => {
+test('the contractor’s page speaks for them: its shared words never name Crazy Seal, nor do its photos', () => {
   for (const [segment, copy] of Object.entries(SEGMENT_COPY)) {
+    const photos = [copy.heroShot.before, copy.heroShot.after, ...copy.steps.map((x) => x.image), ...copy.gallery.flatMap((g) => [g.before, g.after])]
+    for (const src of photos) assert.doesNotMatch(src, LETTERED, `${segment}: ${src}`)
     const words = [copy.eyebrow, ...copy.heroLines, copy.lead('Acme Roofing'), ...copy.trust, ...copy.marquee, copy.stepsHeading, ...copy.steps.flatMap((x) => [x.title, x.body]), ...copy.traits, copy.galleryHeading, ...copy.faq('Acme Roofing').flatMap((f) => [f.q, f.a]), copy.closing]
     for (const w of words) assert.doesNotMatch(w, /crazy ?seal/i, `${segment}: “${w}”`)
   }
@@ -116,7 +125,9 @@ test('captions speak for the contractor, with their name, phone, roof and web ad
     assert.match(text, /\(303\) 555-0101/)
     assert.match(text, /summitrvroofing\.com$/, `${key}: their own website last`)
   }
-  assert.match(captionFor('facebook', brand, 'RV roof'), /for your RV roof!/)
+  assert.match(captionFor('facebook', brand, 'RV roof'), /^Now offering seamless silicone roofing for your RV roof!/)
+  const anyRoof = DESIGNS.find((d) => d.id === 'rv-traits')
+  assert.match(captionFor('facebook', brand, anyRoof.application), /roofing for your RV or building!/, 'the post for any roof doesn’t say “roofing for your roof”')
   // No phone: "Call us today at [Phone Number] to learn more" reads "Call us today to learn more".
   const noPhone = studioBrand(brandInput({ phone: null, website: null }))
   const text = captionFor('facebook', noPhone, 'RV roof')

@@ -28,7 +28,7 @@ export async function fetchAssetFile(id: string, pdf = false): Promise<File> {
     throw new Error(body.error || 'This file couldn’t be made. Try again.')
   }
   const blob = await res.blob()
-  return new File([blob], nameFrom(res, `crazy-seal-${id}.${pdf ? 'pdf' : 'png'}`), { type: blob.type || (pdf ? 'application/pdf' : 'image/png') })
+  return new File([blob], nameFrom(res, `marketing-${id}.${pdf ? 'pdf' : 'png'}`), { type: blob.type || (pdf ? 'application/pdf' : 'image/png') })
 }
 
 /** Saves the file the way the browser saves a download. */
