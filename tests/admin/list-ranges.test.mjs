@@ -63,14 +63,22 @@ test('Leads: range=all is every lead from the first one, with nothing New elsewh
   assert.equal((await getLeads({ type: 'all', status: 'all', page: 1 })).total, 5)
 })
 
-test('Leads board: every open lead whatever day it came in; Won, Lost and Spam follow the dates', async () => {
-  world({ leads: [...LEADS, lead('won-nov', '2026-11-10T15:00:00Z', { status: 'won' }), lead('won-dec', '2026-12-03T15:00:00Z', { status: 'won' })] })
+test('Leads board: every open lead whatever day it came in; Won, Lost and Spam show the leads closed on the dates', async () => {
+  world({
+    leads: [
+      ...LEADS,
+      lead('won-nov', '2026-11-10T15:00:00Z', { status: 'won', status_changed_at: '2026-11-20T15:00:00Z' }),
+      lead('won-dec', '2026-12-03T15:00:00Z', { status: 'won' }),
+      // Came in in November, won on December 5: dragged to Won, it stays on this month's board.
+      lead('nov-won-now', '2026-11-12T15:00:00Z', { status: 'won', status_changed_at: '2026-12-05T18:00:00Z' }),
+    ],
+  })
   const r = await getLeads({ type: 'all', status: 'open', page: 1, period: mtd(), board: 'status' })
   const col = Object.fromEntries(r.columns.map((c) => [c.key, c.items.map((i) => i.id).sort()]))
   // June's and late November's leads are still New: they stay on the board, the reps' to-do list.
   assert.deepEqual(col.new, ['dec5', 'june', 'late-nov'])
   assert.deepEqual(col.contacted, ['dec1'])
-  assert.deepEqual(col.won, ['won-dec'], 'a lead won last month is out of these dates')
+  assert.deepEqual(col.won, ['nov-won-now', 'won-dec'], 'won this month, whenever it came in; one won last month is out of these dates')
   assert.deepEqual(col.spam, ['tonight'])
   assert.equal(r.elsewhere, 1, 'and it is counted, with a link to every date')
   // The list keeps to the dates.

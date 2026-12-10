@@ -303,7 +303,9 @@ let cachedUnder: string | null = null
  *   - the list shows the leads from those days;
  *   - the board shows every open lead (New, Contacted, Qualified, Quoted),
  *     whatever day it came in, since it's the reps' to-do list, and the
- *     closed stages (Won, Lost, Closed, Spam) from those days;
+ *     leads closed (Won, Lost, Closed, Spam) on those days: a lead from
+ *     last month won today shows in Won on Today. Before 058 there's no
+ *     record of when a lead was closed, so the day it came in stands in;
  *   - the to-dos count every date: Never followed up (still New), Unclaimed,
  *     Hot, and the leads assigned to you;
  *   - the other numbers (came in, quotes, Zoho) count the days picked.
@@ -329,7 +331,10 @@ export async function getLeads(query: LeadQuery) {
   const firstDay = oldest ? dayKey(oldest) : null
   const window = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
   const inDates = (r: LeadRow) => !opts.period || inWindow(r.created_at, window)
-  const inView = (r: LeadRow) => inDates(r) || (opts.board !== null && OPEN_STATUSES.includes(leadStatus(r)))
+  // When a lead reached its stage (058's status_changed_at); before that, the day it came in.
+  const closedInDates = (r: LeadRow) => !opts.period || inWindow(r.status_changed_at ?? r.created_at, window)
+  const inView = (r: LeadRow) =>
+    opts.board === null ? inDates(r) : OPEN_STATUSES.includes(leadStatus(r)) || closedInDates(r)
   const rows = every.filter(inView)
 
   const items = new Map<string, LeadItem>()

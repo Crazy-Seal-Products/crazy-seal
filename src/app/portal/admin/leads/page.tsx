@@ -116,13 +116,20 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
     ...periodParams(period, data.window),
   }
   const link = (patch: Record<string, string | undefined>) => hrefWith(BASE, params, { page: undefined, ...patch })
+  const scopeParam = (key: string) => (key === defaultOwner ? undefined : key)
   /** The same view over every date. */
   const allDates = (patch: Record<string, string | undefined> = {}) => link({ range: 'all', from: undefined, to: undefined, ...patch })
   const datesLabel = periodLabel(period.key, data.window, today)
+  // What the board's closed columns hold: the leads closed on the dates picked (named as the board names them).
+  const closedNames = data.columns.filter((c) => c.closed).map((c) => c.label)
+  const closedOnBoard = board === 'status' ? closedNames.length > 0 : board === 'owner' && (status === 'all' || isClosedStatus(status))
+  const closedNote = closedOnBoard
+    ? ` ${board === 'status' ? closedNames.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'Closed leads'} show the leads closed on the dates picked (${datesLabel}).`
+    : ''
   const s = data.summary
   // The leads still marked New count every date (a to-do); "Show all" lists them all, whoever has them.
   const allNew = s.untouchedElsewhere > 0 && (
-    <CellLink href={allDates({ view: 'list', group: undefined, status: 'new', type: undefined, source: undefined, hot: undefined, q: undefined, owner: owner === 'all' ? undefined : 'all' })} className="font-medium">
+    <CellLink href={allDates({ view: 'list', group: undefined, status: 'new', type: undefined, source: undefined, hot: undefined, q: undefined, owner: scopeParam('all') })} className="font-medium">
       Show all {num(s.untouched)}
     </CellLink>
   )
@@ -137,7 +144,6 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
     </>
   )
   const scopes = OWNER_SCOPES.filter((s) => perms.canClaim || (s.key !== 'mine' && s.key !== 'mine_open'))
-  const scopeParam = (key: string) => (key === defaultOwner ? undefined : key)
   const oneRep = data.reps.some((r) => r.id === owner) ? owner : ''
   const options = statusOptions(ready)
   // A stage a card can be dragged to. "Closed" is only for older leads once Won and Lost exist.
@@ -158,7 +164,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card.',
             'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
             'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
-            'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Won, Lost and Spam show the dates picked.',
+            'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today.',
             '“Never followed up”, “Unclaimed” and “Hot leads” count every date: they are your to-do list. “Show all” lists the leads still New.',
             'When leads from other dates match the same filters and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too.',
           ],
@@ -239,7 +245,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             tone="info"
             help={
               board
-                ? 'How many leads are on the board: every open lead, and those Won, Lost or Spam from the dates picked. When more match from other dates, the small line says how many, and “Show all” lists them with every date.'
+                ? 'How many leads are on the board: every open lead, and those closed (Won, Lost, Spam) on the dates picked. When more match from other dates, the small line says how many, and “Show all” lists them with every date.'
                 : 'How many leads match the tabs, search and dates you picked. When leads from other dates match the same tabs and search, the small line says how many, and “Show all” lists them with every date.'
             }
           />
@@ -320,7 +326,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                 'Month to date: from the 1st of this month to today.',
                 'Year to date: from January 1 to today.',
                 'Custom: any dates you like. Pick them on the calendar, or type them, then press Apply.',
-                'On the Board, every lead still open shows whatever day it came in; Won, Lost and Spam show these dates.',
+                'On the Board, every lead still open shows whatever day it came in; Won, Lost and Spam show the leads closed on these dates.',
                 '“Never followed up”, “Unclaimed” and “Hot leads” always count every date.',
               ],
             }}
@@ -374,7 +380,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
       {board ? (
         <>
           <p className="mb-2 text-[12px] text-adm-muted">
-            Every open lead, whatever day it came in.{board === 'status' ? ` Won, Lost and Spam: ${datesLabel}.` : ''}
+            Every open lead, whatever day it came in.{closedNote}
             {elsewhere && <> {elsewhere}</>}
           </p>
           <LeadBoard
@@ -386,19 +392,9 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             canOpenQuotes={canOpenQuotes}
             mark={mark}
             seeAll={Object.fromEntries(
-              data.columns.map((c) => {
-                // An open column holds leads from every date, so its list does too; a closed one keeps the dates.
-                const toList = { view: 'list', group: undefined }
-                const href =
-                  board === 'status'
-                    ? c.closed
-                      ? link({ ...toList, status: c.key })
-                      : allDates({ ...toList, status: c.key })
-                    : status === 'open'
-                      ? allDates({ ...toList, owner: c.key })
-                      : link({ ...toList, owner: c.key })
-                return [c.key, href]
-              }),
+              // The list over every date: an open column holds leads from every date, and the list goes by the day a
+              // lead came in, not the day it was closed, so the dated list could show fewer than the column.
+              data.columns.map((c) => [c.key, allDates({ view: 'list', group: undefined, ...(board === 'status' ? { status: c.key } : { owner: c.key }) })]),
             )}
           />
         </>
