@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { ago, dateTime, dayKey, dayStartIso, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
-import { parsePeriod, periodLabel, periodParams, rangeKeyOf, shiftDay, windowFor } from '@/lib/portal/admin/ranges'
+import { parsePeriod, periodLabel, periodParams, shiftDay, windowFor } from '@/lib/portal/admin/ranges'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
 import { ASSISTANT_SWITCHED_ON, assistantSettings } from '@/lib/ai/config'
 import { isAssistantConfigured } from '@/lib/ai/chat'
@@ -61,7 +61,7 @@ export default async function AiReviewPage({ searchParams }: { searchParams: Sea
   const today = dayKey(new Date())
   const oldDays = one(sp.days)
   const period = parsePeriod({ ...sp, range: one(sp.range) ?? (oldDays ? OLD_DAYS[oldDays] : undefined) }, { today })
-  const key = rangeKeyOf(period)
+  const key = period.key
   // Store-time days, both included.
   const w = windowFor(period, { today })
   const assistant = pick(sp.assistant, ASSISTANTS, 'all')

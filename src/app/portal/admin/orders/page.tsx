@@ -10,6 +10,7 @@ import {
   Empty,
   FinancialBadge,
   FulfillmentBadge,
+  hrefWith,
   InfoTip,
   PageHeader,
   Pagination,
@@ -35,14 +36,20 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
   const q = one(sp.q)
   const tab = pick(sp.tab, ORDER_TABS, 'all')
   const today = dayKey(new Date())
-  // Every order until dates are picked: this is where staff look an order up (Overview's
-  // "Needs fulfillment" and the search page link here expecting every date).
-  const period = parsePeriod(sp, { today, fallback: 'all', all: true })
+  // Month to date, like every other page. The links that need every order (the orders waiting to ship,
+  // search's See all) ask for range=all: Custom from the first order.
+  const period = parsePeriod(sp, { today })
   const data = await getOrdersPage({ q, tab, period, page: pageNum(sp.page) })
   const params = { q, tab: tab === 'all' ? undefined : tab, ...periodParams(period.key, data.window) }
-  const dated = period.key !== 'all'
   // One day shows each order's time instead of its date.
-  const daily = dated && data.window.days === 1
+  const daily = data.window.days === 1
+  // A search inside some of the dates offers the same search over every date (an older order is easy to miss).
+  const everyDate = q && data.firstDay && data.window.from > data.firstDay ? hrefWith(BASE, { q, tab: params.tab }, { range: 'all' }) : null
+  const searchEvery = everyDate && (
+    <CellLink href={everyDate} className="font-medium">
+      Search every date
+    </CellLink>
+  )
 
   return (
     <>
@@ -51,13 +58,20 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
         help={{
           what: 'Every order from Shopify (the system that runs our online store), newest first. It has website orders and orders our staff made for customers.',
           points: [
-            'Use the tabs to see one kind of order. Every order shows until you pick dates: Today, Month to date (from the 1st), Year to date (from January 1), or Custom for any dates. “All dates” shows every order again.',
+            'Use the tabs to see one kind of order.',
+            'The list starts on Month to date: the orders since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
+            'Searching looks in the dates picked. “Search every date” next to the count looks through every order.',
             'The sales amount at the top adds up the orders shown. It counts tax and shipping, and takes off refunds.',
             'Cancelled orders count as $0. Test orders are left out.',
             'Click an order number to see everything about it, or a name to open that customer.',
           ],
         }}
-        description={`${dated ? `${periodLabel(period.key, data.window, today)} · ` : ''}${num(data.total)} order${data.total === 1 ? '' : 's'} · ${money0(data.sum)} in sales${q ? ` matching “${q}”` : ''}`}
+        description={
+          <>
+            {`${periodLabel(period.key, data.window, today)} · ${num(data.total)} order${data.total === 1 ? '' : 's'} · ${money0(data.sum)} in sales${q ? ` matching “${q}”` : ''}`}
+            {searchEvery && <> · {searchEvery}</>}
+          </>
+        }
       >
         <Toolbar>
           <span className="flex min-w-0 max-w-full items-center gap-0.5">
@@ -77,7 +91,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
               }}
             />
           </span>
-          <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} clearable />
+          <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />
           <SearchBox base={BASE} params={params} value={q} placeholder="Order #, customer, email, product…" />
         </Toolbar>
       </PageHeader>
@@ -152,7 +166,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
             </TBody>
           </Table>
         ) : (
-          <Empty>No orders match these filters.</Empty>
+          <Empty>
+            No orders match these filters{searchEvery ? ' in these dates' : ''}.{searchEvery && <> {searchEvery}</>}
+          </Empty>
         )}
         <Pagination page={data.page} pages={data.pages} total={data.total} base={BASE} params={params} noun="orders" />
       </Panel>

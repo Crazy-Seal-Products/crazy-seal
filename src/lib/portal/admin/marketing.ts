@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getMetaCampaignInsights, getMetaCampaignNames, metaAdsConfigured, type MetaAdAccount, type MetaCampaignInsight } from '@/lib/meta/ads'
 import { memo } from './cache'
 import { dayKey } from './format'
-import { bucketForPeriod, bucketKey, comparisonsFor, covers, daysBetween, rangeKeyOf, shiftDay, windowFor, type Bucket, type Period } from './ranges'
+import { bucketForPeriod, bucketKey, comparisonsFor, covers, daysBetween, shiftDay, windowFor, type Bucket, type Period } from './ranges'
 
 /**
  * Data for the Marketing tab. One database call (admin_marketing_report,
@@ -194,7 +194,7 @@ function headline(raw: RawReport) {
  */
 export function getMarketingReport(period: Period) {
   const today = dayKey(new Date())
-  const key = rangeKeyOf(period)
+  const key = period.key
   const asked = `${key}:${period.from ?? ''}:${period.to ?? ''}:${period.sinceStart ? 'start' : ''}`
   return memo(`marketing:${asked}:${today}`, 5 * 60_000, async () => {
     const first = await firstTrackedDay()

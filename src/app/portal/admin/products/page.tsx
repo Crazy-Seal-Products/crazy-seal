@@ -2,11 +2,14 @@ import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getProductsWithStats } from '@/lib/portal/admin/catalog'
 import { getCoverage } from '@/lib/portal/admin/sales'
-import { dateLong, dateShort, money, money0, num } from '@/lib/portal/admin/format'
+import { comparedWith, comparisonsFor, covers, datesLabel, parsePeriod, periodLabel, periodParams, windowFor } from '@/lib/portal/admin/ranges'
+import { dateLong, dateShort, dayKey, money, money0, num } from '@/lib/portal/admin/format'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
+import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
   CellLink,
+  delta,
   Empty,
   PageHeader,
   Panel,
@@ -41,25 +44,47 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   await requirePortalAdmin('products')
   const sp = await searchParams
   const status = STATUS.some((s) => s.key === one(sp.status)) ? (one(sp.status) as (typeof STATUS)[number]['key']) : 'active'
-  const [all, coverage] = await Promise.all([getProductsWithStats(), getCoverage()])
+  const today = dayKey(new Date())
+  const period = parsePeriod(sp, { today })
+  const coverage = await getCoverage()
+  const firstDay = coverage.first ? dayKey(coverage.first) : null
+  const w = windowFor(period, { today, firstDay })
+  // The period before and the same days last year, each only when the order history covers all of its days.
+  const comparisons = comparisonsFor(period.key, w)
+  const covered = comparisons.filter((c) => covers(firstDay, c.window))
+  const noLastYear = comparisons.some((c) => c.kind === 'lastYear' && !covers(firstDay, c.window))
+  const { products: all, totals, compared } = await getProductsWithStats(w, covered.map((c) => c.window))
   const products = all.filter((p) => (status === 'all' ? true : status === 'active' ? p.status === 'ACTIVE' : p.status !== 'ACTIVE'))
+  const vs = (k: 'units' | 'sales') =>
+    covered.map((c, i) => ({ delta: delta(totals[k], compared[i][k]), label: c.brief, full: c.label, dates: datesLabel(c.window.from, c.window.to, today) }))
+  const versus = comparedWith(covered, today)
+  const dates = datesLabel(w.from, w.to, today)
+  const rangeLabel = periodLabel(period.key, w, today)
 
-  const sales30 = all.reduce((n, p) => n + p.stats.sales30, 0)
-  const units30 = all.reduce((n, p) => n + p.stats.units30, 0)
   const salesAll = all.reduce((n, p) => n + p.stats.sales, 0)
-  const top = [...all].sort((a, b) => b.stats.sales30 - a.stats.sales30)[0]
+  const top = all[0]
+  const statusParam = status === 'active' ? undefined : status
 
   return (
     <>
       <PageHeader
         title="Products"
-        description={`Live catalog from Shopify · sales from orders since ${dateLong(coverage.first)}`}
+        description={
+          <>
+            {`${period.key === 'custom' ? '' : `${rangeLabel} · `}${dates}`}
+            {versus && ` · ${versus}`}
+            {noLastYear && <span className="text-adm-faint"> · last year isn’t in the saved order history yet</span>}
+            <span className="text-adm-faint"> · live catalog from Shopify · sales from orders since {dateLong(coverage.first)}</span>
+          </>
+        }
         help={{
           what: 'Everything we sell in our online store, and how much of each has sold. Click a product to see more about it.',
           points: [
             'The product list comes straight from Shopify (the system that runs our online store). To change a product, change it in Shopify.',
             `Sales come from our order history, which starts on ${dateLong(coverage.first)}. Cancelled and test orders are not counted.`,
             'Product sales are what the items sold for, minus refunds. Tax, shipping and discounts on the whole order are not included.',
+            'The dates start on Month to date: from the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates you like.',
+            'The small % numbers compare with the same days before (yesterday for Today, the same days last month for Month to date) and with the same days last year. Red means it went down.',
             'Active (blue) means it is for sale. Draft and Archived (grey) products are hidden from customers.',
           ],
         }}
@@ -73,17 +98,18 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
             help="Products that are switched on for sale in Shopify. Underneath: all products, including drafts and archived ones."
           />
           <Stat
-            label="Product sales · 30 days"
-            value={money0(sales30)}
+            label="Product sales"
+            value={money0(totals.sales)}
+            compare={vs('sales')}
             sub="line items, before order-level discounts"
-            help="What all items sold for in the last 30 days, counting today, minus refunds. Tax, shipping and discounts on the whole order are not included."
+            help="What all items sold for in the dates picked, minus refunds. Tax, shipping and discounts on the whole order are not included."
           />
-          <Stat label="Units sold · 30 days" value={num(units30)} help="How many items we sold in the last 30 days, counting today. Refunded items are taken off." />
+          <Stat label="Units sold" value={num(totals.units)} compare={vs('units')} help="How many items we sold in the dates picked. Refunded items are taken off." />
           <Stat
-            label="Top seller · 30 days"
-            value={<span className="text-[15px]">{top?.stats.sales30 ? top.title : '—'}</span>}
-            sub={top?.stats.sales30 ? money0(top.stats.sales30) : undefined}
-            help="The product that brought in the most money in the last 30 days. Underneath: how much."
+            label="Top seller"
+            value={<span className="text-[15px]">{top?.stats.picked.sales ? top.title : '—'}</span>}
+            sub={top?.stats.picked.sales ? money0(top.stats.picked.sales) : undefined}
+            help="The product that brought in the most money in the dates picked. Underneath: how much."
           />
         </StatGrid>
         <Toolbar>
@@ -95,8 +121,9 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
             value={status}
             param="status"
             base={BASE}
-            params={{}}
+            params={periodParams(period.key, w)}
           />
+          <RangeControl value={period.key} window={w} today={today} min={firstDay} base={BASE} params={{ status: statusParam }} />
         </Toolbar>
       </PageHeader>
 
@@ -104,8 +131,8 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
         title={`${products.length} products`}
         meta={`${money0(salesAll)} product sales in the order history`}
         help={{
-          what: 'The products in the tab you picked. The ones that have sold the most, in our whole order history, come first.',
-          points: ['“30d” means the last 30 days, counting today. “All” means our whole order history.', 'Last sold is the date of the latest order with the product.'],
+          what: 'The products in the tab you picked. The ones that sold the most in the dates picked come first, then the best sellers of all time.',
+          points: ['Units and Sales are for the dates picked at the top. “All” means our whole order history.', 'Last sold is the date of the latest order with the product.'],
         }}
       >
         {products.length ? (
@@ -120,12 +147,18 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
               <Th align="right" className="hidden @6xl:table-cell" help="How many we have in stock, as Shopify counts it. “Not tracked” means Shopify does not count stock for it.">
                 Inventory
               </Th>
-              <Th align="right" className="hidden @xs:table-cell">
-                Units 30d
+              <Th align="right" className="hidden @xs:table-cell" help={`How many sold in the dates picked (${dates}). Refunded items are taken off.`}>
+                Units
               </Th>
-              <Th align="right">Sales 30d</Th>
-              <Th align="right" className="hidden @2xl:table-cell">Units all</Th>
-              <Th align="right" className="hidden @2xl:table-cell">Sales all</Th>
+              <Th align="right" help={`What they sold for in the dates picked (${dates}), minus refunds.`}>
+                Sales
+              </Th>
+              <Th align="right" className="hidden @2xl:table-cell" help="How many sold in our whole order history.">
+                Units all
+              </Th>
+              <Th align="right" className="hidden @2xl:table-cell" help="What they sold for in our whole order history.">
+                Sales all
+              </Th>
               <Th className="hidden @4xl:table-cell">Last sold</Th>
             </THead>
             <TBody>
@@ -159,12 +192,12 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
                       {p.tracksInventory ? num(p.totalInventory) : 'Not tracked'}
                     </Td>
                     <Td align="right" className="hidden @xs:table-cell">
-                      {num(p.stats.units30)}
+                      {num(p.stats.picked.units)}
                     </Td>
                     <Td align="right" className="font-semibold text-adm-ink">
-                      {money0(p.stats.sales30)}
+                      {money0(p.stats.picked.sales)}
                       <span className="block text-[11px] font-normal text-adm-muted @xs:hidden">
-                        {num(p.stats.units30)} unit{p.stats.units30 === 1 ? '' : 's'}
+                        {num(p.stats.picked.units)} unit{p.stats.picked.units === 1 ? '' : 's'}
                       </span>
                     </Td>
                     <Td align="right" muted className="hidden @2xl:table-cell">

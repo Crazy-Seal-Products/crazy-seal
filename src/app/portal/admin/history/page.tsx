@@ -1,9 +1,9 @@
 import type { Metadata } from 'next'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { customerName, getCoverage, getCustomerInsights, getHistory, type HistoryBucket } from '@/lib/portal/admin/sales'
-import { bucketKey, datesLabel, parsePeriod, periodLabel, periodParams, shiftDay, windowFor } from '@/lib/portal/admin/ranges'
+import { bucketKey, datesLabel, daysBetween, parsePeriod, periodLabel, periodParams, shiftDay, windowFor } from '@/lib/portal/admin/ranges'
 import { dateLong, dayKey, dayLabel, legacyId, money0, monthLabel, num, pct, weekdayLabel } from '@/lib/portal/admin/format'
-import { pick, type SearchParams } from '@/lib/portal/admin/params'
+import { one, type SearchParams } from '@/lib/portal/admin/params'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
 import {
   Badge,
@@ -35,10 +35,13 @@ const VIEWS = [
   { key: 'month', label: 'Monthly' },
 ] as const
 
-/** Until dates are picked (every date), Daily shows this many days; weeks and months go back to the start of the history. */
-const DAILY_DAYS = 90
-/** With picked dates, Daily shows at most this many days (the latest ones). */
+/** Daily shows at most this many days (the latest ones). */
 const MAX_DAILY_DAYS = 366
+
+/** The view that suits the dates, until one is picked: days for a month or less, weeks up to about four months, then months. */
+function viewFor(days: number): HistoryBucket {
+  return days <= 31 ? 'day' : days <= 124 ? 'week' : 'month'
+}
 
 const NOUN: Record<HistoryBucket, { one: string; title: string }> = {
   day: { one: 'day', title: 'Daily' },
@@ -49,39 +52,39 @@ const NOUN: Record<HistoryBucket, { one: string; title: string }> = {
 export default async function AdminHistoryPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('history')
   const sp = await searchParams
-  const view: HistoryBucket = pick(sp.view, VIEWS, 'month')
   const today = dayKey(new Date())
-  // All of the history until dates are picked: this page is for comparing months (and years) with each other.
-  const period = parsePeriod(sp, { today, fallback: 'all', all: true })
+  // Month to date, like every other page; Year to date or Custom compare months with each other.
+  const period = parsePeriod(sp, { today })
   const coverage = await getCoverage()
   const firstDay = coverage.first ? dayKey(coverage.first) : null
-  // Picked dates, never before the history starts.
-  const picked = period.key === 'all' ? null : windowFor(period, { today, firstDay })
-  const within = picked && firstDay && picked.from < firstDay ? { ...picked, from: firstDay > picked.to ? picked.to : firstDay } : picked
+  // The dates picked, never before the history starts.
+  const picked = windowFor(period, { today, firstDay })
+  const within = firstDay && picked.from < firstDay ? { ...picked, from: firstDay > picked.to ? picked.to : firstDay } : picked
+  // Daily, Weekly or Monthly as picked, or else what suits the dates (a picked view stays when the dates change).
+  const asked = VIEWS.find((v) => v.key === one(sp.view))?.key
+  const view: HistoryBucket = asked ?? viewFor(daysBetween(within.from, within.to) + 1)
   const [all, insights] = await Promise.all([getHistory(view, within), getCustomerInsights()])
-  const dailyDays = within ? MAX_DAILY_DAYS : DAILY_DAYS
-  const periods = view === 'day' ? all.slice(-dailyDays) : all
+  const periods = view === 'day' ? all.slice(-MAX_DAILY_DAYS) : all
   const keyOf = (day: string) => (view === 'month' ? day.slice(0, 7) : bucketKey(day, view))
   const current = keyOf(today)
-  const startDay = within?.from ?? firstDay
-  const first = startDay ? keyOf(startDay) : null
-  const startsMidway = startDay != null && (view === 'month' ? !startDay.endsWith('-01') : view === 'week' && first !== startDay)
+  const first = keyOf(within.from)
+  const startsMidway = view === 'month' ? !within.from.endsWith('-01') : view === 'week' && first !== within.from
   // The last week or month of picked dates that end before it does.
-  const endsMidway = within != null && within.to < today && view !== 'day' && keyOf(shiftDay(within.to, 1)) === keyOf(within.to)
+  const endsMidway = within.to < today && view !== 'day' && keyOf(shiftDay(within.to, 1)) === keyOf(within.to)
   const partial = (key: string) =>
-    key === current && (!within || within.to >= today)
+    key === current && within.to >= today
       ? view === 'day'
         ? 'so far'
         : 'to date'
       : key === first && startsMidway
-        ? `from ${dayLabel(startDay!)}`
-        : within && endsMidway && key === keyOf(within.to)
+        ? `from ${dayLabel(within.from)}`
+        : endsMidway && key === keyOf(within.to)
           ? `to ${dayLabel(within.to)}`
           : null
-  const dates = within ? datesLabel(within.from, within.to, today) : null
+  const dates = datesLabel(within.from, within.to, today)
   const capped = view === 'day' && all.length > periods.length
-  const params = { view: view === 'month' ? undefined : view }
-  const rangeParams = picked ? periodParams(period.key, picked) : {}
+  const params = { view: asked }
+  const rangeParams = periodParams(period.key, picked)
   const label = (key: string) => (view === 'day' ? weekdayLabel(key) : view === 'week' ? `Week of ${dayLabel(key)}` : monthLabel(key))
   const tick = (key: string) => (view === 'day' ? dayLabel(key) : view === 'week' ? `Wk ${dayLabel(key)}` : monthLabel(key))
   const best = [...all].sort((a, b) => b.sales - a.sales)[0]
@@ -90,22 +93,18 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
   const months = new Set(all.map((m) => m.key.slice(0, 7))).size
   const noun = NOUN[view]
   const since = dateLong(coverage.first)
-  const chartMeta = view === 'day' ? (within ? `${dates}${capped ? `, latest ${MAX_DAILY_DAYS} days` : ''}` : `last ${DAILY_DAYS} days`) : within ? dates! : 'orders in the history here'
+  const chartMeta = capped ? `${dates}, latest ${MAX_DAILY_DAYS} days` : dates
 
   return (
     <>
       <PageHeader
         title="Sales history"
-        description={
-          within
-            ? `${period.key === 'custom' ? '' : `${periodLabel(period.key, within, today)} · `}${dates} · orders by ${noun.one}, plus all-time customer value straight from Shopify (back to 2019).`
-            : 'Orders by day, week or month from the history kept here, plus all-time customer value straight from Shopify (back to 2019).'
-        }
+        description={`${period.key === 'custom' ? '' : `${periodLabel(period.key, within, today)} · `}${dates} · orders by ${noun.one}, plus all-time customer value straight from Shopify (back to 2019).`}
         help={{
           what: 'Our sales over time, by day, week or month, so you can compare one time with another.',
           points: [
-            'Pick Daily, Weekly or Monthly at the top right. Until you pick dates, Daily shows the last 90 days.',
-            'Every date shows until you pick dates next to it: Today, Month to date (from the 1st), Year to date (from January 1), or Custom for any dates you like. “All dates” shows the whole history again.',
+            'The page starts on Month to date: from the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates you like, back to the start of our order history.',
+            'Daily, Weekly or Monthly at the top right splits the dates into days, weeks or months. Until you pick one, it follows the dates: days for a month or less, weeks up to about four months, months for longer.',
             'The dates change the order numbers, the sales chart and the breakdown table. The customer numbers stay all-time.',
             'Sales are order totals after refunds, with tax and shipping. Cancelled and test orders are not counted.',
             `Order numbers come from our order history, which starts on ${since}.`,
@@ -117,12 +116,11 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             <Segmented options={VIEWS} value={view} param="view" base={BASE} params={rangeParams} />
             <RangeControl
               value={period.key}
-              window={within ?? picked ?? { from: firstDay ?? today, to: today }}
+              window={within}
               today={today}
               min={firstDay}
               base={BASE}
               params={params}
-              clearable
             />
           </>
         }
@@ -147,28 +145,24 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             help="Of the customers who have bought from us, the share who ordered more than once."
           />
           <Stat
-            label={within ? 'Orders in these dates' : 'Orders in history'}
+            label="Orders in these dates"
             value={num(orders)}
             sub={`${money0(sales)} · ${months} month${months === 1 ? '' : 's'}`}
             tone="info"
-            help={
-              within
-                ? `All orders placed from ${dateLong(`${within.from}T12:00:00Z`)} to ${dateLong(`${within.to}T12:00:00Z`)}. Cancelled and test orders are not counted. Underneath: their total sales and how many months they touch.`
-                : `All orders in our order history, since ${since}. Cancelled and test orders are not counted. Underneath: their total sales and how many months they cover.`
-            }
+            help={`All orders placed from ${dateLong(`${within.from}T12:00:00Z`)} to ${dateLong(`${within.to}T12:00:00Z`)}. Cancelled and test orders are not counted. Underneath: their total sales and how many months they touch.`}
           />
           <Stat
             label={`Best ${noun.one}`}
             value={best?.sales ? label(best.key) : '—'}
             sub={best?.sales ? money0(best.sales) : undefined}
             tone="info"
-            help={`The ${noun.one} with the highest sales ${within ? 'in the dates picked' : 'in our whole order history'}. Underneath: its sales.`}
+            help={`The ${noun.one} with the highest sales in the dates picked. Underneath: its sales.`}
           />
           <Stat
-            label={within ? 'Avg. order (these dates)' : 'Avg. order (history)'}
+            label="Avg. order (these dates)"
             value={money0(orders ? sales / orders : 0)}
             tone="info"
-            help={`The average order: total sales divided by the number of orders, ${within ? 'in the dates picked' : 'in our whole order history'}.`}
+            help="The average order: total sales divided by the number of orders, in the dates picked."
           />
         </StatGrid>
       </PageHeader>
@@ -179,7 +173,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
           meta={chartMeta}
           tone="sales"
           bodyClassName="pt-2"
-          help={`Our sales for each ${noun.one}${view === 'day' && !within ? ` of the last ${DAILY_DAYS} days` : ''}${within ? ' in the dates picked' : ''}${view === 'week' ? ' (weeks start on Monday)' : ''}. Point at a bar to see its total and number of orders.`}
+          help={`Our sales for each ${noun.one} in the dates picked${view === 'week' ? ' (weeks start on Monday)' : ''}. Point at a bar to see its total and number of orders.`}
         >
           {periods.length ? (
             <ColumnChart
@@ -188,7 +182,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
               color={SERIES.revenue}
             />
           ) : (
-            <Empty>{within ? 'No orders in these dates.' : 'No orders yet.'}</Empty>
+            <Empty>No orders in these dates.</Empty>
           )}
         </Panel>
         <Panel
@@ -209,7 +203,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
 
       <Panel
         title={`${noun.title} breakdown`}
-        meta={view === 'day' ? `${chartMeta}, newest first` : within ? dates! : undefined}
+        meta={`${chartMeta}, newest first`}
         className="mt-2"
         help={{
           what: `One row for each ${noun.one}, newest first.${view === 'week' ? ' Weeks start on Monday.' : ''}`,
@@ -218,9 +212,7 @@ export default async function AdminHistoryPage({ searchParams }: { searchParams:
             ...(view === 'day'
               ? []
               : [
-                  within
-                    ? `The first and last ${noun.one} may say “from” or “to” a date, because the dates picked start or end partway through it. Only the orders inside the dates count.`
-                    : `The first ${noun.one} may say “from” a date, because our order history starts partway through it.`,
+                  `The first and last ${noun.one} may say “from” or “to” a date, because the dates picked (or our order history) start or end partway through it. Only the orders inside the dates count.`,
                 ]),
             'Customers: how many different customers ordered. Units: how many items were sold, minus refunded ones.',
           ],

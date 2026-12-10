@@ -3,12 +3,12 @@
 import React, { useEffect, useRef, useState, useTransition } from 'react'
 import Link, { useLinkStatus } from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { CalendarDays, X } from 'lucide-react'
+import { CalendarDays } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { RANGES, shortDatesLabel, type RangeKey } from '@/lib/portal/admin/ranges'
 import { DateRangePicker } from './DateRangePicker'
 import { InfoTip, type Help } from './InfoTip'
-import { BORDER, hrefWith, SEGMENTS, segmentClass } from './ui'
+import { hrefWith, SEGMENTS, segmentClass } from './ui'
 
 /** A little less padding on a phone, so all four buttons and the "?" fit on one row. */
 const TIGHT = 'relative overflow-hidden gap-1 px-1.5 sm:gap-1.5 sm:px-2.5'
@@ -31,10 +31,6 @@ const DEFAULT_HELP: Help = {
  * applied, shows the dates it covers. The page's URL holds the choice
  * (`range`, plus `from` and `to` for Custom), so a link always opens the same
  * view; the other params are kept, back to page 1.
- *
- * `clearable` is for the pages that list every date until dates are picked
- * (Orders, Sales history): no button is on then, and an "All dates" button
- * clears the dates again.
  */
 export function RangeControl({
   value,
@@ -43,12 +39,11 @@ export function RangeControl({
   min,
   base,
   params,
-  clearable = false,
   help = DEFAULT_HELP,
   className,
 }: {
-  /** The range on now; `all` means no date filter (only with `clearable`). */
-  value: RangeKey | 'all'
+  /** The range on now. */
+  value: RangeKey
   /** The dates on screen now, YYYY-MM-DD: Custom's label, and where the picker opens. */
   window: { from: string; to: string }
   /** Today in store time, from the server (so the browser's clock and time zone don't matter). */
@@ -58,7 +53,6 @@ export function RangeControl({
   base: string
   /** The page's other params. Its range, from, to, day and page are replaced. */
   params: Record<string, string | undefined>
-  clearable?: boolean
   help?: Help
   className?: string
 }) {
@@ -70,7 +64,7 @@ export function RangeControl({
   // Back, or another link that got there first), so it can never light a range the page isn't showing.
   const search = useSearchParams()
   const now = `${value}:${shown.from}:${shown.to}:${search.toString()}`
-  const [chosen, setChosen] = useState<{ at: string; key: RangeKey | 'all'; from?: string; to?: string } | null>(null)
+  const [chosen, setChosen] = useState<{ at: string; key: RangeKey; from?: string; to?: string } | null>(null)
   const [seen, setSeen] = useState(now)
   if (seen !== now) {
     setSeen(now)
@@ -137,22 +131,6 @@ export function RangeControl({
           <Shimmer on={pending} />
         </button>
       </nav>
-      {clearable && active !== 'all' && (
-        <Link
-          href={hrefWith(base, keep, {})}
-          scroll={false}
-          onNavigate={() => setChosen({ at: now, key: 'all' })}
-          title="Show every date again"
-          className={twMerge(
-            'relative inline-flex h-[30px] shrink-0 items-center gap-1 overflow-hidden rounded-md border bg-adm-input px-2 text-[12px] font-medium text-adm-soft transition hover:text-adm-ink',
-            BORDER,
-          )}
-        >
-          <X aria-hidden="true" className="h-3.5 w-3.5" />
-          All dates
-          <LinkPending />
-        </Link>
-      )}
       <InfoTip label="the dates" help={help} className="shrink-0" />
       {open && (
         <DateRangePicker

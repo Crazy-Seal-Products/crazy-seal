@@ -7,7 +7,6 @@ import {
   comparisonsFor,
   covers,
   datesLabel as datesLabelFor,
-  rangeKeyOf,
   shiftDay,
   windowFor,
   type Bucket,
@@ -145,7 +144,6 @@ export {
   daysBetween,
   parsePeriod,
   periodLabel,
-  rangeKeyOf,
   shiftDay,
   windowFor,
   type Bucket,
@@ -325,7 +323,7 @@ export async function getSalesOverview(period: Period) {
   const itemsByOrder = groupItems(items)
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
   const today = dayKey(new Date())
-  const key = rangeKeyOf(period)
+  const key = period.key
   const w = windowFor(period, { today, firstDay })
   const current = orders.filter((o) => inWindow(o.shopify_created_at, w))
 
@@ -450,16 +448,16 @@ function matchesTab(o: OrderLite, tab: OrderTab) {
 
 export const PAGE_SIZE = 50
 
-/** One page of the order list. `period` filters by order date; no period (or `all`) lists every order. */
+/** One page of the order list. `period` filters by order date; no period lists every order. */
 export async function getOrdersPage(opts: { q?: string; tab?: OrderTab; period?: Period; page?: number }) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const itemsByOrder = groupItems(items)
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
-  const w = windowFor(opts.period ?? { key: 'all' }, { today: dayKey(new Date()), firstDay })
+  const today = dayKey(new Date())
+  const w = windowFor(opts.period ?? { key: 'custom', to: today, sinceStart: true }, { today, firstDay })
   const q = (opts.q ?? '').trim().toLowerCase().replace(/^#/, '')
 
-  const dated = opts.period != null && opts.period.key !== 'all'
-  const inRange = dated ? orders.filter((o) => inWindow(o.shopify_created_at, w)) : orders
+  const inRange = opts.period ? orders.filter((o) => inWindow(o.shopify_created_at, w)) : orders
   const searched = q
     ? inRange.filter((o) =>
         [o.name.replace('#', ''), o.email, o.customer_display_name, o.city, o.province, ...(itemsByOrder.get(o.shopify_id) ?? []).map((li) => li.title)]

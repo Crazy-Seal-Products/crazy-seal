@@ -23,7 +23,6 @@ const {
   parseTypedDate,
   typedDate,
   parseDay,
-  rangeKeyOf,
 } = await import('@/lib/portal/admin/ranges')
 
 const win = (from, to) => ({ from, to, days: Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 })
@@ -43,8 +42,9 @@ test('the four ranges cover the right days', () => {
   assert.deepEqual(windowFor({ key: 'custom', from: '2026-11-03', to: '2026-12-02' }, { today }), win('2026-11-03', '2026-12-02'))
   // Custom without dates: the last 30 days.
   assert.deepEqual(windowFor({ key: 'custom' }, { today }), win('2026-11-09', '2026-12-08'))
-  // No date filter: from the first day with data.
-  assert.deepEqual(windowFor({ key: 'all' }, { today, firstDay: '2026-06-15' }), win('2026-06-15', '2026-12-08'))
+  // range=all: Custom from the first day with data (or just today, with none).
+  assert.deepEqual(windowFor({ key: 'custom', to: today, sinceStart: true }, { today, firstDay: '2026-06-15' }), win('2026-06-15', '2026-12-08'))
+  assert.deepEqual(windowFor({ key: 'custom', to: today, sinceStart: true }, { today, firstDay: null }), win('2026-12-08', '2026-12-08'))
 })
 
 test('on the 1st, month to date is one day, and year to date on Jan 1 is one day', () => {
@@ -68,7 +68,6 @@ test('reading the URL: the four keys, Custom dates swapped and checked', () => {
   // No range, or one nobody knows: the page's default.
   assert.deepEqual(parsePeriod({}, { today }), { key: 'mtd' })
   assert.deepEqual(parsePeriod({ range: 'bogus' }, { today, fallback: 'ytd' }), { key: 'ytd' })
-  assert.deepEqual(parsePeriod({}, { today, fallback: 'all', all: true }), { key: 'all' })
 })
 
 test('old bookmarks still open: rolling days become Custom, Daily becomes Today or one day', () => {
@@ -85,10 +84,9 @@ test('old bookmarks still open: rolling days become Custom, Daily becomes Today 
   assert.deepEqual(parsePeriod({ range: 'day' }, { today }), { key: 'today', legacy: 'day' })
   assert.deepEqual(parsePeriod({ range: 'day', day: today }, { today }), { key: 'today', legacy: 'day' })
   assert.deepEqual(w({ range: 'day', day: '2026-12-03' }), win('2026-12-03', '2026-12-03'))
-  // All history: no date filter where the page allows it, else Custom from the first day with data.
-  assert.deepEqual(parsePeriod({ range: 'all' }, { today, all: true }), { key: 'all', legacy: 'all' })
+  // All history (and the links that need every order): Custom from the first day with data.
+  assert.deepEqual(parsePeriod({ range: 'all' }, { today }), { key: 'custom', to: today, sinceStart: true, legacy: 'all' })
   assert.deepEqual(w({ range: 'all' }), win('2026-06-15', '2026-12-08'))
-  assert.equal(rangeKeyOf(parsePeriod({ range: 'all' }, { today })), 'custom')
 })
 
 test('the AI review page’s old day counts map the same way', () => {
@@ -100,7 +98,6 @@ test('the AI review page’s old day counts map the same way', () => {
 test('a period’s URL params reopen it exactly', () => {
   assert.deepEqual(periodParams('mtd', win('2026-12-01', '2026-12-08')), { range: 'mtd' })
   assert.deepEqual(periodParams('custom', win('2026-11-03', '2026-12-02')), { range: 'custom', from: '2026-11-03', to: '2026-12-02' })
-  assert.deepEqual(periodParams('all', win('2026-06-15', '2026-12-08')), {})
 })
 
 test('month to date is compared with the same days last month', () => {
@@ -211,7 +208,6 @@ test('labels name the dates, with the year only when it isn’t this one', () =>
   assert.equal(periodLabel('custom', win('2026-12-07', '2026-12-07'), today), 'Yesterday')
   assert.equal(periodLabel('custom', win('2026-12-03', '2026-12-03'), today), 'Thu, Dec 3')
   assert.equal(periodLabel('custom', win('2025-12-03', '2025-12-03'), today), 'Wed, Dec 3, 2025')
-  assert.equal(periodLabel('all', win('2026-06-15', '2026-12-08'), today), 'All dates')
   assert.equal(
     comparedWith(comparisonsFor('mtd', win('2026-12-01', '2026-12-08')), today),
     'compared with Nov 1 – Nov 8 and Dec 1 – Dec 8, 2025',

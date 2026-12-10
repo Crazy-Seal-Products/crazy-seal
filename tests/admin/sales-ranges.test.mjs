@@ -153,16 +153,18 @@ test('an old 30-day bookmark shows the same 30 days, compared with the 30 before
   assert.equal(c.lastYear.totals.sales, 50) // Nov 9 – Dec 8, 2025: Dec 3 and Dec 8, not Dec 9
 })
 
-test('Orders: every order until dates are picked, then only those dates', async () => {
+test('Orders: month to date until other dates are picked; range=all lists every order', async () => {
   world(HISTORY)
-  const all = await getOrdersPage({ period: period({}, { fallback: 'all', all: true }) })
-  assert.equal(all.total, HISTORY.length)
-  const legacyAll = await getOrdersPage({ period: period({ range: 'all' }, { fallback: 'all', all: true }) })
-  assert.equal(legacyAll.total, HISTORY.length)
-  const mtd = await getOrdersPage({ period: period({ range: 'mtd' }, { fallback: 'all', all: true }) })
+  const mtd = await getOrdersPage({ period: period({}) })
   assert.equal(mtd.total, 5) // the cancelled one is listed (at $0)
   assert.equal(mtd.sum, 185)
-  const oneDay = await getOrdersPage({ period: period({ range: 'day', day: '2026-12-07' }, { fallback: 'all', all: true }) })
+  assert.deepEqual(mtd.window, { from: '2026-12-01', to: '2026-12-08', days: 8 })
+  // The orders waiting to ship and search's See all link with range=all: every order, from the first one.
+  const every = await getOrdersPage({ period: period({ range: 'all' }) })
+  assert.equal(every.total, HISTORY.length)
+  assert.equal(every.window.from, every.firstDay)
+  assert.equal((await getOrdersPage({})).total, HISTORY.length) // no period at all
+  const oneDay = await getOrdersPage({ period: period({ range: 'day', day: '2026-12-07' }) })
   assert.equal(oneDay.total, 1)
   assert.equal(oneDay.rows[0].current_total_price, 25)
 })

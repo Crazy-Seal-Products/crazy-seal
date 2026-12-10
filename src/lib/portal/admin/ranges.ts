@@ -17,17 +17,13 @@ export const RANGES = [
 
 export type RangeKey = (typeof RANGES)[number]['key']
 
-/**
- * A page's dates, read from its URL. `all` (no date filter at all) is only
- * for the pages that list everything until dates are picked: Orders and
- * Sales history.
- */
+/** A page's dates, read from its URL. */
 export interface Period {
-  key: RangeKey | 'all'
+  key: RangeKey
   /** Custom's first and last day, when the URL gives them. */
   from?: string
   to?: string
-  /** An old "All history" link on a page without that option: Custom from the first day with data. */
+  /** `range=all` (an old "All history" link, or a link that needs every order): Custom from the first day with data. */
   sinceStart?: boolean
   /** The old key a bookmark used (7d, 30d, 90d, day, all), when it predates the four ranges. */
   legacy?: string
@@ -108,20 +104,17 @@ const LEGACY_DAYS: Record<string, number> = { '7d': 7, '30d': 30, '90d': 90 }
 /**
  * The page's dates from its `range`, `from` and `to` params (`from` and `to`
  * swap when given the wrong way round). `fallback` is the page's default
- * when there's no range: Month to date on most pages; `all` (no date filter)
- * where `all` is allowed.
+ * when there's no range: Month to date.
  *
  * Bookmarks from before the four ranges keep working: 7d, 30d and 90d become
  * a Custom range of the same days (still counted back from today on every
  * visit), Daily (`day`) becomes Today or a one-day Custom range, and All
- * history becomes no date filter, or Custom from the first day with data
- * where there's no such option.
+ * history (`all`) becomes Custom from the first day with data. Links that
+ * need every order (the orders waiting to ship, search's See all) use `all`
+ * too.
  */
-export function parsePeriod(
-  sp: Record<string, Raw>,
-  opts: { today: string; fallback?: RangeKey | 'all'; all?: boolean },
-): Period {
-  const { today, fallback = 'mtd', all = false } = opts
+export function parsePeriod(sp: Record<string, Raw>, opts: { today: string; fallback?: RangeKey }): Period {
+  const { today, fallback = 'mtd' } = opts
   const range = first(sp.range)
   let from = parseDay(sp.from, today)
   let to = parseDay(sp.to, today)
@@ -143,20 +136,14 @@ export function parsePeriod(
     case '90d':
       return { key: 'custom', from: shiftDay(today, -(LEGACY_DAYS[range] - 1)), to: today, legacy: range }
     case 'all':
-      return all ? { key: 'all', legacy: range } : { key: 'custom', to: today, sinceStart: true, legacy: range }
+      return { key: 'custom', to: today, sinceStart: true, legacy: range }
   }
-  if (fallback === 'all') return all ? { key: 'all' } : { key: 'mtd' }
   return { key: fallback }
-}
-
-/** The four ranges' key for a period; no date filter counts as Custom (from the first day with data). */
-export function rangeKeyOf(p: Pick<Period, 'key'>): RangeKey {
-  return p.key === 'all' ? 'custom' : p.key
 }
 
 /**
  * The days a period covers, never past today. `firstDay` is the first day
- * with data: where All history and old "All history" links start.
+ * with data: where `range=all` links start.
  */
 export function windowFor(p: Period, ctx: { today: string; firstDay?: string | null }): Window {
   const { today, firstDay } = ctx
@@ -167,8 +154,6 @@ export function windowFor(p: Period, ctx: { today: string; firstDay?: string | n
       return span(`${today.slice(0, 7)}-01`, today)
     case 'ytd':
       return span(`${today.slice(0, 4)}-01-01`, today)
-    case 'all':
-      return span(firstDay && firstDay < today ? firstDay : today, today)
     case 'custom': {
       const to = p.to && p.to <= today ? p.to : today
       let from = p.sinceStart ? (firstDay ?? to) : (p.from ?? shiftDay(to, -(CUSTOM_DEFAULT_DAYS - 1)))
@@ -179,8 +164,7 @@ export function windowFor(p: Period, ctx: { today: string; firstDay?: string | n
 }
 
 /** The URL params that reopen a period exactly (old keys come out as their new form). */
-export function periodParams(key: RangeKey | 'all', w: Pick<Window, 'from' | 'to'>): { range?: string; from?: string; to?: string } {
-  if (key === 'all') return {}
+export function periodParams(key: RangeKey, w: Pick<Window, 'from' | 'to'>): { range?: string; from?: string; to?: string } {
   if (key === 'custom') return { range: 'custom', from: w.from, to: w.to }
   return { range: key }
 }
@@ -296,8 +280,7 @@ export function shortDatesLabel(from: string, to: string, today: string): string
 }
 
 /** "Today", "Month to date", "Year to date"; for Custom its dates ("Yesterday" or "Thu, Dec 3" for one day). */
-export function periodLabel(key: RangeKey | 'all', w: Pick<Window, 'from' | 'to'>, today: string): string {
-  if (key === 'all') return 'All dates'
+export function periodLabel(key: RangeKey, w: Pick<Window, 'from' | 'to'>, today: string): string {
   if (key !== 'custom') return RANGES.find((r) => r.key === key)!.label
   if (w.from !== w.to) return datesLabel(w.from, w.to, today)
   if (w.from === today) return 'Today'

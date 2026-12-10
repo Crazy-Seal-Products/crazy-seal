@@ -3,6 +3,7 @@ import { shopifyAdminGraphql } from '@/lib/shopify/admin'
 import { memo } from './cache'
 import { allLineItems, allOrders, lineSales, lineUnits, orderSales } from './sales'
 import { dayKey, monthKey } from './format'
+import type { Window } from './ranges'
 
 /**
  * Live Shopify reads for the admin: products, discounts and abandoned
@@ -70,46 +71,78 @@ export function getShopifyProducts(): Promise<ShopifyProduct[]> {
   })
 }
 
+type Sold = { units: number; sales: number }
+
 export interface ProductStats {
+  /** All time (the whole order history). */
   units: number
   sales: number
   orders: number
-  units30: number
-  sales30: number
+  /** In the dates picked. */
+  picked: Sold
+  /** In each window it's compared with, in the order asked for. */
+  compared: Sold[]
   lastSoldAt: string | null
 }
 
-const emptyStats = (): ProductStats => ({ units: 0, sales: 0, orders: 0, units30: 0, sales30: 0, lastSoldAt: null })
+type Span = Pick<Window, 'from' | 'to'>
 
-async function productStatsMap() {
+const emptyStats = (compareWith = 0): ProductStats => ({
+  units: 0,
+  sales: 0,
+  orders: 0,
+  picked: { units: 0, sales: 0 },
+  compared: Array.from({ length: compareWith }, () => ({ units: 0, sales: 0 })),
+  lastSoldAt: null,
+})
+
+async function productStatsMap(picked: Span, compareWith: Span[]) {
   const [orders, items] = await Promise.all([allOrders(), allLineItems()])
   const byId = new Map(orders.map((o) => [o.shopify_id, o]))
-  const since30 = dayKey(new Date(Date.now() - 29 * 86_400_000))
+  const within = (day: string, w: Span) => day >= w.from && day <= w.to
   const stats = new Map<string, ProductStats & { orderIds: Set<string> }>()
   for (const li of items) {
     const o = byId.get(li.order_shopify_id)
     if (!o || o.cancelled_at || !li.product_shopify_id) continue
-    const s = stats.get(li.product_shopify_id) ?? { ...emptyStats(), orderIds: new Set<string>() }
+    const s = stats.get(li.product_shopify_id) ?? { ...emptyStats(compareWith.length), orderIds: new Set<string>() }
     const units = lineUnits(li)
     const sales = lineSales(li)
+    const day = dayKey(o.shopify_created_at)
     s.units += units
     s.sales += sales
     s.orderIds.add(o.shopify_id)
-    if (dayKey(o.shopify_created_at) >= since30) {
-      s.units30 += units
-      s.sales30 += sales
+    if (within(day, picked)) {
+      s.picked.units += units
+      s.picked.sales += sales
     }
+    compareWith.forEach((w, i) => {
+      if (!within(day, w)) return
+      s.compared[i].units += units
+      s.compared[i].sales += sales
+    })
     if (!s.lastSoldAt || o.shopify_created_at > s.lastSoldAt) s.lastSoldAt = o.shopify_created_at
     stats.set(li.product_shopify_id, s)
   }
   return new Map([...stats].map(([k, { orderIds, ...s }]) => [k, { ...s, orders: orderIds.size }]))
 }
 
-export async function getProductsWithStats() {
-  const [products, stats] = await Promise.all([getShopifyProducts(), productStatsMap()])
-  return products
-    .map((p) => ({ ...p, stats: stats.get(p.id) ?? emptyStats() }))
-    .sort((a, b) => b.stats.sales - a.stats.sales || a.title.localeCompare(b.title))
+/**
+ * The catalog with what each product sold: in `picked` (store-time days),
+ * in each of `compareWith`, and all time. Best sellers in the dates picked
+ * come first, then all time. `totals` and `compared` add up every product in
+ * the catalog (a product deleted from Shopify isn't counted).
+ */
+export async function getProductsWithStats(picked: Span, compareWith: Span[] = []) {
+  const [catalog, stats] = await Promise.all([getShopifyProducts(), productStatsMap(picked, compareWith)])
+  const products = catalog
+    .map((p) => ({ ...p, stats: stats.get(p.id) ?? emptyStats(compareWith.length) }))
+    .sort((a, b) => b.stats.picked.sales - a.stats.picked.sales || b.stats.sales - a.stats.sales || a.title.localeCompare(b.title))
+  const add = (list: Sold[]) => list.reduce((t, s) => ({ units: t.units + s.units, sales: t.sales + s.sales }), { units: 0, sales: 0 })
+  return {
+    products,
+    totals: add(products.map((p) => p.stats.picked)),
+    compared: compareWith.map((_, i) => add(products.map((p) => p.stats.compared[i]))),
+  }
 }
 
 export const getProductDetail = cache(async (legacyId: string) => {

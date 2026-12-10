@@ -201,7 +201,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
               ],
             }}
             actions={
-              <Link href="/portal/admin/orders/?tab=open" className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
+              <Link href="/portal/admin/orders/?tab=open&range=all" className="text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
                 View all
               </Link>
             }

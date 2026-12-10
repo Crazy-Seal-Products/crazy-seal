@@ -20,7 +20,7 @@ import {
   type CustomerLite,
   type OrderLite,
 } from './sales'
-import { bucketForPeriod, comparisonsFor, covers, rangeKeyOf, windowFor, type Period } from './ranges'
+import { bucketForPeriod, comparisonsFor, covers, windowFor, type Period } from './ranges'
 
 /**
  * Sales reps for the Crazy Seal Admin. A rep's sales are the Shopify orders
@@ -210,7 +210,7 @@ export async function getRepReport(opts: { period: Period; type: OrderType; rep:
 
   const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
   const today = dayKey(new Date())
-  const key = rangeKeyOf(opts.period)
+  const key = opts.period.key
   const w = windowFor(opts.period, { today, firstDay })
   // The period before and the same days last year; each counts only when the history covers all its days.
   const compare = comparisonsFor(key, w).map((c) => ({ ...c, covered: covers(firstDay, c.window) }))
