@@ -192,3 +192,38 @@ test('Send stops if the saved quote changed after its card was shown', async () 
   assert.match(result.error, /changed after this card was shown/)
   assert.equal(mail().length, 0)
 })
+
+test('a board that missed the save (a dropped response) can’t save the quote twice: Send goes as the saved quote', async () => {
+  const { db, ctx, work } = setup()
+  ctx.conversationId = CHAT
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const card = waitingCard(db, 'send_quote', work[0])
+  const { decideAction } = await import('@/lib/agent/registry')
+  const pressed = await decideAction({ tools: LIVE_TOOLS, actor: ACTOR, actionId: card.id, decision: 'confirm', onAudit: () => {} })
+  assert.equal(pressed.ok, true, pressed.error)
+  assert.equal(db.tables.quotes.length, 1)
+  // The board never heard (work[0] is still "not saved yet"); they ask to send again.
+  assert.equal(work[0].status, 'draft')
+  const t = tool('send_quote')
+  const proposal = await t.propose(ACTOR, t.parse({}), ctx)
+  assert.equal(typeof proposal, 'object', proposal)
+  assert.match(proposal.title, new RegExp(db.tables.quotes[0].number), 'the card is for the quote already saved')
+  assert.equal(work[0].status, 'saved', 'and the board catches up')
+  const again = await t.execute(ACTOR, t.parse(proposal.input), ctx)
+  assert.equal(again.ok, true, again.error)
+  assert.equal(db.tables.quotes.length, 1, 'still one quote')
+  assert.equal(mail().length, 2, 'sent again, as the same quote')
+})
+
+test('Send on a draft stops if the price changed after its card was shown', async () => {
+  const { db, ctx } = setup()
+  await heard(ctx, { name: 'Dana Lopez', email: 'dana@example.com', phone: '205-555-0100', roof: 'commercial', sqft: 300, over: 'existing', color: 'White' })
+  const t = tool('send_quote')
+  const proposal = await t.propose(ACTOR, t.parse({}), ctx)
+  db.tables.pricing_settings[0].offer_discount_pct = 20
+  const result = await t.execute(ACTOR, t.parse(proposal.input), ctx)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /price changed since this card was shown/)
+  assert.equal(db.tables.quotes.length, 0)
+  assert.equal(mail().length, 0)
+})

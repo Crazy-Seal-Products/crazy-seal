@@ -78,6 +78,8 @@ export interface ProposalField {
 
 /** The card a write tool shows before it runs. */
 export interface Proposal {
+  /** Set by the registry for a direct write (it never showed as a card). */
+  direct?: boolean
   /** "File this ticket?" */
   title: string
   /** What will happen, line by line, in plain words. */

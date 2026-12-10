@@ -10,7 +10,7 @@ import { roofSummary } from '@/lib/pricing/engine'
 import { getQuote } from '@/lib/quotes/data'
 import { repSeesQuote, type QuoteRow } from '@/lib/quotes/types'
 import { finishFollowUp, logStaffNote, openFollowUps, recordHref } from '@/lib/notes/staff-notes'
-import { cancelWaitingFor, latestWaiting } from '../actions'
+import { cancelWaitingFor, latestWaiting, savedFor } from '../actions'
 import { writeAudit, type AuditEntry } from '../audit'
 import { decideAction } from '../registry'
 import { STAFF_TOOLS } from '../staff/tools'
@@ -39,10 +39,38 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** A quote's cards: when the quote changes, is saved or sent, or gets a new card, the waiting ones are cancelled. */
 const QUOTE_CARDS = ['send_quote', 'save_quote']
 
-/** Cancels a board quote's waiting save and send cards in this chat, and shows them cancelled. */
-async function retireCards(actor: Actor, ctx: Pick<ToolContext, 'conversationId' | 'live'>, quoteId: string): Promise<void> {
-  if (!ctx.conversationId) return
-  for (const card of await cancelWaitingFor(ctx.conversationId, actor.email, QUOTE_CARDS, quoteId)) ctx.live?.card(card)
+/**
+ * Cancels a board quote's waiting save and send cards in this chat, and shows them cancelled. False
+ * when that couldn't be checked: a card might still be waiting, so nothing new should be offered.
+ */
+async function retireCards(actor: Actor, ctx: Pick<ToolContext, 'conversationId' | 'live'>, quoteId: string): Promise<boolean> {
+  if (!ctx.conversationId) return true
+  const { ok, cancelled } = await cancelWaitingFor(ctx.conversationId, actor.email, QUOTE_CARDS, quoteId)
+  for (const card of cancelled) ctx.live?.card(card)
+  return ok
+}
+const CARDS_UNCHECKED = 'Something went wrong checking this quote’s earlier cards. Try again in a moment.'
+
+/**
+ * A board quote still marked "not saved" that this chat already saved (a dropped response, a tab
+ * that missed it): the saved quote, put back on the board, so it isn't saved a second time.
+ */
+async function catchUp(actor: Actor, ctx: Pick<ToolContext, 'conversationId' | 'live'>, item: LiveQuoteItem): Promise<LiveQuoteItem> {
+  if (item.status !== 'draft' || !ctx.conversationId) return item
+  const id = await savedFor(ctx.conversationId, actor.email, QUOTE_CARDS, item.id)
+  if (!id) return item
+  const found = await savedQuoteFor(actor, id)
+  if (!found.ok) return item
+  const q = found.quote
+  const next: LiveQuoteItem = {
+    ...item,
+    status: 'saved',
+    missing: [],
+    saved: { quoteId: q.id, number: q.number, href: `/portal/admin/quotes/${q.id}/`, buyerLink: '', total: q.total, expiresAt: q.expires_at },
+    updatedAt: new Date().toISOString(),
+  }
+  ctx.live?.emit(next)
+  return next
 }
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -229,14 +257,14 @@ const quoteTool: AgentTool<QuoteToolInput> = {
     const next: LiveQuoteItem = { ...item, draft, preview, problem, missing: draftMissing(draft), updatedAt: new Date().toISOString() }
     live.emit(next)
     // A save or send card made for the quote before this change would act on the old one: it's cancelled.
-    if (JSON.stringify(draft) !== JSON.stringify(item.draft)) await retireCards(actor, ctx, item.id)
+    if (JSON.stringify(draft) !== JSON.stringify(item.draft) && !(await retireCards(actor, ctx, item.id))) return `${quoteReport(next)}\n${CARDS_UNCHECKED}`
     return quoteReport(next)
   },
   label: 'Working on the quote…',
 }
 
 /** A quote tool's input: the board id, plus (once proposed) the board's copy of the quote, kept for Confirm. */
-type QuoteRef = { quote_id: string | null; item?: unknown; quote_db_id?: string; card_email?: string; card_total?: number }
+type QuoteRef = { quote_id: string | null; item?: unknown; quote_db_id?: string; card_email?: string; card_total?: number; card_name?: string; card_roof?: string }
 const parseRef = (raw: Record<string, unknown>): QuoteRef => ({
   quote_id: text(raw.quote_id, 64),
   ...(raw.item && typeof raw.item === 'object' ? { item: raw.item } : {}),
@@ -244,6 +272,8 @@ const parseRef = (raw: Record<string, unknown>): QuoteRef => ({
   // What a saved quote's card showed: Send stops if the quote no longer matches it.
   ...(typeof raw.card_email === 'string' ? { card_email: raw.card_email.slice(0, 160) } : {}),
   ...(typeof raw.card_total === 'number' && Number.isFinite(raw.card_total) ? { card_total: raw.card_total } : {}),
+  ...(typeof raw.card_name === 'string' ? { card_name: raw.card_name.slice(0, 160) } : {}),
+  ...(typeof raw.card_roof === 'string' ? { card_roof: raw.card_roof.slice(0, 300) } : {}),
 })
 
 /** The board item a card carries, as it was when the card was made (cleaned like anything else). */
@@ -272,11 +302,12 @@ const saveQuote: AgentTool<QuoteRef> = {
   parse: parseRef,
   allowed: inSections('quotes'),
   propose: async (actor, { quote_id }, ctx) => {
-    const item = quoteItem(ctx, quote_id)
-    if (!item) return 'There’s no quote on the board yet. Build it with quote first.'
-    if (item.status !== 'draft') return `${item.saved?.number} is already saved.`
+    const found = quoteItem(ctx, quote_id)
+    if (!found) return 'There’s no quote on the board yet. Build it with quote first.'
+    const item = await catchUp(actor, ctx, found)
+    if (item.status !== 'draft') return `${item.saved?.number} is already saved (it's on the board now).`
     // One card per quote: one waiting for it (to save or send) is replaced by this one.
-    await retireCards(actor, ctx, item.id)
+    if (!(await retireCards(actor, ctx, item.id))) return CARDS_UNCHECKED
     const missing = draftMissing(item.draft)
     if (missing.length) return `Not ready to save. Still needed: ${missing.join('; ')}.`
     const { preview, problem } = await previewDraft(item.draft)
@@ -325,10 +356,12 @@ const sendQuote: AgentTool<QuoteRef> = {
   parse: parseRef,
   allowed: inSections('quotes'),
   propose: async (actor, { quote_id }, ctx) => {
-    const item = quoteItem(ctx, quote_id)
-    if (!item) return 'There’s no quote on the board to send.'
+    const found = quoteItem(ctx, quote_id)
+    if (!found) return 'There’s no quote on the board to send.'
+    // Already saved by this chat (the board may not know): sent as that saved quote, never saved again.
+    const item = await catchUp(actor, ctx, found)
     // One card per quote: one waiting for it (to save or send) is replaced by this one.
-    await retireCards(actor, ctx, item.id)
+    if (!(await retireCards(actor, ctx, item.id))) return CARDS_UNCHECKED
 
     if (item.saved) {
       // A saved quote is sent as the database has it now (it may have been edited on its page since).
@@ -346,7 +379,7 @@ const sendQuote: AgentTool<QuoteRef> = {
         confirmLabel: 'Send quote',
         note: 'The customer gets an email with the quote and its pay link. The price holds for 72 hours.',
         action: `Email the price quote ${q.number} to ${q.name || q.email} <${q.email}>`,
-        input: { quote_id: item.id, item, quote_db_id: q.id, card_email: q.email, card_total: q.total },
+        input: { quote_id: item.id, item, quote_db_id: q.id, card_email: q.email, card_total: q.total, card_name: q.name ?? '', card_roof: roofSummary(q.inputs) },
       }
     }
 
@@ -366,7 +399,7 @@ const sendQuote: AgentTool<QuoteRef> = {
       confirmLabel: 'Send quote',
       note: 'The customer gets an email with the quote and its pay link. The price holds for 72 hours.',
       action: `Email the price quote to ${name} <${to}>`,
-      input: { quote_id: item.id, item },
+      input: { quote_id: item.id, item, ...(preview ? { card_total: preview.total } : {}) },
     }
   },
   execute: async (actor, input, ctx) => {
@@ -378,7 +411,13 @@ const sendQuote: AgentTool<QuoteRef> = {
       // The card showed an address and a total: if the quote was edited since, it isn't sent as is.
       const before = await savedQuoteFor(actor, dbId)
       if (!before.ok) return { ok: false, error: before.error }
-      if ((typeof input.card_email === 'string' && before.quote.email !== input.card_email) || (typeof input.card_total === 'number' && before.quote.total !== input.card_total)) {
+      const b = before.quote
+      const changed =
+        (typeof input.card_email === 'string' && b.email !== input.card_email) ||
+        (typeof input.card_total === 'number' && b.total !== input.card_total) ||
+        (typeof input.card_name === 'string' && (b.name ?? '') !== input.card_name) ||
+        (typeof input.card_roof === 'string' && roofSummary(b.inputs) !== input.card_roof)
+      if (changed) {
         return { ok: false, error: `${before.quote.number} changed after this card was shown (now ${before.quote.email}, ${usd(before.quote.total)}). Ask Curtis to send it again to see the new card.` }
       }
       const r = await resendQuoteLink(dbId)
@@ -395,6 +434,11 @@ const sendQuote: AgentTool<QuoteRef> = {
       }
       await retireCards(actor, ctx, item.id)
       return { ok: true, message: r.message ?? `Sent to ${next.sent!.to}`, link: { href: `/portal/admin/quotes/${dbId}/`, label: q?.number ?? 'Quote' }, work: next }
+    }
+    // The card showed a total: if today's price differs, the email would promise another one.
+    if (typeof input.card_total === 'number') {
+      const { preview: now } = await previewDraft(item.draft).catch(() => ({ preview: null }))
+      if (now && now.total !== input.card_total) return { ok: false, error: `The price changed since this card was shown (now ${usd(now.total)}). Ask Curtis to send it again to see the new card.` }
     }
     const r = await createAdminQuote(toAdminQuoteInput(item.draft, true))
     if (!r.ok) return { ok: false, error: r.error }
@@ -434,7 +478,7 @@ const confirmSend: AgentTool<{ action_id?: string }> = {
     const row = await latestWaiting(ctx.conversationId, actor.email, QUOTE_CARDS)
     if (!row) return 'There’s no card waiting (it may have expired, been pressed, or been replaced). If they still want it, call send_quote (to email it) or save_quote (to save it) again.'
     // A card made in this same message hasn't been seen yet: the yes has to come after it.
-    if (ctx.live?.proposedThisTurn.has(row.id)) return 'They haven’t seen that card yet. Tell them to check it and say yes (or press Send quote); don’t press it for them now.'
+    if (ctx.live?.proposedThisTurn.has(row.id)) return `They haven’t seen that card yet. Tell them to check it and say yes (or press ${row.summary.confirmLabel}); don’t press it for them now.`
     // The card's copy of the quote must still be the board's: otherwise it would send something else.
     const card = itemOf(row.input)
     const now = card ? (ctx.live?.work.find((w) => w.id === card.id) as LiveQuoteItem | undefined) : undefined
@@ -458,7 +502,7 @@ const confirmSend: AgentTool<{ action_id?: string }> = {
     if (!r.ok) return { ok: false, error: r.error }
     return { ok: true, message: r.message, ...(r.work ? { work: r.work } : {}) }
   },
-  label: 'Sending…',
+  label: 'Doing it…',
 }
 
 // ─── Logging ───

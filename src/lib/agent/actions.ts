@@ -73,7 +73,7 @@ export function toView(row: ActionRow): ProposalView {
     status: expired ? 'expired' : stuck ? 'failed' : row.status,
     message: stuck ? CUT_OFF : (row.result?.message ?? row.error ?? null),
     link: row.result?.link ?? null,
-    direct: row.result?.direct === true,
+    direct: row.result?.direct === true || (row.summary as { direct?: boolean }).direct === true,
     expiresAt: row.expires_at,
     createdAt: row.created_at,
   }
@@ -221,19 +221,40 @@ export async function latestWaiting(conversationId: string, email: string, tools
  * save or send card is replaced when the quote changes, is saved or sent, or a new card is made for
  * it, so an old one can't be confirmed). Returns the cancelled cards, to show them as cancelled.
  */
-export async function cancelWaitingFor(conversationId: string, email: string, tools: string[], quoteId: string): Promise<ProposalView[]> {
+export async function cancelWaitingFor(conversationId: string, email: string, tools: string[], quoteId: string): Promise<{ ok: boolean; cancelled: ProposalView[] }> {
   const db = createAdminClient()
   const { data, error } = await db.from('agent_actions').select('*').eq('conversation_id', conversationId).eq('actor_email', email.toLowerCase()).in('tool', tools).eq('status', 'proposed')
   if (error) {
-    if (!isMissingTable(error)) console.error('[agent] waiting actions not read', error.message)
-    return []
+    // Before 059 there are no cards to retire; any other failure means one might still be waiting.
+    if (isMissingTable(error)) return { ok: true, cancelled: [] }
+    console.error('[agent] waiting actions not read', error.message)
+    return { ok: false, cancelled: [] }
   }
   const mine = ((data ?? []) as ActionRow[]).filter((r) => r.input?.quote_id === quoteId)
   const out: ProposalView[] = []
+  let ok = true
   for (const row of mine) {
-    const { data: done } = await db.from('agent_actions').update({ status: 'cancelled', decided_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'proposed').select()
+    const { data: done, error: updateError } = await db.from('agent_actions').update({ status: 'cancelled', decided_at: new Date().toISOString() }).eq('id', row.id).eq('status', 'proposed').select()
+    if (updateError) {
+      console.error('[agent] waiting action not cancelled', updateError.message)
+      ok = false
+      continue
+    }
     const fresh = ((done ?? []) as ActionRow[])[0]
     if (fresh) out.push(toView(fresh))
   }
-  return out
+  return { ok, cancelled: out }
+}
+
+/**
+ * The quote a chat already saved (or saved and sent) for one board quote, from a finished save or
+ * send: its id, from the action's link. Null when none did. (Curtis Live: a board that missed the
+ * news, a dropped response, can't save the same quote twice.)
+ */
+export async function savedFor(conversationId: string, email: string, tools: string[], quoteId: string): Promise<string | null> {
+  const { data, error } = await createAdminClient().from('agent_actions').select('*').eq('conversation_id', conversationId).eq('actor_email', email.toLowerCase()).in('tool', tools).eq('status', 'done')
+  if (error) return null
+  const row = ((data ?? []) as ActionRow[]).filter((r) => r.input?.quote_id === quoteId).sort((a, b) => b.created_at.localeCompare(a.created_at))[0]
+  const href = row?.result?.link?.href ?? ''
+  return /\/portal\/admin\/quotes\/([0-9a-f-]{36})\//i.exec(href)?.[1] ?? null
 }

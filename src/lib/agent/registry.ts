@@ -65,7 +65,8 @@ export function chatToolsFor(opts: {
   /** A direct write, after its policy check: recorded, run once, finished and audited; its work item shown. */
   async function runDirect(tool: AgentTool, input: Record<string, unknown>, proposal: Proposal, started: number): Promise<string> {
     if (tool.risk === 'read' || !tool.execute) throw new Error('This can’t be done from chat.')
-    const saved = await saveProposal({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal, minutes: ctx.limits.proposalMinutes })
+    // Marked direct from the start, so one cut off before it finished isn't shown as a card later.
+    const saved = await saveProposal({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal: { ...proposal, direct: true }, minutes: ctx.limits.proposalMinutes })
     if (!saved.ok) {
       audit(tool, 'error', { input: proposal.input, detail: saved.missing ? 'agent_actions missing' : 'action not saved', ms: Date.now() - started })
       return saved.missing ? 'Actions from chat aren’t switched on yet (a database update is still to come). Tell the person to use the page’s own buttons for now.' : 'That couldn’t be done just now. Tell the person to try again.'
