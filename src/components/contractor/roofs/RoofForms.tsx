@@ -1181,7 +1181,10 @@ export function PlanForm({
 
 /* ============================================================ documents */
 
-const DOC_KIND_HELP = 'What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details), an invoice, or other.'
+/** The Kind box's "?": invoices only for someone who sees prices (they're the only ones who can pick it). */
+function docKindHelp(prices: boolean): string {
+  return `What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details)${prices ? ', an invoice,' : ''} or other.`
+}
 
 /** The kinds this person may pick: an invoice is an amount, so it takes See prices. */
 function kindsFor(prices: boolean): readonly DocumentKind[] {
@@ -1425,7 +1428,7 @@ export function DocumentUploadForm({
         <Field label="Title *" className="sm:col-span-2" help="The name shown in the list of documents. It starts as the file’s name. Change it to something clearer if you like.">
           <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} className={portalInput} />
         </Field>
-        <Field label="Kind" className="sm:col-span-2" help={`${DOC_KIND_HELP} It’s guessed from the file. Change it if it’s wrong.`}>
+        <Field label="Kind" className="sm:col-span-2" help={`${docKindHelp(prices)} It’s guessed from the file. Change it if it’s wrong.`}>
           <select value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)} className={portalInput}>
             {kindsFor(prices).map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
@@ -1468,7 +1471,7 @@ export function DocumentEditForm({
         <Field label="Title *" className="sm:col-span-2">
           <input name="title" defaultValue={doc.title} required maxLength={200} className={portalInput} />
         </Field>
-        <Field label="Kind" className="sm:col-span-2" help={DOC_KIND_HELP}>
+        <Field label="Kind" className="sm:col-span-2" help={docKindHelp(prices)}>
           <select name="kind" defaultValue={doc.kind} className={portalInput}>
             {kindsFor(prices).map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>

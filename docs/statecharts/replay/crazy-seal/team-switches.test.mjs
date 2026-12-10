@@ -888,11 +888,14 @@ test('without See prices: no invoices, no amounts in activity text, and the old 
   assert.deepEqual(withoutAmounts(v, [line])[0], { ...line, summary: 'Oli Marsh ordered Q-1001 on terms ($…)', changes: { status: ['open', 'ordered'] } })
   assert.deepEqual(withoutAmounts(v2, [line])[0], line, 'with See prices, unchanged')
   assert.deepEqual(withoutAmounts({ role: 'sales_rep' }, [line])[0], line, 'old roles always saw amounts')
+  const notes = { ...line, entity: 'roofs', summary: 'Updated the 2027 restore plan for Main roof', changes: { notes: ['', 'Budget approved at $18,000'], status: ['proposed', 'approved'] } }
+  assert.deepEqual(withoutAmounts(v, [notes])[0].changes, { notes: ['', 'Budget approved at $…'], status: ['proposed', 'approved'] }, 'an amount typed into free text too')
 
   // The old Pro Hub routes: an account on a team needs Orders for order totals, as on the portal's Orders page.
   seatOf(db, MIA).access = ['customers', 'everyone']
+  const dee = await signIn(DEE) // her company turned her access off: like the Orders page, she still sees her own orders
   for (const [name, route] of [['/api/pro/orders', proOrders], ['/api/pro/dashboard', proDashboard]]) {
-    const res = await asBrowser(mia, () => route())
-    assert.equal(res.status, 403, name)
+    assert.equal((await asBrowser(mia, () => route())).status, 403, name)
+    assert.equal((await asBrowser(dee, () => route())).status, 200, `${name}, access off`)
   }
 })

@@ -540,7 +540,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                   ) : null
                 }
                 help={{
-                  what: 'Files for this roof: warranties, inspection reports, photos, specs and invoices.',
+                  what: `Files for this roof: warranties, inspection reports, photos${perms.prices ? ', specs and invoices' : ' and specs'}.`,
                   points: perms.edit
                     ? ['Upload adds one file of up to 100 MB, like a PDF, a photo or a video.', 'Tap the pencil on a row to rename the file, file it elsewhere, or delete it.']
                     : [],
@@ -549,7 +549,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                 Documents
               </PanelTitle>
               {workspace.documents.length === 0 ? (
-                <EmptyNote>{perms.edit ? 'No documents yet. Upload the warranty, inspection reports, photos, specs and invoices for this roof.' : 'No documents for this roof yet.'}</EmptyNote>
+                <EmptyNote>{perms.edit ? `No documents yet. Upload the warranty, inspection reports, photos${perms.prices ? ', specs and invoices' : ' and specs'} for this roof.` : 'No documents for this roof yet.'}</EmptyNote>
               ) : (
                 <DocumentTable rows={workspace.documents} facilitiesById={facilitiesById} roofsById={roofsById} perms={perms} onEdit={(doc) => setModal({ kind: 'doc', doc })} />
               )}

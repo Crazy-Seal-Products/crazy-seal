@@ -98,7 +98,11 @@ export function withoutAmounts(who: Grant, rows: ActivityRow[]): ActivityRow[] {
   return rows.map((row) => {
     const summary = row.summary.replace(AMOUNT_IN_TEXT, '$…')
     if (!row.changes) return { ...row, summary }
-    const kept = Object.entries(row.changes).filter(([field]) => !AMOUNT_FIELDS.has(field))
+    // Free text can carry an amount too ("budget approved at $18,000" in a plan's notes).
+    const hide = (v: unknown) => (typeof v === 'string' ? v.replace(AMOUNT_IN_TEXT, '$…') : v)
+    const kept = Object.entries(row.changes)
+      .filter(([field]) => !AMOUNT_FIELDS.has(field))
+      .map(([field, [before, after]]): [string, [unknown, unknown]] => [field, [hide(before), hide(after)]])
     return { ...row, summary, changes: kept.length ? Object.fromEntries(kept) : null }
   })
 }
