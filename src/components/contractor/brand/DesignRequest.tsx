@@ -27,6 +27,9 @@ export function DesignRequest({
   phone: string
 }) {
   const [open, setOpen] = useState(false)
+  // Kept here, not in the form, so closing it by mistake (a tap outside, Escape, Cancel) keeps what
+  // they typed. An account with no name has its email as its name: the name then starts empty.
+  const [details, setDetails] = useState<DesignRequestDetails>(() => ({ name: you.name && you.name !== you.email ? you.name : '', email: you.email, phone, idea: '' }))
   return (
     <Panel delay={0.22}>
       <div className="flex flex-col items-start gap-5 md:flex-row md:items-center">
@@ -44,24 +47,34 @@ export function DesignRequest({
         </button>
       </div>
       <Modal title="Talk to our design team" open={open} onClose={() => setOpen(false)}>
-        {open && <RequestForm you={you} company={company} phone={phone} onDone={() => setOpen(false)} />}
+        {open && (
+          <RequestForm
+            details={details}
+            setDetails={setDetails}
+            company={company}
+            onSent={() => setDetails((d) => ({ ...d, idea: '' }))}
+            onDone={() => setOpen(false)}
+          />
+        )}
       </Modal>
     </Panel>
   )
 }
 
 function RequestForm({
-  you,
+  details,
+  setDetails,
   company,
-  phone,
+  onSent,
   onDone,
 }: {
-  you: { name: string; email: string }
+  details: DesignRequestDetails
+  setDetails: (update: (d: DesignRequestDetails) => DesignRequestDetails) => void
   company: { name: string; segment: Segment; slug: string; listed: boolean }
-  phone: string
+  /** Sent: the idea is cleared for next time (their contact details stay). */
+  onSent: () => void
   onDone: () => void
 }) {
-  const [details, setDetails] = useState<DesignRequestDetails>({ name: you.name, email: you.email, phone, idea: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState<{ id: string } | null>(null)
@@ -75,10 +88,7 @@ function RequestForm({
       <div className="space-y-4 pb-2 text-center">
         <CheckCircle2 className="mx-auto h-12 w-12 text-[var(--p-primary,#6DC015)]" />
         <p className="text-base font-semibold">Sent to our design team</p>
-        <p className="text-sm text-[var(--p-muted,#9DA3AB)]">
-          They’ll get in touch with you at {details.email.trim()}
-          {details.phone.trim() ? ` or ${details.phone.trim()}` : ''}. Their replies also show in Support.
-        </p>
+        <p className="text-sm text-[var(--p-muted,#9DA3AB)]">Our design team will get in touch with you. Their replies also show in Support and come by email.</p>
         <div className="flex flex-wrap justify-center gap-2 pt-1">
           <Link href={`/portal/support/?ticket=${encodeURIComponent(sent.id)}`} className={portalGhostButton}>
             See it in Support
@@ -104,7 +114,10 @@ function RequestForm({
       })
       const data = (await res.json().catch(() => ({}))) as { id?: string; error?: string }
       if (!res.ok || !data.id) setError(data.error || 'It couldn’t be sent. Try again in a minute.')
-      else setSent({ id: data.id })
+      else {
+        setSent({ id: data.id })
+        onSent()
+      }
     } catch {
       setError('Couldn’t reach Crazy Seal. Check your connection and try again.')
     } finally {

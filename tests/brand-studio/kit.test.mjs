@@ -324,6 +324,9 @@ test('a contractor page’s tab icon is their initials on their accent color, or
   assert.match(html, /background-color:#f4a259/)
   assert.doesNotMatch(renderToStaticMarkup(pageIconElement(null)), />[A-Z]/, 'no letters for a page that isn’t there')
   assert.match(renderToStaticMarkup(pageIconElement({ name: '!!!', brand: { theme: 'seal', primary: null, accent: null, logoUrl: null, tagline: null } })), />!</, 'never Crazy Seal’s CS')
+  // A name with no letters that starts with an emoji keeps the whole emoji (not half of it).
+  assert.match(renderToStaticMarkup(pageIconElement({ name: '🔥🔥', brand: { theme: 'seal', primary: null, accent: null, logoUrl: null, tagline: null } })), />🔥</)
+  assert.equal(studioBrand(brandInput({ name: '🔥 !' })).initials, '🔥')
 })
 
 test('a design request needs a name, an email and an idea, and names the company', async () => {

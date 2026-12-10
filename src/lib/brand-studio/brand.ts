@@ -80,7 +80,7 @@ export function studioBrand(input: StudioBrandInput): StudioBrand {
   const place = [input.city, input.state].filter(Boolean).join(', ')
   return {
     name,
-    initials: initialsOf(name) || name.slice(0, 1).toUpperCase(),
+    initials: initialsOf(name) || ([...name][0] ?? '').toUpperCase(),
     segment: input.segment,
     logoUrl: input.logoUrl?.trim() || null,
     primary: colors.primary,

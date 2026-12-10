@@ -37,7 +37,7 @@ export function BrandMark({
         className,
       )}
     >
-      {initialsOf(name) || name.trim().slice(0, 1).toUpperCase()}
+      {initialsOf(name) || ([...name.trim()][0] ?? '').toUpperCase()}
     </span>
   )
 }

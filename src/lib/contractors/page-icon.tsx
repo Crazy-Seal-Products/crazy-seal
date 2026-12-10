@@ -17,7 +17,7 @@ export function pageIconElement(c: Pick<PublicContractor, 'name' | 'brand'> | nu
     return <div style={{ display: 'flex', width: s, height: s, borderRadius: s * 0.22, backgroundColor: '#334155' }} />
   }
   const colors = brandColors(c.brand)
-  const letters = initialsOf(c.name) || c.name.trim().slice(0, 1).toUpperCase()
+  const letters = initialsOf(c.name) || ([...c.name.trim()][0] ?? '').toUpperCase()
   return (
     <div
       style={{
