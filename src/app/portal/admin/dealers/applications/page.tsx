@@ -19,7 +19,7 @@ export default async function AdminApplicationsPage() {
     <>
       <PageHeader
         title="Dealer applications"
-        description={<>“Become a dealer” submissions from crazyseal.com. They also appear under <CellLink href="/portal/admin/leads/?type=business">Leads</CellLink> with the rest of the site&apos;s inquiries.</>}
+        description={<>“Become a dealer” submissions from crazyseal.com. They also appear under <CellLink href="/portal/admin/leads/?type=business&range=all">Leads</CellLink> with the rest of the site&apos;s inquiries.</>}
         help={{
           what: '“Become a dealer” forms sent from our website. Each one is a business asking to sell or install Crazy Seal.',
           points: [

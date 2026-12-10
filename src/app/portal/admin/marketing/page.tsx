@@ -69,8 +69,9 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
     getGoogleReviews(),
     adminCan('warranties'),
   ])
-  // Leads opens on the same days as these numbers (the dates shown here, when they start where visit tracking began).
-  const leadDates = r.clamped ? { range: 'custom', from: r.window.from, to: r.window.to } : periodParams(period, r.window)
+  // Leads opens on the same days as these numbers: the dates shown here when they start where visit tracking began
+  // (a range moved there, or range=all, which starts there too).
+  const leadDates = r.clamped || period.sinceStart ? { range: 'custom', from: r.window.from, to: r.window.to } : periodParams(period, r.window)
   const leadsOf = (type: string) => hrefWith('/portal/admin/leads/', leadDates, { status: 'all', type: type === 'quote' || type === 'business' ? type : 'contact' })
   const ads = await getMetaAds(r)
   const adsOn = ads.status === 'ok'
@@ -468,7 +469,7 @@ export default async function AdminMarketingPage({ searchParams }: { searchParam
           meta={rangeLabel}
           className="lg:col-span-2 xl:col-span-1"
           help={{
-            what: 'Leads in the dates picked, by type. Click one to open Leads with those leads: the same dates and type, any status.',
+            what: 'Leads in the dates picked, by type, not counting ones marked Spam. Click one to open Leads on the same dates and type, any status: it also lists any marked Spam, so it can show a few more.',
             points: [
               'Purchase quotes: someone got a price for materials.',
               'Dealer / partner: someone asking about becoming a dealer or partner.',
