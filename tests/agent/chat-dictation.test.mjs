@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { FRESH_AFTER_MS, readChat, saveChat, isFresh } = await import('@/components/curtis/chat-store')
-const { pickAudioType, canRecordAudio, withDictation, formatElapsed, microphoneError, AUDIO_TYPES } = await import('@/components/curtis/dictation')
+const { pickAudioType, canRecordAudio, withDictation, formatElapsed, microphoneError, AUDIO_TYPES, encodeWav, mixToMono, WAV_RATE } = await import('@/components/curtis/dictation')
 
 function memory() {
   const m = new Map()
@@ -78,4 +78,20 @@ test('a microphone that won’t open says what to do', () => {
   assert.match(microphoneError({ name: 'NotFoundError' }), /No microphone/)
   assert.match(microphoneError({ name: 'NotReadableError' }), /Another app/)
   assert.match(microphoneError(new Error('?')), /couldn’t start/)
+})
+
+test('recordings go as 16 kHz mono 16-bit WAV, which every transcription model reads', () => {
+  const samples = new Float32Array([0, 0.5, -0.5, 1, -1, 2])
+  const v = new DataView(encodeWav(samples))
+  const text = (at, n) => String.fromCharCode(...Array.from({ length: n }, (_, i) => v.getUint8(at + i)))
+  assert.equal(WAV_RATE, 16000)
+  assert.deepEqual([text(0, 4), text(8, 4), text(12, 4), text(36, 4)], ['RIFF', 'WAVE', 'fmt ', 'data'])
+  assert.deepEqual([v.getUint16(20, true), v.getUint16(22, true), v.getUint32(24, true), v.getUint16(34, true)], [1, 1, 16000, 16])
+  assert.equal(v.getUint32(40, true), samples.length * 2)
+  assert.equal(v.byteLength, 44 + samples.length * 2)
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((i) => v.getInt16(44 + i * 2, true)), [0, 16383, -16384, 32767, -32768, 32767], 'scaled and clipped')
+  assert.deepEqual(Array.from(mixToMono([new Float32Array([1, 0]), new Float32Array([0, 1])])), [0.5, 0.5])
+  const one = new Float32Array([0.25])
+  assert.equal(mixToMono([one]), one)
+  assert.ok(encodeWav(new Float32Array(16000 * 60)).byteLength < 3 * 1024 * 1024, 'a full minute fits the server’s limit')
 })

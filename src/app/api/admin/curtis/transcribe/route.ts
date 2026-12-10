@@ -11,13 +11,14 @@ import { audioType, MAX_AUDIO_BYTES, transcribe } from '@/lib/ai/transcribe'
  * The recording isn't stored anywhere. It works whether or not Crazy Curtis is
  * switched on: the plain ticket form and ticket comments use it too.
  *
- * One person: 40 in ten minutes and 300 a day. Everyone: 1,000 an hour.
+ * A recording is a minute at most (the button stops itself). One person: 20 in ten
+ * minutes and 150 a day. Everyone: 1,000 an hour.
  */
 
 export const maxDuration = 60
 
-const PER_PERSON_10M = { max: 40, windowSeconds: 10 * 60 }
-const PER_PERSON_DAY = { max: 300, windowSeconds: 86_400 }
+const PER_PERSON_10M = { max: 20, windowSeconds: 10 * 60 }
+const PER_PERSON_DAY = { max: 150, windowSeconds: 86_400 }
 const SITE_HOUR = { max: 1000, windowSeconds: 3600 }
 const TIMEOUT_MS = 30_000
 
@@ -31,7 +32,7 @@ export async function POST(request: NextRequest) {
   const mediaType = audioType(request.headers.get('content-type'))
   if (!mediaType) return json({ error: 'That recording isn’t a kind of audio we can read.' }, 415)
   const declared = Number(request.headers.get('content-length') ?? 0)
-  if (declared > MAX_AUDIO_BYTES) return json({ error: 'That recording is too long. Keep it under two minutes.' }, 413)
+  if (declared > MAX_AUDIO_BYTES) return json({ error: 'That recording is too long. Keep it under a minute.' }, 413)
 
   const who = admin.email.toLowerCase()
   const [burst, day] = await Promise.all([hit('dictation-10m', who, PER_PERSON_10M.windowSeconds), hit('dictation-day', who, PER_PERSON_DAY.windowSeconds)])
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
   }
 
   const audio = new Uint8Array(await request.arrayBuffer())
-  if (audio.byteLength > MAX_AUDIO_BYTES) return json({ error: 'That recording is too long. Keep it under two minutes.' }, 413)
+  if (audio.byteLength > MAX_AUDIO_BYTES) return json({ error: 'That recording is too long. Keep it under a minute.' }, 413)
   if (audio.byteLength < 200) return json({ text: '' })
 
   try {

@@ -5,14 +5,17 @@ import { Loader2, Mic, Square } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import {
   canRecordAudio,
+  encodeWav,
   formatElapsed,
   MAX_DICTATION_MS,
   microphoneError,
   MIN_DICTATION_BYTES,
+  mixToMono,
   NOTHING_HEARD,
   OFFLINE,
   pickAudioType,
   POLICY_RELOAD,
+  WAV_RATE,
   withDictation,
 } from './dictation'
 import { policyAllows } from './media'
@@ -44,6 +47,17 @@ interface Session {
   recorder: MediaRecorder | null
   stream: MediaStream | null
   timer: number | null
+}
+
+/**
+ * The recording as 16 kHz mono WAV: every transcription model reads it (the default one refuses the
+ * WebM that Chrome and Firefox record). Decoding into a 16 kHz context resamples it on the way.
+ */
+async function toWav(blob: Blob): Promise<Blob> {
+  const decoder = new OfflineAudioContext(1, 1, WAV_RATE)
+  const decoded = await decoder.decodeAudioData(await blob.arrayBuffer())
+  const channels = Array.from({ length: decoded.numberOfChannels }, (_, i) => decoded.getChannelData(i))
+  return new Blob([encodeWav(mixToMono(channels), decoded.sampleRate)], { type: 'audio/wav' })
 }
 
 function release(s: Session | null) {
@@ -99,7 +113,10 @@ export function useDictation({ value, onChange, max = Infinity }: { value: strin
     }
     setState('writing')
     try {
-      const res = await fetch('/api/admin/curtis/transcribe/', { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob })
+      // As recorded when the browser can't convert it: the server's fallback model reads WebM and Ogg.
+      const upload = await toWav(blob).catch(() => blob)
+      if (gen !== generation.current) return
+      const res = await fetch('/api/admin/curtis/transcribe/', { method: 'POST', headers: { 'Content-Type': upload.type || 'audio/webm' }, body: upload })
       const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string }
       if (gen !== generation.current) return
       if (!res.ok) return setError(data.error ?? 'Your words couldn’t be written down this time. Try again, or type it.')
@@ -155,7 +172,7 @@ export function useDictation({ value, onChange, max = Infinity }: { value: strin
       if (gen !== generation.current) return
       void write(new Blob(chunks, { type: recorder.mimeType || type || 'audio/webm' }), gen)
     }
-    // Two minutes at most: then it stops and writes down what it has.
+    // One minute at most (MAX_DICTATION_MS): then it stops and writes down what it has.
     s.timer = window.setTimeout(() => {
       if (recorder.state === 'recording') recorder.stop()
     }, MAX_DICTATION_MS)

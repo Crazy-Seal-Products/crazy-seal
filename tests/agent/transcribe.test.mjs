@@ -7,15 +7,16 @@ import { setup } from '../helpers.mjs'
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
 process.env.SUPABASE_SECRET_KEY ||= 'test-secret-key'
-for (const k of ['VERCEL', 'VERCEL_OIDC_TOKEN', 'AI_TRANSCRIBE_MODEL']) delete process.env[k]
+for (const k of ['VERCEL', 'VERCEL_OIDC_TOKEN', 'AI_TRANSCRIBE_MODEL', 'AI_TRANSCRIBE_FALLBACK_MODEL']) delete process.env[k]
 process.env.AI_GATEWAY_API_KEY = 'gw-key'
 
 const { POST: transcribeRoute } = await import('@/app/api/admin/curtis/transcribe/route')
-const { audioType, DEFAULT_TRANSCRIBE_MODEL, GATEWAY_TRANSCRIBE_URL, MAX_AUDIO_BYTES } = await import('@/lib/ai/transcribe')
+const { audioType, DEFAULT_TRANSCRIBE_MODEL, DEFAULT_TRANSCRIBE_FALLBACK, GATEWAY_TRANSCRIBE_URL, MAX_AUDIO_BYTES } = await import('@/lib/ai/transcribe')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
 
 function world({ answer = () => Response.json({ text: ' The total on quote 1042 is wrong. ', durationInSeconds: 3 }) } = {}) {
+  let calls = 0
   resetLocalRateLimits()
   clearAdminCache()
   const seen = []
@@ -27,8 +28,9 @@ function world({ answer = () => Response.json({ text: ' The total on quote 1042 
     },
     fetch: async (url, init) => {
       if (url === GATEWAY_TRANSCRIBE_URL) {
-        seen.push({ headers: Object.fromEntries(new Headers(init.headers)), body: JSON.parse(init.body) })
-        return answer()
+        const headers = Object.fromEntries(new Headers(init.headers))
+        seen.push({ headers, body: JSON.parse(init.body) })
+        return answer(headers['ai-model-id'], ++calls)
       }
     },
   })
@@ -86,9 +88,9 @@ test('Safari’s MP4 and Firefox’s Ogg are read; the type names browsers use a
   assert.equal(audioType('application/octet-stream'), null)
 })
 
-test('one person’s dictation is limited (40 in ten minutes)', async () => {
+test('one person’s dictation is limited (20 in ten minutes)', async () => {
   world()
-  for (let i = 0; i < 40; i++) assert.equal((await transcribeRoute(audioRequest(4000))).status, 200)
+  for (let i = 0; i < 20; i++) assert.equal((await transcribeRoute(audioRequest(4000))).status, 200)
   const res = await transcribeRoute(audioRequest(4000))
   assert.equal(res.status, 429)
   assert.match((await res.json()).error, /a lot of dictation/)
@@ -108,5 +110,33 @@ test('the gateway failing or missing: a plain message, never the provider’s er
     assert.match((await res.json()).error, /isn’t set up/)
   } finally {
     process.env.AI_GATEWAY_API_KEY = 'gw-key'
+  }
+})
+
+test('the cheaper model first; when it fails, the fallback writes it down (once)', async () => {
+  assert.equal(DEFAULT_TRANSCRIBE_MODEL, 'microsoft/mai-transcribe-2.5')
+  assert.equal(DEFAULT_TRANSCRIBE_FALLBACK, 'openai/gpt-transcribe')
+  const { seen } = world({
+    answer: (model) =>
+      model === DEFAULT_TRANSCRIBE_MODEL
+        ? new Response(JSON.stringify({ error: { message: 'Bad Request' } }), { status: 400 })
+        : Response.json({ text: 'Written down by the fallback.' }),
+  })
+  const res = await transcribeRoute(audioRequest(4000))
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { text: 'Written down by the fallback.' })
+  assert.deepEqual(seen.map((c) => c.headers['ai-model-id']), [DEFAULT_TRANSCRIBE_MODEL, DEFAULT_TRANSCRIBE_FALLBACK])
+  assert.equal(seen[1].body.audio, seen[0].body.audio, 'the same recording')
+})
+
+test('with the fallback turned off, one failure is the answer', async () => {
+  process.env.AI_TRANSCRIBE_FALLBACK_MODEL = 'none'
+  try {
+    const { seen } = world({ answer: () => new Response('{}', { status: 500 }) })
+    assert.equal((await transcribeRoute(audioRequest(4000, { type: 'audio/wav' }))).status, 502)
+    assert.equal(seen.length, 1)
+    assert.equal(seen[0].body.mediaType, 'audio/wav')
+  } finally {
+    delete process.env.AI_TRANSCRIBE_FALLBACK_MODEL
   }
 })
