@@ -78,6 +78,7 @@ export function YourDayView({
         help={{
           what: 'Your start page: start a quote when someone calls, and see your own quotes and leads.',
           points: [
+            'Your quotes are the ones you’re the sales rep on, and the ones you made yourself.',
             'New quote: build a quote on the phone and send it with a pay link. You can also press the N key.',
             'Expiring soon: your quotes whose price lock ends within a day. A quick call can save the sale.',
             'Waiting on the customer: quotes you sent that aren’t paid yet. “Opened” means they looked at their quote page.',

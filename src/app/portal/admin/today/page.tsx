@@ -16,7 +16,8 @@ const greeting = (hour: number) => (hour < 12 ? 'Good morning' : hour < 17 ? 'Go
  * Your day: a sales rep's start page (the 2026-12-08 meeting's "this is
  * what your day looks like"). New quote first, then their quotes: expiring
  * soon, waiting on the customer, ordered; and their leads. Sales reps start
- * here (it's their first section); other roles get it on Users & roles.
+ * here (it's their first section). Admins and Developers have it too (they
+ * start on Overview); Staff get it ticked on Users & roles.
  */
 export default async function YourDayPage() {
   const admin = await requirePortalAdmin('today')

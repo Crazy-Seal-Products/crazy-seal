@@ -66,7 +66,8 @@ export function canEditPermissions(actor: AdminRole): boolean {
 
 export const ADMIN_SECTIONS = [
   { key: 'overview', label: 'Overview', group: 'General', href: '/portal/admin/' },
-  // Right after Overview: a role without Overview (Sales reps) starts here (homeFor).
+  // Right after Overview: a role without Overview (Sales reps) starts here (homeFor). Admins have
+  // both and still start on Overview.
   { key: 'today', label: 'Your day', group: 'General', href: '/portal/admin/today/' },
   { key: 'orders', label: 'Orders', group: 'Sales', href: '/portal/admin/orders/' },
   { key: 'customers', label: 'Customers', group: 'Sales', href: '/portal/admin/customers/' },
@@ -117,8 +118,8 @@ export function isSection(value: string): value is AdminSection {
  */
 const SALES_SECTIONS: readonly AdminSection[] = ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as']
 
-/** Sections only Sales reps (and Developers) start with; other roles get them ticked on Users & roles. */
-const SALES_ONLY: readonly AdminSection[] = ['today']
+/** Sections Staff don't start with (Sales reps, Admins and Developers do); a Developer can tick them on Users & roles. */
+const NOT_FOR_STAFF: readonly AdminSection[] = ['today']
 
 /** Groups only Developers can open. */
 const DEVELOPER_GROUPS: readonly string[] = ['Site', 'Support']
@@ -141,13 +142,13 @@ export const MATRIX_SECTIONS: readonly AdminSection[] = SECTION_KEYS.filter((s) 
 
 /**
  * Out of the box: Developers get every section, always. Admins get every
- * section but the Site and Support areas, Staff everything but Users & roles,
- * Pricing and the Site and Support areas (neither starts with Your day), and
+ * section but the Site and Support areas (Your day included), Staff everything
+ * but Users & roles, Pricing, Your day and the Site and Support areas, and
  * Sales reps the sections of their day (SALES_SECTIONS).
  */
 export const DEFAULT_PERMISSIONS: Record<AdminRole, readonly AdminSection[]> = {
   developer: SECTION_KEYS,
-  admin: MATRIX_SECTIONS.filter((s) => !SALES_ONLY.includes(s)),
-  staff: MATRIX_SECTIONS.filter((s) => s !== 'users' && s !== 'pricing' && !SALES_ONLY.includes(s)),
+  admin: MATRIX_SECTIONS,
+  staff: MATRIX_SECTIONS.filter((s) => s !== 'users' && s !== 'pricing' && !NOT_FOR_STAFF.includes(s)),
   sales_rep: SALES_SECTIONS,
 }
