@@ -25,6 +25,7 @@ import {
   ROOF_SLOPES,
   ROOF_SYSTEMS,
   SCENARIO_LABEL,
+  PRICED_DOCUMENT_KINDS,
   SEVERITIES,
   docContentType,
   docProblem,
@@ -1118,6 +1119,7 @@ export async function finishRoofDocumentUpload(input: {
     if (!title) throw new FormError('Give the document a title.')
     const kind = DOCUMENT_KINDS.find((k) => k === input.kind)
     if (!kind) throw new FormError('Pick what kind of document it is.')
+    if (PRICED_DOCUMENT_KINDS.includes(kind) && !can(viewer, 'prices.view')) throw new FormError('Invoices take See prices. Ask your company’s owner or admin, or pick another kind.')
     const links = await parseLinks(viewer, { roofId: input.roofId, facilityId: input.facilityId, projectId: input.projectId })
 
     const size = await uploadedSize(key)
@@ -1175,6 +1177,8 @@ export async function updateRoofDocument(_prev: PortalResult | null, fd: FormDat
     if (!before) throw new FormError('That document isn’t available any more. Reload the page.')
     const kind = formOneOf(fd, 'kind', 'Kind', DOCUMENT_KINDS)
     if (!kind) throw new FormError('Pick what kind of document it is.')
+    // An invoice is an amount (and documentForWrite already refused an existing one): no relabelling a file as one.
+    if (PRICED_DOCUMENT_KINDS.includes(kind) && !can(viewer, 'prices.view')) throw new FormError('Invoices take See prices. Ask your company’s owner or admin, or pick another kind.')
     const links = await parseLinks(viewer, { roofId: str(fd, 'roof_id'), facilityId: str(fd, 'facility_id'), projectId: str(fd, 'project_id') }, before)
     const patch = {
       title: formText(fd, 'title', 'Title', 200, true)!,

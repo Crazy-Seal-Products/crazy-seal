@@ -82,18 +82,24 @@ export function diff<T extends Record<string, unknown>>(before: T, after: Partia
 /** Fields of a line's changes that are dollar amounts: a job's value, an estimate's amount, a problem's or plan's estimated cost. */
 export const AMOUNT_FIELDS: ReadonlySet<string> = new Set(['value', 'amount', 'est_cost', 'total', 'price'])
 
+/** A dollar amount written into a line's summary ("…: Q-1001, $1,200.00"). */
+const AMOUNT_IN_TEXT = /\$\s?\d[\d,]*(?:\.\d+)?/g
+
 /**
  * The lines as this person may read them: without See prices (a Team
  * member's switch), each line's dollar amounts are taken out on the server, so
- * they never reach the browser. A line that only changed an amount keeps its
- * summary ("Updated “Smith roof”") with no details.
+ * they never reach the browser: amount fields from its changes, and any amount
+ * written into its summary (quote lines say their total), shown as "$…". A
+ * line that only changed an amount keeps its summary ("Updated “Smith roof”")
+ * with no details.
  */
 export function withoutAmounts(who: Grant, rows: ActivityRow[]): ActivityRow[] {
   if (can(who, 'prices.view')) return rows
   return rows.map((row) => {
-    if (!row.changes) return row
+    const summary = row.summary.replace(AMOUNT_IN_TEXT, '$…')
+    if (!row.changes) return { ...row, summary }
     const kept = Object.entries(row.changes).filter(([field]) => !AMOUNT_FIELDS.has(field))
-    return { ...row, changes: kept.length ? Object.fromEntries(kept) : null }
+    return { ...row, summary, changes: kept.length ? Object.fromEntries(kept) : null }
   })
 }
 

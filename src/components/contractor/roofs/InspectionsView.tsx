@@ -270,7 +270,8 @@ export function InspectionsView({ workspace, options, perms, initialTab = 'log' 
                   ))}
                 </ChevronSelect>
                 <span className="text-xs text-[var(--p-muted,#9DA3AB)]">{problems.length} shown</span>
-                {perms.edit && (
+                {/* Estimating is pricing: without See prices there are no boxes to tick, so no button. */}
+                {perms.edit && perms.prices && (
                   <div className="ml-auto flex flex-wrap items-center gap-2">
                     {selected.length > 0 && selectedRoof && (
                       <span className="text-xs text-[var(--p-muted,#9DA3AB)]">

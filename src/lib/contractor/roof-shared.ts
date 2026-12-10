@@ -33,6 +33,9 @@ export type PlanStatus = (typeof PLAN_STATUSES)[number]
 export const DOCUMENT_KINDS = ['Warranty', 'Inspection report', 'Photo set', 'Spec', 'Invoice', 'Other'] as const
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
 
+/** Documents that are about money: without See prices (prices.view) they're not listed, opened, filed or changed. */
+export const PRICED_DOCUMENT_KINDS: readonly string[] = ['Invoice']
+
 export const ROOF_SLOPES = ['Low slope', 'Steep slope'] as const
 export const ROOF_DECKS = ['Steel', 'Concrete', 'Wood', 'Gypsum', 'Unknown'] as const
 

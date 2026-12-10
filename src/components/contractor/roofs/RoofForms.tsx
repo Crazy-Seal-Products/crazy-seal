@@ -25,6 +25,7 @@ import {
   DEFICIENCY_STATUSES,
   DOC_ACCEPT,
   DOCUMENT_KINDS,
+  PRICED_DOCUMENT_KINDS,
   ESTIMATE_SCENARIOS,
   INSPECTION_KINDS,
   PLAN_ACTIONS,
@@ -1182,10 +1183,15 @@ export function PlanForm({
 
 const DOC_KIND_HELP = 'What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details), an invoice, or other.'
 
-function guessKind(fileName: string): DocumentKind {
+/** The kinds this person may pick: an invoice is an amount, so it takes See prices. */
+function kindsFor(prices: boolean): readonly DocumentKind[] {
+  return prices ? DOCUMENT_KINDS : DOCUMENT_KINDS.filter((k) => !PRICED_DOCUMENT_KINDS.includes(k))
+}
+
+function guessKind(fileName: string, prices: boolean): DocumentKind {
   const type = docContentType(fileName) ?? ''
   if (type.startsWith('image/') || type.startsWith('video/')) return 'Photo set'
-  if (/invoice/i.test(fileName)) return 'Invoice'
+  if (/invoice/i.test(fileName)) return prices ? 'Invoice' : 'Other'
   if (/warrant/i.test(fileName)) return 'Warranty'
   if (/inspect|report|survey/i.test(fileName)) return 'Inspection report'
   if (/spec|data ?sheet|sds|pds/i.test(fileName)) return 'Spec'
@@ -1313,6 +1319,7 @@ export function DocumentUploadForm({
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [kind, setKind] = useState<DocumentKind>('Other')
+  const prices = useShowPrices()
   const [progress, setProgress] = useState<number | null>(null)
   const [state, setState] = useState<PortalResult | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -1328,7 +1335,7 @@ export function DocumentUploadForm({
     setState(null)
     setFile(f)
     setTitle(titleFromFile(f.name))
-    setKind(guessKind(f.name))
+    setKind(guessKind(f.name, prices))
   }
 
   async function upload(e: React.FormEvent) {
@@ -1420,7 +1427,7 @@ export function DocumentUploadForm({
         </Field>
         <Field label="Kind" className="sm:col-span-2" help={`${DOC_KIND_HELP} It’s guessed from the file. Change it if it’s wrong.`}>
           <select value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)} className={portalInput}>
-            {DOCUMENT_KINDS.map((k) => (
+            {kindsFor(prices).map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
                 {k}
               </option>
@@ -1451,6 +1458,7 @@ export function DocumentEditForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(updateRoofDocument, onDone)
+  const prices = useShowPrices()
   const links = useDocLinks(roofs, { facilityId: doc.facility_id, roofId: doc.roof_asset_id, projectId: doc.project_id })
   const projectChoices = doc.project_id && !projects.some((p) => p.id === doc.project_id) ? [{ id: doc.project_id, name: doc.project_name ?? 'Current project', stage: '', sqft: null }, ...projects] : projects
   return (
@@ -1462,7 +1470,7 @@ export function DocumentEditForm({
         </Field>
         <Field label="Kind" className="sm:col-span-2" help={DOC_KIND_HELP}>
           <select name="kind" defaultValue={doc.kind} className={portalInput}>
-            {DOCUMENT_KINDS.map((k) => (
+            {kindsFor(prices).map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
                 {k}
               </option>

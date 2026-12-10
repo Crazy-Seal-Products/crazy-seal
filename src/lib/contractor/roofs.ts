@@ -20,7 +20,7 @@ import type {
   RoofWarrantyOption,
   RoofWorkspace,
 } from './roof-shared'
-import { isOpenDeficiency } from './roof-shared'
+import { isOpenDeficiency, PRICED_DOCUMENT_KINDS } from './roof-shared'
 import { listTeam, memberName } from './team-data'
 import type { TeamMember } from './types'
 import type { ContractorViewer } from './viewer'
@@ -546,6 +546,8 @@ async function documentRows(viewer: ContractorViewer, scope: Scope, roofId?: str
   if (roofId) rows = rows.filter((d) => d.roof_asset_id === roofId || (!d.roof_asset_id && d.facility_id === facilityId))
   // A document filed only under a job is part of that job: without Jobs, it isn't listed.
   if (!can(viewer, 'projects.view')) rows = rows.filter((d) => d.roof_asset_id || d.facility_id || !d.project_id)
+  // An invoice is an amount: without See prices, it isn't listed.
+  if (!can(viewer, 'prices.view')) rows = rows.filter((d) => !PRICED_DOCUMENT_KINDS.includes(d.kind))
   if (seesAll(viewer)) return rows
   const roofIds = new Set(scope.roofs.map((r) => r.id))
   const facilityIds = new Set(scope.facilities.map((f) => f.id))
@@ -773,6 +775,8 @@ export async function documentForWrite(viewer: ContractorViewer, id: unknown): P
   check(error, 'roof_documents')
   const row = data as DocumentRow | null
   if (!row) return null
+  // An invoice is an amount: without See prices, it isn't theirs to open or change.
+  if (PRICED_DOCUMENT_KINDS.includes(row.kind) && !can(viewer, 'prices.view')) return null
   // Filed only under a job: that job's document, so it takes Jobs (and the job being theirs to open).
   if (!row.roof_asset_id && !row.facility_id && row.project_id) return (await getProjectRow(viewer, row.project_id)) ? row : null
   if (seesAll(viewer)) return row

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getProUser } from '@/lib/pro/auth'
+import { accountAction } from '@/lib/contractor/guard'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { loadJobsForPro, loadProContext, nextRebate, orderHasWarranty, publicUser } from '@/lib/pro/context'
 import { shopifyErrorMessage } from '@/lib/pro/shopify'
@@ -7,6 +8,10 @@ import { shopifyErrorMessage } from '@/lib/pro/shopify'
 export async function GET() {
   const user = await getProUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  // The same rule as the portal's Orders page: an account on a contractor's team needs Orders (which
+  // brings See prices) to see order totals here; a personal account sees its own.
+  const g = await accountAction('orders.view')
+  if (!g.ok) return NextResponse.json({ error: g.error }, { status: 403 })
 
   const ctx = await loadProContext(user)
   const jobs = await loadJobsForPro(ctx)

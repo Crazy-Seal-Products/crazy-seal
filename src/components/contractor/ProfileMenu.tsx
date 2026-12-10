@@ -113,7 +113,10 @@ export function ProfileMenu({
   const { pending, error, switchTo } = useSwitchView(view)
   const close = () => setOpen(false)
 
-  /** Arrow keys, Home and End move between the items; Tab leaves the menu and closes it. */
+  /**
+   * Arrow keys, Home and End move between the items. Tab moves on as usual, also to an item's own
+   * "?" (Add to home screen has one); the menu closes once focus leaves it (onBlur below).
+   */
   const onMenuKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const items = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])')]
     if (!items.length) return
@@ -126,7 +129,6 @@ export function ProfileMenu({
     else if (e.key === 'ArrowUp') go(at - 1)
     else if (e.key === 'Home') go(0)
     else if (e.key === 'End') go(items.length - 1)
-    else if (e.key === 'Tab') close()
   }
 
   useEffect(() => {
@@ -151,7 +153,15 @@ export function ProfileMenu({
   }, [open])
 
   return (
-    <div ref={box} className="relative" data-tour="portal-profile">
+    <div
+      ref={box}
+      className="relative"
+      data-tour="portal-profile"
+      onBlur={(e) => {
+        // Focus went somewhere outside the button and its menu (Tab past the last item, or a click elsewhere).
+        if (open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false)
+      }}
+    >
       <button
         ref={button}
         type="button"

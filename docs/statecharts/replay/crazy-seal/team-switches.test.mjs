@@ -27,12 +27,12 @@ const { SESSION_COOKIE } = await import('@/lib/pro/config')
 const { can, capabilitiesOf, CAPABILITIES, normalizeAccess } = await import('@/lib/contractor/roles')
 const { setPortalView } = await import('@/lib/contractor/portal-view-actions')
 const { getPortalView, PORTAL_VIEW_COOKIE, VIEW_AS_PORTAL_VIEW_COOKIE } = await import('@/lib/contractor/portal-view')
-const { listActivity } = await import('@/lib/contractor/activity')
+const { listActivity, withoutAmounts } = await import('@/lib/contractor/activity')
 const { saveCustomer } = await import('@/lib/contractor/customer-actions')
 const { createProject, updateProject } = await import('@/lib/contractor/project-actions')
 const { startMediaUpload } = await import('@/lib/contractor/media-actions')
 const { saveBrand } = await import('@/lib/contractor/brand-actions')
-const { saveDeficiency, saveEstimate, saveFacility, savePlanItem, deleteEstimate } = await import('@/lib/contractor/roof-actions')
+const { saveDeficiency, saveEstimate, saveFacility, savePlanItem, deleteEstimate, finishRoofDocumentUpload, updateRoofDocument } = await import('@/lib/contractor/roof-actions')
 const { linkOrderToProject } = await import('@/lib/contractor/order-actions')
 const { createPortalQuote, placePortalOrder, savePortalProposal } = await import('@/lib/quotes/portal-actions')
 const { quotableProjects, projectNamesFor, getPortalQuote, proposalPrefill } = await import('@/lib/quotes/portal')
@@ -44,6 +44,8 @@ const { viewerProject } = await import('@/lib/contractor/warranties')
 const { POST: registerWarranty } = await import('@/app/api/portal/warranty/register/route')
 const { POST: claimWarranty } = await import('@/app/api/portal/warranty/claim/route')
 const { POST: uploadLogo } = await import('@/app/api/portal/brand/logo/route')
+const { GET: proOrders } = await import('@/app/api/pro/orders/route')
+const { GET: proDashboard } = await import('@/app/api/pro/dashboard/route')
 
 const M = 'c0000000-0000-4000-8000-000000000001'
 const AUTO = 'c0000000-0000-4000-8000-0000000000a1'
@@ -843,4 +845,54 @@ test('without See prices a Team member sees no dollar amount: job values, roof e
   const oli = await signIn(OLI)
   const ov = (await asBrowser(oli, () => getViewerState())).viewer
   assert.equal((await asBrowser(oli, () => getProjectDetail(ov, P_OLI))).activity.find((a) => a.id === 1).changes.value[1], 25000)
+})
+
+test('without See prices: no invoices, no amounts in activity text, and the old Pro Hub order routes refuse', async () => {
+  const db = world()
+  const FAC = 'f0000000-0000-4000-8000-000000000001'
+  const ROOF = 'f0000000-0000-4000-8000-000000000002'
+  const INV = 'd0000000-0000-4000-8000-0000000000e1'
+  const REP = 'd0000000-0000-4000-8000-0000000000e2'
+  db.tables.roof_facilities = [{ id: FAC, contractor_id: M, customer_id: C_OLI, name: 'Smith barn', assigned_to: OLI, created_by: OLI, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
+  db.tables.roof_assets = [{ id: ROOF, contractor_id: M, facility_id: FAC, project_id: null, name: 'Main roof', assigned_to: OLI, created_by: OLI, warranty_registration_id: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' }]
+  const doc = (id, kind) => ({ id, contractor_id: M, title: id, kind, url: 'https://media.crazyseal.com/x.pdf', mime: 'application/pdf', bytes: 1, uploaded_by: OLI, created_by: OLI, assigned_to: OLI, created_at: '2026-11-03T00:00:00Z', roof_asset_id: ROOF, facility_id: null, project_id: null })
+  db.tables.roof_documents = [doc(INV, 'Invoice'), doc(REP, 'Inspection report')]
+  seatOf(db, MIA).access = ['customers', 'everyone'] // roofs, everyone's, no prices
+  const mia = await signIn(MIA)
+  const v = (await asBrowser(mia, () => getViewerState())).viewer
+
+  // Invoices: not listed, not opened or changed by id, not filed, and nothing relabelled as one.
+  const ws = await asBrowser(mia, () => loadRoofWorkspace(v, { documents: true }))
+  assert.deepEqual(ws.data.documents.map((d) => d.id), [REP])
+  assert.equal(await asBrowser(mia, () => documentForWrite(v, INV)), null)
+  const form = (fields) => {
+    const fd = new FormData()
+    for (const [k, val] of Object.entries(fields)) fd.set(k, val)
+    return fd
+  }
+  const relabel = await asBrowser(mia, () => updateRoofDocument(null, form({ id: REP, title: 'Report', kind: 'Invoice', roof_id: ROOF })))
+  assert.equal(relabel.ok, false)
+  assert.match(relabel.error, /Invoices take See prices/)
+  const upload = await asBrowser(mia, () => finishRoofDocumentUpload({ key: `user-uploads/roof-docs/${M}/x.pdf`, fileName: 'invoice.pdf', title: 'Invoice', kind: 'Invoice', roofId: ROOF }))
+  assert.equal(upload.ok, false, 'filing an invoice is refused')
+  assert.match(upload.error, /Invoices take See prices/)
+  assert.deepEqual(db.tables.roof_documents.map((d) => d.kind), ['Invoice', 'Inspection report'], 'nothing changed')
+  // With See prices she sees the invoice.
+  seatOf(db, MIA).access = ['customers', 'everyone', 'prices']
+  const v2 = (await asBrowser(mia, () => getViewerState())).viewer
+  assert.deepEqual((await asBrowser(mia, () => loadRoofWorkspace(v2, { documents: true }))).data.documents.map((d) => d.id).sort(), [INV, REP].sort())
+  assert.ok(await asBrowser(mia, () => documentForWrite(v2, INV)))
+
+  // Activity text: an amount written into a summary is hidden too (quote lines carry their total).
+  const line = { id: 9, at: '2026-11-03T00:00:00Z', contractor_id: M, actor_id: OLI, actor_name: 'Oli Marsh', actor_role: 'owner', entity: 'quotes', entity_id: Q_OLI, action: 'update', summary: 'Oli Marsh ordered Q-1001 on terms ($1,200.00)', changes: { total: [1000, 1200], status: ['open', 'ordered'] } }
+  assert.deepEqual(withoutAmounts(v, [line])[0], { ...line, summary: 'Oli Marsh ordered Q-1001 on terms ($…)', changes: { status: ['open', 'ordered'] } })
+  assert.deepEqual(withoutAmounts(v2, [line])[0], line, 'with See prices, unchanged')
+  assert.deepEqual(withoutAmounts({ role: 'sales_rep' }, [line])[0], line, 'old roles always saw amounts')
+
+  // The old Pro Hub routes: an account on a team needs Orders for order totals, as on the portal's Orders page.
+  seatOf(db, MIA).access = ['customers', 'everyone']
+  for (const [name, route] of [['/api/pro/orders', proOrders], ['/api/pro/dashboard', proDashboard]]) {
+    const res = await asBrowser(mia, () => route())
+    assert.equal(res.status, 403, name)
+  }
 })
