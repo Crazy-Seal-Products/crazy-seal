@@ -382,7 +382,8 @@ export function PortalQuoteBuilder({
   const hybrid = draft.installMethod === 'hybrid'
   // A hybrid's direct-to-deck part runs from 0 to the whole roof (less 1); the split in words once it checks out.
   const whole = isRv ? rvLen : toNum(draft.sqft)
-  const wholeN = whole != null && whole > 1 ? Math.round(whole) : null
+  // Under 2 (still typing, or too small to split) there's no whole yet: the slider keeps its usual range.
+  const wholeN = whole != null && Math.round(whole) >= 2 ? Math.round(whole) : null
   const deckRange = app ? { min: 0, max: wholeN ? wholeN - 1 : SIZE_RANGE[app].max, step: isRv ? 1 : SEAM_RANGE[app].step } : null
   const parsedSplit = hybrid && app ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
   const split = parsedSplit && !('error' in parsedSplit) ? hybridText(parsedSplit) : null
