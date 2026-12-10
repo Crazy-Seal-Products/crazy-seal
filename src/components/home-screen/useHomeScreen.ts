@@ -232,15 +232,31 @@ export function useHomeScreen(app: HomeScreenApp, { remember = true }: { remembe
  * A menu shows its items only while it is open, so the steps can't live in the item: it would close
  * with the menu. The item asks; the host mounted once in the portal frame (portal.tsx) shows them.
  */
-let stepsFor: { app: HomeScreenApp; returnTo: HTMLElement | null } | null = null
+/**
+ * What the host shows: the steps, or (after the browser's one tap on a phone or tablet) where the app
+ * went. Android puts an installed app in the apps list; whether it's on the home screen too is up to
+ * the phone (Samsung's leaves new apps off it unless a setting says otherwise), and no page can say.
+ */
+export type StepsKind = 'steps' | 'installed'
+
+let stepsFor: { app: HomeScreenApp; returnTo: HTMLElement | null; kind: StepsKind } | null = null
 const stepsListeners = new Set<() => void>()
 
 export function requestSteps(app: HomeScreenApp, returnTo: HTMLElement | null) {
-  stepsFor = { app, returnTo }
+  stepsFor = { app, returnTo, kind: 'steps' }
   stepsListeners.forEach((l) => l())
 }
 
-export function closeSteps() {
+/** The note on where the app went, in place of the steps if they're open (focus goes back where theirs would). */
+export function showInstalled(app: HomeScreenApp, returnTo: HTMLElement | null = null) {
+  const kept = stepsFor?.app === app ? stepsFor.returnTo : null
+  stepsFor = { app, returnTo: returnTo ?? kept, kind: 'installed' }
+  stepsListeners.forEach((l) => l())
+}
+
+/** Closes the steps; `keepInstalled` leaves the note on where the app went (the browser saying it's installed shouldn't close that). */
+export function closeSteps({ keepInstalled = false }: { keepInstalled?: boolean } = {}) {
+  if (keepInstalled && stepsFor?.kind === 'installed') return
   stepsFor = null
   stepsListeners.forEach((l) => l())
 }
@@ -252,12 +268,13 @@ function subscribeSteps(onChange: () => void) {
   }
 }
 
-/** Whether the steps for `app` were asked for, and where focus goes back to when they close. */
-export function useStepsRequest(app: HomeScreenApp): { open: boolean; returnTo: HTMLElement | null } {
-  const req = useSyncExternalStore(
-    subscribeSteps,
-    () => stepsFor,
-    () => null,
-  )
-  return req?.app === app ? { open: true, returnTo: req.returnTo } : { open: false, returnTo: null }
+/** What the host shows right now, if anything. */
+export function currentStepsRequest(): { app: HomeScreenApp; returnTo: HTMLElement | null; kind: StepsKind } | null {
+  return stepsFor
+}
+
+/** Whether the steps (or the installed note) for `app` were asked for, which, and where focus goes back to when they close. */
+export function useStepsRequest(app: HomeScreenApp): { open: boolean; returnTo: HTMLElement | null; kind: StepsKind } {
+  const req = useSyncExternalStore(subscribeSteps, currentStepsRequest, () => null)
+  return req?.app === app ? { open: true, returnTo: req.returnTo, kind: req.kind } : { open: false, returnTo: null, kind: 'steps' }
 }

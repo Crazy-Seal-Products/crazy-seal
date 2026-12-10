@@ -27,6 +27,11 @@ interface AppDef {
   description: string
   id: string
   startUrl: string
+  /**
+   * The page the code a computer shows opens on the phone, with ?home-screen=1 (phoneLink): one
+   * whose sign-in, if it asks, still ends with the steps.
+   */
+  phonePage: string
   scope: string
   themeColor: string
   backgroundColor: string
@@ -44,6 +49,8 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
     description: 'Your Crazy Seal portal: build quotes, order kits and file warranties.',
     id: '/portal/',
     startUrl: '/portal/',
+    // Signed out, it goes to the portal's sign-in, whose ?next= brings the ?home-screen=1 back.
+    phonePage: '/portal/',
     scope: '/portal/',
     // The portal's navy (its sidebar) for the phone's status bar; a white splash like the light pages.
     themeColor: '#002244',
@@ -71,6 +78,9 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
     description: 'The Crazy Seal admin, for staff.',
     id: '/portal/admin/',
     startUrl: '/portal/admin/',
+    // The staff sign-in: the admin's own pages send someone signed out to it without the
+    // ?home-screen=1. It notes the request (wanted.ts), and goes straight on if they're signed in.
+    phonePage: '/portal/login/',
     scope: '/portal/',
     themeColor: '#0B2545',
     backgroundColor: '#0B2545',
@@ -93,14 +103,14 @@ export const HOME_SCREEN_APPS: Record<HomeScreenApp, AppDef> = {
 
 /**
  * The address added to a page's link that opens the steps for putting the app on this device's
- * home screen (portal.tsx and admin.tsx read it). The pop-up on a computer shows the start page with
- * it as a code to scan with a phone. It survives signing in: the sign-in page's `?next=` keeps it.
+ * home screen (the pop-up in core.tsx reads it). The pop-up on a computer shows it as a code to scan
+ * with a phone. It survives signing in: the sign-in pages note it on the device (wanted.ts).
  */
 export const ADD_PARAM = 'home-screen'
 
 /** The link a phone opens to add `app` to its home screen (the code the computer's pop-up shows). */
 export function phoneLink(app: HomeScreenApp, origin: string): string {
-  const url = new URL(HOME_SCREEN_APPS[app].startUrl, origin)
+  const url = new URL(HOME_SCREEN_APPS[app].phonePage, origin)
   url.searchParams.set(ADD_PARAM, '1')
   return url.href
 }

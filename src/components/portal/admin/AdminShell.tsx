@@ -321,7 +321,18 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
   )
 
   return (
-    <TourProvider id="admin" userKey={admin.email} steps={tourSteps} home={sections.includes('overview') ? '/portal/admin/' : null} autoStart>
+    <TourProvider
+      id="admin"
+      userKey={admin.email}
+      steps={tourSteps}
+      home={sections.includes('overview') ? '/portal/admin/' : null}
+      autoStart
+      // A phone's menu or Activity drawer would sit over what the tour points at: closed when it opens.
+      onOpen={() => {
+        setDrawerPath(null)
+        setActivityPath(null)
+      }}
+    >
     <div data-theme={theme} className="cs-admin min-h-screen bg-adm-bg text-adm-ink">
       <div aria-hidden="true" className="adm-aurora pointer-events-none fixed inset-0" />
 
@@ -1087,7 +1098,7 @@ function ActivityRail({
         <>
           <div className="px-3 py-2.5">
             <Link
-              href="/portal/admin/orders/?tab=open"
+              href="/portal/admin/orders/?tab=open&range=all"
               onClick={onClose}
               className="group flex items-center gap-2.5 rounded-lg border border-adm-gold/45 bg-gradient-to-br from-adm-gold/15 to-adm-gold/[0.04] px-2.5 py-2 transition hover:border-adm-gold/70"
             >
@@ -1108,7 +1119,7 @@ function ActivityRail({
             title="Latest orders"
             help="The five newest orders, newest first, with who placed them, the total and how long ago. A cancelled order shows $0."
             aside={
-              <Link href="/portal/admin/orders/" onClick={onClose} className="normal-case tracking-normal text-adm-blue-bright hover:underline">
+              <Link href="/portal/admin/orders/?range=all" onClick={onClose} className="normal-case tracking-normal text-adm-blue-bright hover:underline">
                 All
               </Link>
             }

@@ -5,7 +5,7 @@ import { Check, Smartphone } from 'lucide-react'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { Modal } from '@/components/portal/admin/modal'
 import { BUTTON } from '@/components/portal/admin/styles'
-import { addLabel, homeScreenHelp, HomeScreenPopupView, offerFor, PhoneOffer, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
+import { addLabel, homeScreenHelp, HomeScreenPopupView, mayBeInAppsList, notOnHomeScreen, offerFor, PhoneOffer, StepsView, useHomeScreenPopup, type FrameProps, type HomeScreenSkin } from './core'
 import { installNow, rememberAdded, useHomeScreen, wasAdded, type HomeScreenInfo } from './useHomeScreen'
 
 /**
@@ -59,8 +59,8 @@ export function useAdminHomeScreenOffer(): { info: HomeScreenInfo; label: string
  */
 export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
   const oneTap = info.way.kind === 'one-tap'
-  const [done, setDone] = useState(false)
   const label = addLabel(info)
+  const [done, setDone] = useState(false)
   const finish = () => {
     rememberAdded('admin')
     setDone(true)
@@ -68,9 +68,13 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
 
   if (done) {
     return (
-      <p role="status" className="flex items-center gap-1.5 text-[12px] text-adm-green">
-        <Check className="h-3.5 w-3.5" /> {info.touch ? 'Done. Open CS Admin from your home screen from now on.' : 'Done. CS Admin is installed on this computer.'}
-      </p>
+      <div role="status" className="grid gap-1.5">
+        <p className="flex items-center gap-1.5 text-[12px] text-adm-green">
+          <Check className="h-3.5 w-3.5" /> {info.touch ? 'Done. Open CS Admin from your home screen from now on.' : 'Done. CS Admin is installed on this computer.'}
+        </p>
+        {/* An Android phone or tablet may have left it in the apps list (by the one tap or the browser's menu). */}
+        {mayBeInAppsList(info) && <p className="text-[12px] leading-relaxed text-adm-muted">{notOnHomeScreen('admin')}</p>}
+      </div>
     )
   }
   if (!info.touch) {
@@ -80,7 +84,7 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
           Put the admin on your phone as its own app, CS Admin, and open it with one tap.
           <InfoTip label={label} help={homeScreenHelp('admin')} size="xs" className="-my-1 ml-0.5 align-middle" />
         </p>
-        <PhoneOffer app="admin" info={info} buttonClass={BUTTON.default} onAddedHere={finish} compact />
+        <PhoneOffer app="admin" info={info} buttonClass={BUTTON.default} onAddedHere={() => finish()} compact />
       </div>
     )
   }
@@ -110,7 +114,7 @@ export function AdminHomeScreenSection({ info }: { info: HomeScreenInfo }) {
             <StepsView app="admin" way={info.way} />
           </div>
           <div>
-            <button type="button" className={BUTTON.default} onClick={finish}>
+            <button type="button" className={BUTTON.default} onClick={() => finish()}>
               <Check className="h-3.5 w-3.5" />
               Done, I added it
             </button>

@@ -167,7 +167,8 @@ test('what each switch opens, page by page', () => {
   // A quote's own page guards itself after requirePortal(): quotes, or ordering (checked in the next test).
   const opensQuote = (g) => can(g, 'quotes.view') || can(g, 'orders.create')
   const opens = (g) => pages.filter((r) => (r === '/portal/quotes/[id]/' ? opensQuote(g) : passes(g, r)))
-  const always = ['/portal/', '/portal/account/', '/portal/resources/', '/portal/rewards/', '/portal/support/', '/portal/training/', '/portal/training/[slug]/']
+  // Brand studio's marketing kit is everyone's with Resources, read-only (wave2/12); changing the brand takes brand.manage.
+  const always = ['/portal/', '/portal/account/', '/portal/brand/', '/portal/resources/', '/portal/rewards/', '/portal/support/', '/portal/training/', '/portal/training/[slug]/']
   const plus = (...extra) => [...always, ...extra].sort()
   const prices = ['/portal/catalog/', '/portal/customer-view/', '/portal/systems/']
   const quotes = ['/portal/quotes/', '/portal/quotes/[id]/', '/portal/quotes/[id]/edit/', '/portal/quotes/new/']
