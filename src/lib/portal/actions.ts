@@ -1,6 +1,6 @@
 'use server'
 
-import { headers } from 'next/headers'
+import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { beginSignInAttempt, clearSignInFailures } from '@/lib/security/sign-in-guard'
 import { logAccess } from './admin/access-log'
@@ -13,6 +13,7 @@ import {
   verifyAdminCredentials,
   verifyStaffCredentials,
 } from './admin/auth'
+import { STAFF_VIEW_COOKIE } from './admin/staff-view-cookie'
 
 export interface SignInState {
   error?: string
@@ -71,7 +72,10 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
 
 /** After a password reset: is the new Supabase session a Crazy Seal Admin? */
 export async function checkStaffSession(): Promise<boolean> {
-  return Boolean(await getSignedInAdmin())
+  const signedIn = Boolean(await getSignedInAdmin())
+  // A sign-in from a password link starts as itself, never in a View as left in this browser.
+  if (signedIn) (await cookies()).delete(STAFF_VIEW_COOKIE)
+  return signedIn
 }
 
 export async function adminSignOut() {

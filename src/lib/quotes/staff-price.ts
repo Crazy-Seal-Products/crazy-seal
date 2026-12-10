@@ -57,10 +57,10 @@ export async function staffPriceFrom(
       return {
         error: approvedBefore
           ? opts.sameRoof === true
-            ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. To change the freight on a quote with the ${discountPct}% an Admin approved, ask an Admin.`
-            : `Sales reps can discount up to ${settings.rep_max_discount_pct}%. The ${discountPct}% an Admin approved was for the roof as it was: ask an Admin to approve it again for this one.`
+            ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. To change the freight on a quote with a ${discountPct}% discount, ask an Admin.`
+            : `Sales reps can discount up to ${settings.rep_max_discount_pct}%. The ${discountPct}% discount was for the roof as it was: ask an Admin to approve it again for this one.`
           : opts.keep?.discountPct != null && discountPct < opts.keep.discountPct
-            ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. To change the ${opts.keep.discountPct}% an Admin approved, ask an Admin, or set ${settings.rep_max_discount_pct}% or less.`
+            ? `Sales reps can discount up to ${settings.rep_max_discount_pct}%. To change this quote’s ${opts.keep.discountPct}% discount, ask an Admin, or set ${settings.rep_max_discount_pct}% or less.`
             : `Sales reps can discount up to ${settings.rep_max_discount_pct}%. Ask an Admin for a bigger discount.`,
       }
     }

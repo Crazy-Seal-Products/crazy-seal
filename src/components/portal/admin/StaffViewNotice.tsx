@@ -1,6 +1,6 @@
 import Link from 'next/link'
-import { ArrowLeft, Undo2 } from 'lucide-react'
-import { endStaffView } from '@/lib/portal/admin/staff-view-actions'
+import { ArrowLeft } from 'lucide-react'
+import { StaffViewExit } from './StaffViewBar'
 import { BUTTON } from './styles'
 import { PageHeader, Panel } from './ui'
 
@@ -32,12 +32,7 @@ export function StaffViewNotice({ name, role, refused, home }: { name: string; r
             <ArrowLeft className="h-3.5 w-3.5" />
             Keep looking
           </Link>
-          <form action={endStaffView}>
-            <button type="submit" className={BUTTON.gold}>
-              <Undo2 className="h-3.5 w-3.5" />
-              Back to my view
-            </button>
-          </form>
+          <StaffViewExit label="Back to my view" />
         </div>
       </Panel>
     </>

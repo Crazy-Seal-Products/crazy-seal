@@ -33,7 +33,8 @@ export const metadata: Metadata = { title: 'Staff quote preview', robots: { inde
  *   /print/staff-quote-preview/quote/     a quote page's "With the customer" card, in its states
  *   /print/staff-quote-preview/today/     Your day
  *   /print/staff-quote-preview/viewing-as/  the page a Developer viewing as a rep lands on after pressing Save
- * Add ?theme=dark for the admin's dark theme, ?viewing=1 for the bar a Developer sees while viewing as Amber.
+ * Add ?theme=dark for the admin's dark theme, ?viewing=1 for the bar a Developer sees while viewing as Amber
+ * (?viewing=ended: the bar for a view that has ended but is still in the browser).
  */
 
 const SECTIONS = ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as'] as const
@@ -204,7 +205,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
       railOpen={false}
       navCollapsed={null}
       theme={sp.theme === 'dark' ? 'dark' : 'light'}
-      viewing={sp.viewing === '1' || screen === 'viewing-as' ? { name: 'Amber Zep', role: 'Sales rep' } : null}
+      viewing={sp.viewing === 'ended' ? { ended: true } : sp.viewing === '1' || screen === 'viewing-as' ? { name: 'Amber Zep', role: 'Sales rep' } : null}
     >
       <p className="mb-3 rounded-md border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12px] text-adm-warn">Developer preview: made-up people and quotes. Nothing here is saved, emailed or sent to Shopify.</p>
       {body}

@@ -10,7 +10,10 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
 
 const auth = await import('@/lib/portal/admin/auth')
-const { startStaffView, endStaffView } = await import('@/lib/portal/admin/staff-view-actions')
+const { startStaffView } = await import('@/lib/portal/admin/staff-view-actions')
+const { POST: exitView } = await import('@/app/api/admin/staff-view/exit/route')
+const { hasEndedStaffView } = await import('@/lib/portal/admin/staff-view')
+const { checkStaffSession } = await import('@/lib/portal/actions')
 const { setLeadStatus } = await import('@/lib/portal/admin/lead-actions')
 const { getMyAccount } = await import('@/lib/portal/admin/account-actions')
 const { DEFAULT_PERMISSIONS } = await import('@/lib/portal/admin/sections')
@@ -73,7 +76,10 @@ test('the same server action works as the Developer once the view ends', async (
   signIn(dev)
   viewing(rep)
   asAction()
-  assert.equal(await redirected(() => endStaffView()), `/portal/admin/users/?u=${encodeURIComponent(`staff:${rep.id}`)}`)
+  // "Back to my view" is a plain form post (no Next-Action header), so it works without JavaScript too.
+  const res = await exitView(request('/api/admin/staff-view/exit/', { method: 'POST', body: '' }))
+  assert.equal(res.status, 303)
+  assert.equal(new URL(res.headers.get('location')).pathname + new URL(res.headers.get('location')).search, `/portal/admin/users/?u=${encodeURIComponent(`staff:${rep.id}`)}`)
   assert.equal(globalThis.__cs.cookies.has(STAFF_VIEW_COOKIE), false)
   assert.equal(db.tables.admin_access_log.at(-1).action, 'staff_view_end')
   assert.equal(db.tables.admin_access_log.at(-1).actor_email, dev.email)
@@ -126,6 +132,23 @@ test('only a Developer starts a view; it is logged first, and opens on their sta
   assert.equal(globalThis.__cs.cookies.has(STAFF_VIEW_COOKIE), false)
 })
 
+test('a view that no longer counts can be cleared, and a sign-in from a password link clears it', async () => {
+  const { db, dev, rep } = world()
+  signIn(dev)
+  viewing(rep)
+  assert.equal(await hasEndedStaffView(), false)
+  // The rep's access is turned off: the view ends, but the cookie would still have the proxy refuse API writes.
+  db.tables.staff.find((r) => r.id === rep.id).is_active = false
+  assert.equal(await hasEndedStaffView(), true)
+  const res = await exitView(request('/api/admin/staff-view/exit/', { method: 'POST', body: '' }))
+  assert.equal(new URL(res.headers.get('location')).pathname, '/portal/admin/')
+  assert.equal(globalThis.__cs.cookies.has(STAFF_VIEW_COOKIE), false)
+  assert.ok(!db.tables.admin_access_log.some((l) => l.action === 'staff_view_end'), 'no end logged for a view that had already ended')
+  viewing(rep)
+  assert.equal(await checkStaffSession(), true)
+  assert.equal(globalThis.__cs.cookies.has(STAFF_VIEW_COOKIE), false)
+})
+
 test('signing out ends the view', async () => {
   const { dev, rep } = world()
   signIn(dev)
@@ -145,9 +168,21 @@ test('the proxy refuses API changes and plain form posts during a view, and lets
   assert.match((await api.json()).error, /Back to my view/)
   assert.equal((await call('/api/quotes/', { method: 'POST', body: {} })).status, 403, 'any API change, not only /api/admin')
 
-  const form = await call('/portal/admin/leads/', { method: 'POST', body: 'a=1', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
+  // A form the browser posts as a page gets the page that explains, under /api/ too (View as and
+  // Open portal post to /api/admin/view-as/ in a new tab); a script's call gets JSON.
+  const refusedPage = (res) => new URL(res.headers.get('location')).pathname + new URL(res.headers.get('location')).search
+  const form = await call('/portal/admin/leads/', { method: 'POST', body: 'a=1', headers: { 'content-type': 'application/x-www-form-urlencoded', 'sec-fetch-mode': 'navigate' } })
   assert.equal(form.status, 303)
-  assert.equal(new URL(form.headers.get('location')).pathname + new URL(form.headers.get('location')).search, STAFF_VIEW_REFUSED)
+  assert.equal(refusedPage(form), STAFF_VIEW_REFUSED)
+  const openPortal = await call('/api/admin/view-as/', { method: 'POST', body: 'contractor_id=x', headers: { 'content-type': 'application/x-www-form-urlencoded', 'sec-fetch-mode': 'navigate' } })
+  assert.equal(openPortal.status, 303)
+  assert.equal(refusedPage(openPortal), STAFF_VIEW_REFUSED)
+  const noFetchHeaders = await call('/api/admin/view-as/', { method: 'POST', body: 'contractor_id=x', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html,application/xhtml+xml' } })
+  assert.equal(noFetchHeaders.status, 303, 'an older browser: by its Accept header')
+  const upload = await call('/portal/admin/projects/upload/', { method: 'POST', body: '--x--', headers: { 'content-type': 'multipart/form-data; boundary=x', 'sec-fetch-mode': 'cors', accept: '*/*' } })
+  assert.equal(upload.status, 403)
+  assert.match((await upload.json()).error, /Back to my view/)
+  assert.notEqual((await call('/api/admin/staff-view/exit/', { method: 'POST', body: '', headers: { 'sec-fetch-mode': 'navigate' } })).status, 403, 'Back to my view itself')
 
   // A server action goes on to getPortalAdmin, which knows who signed in.
   assert.notEqual((await call('/portal/admin/leads/', { method: 'POST', body: '[]', headers: { 'next-action': 'abc', 'content-type': 'text/plain;charset=UTF-8' } })).status, 403)

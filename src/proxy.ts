@@ -89,8 +89,8 @@ async function refreshStaffSession(request: NextRequest): Promise<NextResponse> 
 
 const CHANGES_SOMETHING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
-/** Calls that only end something (a contractor View as, a Pro Hub sign-in), so they work during a staff View as too. */
-const ENDS_SOMETHING = new Set(['/api/admin/view-as/exit', '/api/pro/auth/logout'])
+/** Calls that only end something (the staff View as itself, a contractor View as, a Pro Hub sign-in), so they work during a staff View as too. */
+const ENDS_SOMETHING = new Set(['/api/admin/staff-view/exit', '/api/admin/view-as/exit', '/api/pro/auth/logout'])
 
 /**
  * A Developer viewing the admin as a staff member only looks (getStaffView in
@@ -104,9 +104,11 @@ function refusedInStaffView(request: NextRequest): NextResponse | null {
   if (!readStaffViewCookie(request.cookies.get(STAFF_VIEW_COOKIE)?.value)) return null
   const { pathname } = request.nextUrl
   if (ENDS_SOMETHING.has(normalize(pathname))) return null
-  const type = request.headers.get('content-type') ?? ''
-  const formPost = !pathname.startsWith('/api/') && (type.startsWith('multipart/form-data') || type.startsWith('application/x-www-form-urlencoded'))
-  return formPost
+  // A form the browser posts as a page (View as and Open portal open a new tab this way) gets the
+  // page that explains; a call from a page's script (fetch) gets the reason as JSON.
+  const mode = request.headers.get('sec-fetch-mode')
+  const navigation = mode ? mode === 'navigate' : (request.headers.get('accept') ?? '').includes('text/html')
+  return navigation
     ? NextResponse.redirect(new URL(STAFF_VIEW_REFUSED, request.url), 303)
     : NextResponse.json({ error: STAFF_VIEW_CHANGES_OFF }, { status: 403 })
 }

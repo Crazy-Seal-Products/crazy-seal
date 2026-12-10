@@ -227,8 +227,8 @@ async function getEnvAdmin(): Promise<PortalAdmin | null> {
 // The cookie (./staff-view-cookie) names the staff row and when the view
 // ends. It is only a request: each request checks again that the signed-in
 // admin is a Developer and the person is active staff below Developer, so it
-// gives nobody else anything. Signing in or out ends it. Starting and ending
-// it are logged (./staff-view-actions).
+// gives nobody else anything. Signing in or out ends it. Starting it
+// (./staff-view-actions) and ending it (./staff-view) are logged.
 
 async function endStaffViewCookie() {
   ;(await cookies()).delete(STAFF_VIEW_COOKIE)

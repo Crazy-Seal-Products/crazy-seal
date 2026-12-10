@@ -6,6 +6,7 @@ import { getActivity, type Activity } from '@/lib/portal/admin/activity'
 import { deliverDue } from '@/lib/outbox'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { roleLabel, type AdminSection } from '@/lib/portal/admin/sections'
+import { hasEndedStaffView } from '@/lib/portal/admin/staff-view'
 import { countNewTickets } from '@/lib/support/admin'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE } from '@/components/portal/admin/prefs'
@@ -28,7 +29,7 @@ function visibleActivity(activity: Activity, sections: AdminSection[]): Activity
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const admin = await requirePortalAdmin()
-  const [sections, activity, jar, view] = await Promise.all([getAdminSections(), getActivity(), cookies(), getStaffView()])
+  const [sections, activity, jar, view, ended] = await Promise.all([getAdminSections(), getActivity(), cookies(), getStaffView(), hasEndedStaffView()])
   const shown = visibleActivity(activity, sections)
   const newTickets = sections.includes('support') ? await countNewTickets() : 0
 
@@ -50,8 +51,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       navCollapsed={jar.has(NAV_COOKIE) ? jar.get(NAV_COOKIE)?.value === '1' : null}
       // Light unless this browser picked dark.
       theme={jar.get(THEME_COOKIE)?.value === 'dark' ? 'dark' : 'light'}
-      // A Developer looking at the admin as a staff member (Users & roles → View as).
-      viewing={view ? { name: view.admin.name, role: roleLabel(view.admin.role) } : null}
+      // A Developer looking at the admin as a staff member (Users & roles → View as), or a view
+      // that has ended but still sits in this browser (src/proxy.ts refuses API changes until cleared).
+      viewing={view ? { name: view.admin.name, role: roleLabel(view.admin.role) } : ended ? { ended: true } : null}
     >
       {children}
     </AdminShell>

@@ -402,10 +402,10 @@ export function StaffQuoteBuilder({
     if (overLimit)
       return discountTyped === keptDiscount
         ? sameRoof
-          ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change the freight on a quote with the ${keptDiscount}% an Admin approved, ask an Admin.`
-          : `Sales reps can discount up to ${repMaxDiscountPct}%. The ${keptDiscount}% an Admin approved was for the roof as it was: ask an Admin to approve it again.`
+          ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change the freight on a quote with a ${keptDiscount}% discount, ask an Admin.`
+          : `Sales reps can discount up to ${repMaxDiscountPct}%. The ${keptDiscount}% discount was for the roof as it was: ask an Admin to approve it again.`
         : keptDiscount != null && discountTyped! < keptDiscount
-          ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change the ${keptDiscount}% an Admin approved, ask an Admin, or set ${repMaxDiscountPct}% or less.`
+          ? `Sales reps can discount up to ${repMaxDiscountPct}%. To change this quote’s ${keptDiscount}% discount, ask an Admin, or set ${repMaxDiscountPct}% or less.`
           : `Sales reps can discount up to ${repMaxDiscountPct}%. Ask an Admin for a bigger discount.`
     if (reasonNeeded) return 'Say why you set a staff discount (the buyer won’t see it).'
     // Missing details don't stop it: it's sent without a pay link (the Send screen says so), so

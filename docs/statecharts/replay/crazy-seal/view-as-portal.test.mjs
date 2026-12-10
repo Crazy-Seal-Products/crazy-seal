@@ -255,7 +255,8 @@ test('holds: in View as, staff can\'t set or change the viewed account\'s passwo
 // then answers as A, which the contractor cookie names, so before the fix B saw A's view.
 test('OnlyTheStarterSees holds: a Developer looking at the admin as a Sales rep sees no View as the rep left in the browser', async () => {
   const { endAdminSession } = await import('@/lib/portal/admin/auth')
-  const { startStaffView, endStaffView } = await import('@/lib/portal/admin/staff-view-actions')
+  const { startStaffView } = await import('@/lib/portal/admin/staff-view-actions')
+  const { POST: exitStaffView } = await import('@/app/api/admin/staff-view/exit/route')
   const { STAFF_VIEW_COOKIE, STAFF_VIEW_REFUSED } = await import('@/lib/portal/admin/staff-view-cookie')
   const db = setup()
   const A_ID = 'a0000000-0000-4000-8000-00000000000a'
@@ -284,9 +285,9 @@ test('OnlyTheStarterSees holds: a Developer looking at the admin as a Sales rep 
   const acted = await accountAction().catch((err) => err)
   assert.match(String(acted?.digest), new RegExp(`^NEXT_REDIRECT;[a-z]*;${STAFF_VIEW_REFUSED.replace(/[?]/g, '\\?')}`))
   // B presses Back to my view: still not B's view to see.
-  const ended = await endStaffView().catch((err) => err)
-  assert.match(String(ended?.digest), /^NEXT_REDIRECT/)
   globalThis.__vs.headers = undefined
+  const ended = await exitStaffView(new Request('https://crazyseal.com/api/admin/staff-view/exit/', { method: 'POST', headers: { 'sec-fetch-site': 'same-origin' } }))
+  assert.equal(ended.status, 303)
   assert.equal(globalThis.__vs.jar.has(STAFF_VIEW_COOKIE), false)
   assert.equal((await getViewerState()).status, 'signed_out')
   assert.deepEqual(db.tables.admin_access_log.map((l) => [l.action, l.actor_email, l.target_email]), [

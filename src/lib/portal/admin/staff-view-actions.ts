@@ -3,16 +3,16 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import type { ActionResult } from '@/components/portal/admin/controls'
-import { logAccess, logAccessFirst } from './access-log'
-import { getSignedInAdmin, getStaffView, staffToView } from './auth'
+import { logAccessFirst } from './access-log'
+import { getSignedInAdmin, staffToView } from './auth'
 import { homeFor, sectionsForRole } from './permissions'
 import { roleLabel, TOP_ROLE } from './sections'
-import { readStaffViewCookie, STAFF_VIEW_COOKIE, STAFF_VIEW_SECONDS, staffViewCookieValue } from './staff-view-cookie'
+import { STAFF_VIEW_COOKIE, STAFF_VIEW_SECONDS, staffViewCookieValue } from './staff-view-cookie'
 
 /**
- * A Developer's View as of a staff member (getStaffView in ./auth): start it
- * from Users & roles, end it from the bar at the top of the admin. Both use
- * who really signed in (getSignedInAdmin), never the person being viewed.
+ * A Developer's View as of a staff member (getStaffView in ./auth): started
+ * from Users & roles, as who really signed in (getSignedInAdmin), never the
+ * person being viewed. It ends at /api/admin/staff-view/exit (./staff-view).
  * A 'use server' module: only async functions are exported.
  */
 
@@ -34,16 +34,4 @@ export async function startStaffView(staffId: string): Promise<ActionResult> {
     maxAge: STAFF_VIEW_SECONDS,
   })
   redirect(homeFor(await sectionsForRole(them.role)))
-}
-
-/** Ends the view (whoever is signed in: ending it only removes the cookie) and goes back to that person on Users & roles. */
-export async function endStaffView(): Promise<void> {
-  const jar = await cookies()
-  const named = readStaffViewCookie(jar.get(STAFF_VIEW_COOKIE)?.value)
-  const view = named ? await getStaffView() : null
-  jar.delete(STAFF_VIEW_COOKIE)
-  if (view) await logAccess(view.by, 'staff_view_end', view.admin.email, { role: roleLabel(view.admin.role) })
-  const by = await getSignedInAdmin()
-  if (!by) redirect('/portal/login/')
-  redirect(named ? `/portal/admin/users/?u=${encodeURIComponent(`staff:${named.staffId}`)}` : '/portal/admin/')
 }
