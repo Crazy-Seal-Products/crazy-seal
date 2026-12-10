@@ -11,6 +11,7 @@ import type { QuoteEventRow, QuoteRow } from '@/lib/quotes/types'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { PageHeader } from '@/components/portal/admin/ui'
 import { QuoteSendPanel } from '@/components/quotes/admin/QuoteSendPanel'
+import { StaffViewNotice } from '@/components/portal/admin/StaffViewNotice'
 import { StaffQuoteBuilder } from '@/components/quotes/admin/StaffQuoteBuilder'
 import { YourDayView } from '@/components/quotes/admin/YourDayView'
 
@@ -31,7 +32,8 @@ export const metadata: Metadata = { title: 'Staff quote preview', robots: { inde
  *   /print/staff-quote-preview/edit/      the builder on a saved quote (Edit)
  *   /print/staff-quote-preview/quote/     a quote page's "With the customer" card, in its states
  *   /print/staff-quote-preview/today/     Your day
- * Add ?theme=dark for the admin's dark theme.
+ *   /print/staff-quote-preview/viewing-as/  the page a Developer viewing as a rep lands on after pressing Save
+ * Add ?theme=dark for the admin's dark theme, ?viewing=1 for the bar a Developer sees while viewing as Amber.
  */
 
 const SECTIONS = ['today', 'orders', 'customers', 'leads', 'sales_reps', 'quotes', 'view_as'] as const
@@ -41,7 +43,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
   if (!isLocalQuotePreview()) notFound()
   const { screen } = await params
   const sp = await searchParams
-  if (!['new', 'edit', 'quote', 'today'].includes(screen)) notFound()
+  if (!['new', 'edit', 'quote', 'today', 'viewing-as'].includes(screen)) notFound()
   const ctx = await loadPricing()
   const now = new Date().getTime()
   const iso = (h: number) => new Date(now + h * HOUR).toISOString()
@@ -168,6 +170,8 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
         {panel(ordered, [sentEvent(ordered, -40), { kind: 'order_confirmation', at: iso(-3), summary: 'Order confirmation', data: {}, actor: 'Order confirmation' }], { order: { name: '#1042 · $1,499.40', href: '/print/staff-quote-preview/quote/' } })}
       </>
     )
+  } else if (screen === 'viewing-as') {
+    body = <StaffViewNotice name="Amber Zep" role="Sales rep" refused home="/print/staff-quote-preview/today/?viewing=1" />
   } else {
     const expiring = [quote('d', { name: 'Ruth Carter', company: 'Carter Camping LLC', expires_at: iso(5), viewed_at: iso(-20) })]
     const open = [quote('ee', { name: 'Pat Camper', total: 612 }), quote('fff', { name: 'Hank Hill', status: 'open', total: 3420.5 })]
@@ -200,6 +204,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
       railOpen={false}
       navCollapsed={null}
       theme={sp.theme === 'dark' ? 'dark' : 'light'}
+      viewing={sp.viewing === '1' || screen === 'viewing-as' ? { name: 'Amber Zep', role: 'Sales rep' } : null}
     >
       <p className="mb-3 rounded-md border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-[12px] text-adm-warn">Developer preview: made-up people and quotes. Nothing here is saved, emailed or sent to Shopify.</p>
       {body}

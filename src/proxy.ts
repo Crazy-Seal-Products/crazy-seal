@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { hasAuthSearch } from '@/lib/auth/recovery'
+import { readStaffViewCookie, STAFF_VIEW_CHANGES_OFF, STAFF_VIEW_COOKIE, STAFF_VIEW_REFUSED } from '@/lib/portal/admin/staff-view-cookie'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 // Admin-managed redirects (managed_redirects table), applied at request time
@@ -88,8 +89,33 @@ async function refreshStaffSession(request: NextRequest): Promise<NextResponse> 
 
 const CHANGES_SOMETHING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
+/** Calls that only end something (a contractor View as, a Pro Hub sign-in), so they work during a staff View as too. */
+const ENDS_SOMETHING = new Set(['/api/admin/view-as/exit', '/api/pro/auth/logout'])
+
+/**
+ * A Developer viewing the admin as a staff member only looks (getStaffView in
+ * src/lib/portal/admin/auth.ts). An API call or a plain form post that would
+ * change something is refused here, on the cookie alone (signing in or out
+ * clears it, and it ends by itself). Server actions carry the Next-Action
+ * header and are refused in getPortalAdmin instead, which knows who signed in.
+ */
+function refusedInStaffView(request: NextRequest): NextResponse | null {
+  if (!CHANGES_SOMETHING.has(request.method) || request.headers.has('next-action')) return null
+  if (!readStaffViewCookie(request.cookies.get(STAFF_VIEW_COOKIE)?.value)) return null
+  const { pathname } = request.nextUrl
+  if (ENDS_SOMETHING.has(normalize(pathname))) return null
+  const type = request.headers.get('content-type') ?? ''
+  const formPost = !pathname.startsWith('/api/') && (type.startsWith('multipart/form-data') || type.startsWith('application/x-www-form-urlencoded'))
+  return formPost
+    ? NextResponse.redirect(new URL(STAFF_VIEW_REFUSED, request.url), 303)
+    : NextResponse.json({ error: STAFF_VIEW_CHANGES_OFF }, { status: 403 })
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl
+
+  const refused = refusedInStaffView(request)
+  if (refused) return refused
 
   // API routes: a request that changes something has to come from this site's own pages (or from
   // no browser page at all: Shopify's webhooks, Vercel Cron). See src/lib/security/origin.ts.

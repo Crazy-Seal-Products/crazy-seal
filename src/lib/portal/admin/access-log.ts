@@ -2,7 +2,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 
 /**
  * `admin_access_log`: admin sign-ins, every change to who can do what in the
- * admin, and what staff did about failed deliveries. Writing never throws, so
+ * admin, what staff did about failed deliveries, and Developers' View as of
+ * staff. Writing never throws, so
  * a logging hiccup can't block a sign-in or a role change.
  */
 
@@ -27,6 +28,9 @@ export type AccessAction =
   | 'leads_sent_to_zoho'
   // Scheduled jobs page: a Developer ran a job by hand.
   | 'job_run'
+  // Users & roles: a Developer started or ended a View as of a staff member (target: that person).
+  | 'staff_view'
+  | 'staff_view_end'
 
 export interface AccessLogRow {
   id: string

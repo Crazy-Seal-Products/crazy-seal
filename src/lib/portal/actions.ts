@@ -6,7 +6,7 @@ import { beginSignInAttempt, clearSignInFailures } from '@/lib/security/sign-in-
 import { logAccess } from './admin/access-log'
 import {
   endAdminSession,
-  getPortalAdmin,
+  getSignedInAdmin,
   isAdminEmail,
   isStaffEmail,
   startAdminSession,
@@ -71,7 +71,7 @@ export async function portalSignIn(_prev: SignInState, formData: FormData): Prom
 
 /** After a password reset: is the new Supabase session a Crazy Seal Admin? */
 export async function checkStaffSession(): Promise<boolean> {
-  return Boolean(await getPortalAdmin())
+  return Boolean(await getSignedInAdmin())
 }
 
 export async function adminSignOut() {

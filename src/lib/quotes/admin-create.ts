@@ -39,10 +39,11 @@ export type AdminQuoteContractorResult = { ok: true; data: AdminQuoteContractorC
 
 /** A contractor's details, projects and pricing for the builder's preview, when staff pick them. */
 export async function loadAdminQuoteContractor(id: string): Promise<AdminQuoteContractorResult> {
-  await requirePortalAdmin('quotes')
+  // Only reads, so it also works while a Developer views the admin as a Sales rep.
+  await requirePortalAdmin('quotes', { readOnly: true })
   if (!UUID_RE.test(String(id ?? ''))) return { ok: false, error: 'Pick a contractor.' }
   try {
-    const [ctx, showCost, roster] = await Promise.all([loadPricing(), adminCan('pricing'), getRepRoster()])
+    const [ctx, showCost, roster] = await Promise.all([loadPricing(), adminCan('pricing', { readOnly: true }), getRepRoster()])
     const data = await adminQuoteContractorContext(id, { ctx, showCost, roster })
     return data ? { ok: true, data } : { ok: false, error: 'That contractor no longer exists.' }
   } catch (err) {

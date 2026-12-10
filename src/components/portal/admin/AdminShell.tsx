@@ -62,6 +62,7 @@ import { AccountMenu } from './AccountMenu'
 import { InfoTip, type Help } from './InfoTip'
 import { FeedbackButton } from './FeedbackButton'
 import { RowLinks } from './RowLinks'
+import { StaffViewBar, type StaffViewing } from './StaffViewBar'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { adminTourSteps } from '@/components/onboarding/admin-tour'
@@ -235,6 +236,7 @@ function crumbs(pathname: string): [string, string] {
   if (pathname.startsWith('/portal/admin/today')) return ['Admin', 'Your day']
   if (pathname.startsWith('/portal/admin/search')) return ['Admin', 'Search']
   if (pathname.startsWith('/portal/admin/no-access')) return ['Admin', 'No access']
+  if (pathname.startsWith('/portal/admin/viewing-as')) return ['Admin', 'View as']
   return ['Admin', 'Overview']
 }
 
@@ -254,6 +256,8 @@ export interface AdminShellProps {
   navCollapsed: boolean | null
   /** Colour theme for everything except the sidebar and the activity rail (remembered in a cookie; light unless dark was picked). */
   theme: AdminTheme
+  /** A Developer viewing the admin as this staff member (the bar under the top bar), or null. */
+  viewing?: StaffViewing | null
   children: React.ReactNode
 }
 
@@ -277,7 +281,7 @@ function useDrawerFocus(open: boolean) {
   return panel
 }
 
-export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, children }: AdminShellProps) {
+export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, viewing, children }: AdminShellProps) {
   const pathname = norm(usePathname())
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
   const [activityPath, setActivityPath] = useState<string | null>(null)
@@ -405,6 +409,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
             onToggleTheme={toggleTheme}
             onOpenActivity={() => setActivityPath(pathname)}
           />
+          {viewing && <StaffViewBar viewing={viewing} />}
           <main id="adm-main" className="flex-1 px-3 py-3 sm:px-4 lg:px-5 lg:py-4">
             <RowLinks root="#adm-main" />
             <div className="mx-auto w-full max-w-[1500px]">{children}</div>
