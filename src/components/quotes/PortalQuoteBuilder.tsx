@@ -9,7 +9,7 @@ import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalInput } from '@/components/portal/portal-styles'
-import { DECK_TWO_GALLON_SQFT, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
+import { DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { createPortalQuote, updatePortalQuote, type SavedQuote } from '@/lib/quotes/portal-actions'
@@ -515,7 +515,7 @@ export function PortalQuoteBuilder({
                       points: [
                         isRv
                           ? `No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from ${DECK_TWO_GALLON_SQFT / RV_ROOF_WIDTH_FT} ft).`
-                          : 'Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need; leave them empty if you don’t know, and the roof still gets at least a gallon.',
+                          : `Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to ${FLAT_KIT_MAX_SQFT} sq ft still gets its kit’s Crazy Patch, and a bigger one gets none.`,
                         'Drag the slider, or type the exact number in the box.',
                       ],
                     }}

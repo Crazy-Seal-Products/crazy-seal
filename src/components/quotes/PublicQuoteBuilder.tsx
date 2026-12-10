@@ -10,7 +10,7 @@ import { EASE_OUT_EXPO } from '@/components/motion'
 import { REP_GOLD, REP_HOURS, REP_PHONE, REP_TEL } from '@/components/store/SpeakToRep'
 import { useTracking } from '@/components/tracking'
 import { useQuoteModal } from '@/contexts/QuoteModalContext'
-import { parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { FLAT_KIT_MAX_SQFT, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { discountLabel, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofColor, type ShipTo } from '@/lib/pricing/types'
 import { BUYER_ROLES, TIMELINES } from '@/lib/quotes/types'
@@ -48,8 +48,8 @@ type Path = 'email' | 'rep'
 type StepKey = 'application' | 'method' | 'size' | 'seams' | 'color' | 'kit' | 'save'
 
 // A flat roof is asked for its seams (optional): they size its Crazy Patch, as the old website's calculator did for
-// custom kits. An RV isn't, as the old site never asked (its kits went by length): it gets the engine's minimum of
-// Crazy Patch (minPatchGallons), what Crazy Seal's RV kits ship. Until something's picked, the longer list.
+// custom kits (over 500 sq ft, Crazy Patch comes from the seams alone). An RV isn't, as the old site never asked (its
+// kits went by length): it gets what Crazy Seal's RV kits ship (minPatchGallons). Until something's picked, the longer list.
 const FLAT_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'seams', 'color']
 const RV_QUESTIONS: StepKey[] = ['application', 'method', 'size', 'color']
 const questionsFor = (draft: RoofDraft): StepKey[] => (draft.application === 'rv' ? RV_QUESTIONS : FLAT_QUESTIONS)
@@ -519,7 +519,11 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
               }}
               unit="ft"
               placeholder="0"
-              hint="Not sure? Skip it: every roof gets at least a gallon of Crazy Patch, and a sales rep can add more."
+              hint={
+                Number(draft.sqft.replace(/,/g, '')) > FLAT_KIT_MAX_SQFT
+                  ? 'Not sure? Skip it. Your Crazy Patch comes from the seams, so a sales rep can add it.'
+                  : 'Not sure? Skip it: your kit includes Crazy Patch either way.'
+              }
               error={stepError}
               onNext={() => {
                 const err = roofError(draft, 'seams')

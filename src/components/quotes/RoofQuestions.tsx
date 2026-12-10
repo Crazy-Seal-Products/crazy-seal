@@ -2,7 +2,7 @@
 
 import React, { useMemo } from 'react'
 import { twMerge } from 'tailwind-merge'
-import { DECK_TWO_GALLON_SQFT, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
+import { FLAT_KIT_MAX_SQFT, parseRoofInputs, priceQuote, roofSqft, RV_ROOF_WIDTH_FT, type PriceResult } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 
@@ -14,7 +14,8 @@ import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type Inst
  * for roles that can open Pricing). The server prices the quote again when
  * it's saved. Seams are optional everywhere: the public and portal builders
  * ask them only for a flat roof, the admin's for any roof, and the engine gives
- * every roof at least a gallon of Crazy Patch (minPatchGallons).
+ * an RV or a flat roof up to 500 sq ft its kit's Crazy Patch when there are
+ * none (minPatchGallons).
  */
 
 export interface RoofDraft {
@@ -133,7 +134,7 @@ export function RoofQuestions({ theme, draft, onChange, className }: { theme: Th
           <label className="block">
             <span className={t.label}>Seams (linear ft, optional)</span>
             <input className={t.input} inputMode="numeric" placeholder="Optional" value={draft.seamsFt} onChange={(e) => set({ seamsFt: e.target.value.replace(/[^\d,]/g, '') })} />
-            <span className={t.hint}>Only if the customer knows them. Left blank, the roof still gets 1 gallon of Crazy Patch (2 on bare decking from {DECK_TWO_GALLON_SQFT} sq ft).</span>
+            <span className={t.hint}>Only if the customer knows them. Left blank, an RV or a flat roof up to {FLAT_KIT_MAX_SQFT} sq ft gets its kit’s Crazy Patch, and a bigger flat roof gets none.</span>
           </label>
         </div>
       )}

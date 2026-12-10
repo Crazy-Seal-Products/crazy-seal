@@ -75,8 +75,8 @@
 // prediction of 0 ft is always 'ask': a roof has penetrations and flashing
 // whatever its seams, and 0 would read as "measured, none". (Since
 // 2026-12-09 the builders ask a flat roof for its seams, optionally, and an
-// RV not at all; the engine gives every roof a minimum of Crazy Patch,
-// minPatchGallons. This stays as groundwork.)
+// RV not at all; with none, the engine gives an RV or a flat roof up to 500
+// sq ft its kit's Crazy Patch, minPatchGallons. This stays as groundwork.)
 
 import { RV_ROOF_WIDTH_FT } from './engine'
 import type { Application, InstallMethod } from './types'

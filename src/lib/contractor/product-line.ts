@@ -6,7 +6,7 @@
 // site does. Coverage comes from pricing_settings.coverage, the rates quotes
 // use. Plain module: safe to import from client components.
 
-import { DECK_TWO_GALLON_SQFT } from '@/lib/pricing/engine'
+import { DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT } from '@/lib/pricing/engine'
 import { PRODUCT_INFO, TAPE_ROLL_FT, type ProductKey } from '@/lib/pricing/price-list-2027'
 import type { Coverage } from '@/lib/pricing/types'
 
@@ -141,7 +141,7 @@ export function coverageLines(key: ProductKey, c: Coverage, toteGallons: number)
     case 'seal':
       return [`${n(over)} sq ft per gallon per coat over an existing roof`, `${n(deck)} sq ft per gallon per coat direct to deck`, `${c.coats} coats`]
     case 'patch':
-      return ['About 75 linear ft per gallon with a 3″ brush', `Quotes count ${n(c.patchFtPerGallon)} ft of seams per gallon`, `At least 1 gallon per roof (2 on bare decking from ${n(DECK_TWO_GALLON_SQFT)} sq ft)`]
+      return ['About 75 linear ft per gallon with a 3″ brush', `Quotes count ${n(c.patchFtPerGallon)} ft of seams per gallon`, `With no seams, an RV or a flat roof up to ${n(FLAT_KIT_MAX_SQFT)} sq ft still gets 1 gallon (2 on bare decking from ${n(DECK_TWO_GALLON_SQFT)} sq ft)`]
     case 'caulk':
       return [`About 40 ft per tube, by the bead`, `Quotes count 1 tube per ${n(c.caulkSqftPerTube)} sq ft of roof`]
     case 'clean':

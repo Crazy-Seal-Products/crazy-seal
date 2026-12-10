@@ -1,12 +1,12 @@
-// Crazy Patch when seams aren't given (2026-12-09). The builders ask a flat roof for its seams, optionally, as
-// the old website's calculator did for custom kits, and don't ask an RV (the old site sold RVs kits by length).
-// So the engine gives every roof the Crazy Patch Crazy Seal's own kits ship: 1 gallon, and 2 on a bare deck
-// from 240 sq ft (the Direct-to-Deck kits' 30 ft size). Seams raise it once they need more, at 70 ft a gallon.
-// docs/pricing/engine-check.mjs checks the priced lines (detail text, colours, the freight line).
+// Crazy Patch when seams aren't given (2026-12-09), matching the old website, as the user decided. The builders ask
+// a flat roof for its seams, optionally, and don't ask an RV (the old site sold RVs kits by length). With no seams,
+// an RV or a flat roof up to 500 sq ft gets the Crazy Patch Crazy Seal's kits ship (1 gallon; 2 on a bare deck from
+// 240 sq ft, the Direct-to-Deck kits' 30 ft size), and a bigger flat roof gets none, as the old site's custom kits
+// did. Seams raise it at 70 ft a gallon. docs/pricing/engine-check.mjs checks the priced lines and the freight line.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { materialsFor, minPatchGallons, parseRoofInputs, DECK_TWO_GALLON_SQFT, MIN_PATCH_GALLONS } = await import('@/lib/pricing/engine')
+const { materialsFor, minPatchGallons, parseRoofInputs, DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT, MIN_PATCH_GALLONS } = await import('@/lib/pricing/engine')
 const { DEFAULT_COVERAGE } = await import('@/lib/pricing/types')
 const { defaultItems, defaultScope } = await import('@/lib/quotes/proposal')
 const { buildCustomKit } = await import('@/lib/store/kit-builder')
@@ -15,22 +15,30 @@ const roof = (patch) => ({ application: 'commercial', installMethod: 'over-exist
 const rv = (rvLengthFt, installMethod, seamsFt = 0) => ({ application: 'rv', installMethod, sqft: null, rvLengthFt, seamsFt, color: 'White' })
 const patch = (inputs) => materialsFor(inputs, DEFAULT_COVERAGE).patchGallons
 
-test('the minimum: 1 gallon, 2 on a bare deck from 240 sq ft, none for no roof', () => {
+test('the minimum: a kit’s 1 gallon (2 on a bare deck from 240 sq ft) for an RV or a flat roof up to 500 sq ft, none above', () => {
   assert.equal(MIN_PATCH_GALLONS, 1)
   assert.equal(DECK_TWO_GALLON_SQFT, 240)
-  assert.equal(minPatchGallons('over-existing', 100_000), 1)
-  assert.equal(minPatchGallons('direct-to-deck', 239), 1)
-  assert.equal(minPatchGallons('direct-to-deck', 240), 2)
-  assert.equal(minPatchGallons('direct-to-deck', 50_000), 2)
-  assert.equal(minPatchGallons('over-existing', 0), 0)
-  assert.equal(minPatchGallons('direct-to-deck', 0), 0)
+  assert.equal(FLAT_KIT_MAX_SQFT, 500)
+  assert.equal(minPatchGallons('commercial', 'over-existing', 500), 1)
+  assert.equal(minPatchGallons('commercial', 'over-existing', 501), 0)
+  assert.equal(minPatchGallons('residential', 'direct-to-deck', 239), 1)
+  assert.equal(minPatchGallons('residential', 'direct-to-deck', 240), 2)
+  assert.equal(minPatchGallons('residential', 'direct-to-deck', 500), 2)
+  assert.equal(minPatchGallons('residential', 'direct-to-deck', 501), 0)
+  // An RV's roof is never over 500 sq ft in practice (60 ft x 8 = 480), but it's an RV either way.
+  assert.equal(minPatchGallons('rv', 'over-existing', 600), 1)
+  assert.equal(minPatchGallons('rv', 'direct-to-deck', 600), 2)
+  assert.equal(minPatchGallons('commercial', 'over-existing', 0), 0)
+  assert.equal(minPatchGallons('rv', 'direct-to-deck', 0), 0)
 })
 
-test('no seams: every roof still gets Crazy Patch, RV or flat', () => {
-  assert.equal(patch(roof({})), 1)
-  assert.equal(patch(roof({ sqft: 20_000 })), 1)
+test('no seams: an RV or a kit-sized flat roof still gets Crazy Patch; a bigger flat roof none, as on the old site', () => {
+  assert.equal(patch(roof({ sqft: 400 })), 1)
+  assert.equal(patch(roof({ sqft: 1000 })), 0)
+  assert.equal(patch(roof({ sqft: 20_000 })), 0)
   assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 200 })), 1)
-  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 600 })), 2)
+  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 450 })), 2)
+  assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 600 })), 0)
   assert.equal(patch(rv(32, 'over-existing')), 1)
   assert.equal(patch(roof({ sqft: 0 })), 0)
   // What the builders send: seams left out entirely.
@@ -46,11 +54,12 @@ test('RVs match Crazy Seal’s kits: 1 gallon over the old roof; on a bare deck 
   }
 })
 
-test('seams raise the amount once they need more than the minimum', () => {
+test('seams size Crazy Patch at 70 ft a gallon, above the kit amount where there is one', () => {
+  // A flat roof over 500 sq ft: the seams alone, as the old site's custom kits (it rounded to the nearest gallon; this rounds up).
   assert.equal(patch(roof({ seamsFt: 70 })), 1)
   assert.equal(patch(roof({ seamsFt: 71 })), 2)
   assert.equal(patch(roof({ seamsFt: 400 })), 6)
-  // On a deck of 300 sq ft the minimum is 2: seams up to 140 ft don't add to it.
+  // On a deck of 300 sq ft the kit amount is 2: seams up to 140 ft don't add to it.
   assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 140 })), 2)
   assert.equal(patch(roof({ installMethod: 'direct-to-deck', sqft: 300, seamsFt: 141 })), 3)
 })

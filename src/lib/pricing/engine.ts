@@ -6,8 +6,9 @@
 //      builder's formulas, with the rates from settings):
 //        sealant gallons = ceil(sqft / rate for the install method) x coats
 //        patch gallons   = ceil(seams ft / patchFtPerGallon), at least
-//                          minPatchGallons (1; 2 direct to deck from 240 sq
-//                          ft), what Crazy Seal's own kits ship
+//                          minPatchGallons: what Crazy Seal's kits ship for
+//                          an RV or a flat roof up to 500 sq ft (1; 2 direct
+//                          to deck from 240 sq ft), none for a bigger flat roof
 //        caulk tubes     = ceil(sqft / caulkSqftPerTube)
 //        cleaner gallons = ceil(sqft / cleanSqftPerGallon)
 //      An RV's roof is its length x RV_ROOF_WIDTH_FT.
@@ -40,6 +41,7 @@ import {
   INSTALL_METHODS,
   ROOF_COLORS,
   type Coverage,
+  type Application,
   type Handoff,
   type InstallMethod,
   type MissingKey,
@@ -66,21 +68,28 @@ export const QUOTE_HANDLES: readonly string[] = PRODUCT_KEYS.map((k) => QUOTE_PR
 export const RV_ROOF_WIDTH_FT = 8
 
 /**
- * The least Crazy Patch a roof gets, in gallons. Every Crazy Seal kit ships at least a gallon, for the
- * flashing, caps and penetrations every roof has. The builders don't ask an RV for seams (the old website
- * sold RVs kits by length), and a flat roof's seams are optional, so without this floor those quotes would
- * have no Crazy Patch at all.
+ * The least Crazy Patch a kit-sized roof gets, in gallons. Every Crazy Seal kit ships at least a gallon, for
+ * the flashing, caps and penetrations every roof has. The builders don't ask an RV for seams (the old website
+ * sold RVs kits by length), so without this an RV quote would have no Crazy Patch at all.
  */
 export const MIN_PATCH_GALLONS = 1
 /** From this size a direct-to-deck roof gets 2 gallons: the Direct-to-Deck kits ship 2 from their 30 ft (240 sq ft) size. */
 export const DECK_TWO_GALLON_SQFT = 240
+/**
+ * The biggest flat roof the old website sold a kit for. Above it, its calculator priced a custom kit from the
+ * answers, with Crazy Patch from the seams alone (round(seams / 70) gallons), and none when they were left
+ * blank. The builders do the same (the user's decision of 2026-12-09: match the old site).
+ */
+export const FLAT_KIT_MAX_SQFT = 500
 
 /**
- * The floor under a roof's Crazy Patch, from what Crazy Seal's kits ship. Seams raise it once they need
- * more: a gallon per patchFtPerGallon (70 ft), as the old website's calculator priced custom kits.
+ * The floor under a roof's Crazy Patch, matching the old website: what Crazy Seal's kits ship for an RV or a
+ * flat roof up to 500 sq ft, and nothing for a bigger flat roof, whose Crazy Patch comes from its seams.
+ * Seams raise it once they need more: a gallon per patchFtPerGallon (70 ft).
  */
-export function minPatchGallons(installMethod: InstallMethod, sqft: number): number {
+export function minPatchGallons(application: Application, installMethod: InstallMethod, sqft: number): number {
   if (!(sqft > 0)) return 0
+  if (application !== 'rv' && sqft > FLAT_KIT_MAX_SQFT) return 0
   return installMethod === 'direct-to-deck' && sqft >= DECK_TWO_GALLON_SQFT ? 2 : MIN_PATCH_GALLONS
 }
 
@@ -153,7 +162,7 @@ export function materialsFor(inputs: RoofInputs, coverage: Coverage): Materials 
   return {
     sqft,
     sealGallons: sqft > 0 ? Math.ceil(sqft / rate) * coats : 0,
-    patchGallons: sqft > 0 ? Math.max(minPatchGallons(inputs.installMethod, sqft), seamPatchGallons(inputs.seamsFt, coverage)) : 0,
+    patchGallons: sqft > 0 ? Math.max(minPatchGallons(inputs.application, inputs.installMethod, sqft), seamPatchGallons(inputs.seamsFt, coverage)) : 0,
     caulkTubes: sqft > 0 ? Math.ceil(sqft / (coverage.caulkSqftPerTube || 400)) : 0,
     cleanGallons: sqft > 0 ? Math.ceil(sqft / (coverage.cleanSqftPerGallon || 1000)) : 0,
   }

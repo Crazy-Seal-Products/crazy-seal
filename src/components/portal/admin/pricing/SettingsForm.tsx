@@ -3,7 +3,7 @@
 import React, { useActionState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { DECK_TWO_GALLON_SQFT } from '@/lib/pricing/engine'
+import { DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT } from '@/lib/pricing/engine'
 import { savePricingSettings } from '@/lib/pricing/pricing-actions'
 import type { PricingSettings } from '@/lib/pricing/types'
 import { BUTTON, inputCls, labelCls } from '../styles'
@@ -106,7 +106,7 @@ export function SettingsForm({ settings }: { settings: PricingSettings }) {
           label="Crazy Patch"
           value={c.patchFtPerGallon}
           suffix="ft of seam / gal"
-          hint={`Seams add Crazy Patch at this rate. Every roof gets at least 1 gallon (2 on bare decking from ${DECK_TWO_GALLON_SQFT} sq ft), set in code.`}
+          hint={`Seams add Crazy Patch at this rate. With none, an RV or a flat roof up to ${FLAT_KIT_MAX_SQFT} sq ft still gets its kit’s 1 gallon (2 on bare decking from ${DECK_TWO_GALLON_SQFT} sq ft), set in code.`}
         />
         <Field name="caulkSqftPerTube" label="Crazy Caulk" value={c.caulkSqftPerTube} suffix="sq ft / tube" />
         <Field name="cleanSqftPerGallon" label="Crazy Clean" value={c.cleanSqftPerGallon} suffix="sq ft / gal" />

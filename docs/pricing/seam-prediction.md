@@ -30,41 +30,33 @@ The first decision that day was to stop asking for seams everywhere. The conditi
   - the contractor portal's builder, where a project's seams fill in;
   - the old store kit builder, which production shows while the public builder is off. This branch leaves it exactly as it was: seams optional for a custom kit, and no Crazy Patch when they're left blank, as on the old site;
   - the Systems page's flat-roof estimates, as before (a deck system's tape is a roll per 25 ft of the seams typed).
-- The seams size Crazy Patch at a gallon per 70 ft. The engine rounds up, where the old site rounded to the nearest gallon.
-- **An RV isn't asked**, as on the old site. Its Crazy Patch is the minimum below, which matches Crazy Seal's RV kits at every length from 5 to 60 ft.
+- The seams size Crazy Patch at a gallon per 70 ft.
+- **An RV isn't asked**, as on the old site. Its Crazy Patch is its kit's (below).
   - An RV project's seams don't carry into its quote.
   - A saved RV quote that has seams (a rep's) shows them in the portal, with a button to remove them.
   - On the Systems page, an RV deck system's Crazy Tape comes from `predictSeams` (`deckTapeRolls`): the deck's seams and outline, which comes within a roll of the Direct-to-Deck RV kits' tape at the top of each size.
-- **The admin builder** asks any roof for seams, optionally, as before. Its quote page says "no seams given, so Crazy Patch is at the minimum" when there are none, so a rep knows to ask.
+- **The admin builder** asks any roof for seams, optionally, as before. Its quote page notes when a quote has no seams (below).
 
-**The engine's minimum** (`minPatchGallons` in `src/lib/pricing/engine.ts`): every roof gets the Crazy Patch Crazy Seal's own kits ship, whatever the seams.
-- That's 1 gallon, or 2 on a bare deck from 240 sq ft (the Direct-to-Deck kits' 30 ft size).
-- Seams raise it once they need more.
-- The one difference from the old site, in the new builders only: a flat roof over 500 sq ft with its seams left blank got no Crazy Patch there, and now gets the minimum. That's a choice to confirm: to match the old site exactly, `minPatchGallons` would give 0 to a flat roof over 500 sq ft with no seams, and keep the kits' gallon for RVs and smaller roofs.
+**Crazy Patch with no seams matches the old website** (`minPatchGallons` in `src/lib/pricing/engine.ts`; the user chose this on 2026-12-09):
+- **An RV, or a flat roof up to 500 sq ft:** the Crazy Patch its kit ships. That's 1 gallon, or 2 on a bare deck from 240 sq ft (the Direct-to-Deck kits' 30 ft size). RVs match the kits at every length from 5 to 60 ft.
+- **A flat roof over 500 sq ft:** none without seams, as the old site's custom kits. Its seams size Crazy Patch at a gallon per 70 ft.
+- Seams raise the kit amount once they need more.
 
-**Where the minimum isn't backed by a kit.**
-- **A flat roof over an existing one above 500 sq ft, with its seams left blank:** the kits stop at 500 sq ft. How much more such a roof needs depends on its seams and flashing.
-- **Direct to deck at 225 to 239 sq ft:** the kits sold by square feet ship 2 gallons from their 225–300 sq ft size; the engine starts at 240, the 30 ft RV.
+**What still differs from the old site:**
+- The engine rounds seams ÷ 70 up; the old site rounded to the nearest gallon.
+- Flat roofs up to 500 sq ft are asked for seams too (optionally); the old site sold them a kit without asking.
+- A bare deck of 225 to 239 sq ft gets 1 gallon, where the kits sold by square feet ship 2 from their 225–300 sq ft size.
+- Quotes don't include Crazy Tape, which the Direct-to-Deck kits do (question 1).
 
-**Who sees those roofs** (quotes with no seams given).
-- **Public quotes always reach a sales rep.** A buyer's quote page has no checkout: the buyer orders by speaking to a rep (`src/components/quotes/BuyerQuoteActions.tsx`), who can ask about seams then.
-- **Contractors can place an order from the portal without staff**, below the freight line ($3,500 after the discount). Freight quotes go to staff, who can add Crazy Patch.
-- The admin quote page says "no seams given, so Crazy Patch is at the minimum" when a quote has none, so the rep knows to ask. The staff email doesn't say it: the site's email wording is pinned to what Crazy Seal approved (`tests/email/unchanged-wording.test.mjs`).
+**The freight line hasn't moved.** The kit amount applies only up to 500 sq ft, where every quote stays under the $3,500 freight line (the most is $3,312, a 500 sq ft bare deck at the live offer). A quote with no seams goes to freight, and to staff, where it did before:
 
-| Contractor's discount | Over an existing roof, orderable without staff | Direct to deck, orderable without staff |
+| Discount | Over an existing roof, freight from | Direct to deck, freight from |
 |---|---|---|
-| 10% live offer (no better discount) | up to 700 sq ft | up to 525 sq ft |
-| 20% (26+ orders) | up to 800 sq ft | up to 600 sq ft |
-| 30% (51+ orders) | up to 1,000 sq ft, and again 1,500 to 1,600 sq ft (the project price starts at 1,500) | up to 675 sq ft |
+| 10% live offer (public, or a contractor with no better discount) | 801 sq ft | 601 sq ft |
+| 20% (contractor, 26+ orders) | 901 sq ft | 676 sq ft |
+| 30% (contractor, 51+ orders) | 1,001 sq ft, except 1,500 to 1,600 sq ft (the project price starts at 1,500) | 751 sq ft |
 
-So a contractor who skips the seams can order an over-existing roof of 501 to 700 sq ft (up to 1,600 sq ft at 30% off) with 1 gallon of Crazy Patch and no one looking at its seams. Asking Mike and Amber how much Crazy Patch a bigger roof really takes would settle it (question 8 is the same question for flat roofs).
-
-**The minimum also moves the freight line, for quotes with no seams** (which used to get no Crazy Patch). At the live offer it adds $202.50 over an existing roof (1 gallon), and $405 direct to deck from 240 sq ft (2 gallons). So some of those quotes that used to be under the line are now freight:
-- At the 10% live offer: 701 to 800 sq ft over an existing roof, and 526 to 600 sq ft direct to deck.
-- At 20% off: 801 to 900 sq ft over an existing roof, and 601 to 675 sq ft direct to deck.
-- At 30% off: 676 to 750 sq ft direct to deck.
-
-For a contractor, freight means staff handle the order. A public quote reaches a rep either way; freight only changes its shipping label and the staff email's handoff line. `docs/pricing/engine-check.mjs` (run by `npm test`) pins every boundary in the table. The list's upper ends, where a quote with no Crazy Patch used to go freight, were worked with the same engine and Crazy Patch left out.
+`docs/pricing/engine-check.mjs` (run by `npm test`) pins every boundary in the table. Public quotes reach a sales rep either way: a buyer's quote page has no checkout (`src/components/quotes/BuyerQuoteActions.tsx`). The admin quote page says when a quote has no seams ("so Crazy Patch is the kit amount", or "so no Crazy Patch"), so a rep knows to ask.
 
 Crazy Tape still isn't on quotes, so question 1 (section 8) still matters for direct-to-deck jobs. The rest of this report is the research as written on 2026-12-08.
 
