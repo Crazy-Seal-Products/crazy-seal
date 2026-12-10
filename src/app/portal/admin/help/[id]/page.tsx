@@ -107,7 +107,7 @@ export default async function MyTicketPage({ params }: { params: Params }) {
             meta={plural(messages.length, 'message')}
             help={{
               what: 'Your ticket and every reply, oldest first.',
-              points: ['Replies from the developers show their name.', ...(filer ? ['Add a comment below to answer a question or add detail.', 'Tap the microphone next to Add comment to say it instead of typing.'] : ['Developers reply from the Support inbox.'])],
+              points: ['Replies from the developers show their name.', ...(filer ? ['Add a comment below to answer a question or add detail.', 'Tap the microphone next to Add comment to say it instead of typing; tap ■ when you’re done.'] : ['Developers reply from the Support inbox.'])],
             }}
           >
             <ol className="divide-y divide-adm-line-soft">

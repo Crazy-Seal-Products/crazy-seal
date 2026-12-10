@@ -1,130 +1,229 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { Mic } from 'lucide-react'
+import { Loader2, Mic, Square } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { dictationError, heardSoFar, recognitionFor, withDictation, type Recognition } from './dictation'
-import { platformOf, policyAllows } from './media'
+import {
+  canRecordAudio,
+  formatElapsed,
+  MAX_DICTATION_MS,
+  microphoneError,
+  MIN_DICTATION_BYTES,
+  NOTHING_HEARD,
+  OFFLINE,
+  pickAudioType,
+  POLICY_RELOAD,
+  withDictation,
+} from './dictation'
+import { policyAllows } from './media'
 
 /**
- * The microphone button for a text box: the person speaks, and what they say is written after what
- * is already in the box, as they say it. It stops when they tap it again, pause long enough for the
- * browser to finish, send, or start typing. See dictation.ts for whose speech service hears it.
+ * The microphone button for a text box (see dictation.ts): tap, talk, tap again, and what was said
+ * is added to the end of the box a moment later. The person can keep typing meanwhile.
  */
 
+export type DictationState = 'idle' | 'starting' | 'listening' | 'writing'
+
 export interface Dictation {
-  /** The browser can dictate (not Firefox). */
+  /** The browser can record from a microphone. */
   supported: boolean
-  listening: boolean
+  state: DictationState
+  /** Recording, or opening the microphone, or writing it down: the box will still change. */
+  working: boolean
+  elapsedMs: number
   error: string | null
-  /** Starts listening, or stops and keeps what was heard. */
+  /** Starts recording, or stops and writes it down. */
   toggle: () => void
-  /** Stops at once and ignores anything still on its way (the text was sent, or the person typed). */
+  /** Stops at once and throws the recording away (the text was sent). */
   cancel: () => void
 }
 
 const noSubscription = () => () => {}
 
+interface Session {
+  recorder: MediaRecorder | null
+  stream: MediaStream | null
+  timer: number | null
+}
+
+function release(s: Session | null) {
+  if (!s) return
+  if (s.timer != null) window.clearTimeout(s.timer)
+  s.stream?.getTracks().forEach((t) => t.stop())
+}
+
 export function useDictation({ value, onChange, max = Infinity }: { value: string; onChange: (text: string) => void; max?: number }): Dictation {
-  const supported = useSyncExternalStore(noSubscription, () => Boolean(recognitionFor(window)), () => false)
-  const [listening, setListening] = useState(false)
+  const supported = useSyncExternalStore(noSubscription, () => canRecordAudio(window), () => false)
+  const [state, setState] = useState<DictationState>('idle')
   const [error, setError] = useState<string | null>(null)
-  const rec = useRef<Recognition | null>(null)
-  // The box's text and setter as of the last render, for the recognizer's callbacks.
+  const [startedAt, setStartedAt] = useState(0)
+  const [now, setNow] = useState(0)
+  const session = useRef<Session | null>(null)
+  // Each start gets a number; anything that arrives for an older one (after cancel) is dropped.
+  const generation = useRef(0)
+  // The box's text and setter as of the last render: the words go after what is there when they arrive.
   const latest = useRef({ value, onChange, max })
   useEffect(() => {
     latest.current = { value, onChange, max }
   })
 
+  useEffect(() => {
+    if (state !== 'listening') return
+    const tick = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(tick)
+  }, [state])
+
   const cancel = useCallback(() => {
-    const r = rec.current
-    rec.current = null
-    if (r) {
-      r.onresult = r.onerror = r.onend = null
+    generation.current++
+    const s = session.current
+    session.current = null
+    if (s?.recorder && s.recorder.state !== 'inactive') {
+      s.recorder.ondataavailable = null
+      s.recorder.onstop = null
       try {
-        r.abort()
+        s.recorder.stop()
       } catch {}
     }
-    setListening(false)
+    release(s)
+    setState('idle')
     setError(null)
   }, [])
 
-  // Leaving the page or closing the panel stops the microphone.
+  // Leaving the page or closing the panel lets go of the microphone.
   useEffect(() => cancel, [cancel])
 
-  const start = () => {
-    const Ctor = recognitionFor(window)
-    if (!Ctor) return
+  async function write(blob: Blob, gen: number) {
+    if (blob.size < MIN_DICTATION_BYTES) {
+      setState('idle')
+      return setError(NOTHING_HEARD)
+    }
+    setState('writing')
+    try {
+      const res = await fetch('/api/admin/curtis/transcribe/', { method: 'POST', headers: { 'Content-Type': blob.type || 'audio/webm' }, body: blob })
+      const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string }
+      if (gen !== generation.current) return
+      if (!res.ok) return setError(data.error ?? 'Your words couldn’t be written down this time. Try again, or type it.')
+      const heard = (data.text ?? '').trim()
+      if (!heard) return setError(NOTHING_HEARD)
+      const { value: current, onChange: set, max: limit } = latest.current
+      set(withDictation(current, heard, limit))
+    } catch {
+      if (gen === generation.current) setError(OFFLINE)
+    } finally {
+      if (gen === generation.current) setState('idle')
+    }
+  }
+
+  async function start() {
     // An admin page opened by an in-app link from a page without the microphone keeps that page's
     // rules until it reloads (see next.config.ts); the Curtis launcher reloads it, this is a backstop.
-    if (policyAllows(document, 'microphone') === false) return setError('Reload the page to use the microphone here.')
+    if (policyAllows(document, 'microphone') === false) return setError(POLICY_RELOAD)
     setError(null)
-    const r = new Ctor()
-    const before = latest.current.value
-    r.lang = navigator.language || 'en-US'
-    // Chrome on Android repeats earlier words in continuous mode: there, one stretch of speech at a time.
-    r.continuous = platformOf(navigator) !== 'android'
-    r.interimResults = true
-    r.onresult = (e) => {
-      if (rec.current === r) latest.current.onChange(withDictation(before, heardSoFar(e.results), latest.current.max))
-    }
-    r.onerror = (e) => {
-      const message = rec.current === r ? dictationError(e.error) : null
-      if (message) setError(message)
-    }
-    r.onend = () => {
-      if (rec.current !== r) return
-      rec.current = null
-      setListening(false)
-    }
-    rec.current = r
+    const gen = ++generation.current
+    const s: Session = { recorder: null, stream: null, timer: null }
+    session.current = s
+    setState('starting')
+    let stream: MediaStream
     try {
-      r.start()
-      setListening(true)
-    } catch {
-      rec.current = null
-      setError(dictationError('start'))
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    } catch (err) {
+      if (gen !== generation.current) return
+      session.current = null
+      setState('idle')
+      return setError(microphoneError(err))
     }
+    if (gen !== generation.current) return stream.getTracks().forEach((t) => t.stop())
+    s.stream = stream
+    const type = pickAudioType((t) => MediaRecorder.isTypeSupported(t))
+    let recorder: MediaRecorder
+    try {
+      recorder = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 48_000 } : undefined)
+    } catch {
+      session.current = null
+      release(s)
+      setState('idle')
+      return setError('The microphone couldn’t start recording. Try again, or type it.')
+    }
+    s.recorder = recorder
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data)
+    }
+    recorder.onstop = () => {
+      if (session.current === s) session.current = null
+      release(s)
+      if (gen !== generation.current) return
+      void write(new Blob(chunks, { type: recorder.mimeType || type || 'audio/webm' }), gen)
+    }
+    // Two minutes at most: then it stops and writes down what it has.
+    s.timer = window.setTimeout(() => {
+      if (recorder.state === 'recording') recorder.stop()
+    }, MAX_DICTATION_MS)
+    recorder.start(1000)
+    const t = Date.now()
+    setStartedAt(t)
+    setNow(t)
+    setState('listening')
   }
 
   const toggle = () => {
-    if (rec.current) rec.current.stop()
-    else start()
+    if (state === 'listening') {
+      const r = session.current?.recorder
+      if (r && r.state === 'recording') r.stop()
+    } else if (state === 'starting') {
+      cancel()
+    } else if (state === 'idle') {
+      void start()
+    }
   }
 
-  return { supported, listening, error, toggle, cancel }
+  return { supported, state, working: state !== 'idle', elapsedMs: state === 'listening' ? now - startedAt : 0, error, toggle, cancel }
 }
 
-/** The microphone button. Nothing shows where the browser can't dictate. */
+/** The microphone button. Nothing shows where the browser can't record. */
 export function DictateButton({ dictation, disabled, className }: { dictation: Dictation; disabled?: boolean; className?: string }) {
   if (!dictation.supported) return null
-  const { listening } = dictation
-  const label = listening ? 'Stop dictating' : 'Dictate: say it instead of typing'
+  const { state } = dictation
+  const label = state === 'listening' ? 'Stop and write it down' : state === 'writing' ? 'Writing it down…' : state === 'starting' ? 'Cancel' : 'Dictate: say it instead of typing'
   return (
     <button
       type="button"
       onClick={dictation.toggle}
-      disabled={disabled}
-      aria-pressed={listening}
+      disabled={disabled || state === 'writing'}
+      aria-pressed={state === 'listening'}
       aria-label={label}
       title={label}
       className={twMerge(
         'relative grid h-10 w-10 shrink-0 place-items-center rounded-lg border transition disabled:opacity-40',
-        listening ? 'border-red-400/60 bg-red-500/10 text-adm-red' : 'border-adm-line bg-adm-input text-adm-muted hover:border-adm-blue-bright/60 hover:text-adm-ink',
+        state === 'listening' ? 'border-red-400/60 bg-red-500/10 text-adm-red' : 'border-adm-line bg-adm-input text-adm-muted hover:border-adm-blue-bright/60 hover:text-adm-ink',
         className,
       )}
     >
-      {listening && <span aria-hidden className="absolute inset-1.5 animate-ping rounded-full bg-red-500/20 motion-reduce:hidden" />}
-      <Mic className="relative h-4 w-4" />
+      {state === 'listening' && <span aria-hidden className="absolute inset-1.5 animate-ping rounded-full bg-red-500/20 motion-reduce:hidden" />}
+      {state === 'listening' ? (
+        <Square className="relative h-3.5 w-3.5 fill-current" />
+      ) : state === 'idle' ? (
+        <Mic className="relative h-4 w-4" />
+      ) : (
+        <Loader2 className="relative h-4 w-4 animate-spin" />
+      )}
     </button>
   )
 }
 
-/** "Listening…" while the microphone is on, or why dictation stopped. */
+/** What dictation is doing, or why it stopped. */
 export function DictationNote({ dictation, className }: { dictation: Dictation; className?: string }) {
-  const text = dictation.listening ? 'Listening… Tap the microphone when you’re done.' : dictation.error
+  const { state, error } = dictation
+  const text =
+    state === 'starting'
+      ? 'Opening the microphone… Allow it if your browser asks.'
+      : state === 'listening'
+        ? `Listening ${formatElapsed(dictation.elapsedMs)}. Tap ■ when you’re done.`
+        : state === 'writing'
+          ? 'Writing down what you said…'
+          : error
   return (
-    <p role="status" className={twMerge('text-[11.5px] leading-snug empty:hidden', dictation.listening ? 'text-adm-muted' : 'text-adm-red', className)}>
+    <p role="status" className={twMerge('text-[11.5px] leading-snug empty:hidden', error && state === 'idle' ? 'text-adm-red' : 'text-adm-muted', className)}>
       {text}
     </p>
   )

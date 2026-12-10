@@ -75,7 +75,7 @@ export function TicketForm({
 
   const submit = () => {
     if (pending) return
-    dictation.cancel()
+    if (dictation.working) return setError('Finish dictating first: tap ■, and your words will be written in.')
     if (!type) return setError('Pick what kind of ticket this is.')
     if (!urgency) return setError('Pick Urgent or Wishlist.')
     if (!details.trim()) return setError('Say what happened or what you need first.')
@@ -205,7 +205,7 @@ export function TicketForm({
                 points: [
                   'For a problem: what you clicked, what you expected, and what happened instead.',
                   'For an idea: what you want to be able to do, and why it would help.',
-                  'Tap the microphone to say it instead of typing. Your browser turns what you say into text here, and nothing is sent until you file the ticket.',
+                  'Tap the microphone to say it instead of typing, and tap ■ when you’re done: your words are written in here. The recording is turned into text by our AI service and isn’t kept.',
                 ],
               }}
             />
@@ -215,11 +215,7 @@ export function TicketForm({
         <textarea
           id={detailsId}
           value={details}
-          onChange={(e) => {
-            // Typing takes over from dictation (it would write over what they type).
-            if (dictation.listening) dictation.cancel()
-            setDetails(e.target.value.slice(0, MAX))
-          }}
+          onChange={(e) => setDetails(e.target.value.slice(0, MAX))}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
               e.preventDefault()

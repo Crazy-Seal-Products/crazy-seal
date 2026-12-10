@@ -19,8 +19,7 @@ export function CommentBox({ action, closed }: { action: (body: string) => Promi
       className="grid gap-2 p-3"
       onSubmit={(e) => {
         e.preventDefault()
-        if (!body.trim() || pending) return
-        dictation.cancel()
+        if (!body.trim() || pending || dictation.working) return
         setResult(null)
         start(async () => {
           const r = await action(body).catch(() => ({ ok: false as const, error: 'That didn’t send. Check your connection and try again.' }))
@@ -34,10 +33,7 @@ export function CommentBox({ action, closed }: { action: (body: string) => Promi
     >
       <textarea
         value={body}
-        onChange={(e) => {
-          if (dictation.listening) dictation.cancel()
-          setBody(e.target.value)
-        }}
+        onChange={(e) => setBody(e.target.value)}
         maxLength={4000}
         rows={3}
         aria-label="Your comment"
@@ -47,7 +43,7 @@ export function CommentBox({ action, closed }: { action: (body: string) => Promi
       <DictationNote dictation={dictation} />
       <div className="flex flex-wrap items-center gap-2">
         <DictateButton dictation={dictation} className="h-9 w-9" />
-        <button type="submit" disabled={pending || !body.trim()} className={BUTTON.gold}>
+        <button type="submit" disabled={pending || !body.trim() || dictation.working} className={BUTTON.gold}>
           {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           {closed ? 'Comment and reopen' : 'Add comment'}
         </button>

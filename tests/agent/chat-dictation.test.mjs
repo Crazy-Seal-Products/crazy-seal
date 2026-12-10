@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 const { FRESH_AFTER_MS, readChat, saveChat, isFresh } = await import('@/components/curtis/chat-store')
-const { recognitionFor, heardSoFar, withDictation, dictationError } = await import('@/components/curtis/dictation')
+const { pickAudioType, canRecordAudio, withDictation, formatElapsed, microphoneError, AUDIO_TYPES } = await import('@/components/curtis/dictation')
 
 function memory() {
   const m = new Map()
@@ -45,36 +45,37 @@ test('an older format, garbage or blocked storage: start fresh, never throw', ()
   assert.equal(isFresh(0, FRESH_AFTER_MS - 1), true)
 })
 
-test('dictation uses the browser’s speech recognition where there is one (not Firefox)', () => {
-  class Std {}
-  class Webkit {}
-  assert.equal(recognitionFor({ SpeechRecognition: Std, webkitSpeechRecognition: Webkit }), Std)
-  assert.equal(recognitionFor({ webkitSpeechRecognition: Webkit }), Webkit, 'Chrome and Safari')
-  assert.equal(recognitionFor({}), null, 'Firefox: no button')
-  assert.equal(recognitionFor(undefined), null)
+test('dictation records in the best audio the browser has: WebM/Opus, else MP4 (Safari), else Ogg', () => {
+  assert.equal(pickAudioType((t) => ['audio/webm;codecs=opus', 'audio/mp4'].includes(t)), 'audio/webm;codecs=opus', 'Chrome, Edge')
+  assert.equal(pickAudioType((t) => t === 'audio/mp4'), 'audio/mp4', 'Safari')
+  assert.equal(pickAudioType((t) => t === 'audio/ogg;codecs=opus'), 'audio/ogg;codecs=opus')
+  assert.equal(pickAudioType(() => false), '', 'none listed: the browser chooses')
+  assert.equal(pickAudioType(() => { throw new Error('old browser') }), '')
+  assert.equal(AUDIO_TYPES[0], 'audio/webm;codecs=opus')
 })
 
-test('what was heard is written after what was already typed', () => {
-  const results = [
-    { isFinal: true, 0: { transcript: 'The send button' } },
-    { isFinal: true, 0: { transcript: ' on quotes   spins' } },
-    { isFinal: false, 0: { transcript: ' forever' } },
-  ]
-  assert.equal(heardSoFar(results), 'The send button on quotes spins forever')
-  assert.equal(heardSoFar([]), '')
+test('the microphone button shows wherever the browser can record from a microphone', () => {
+  const MediaRecorder = function () {}
+  assert.equal(canRecordAudio({ MediaRecorder, navigator: { mediaDevices: { getUserMedia() {} } } }), true)
+  assert.equal(canRecordAudio({ navigator: { mediaDevices: { getUserMedia() {} } } }), false, 'no MediaRecorder')
+  assert.equal(canRecordAudio({ MediaRecorder, navigator: {} }), false, 'no microphone access (http, old browser)')
+  assert.equal(canRecordAudio(undefined), false)
+})
+
+test('what was said is written after what was already typed', () => {
   assert.equal(withDictation('', 'hello there'), 'hello there')
   assert.equal(withDictation('On quote Q-1042:', 'the total is wrong'), 'On quote Q-1042: the total is wrong')
   assert.equal(withDictation('First line\n', 'second line'), 'First line\nsecond line')
-  assert.equal(withDictation('Typed', ''), 'Typed', 'nothing heard yet: the box is unchanged')
+  assert.equal(withDictation('Typed', ''), 'Typed')
   assert.equal(withDictation('abc', 'defghij', 6), 'abc de', 'never longer than the box allows')
+  assert.equal(formatElapsed(0), '0:00')
+  assert.equal(formatElapsed(7_400), '0:07')
+  assert.equal(formatElapsed(65_000), '1:05')
 })
 
-test('dictation errors: say what to do, and stay quiet when they stopped or said nothing', () => {
-  assert.equal(dictationError('aborted'), null)
-  assert.equal(dictationError('no-speech'), null)
-  assert.match(dictationError('not-allowed'), /microphone is blocked/)
-  assert.match(dictationError('service-not-allowed'), /microphone is blocked/)
-  assert.match(dictationError('audio-capture'), /No microphone/)
-  assert.match(dictationError('network'), /internet connection/)
-  assert.match(dictationError('something-new'), /Dictation stopped/)
+test('a microphone that won’t open says what to do', () => {
+  assert.match(microphoneError({ name: 'NotAllowedError' }), /blocked for this site/)
+  assert.match(microphoneError({ name: 'NotFoundError' }), /No microphone/)
+  assert.match(microphoneError({ name: 'NotReadableError' }), /Another app/)
+  assert.match(microphoneError(new Error('?')), /couldn’t start/)
 })

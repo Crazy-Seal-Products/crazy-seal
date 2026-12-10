@@ -224,7 +224,7 @@ export function CurtisLauncher({
                         'He can only see and do what your role allows, and he always shows you a card and waits for your OK before he changes or sends anything.',
                         'AI can make mistakes. Check anything important before you tell a customer.',
                         '“Just file a ticket” skips the chat and goes straight to the developers.',
-                        'Tap the microphone to say it instead of typing. Your browser turns what you say into text, and nothing is sent until you press send.',
+                        'Tap the microphone to say it instead of typing, and tap ■ when you’re done: your words are written into the box, and nothing goes to Curtis until you press send. The recording is turned into text by our AI service and isn’t kept.',
                         `A chat you haven’t used for ${FRESH_AFTER_MS / 3_600_000} hours starts fresh. Your tickets stay under My tickets.`,
                       ],
                     }}
@@ -635,14 +635,17 @@ function CurtisChat({
             ref={box}
             value={input}
             onChange={(e) => {
-              // Typing takes over from dictation (it would write over what they type).
-              if (dictation.listening) dictation.cancel()
               lastActive.current = Date.now()
               setInput(e.target.value)
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault()
+                // While dictating, Enter means "done talking": the words are written in, then they send.
+                if (dictation.working) {
+                  if (dictation.state === 'listening') dictation.toggle()
+                  return
+                }
                 void send(input)
               }
             }}
@@ -654,7 +657,7 @@ function CurtisChat({
             className="max-h-32 min-h-[44px] flex-1 resize-none rounded-xl border border-adm-line bg-adm-input px-3 py-2.5 text-base text-adm-ink placeholder:text-adm-muted focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:text-[14px]"
           />
           <DictateButton dictation={dictation} disabled={Boolean(fallback)} className="h-[44px] w-[44px] rounded-xl" />
-          <button type="submit" disabled={busy || !input.trim() || Boolean(fallback)} aria-label="Send" className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-xl bg-adm-blue-bright text-white transition hover:brightness-110 disabled:opacity-40">
+          <button type="submit" disabled={busy || !input.trim() || Boolean(fallback) || dictation.working} aria-label="Send" className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-xl bg-adm-blue-bright text-white transition hover:brightness-110 disabled:opacity-40">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
           </button>
         </div>
