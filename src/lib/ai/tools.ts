@@ -219,9 +219,17 @@ export function staffTools(): ChatTool[] {
           const shipments = boxesOf(shipmentsFromFulfillments(fulfillments))
           return {
             ...r,
-            delivery: deliverySummary({ fulfillmentStatus: (r.fulfillment_status as string | null) ?? null, cancelled: Boolean(r.cancelled_at) }, shipments).label,
+            delivery: deliverySummary({ fulfillmentStatus: (r.fulfillment_status as string | null) ?? null, cancelled: Boolean(r.cancelled_at), placedAt: (r.processed_at as string | null) ?? null }, shipments).label,
             boxes: boxCount(shipments),
-            tracking: shipments.map((sh) => ({ status: sh.label, carrier: sh.carrier, numbers: sh.packages.map((p) => p.number), link: sh.packages[0]?.url ?? null, expected: sh.estimatedDeliveryAt, delivered: sh.deliveredAt })),
+            tracking: shipments.map((sh) => ({
+              status: sh.label,
+              carrier: sh.carrier,
+              numbers: sh.packages.map((p) => p.number),
+              link: sh.packages[0]?.url ?? null,
+              expected: sh.estimatedDeliveryAt,
+              delivered: sh.deliveredAt,
+              ...(sh.stale ? { last_tracking_update: sh.stale.lastUpdateAt, shopify_last_said: sh.stale.was } : {}),
+            })),
             admin_link: `/portal/admin/orders/${r.legacy_resource_id}/`,
             customer_order_page: orderPageUrl(String(r.legacy_resource_id ?? '')),
           }

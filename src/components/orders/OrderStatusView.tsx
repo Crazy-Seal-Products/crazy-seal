@@ -17,7 +17,13 @@ const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'shor
 const dayLongFmt = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: TZ })
 const scanFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TZ, timeZoneName: 'short' })
 
-const day = (iso: string | null) => (iso ? dayFmt.format(new Date(iso)) : null)
+const dayYearFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: TZ })
+/** "Tue, Dec 8", with the year when it isn't this year (old orders go back to 2019). */
+const day = (iso: string | null) => {
+  if (!iso) return null
+  const d = new Date(iso)
+  return (d.getUTCFullYear() === new Date().getUTCFullYear() ? dayFmt : dayYearFmt).format(d)
+}
 
 function money(value: number | null, currency: string) {
   if (value == null) return '—'
@@ -42,6 +48,8 @@ const STATE_TONE: Record<string, string> = {
   partly_shipped: 'bg-highlight text-primary',
   preparing: 'bg-white/15 text-white ring-1 ring-white/30',
   label_created: 'bg-white/15 text-white ring-1 ring-white/30',
+  shipped: 'bg-white text-primary',
+  no_details: 'bg-white/15 text-white ring-1 ring-white/30',
   cancelled: 'bg-red-100 text-red-800',
 }
 
@@ -92,6 +100,11 @@ function ShipmentCard({ s, index, count }: { s: Shipment; index: number; count: 
         {stagePill(s)}
       </div>
       <Steps step={s.stage === 'preparing' ? -1 : stepOf(s.stage)} attention={needsAttention(s.stage)} />
+      {s.stale && s.packages.length > 0 && (
+        <p className="mt-3 text-sm text-gray-600">
+          No tracking update since {day(s.stale.lastUpdateAt) ?? 'long ago'}. If this box never arrived, call us and we’ll look into it.
+        </p>
+      )}
 
       {s.packages.length > 0 ? (
         <ul className="mt-4 grid gap-2">
@@ -120,7 +133,7 @@ function ShipmentCard({ s, index, count }: { s: Shipment; index: number; count: 
           ))}
         </ul>
       ) : (
-        <p className="mt-4 text-sm text-gray-600">No tracking number for this box. Call us if you need to know where it is.</p>
+        <p className="mt-4 text-sm text-gray-600">No tracking number is on file for this box. Call us if you need to know where it is.</p>
       )}
 
       {s.items.length > 0 && (
@@ -169,7 +182,13 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
   const { summary } = order
   const expected = lastExpectedDelivery(order.shipments)
   const unshipped = order.items.filter((i) => i.unshipped > 0)
-  const overallStep = order.cancelled ? -1 : summary.state === 'delivered' ? 2 : order.shipments.length && summary.state !== 'label_created' ? 1 : 0
+  const overallStep = order.cancelled
+    ? -1
+    : summary.state === 'delivered'
+      ? 2
+      : summary.state === 'shipped' || (order.shipments.length && summary.state !== 'label_created')
+        ? 1
+        : 0
   const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Order ${order.name}`)}`
 
   return (
@@ -211,7 +230,8 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
           </div>
         </section>
 
-        {!order.cancelled && <SeparateBoxesNotice emphasis={summary.multipleBoxes} />}
+        {/* Not on an old order that's long done (no shipping details, or tracking gone quiet): it's no longer news. */}
+        {!order.cancelled && summary.state !== 'shipped' && summary.state !== 'no_details' && <SeparateBoxesNotice emphasis={summary.multipleBoxes} />}
 
         {/* Each box */}
         {!order.cancelled && (
@@ -230,7 +250,19 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
               <div className="mt-3 flex items-start gap-3 rounded-2xl bg-white p-4 ring-1 ring-black/[0.07] sm:p-5">
                 <Clock className="mt-0.5 h-5 w-5 shrink-0 text-secondary" aria-hidden="true" />
                 <p className="text-sm text-gray-700">
-                  <strong className="text-primary">Not shipped yet.</strong> We’ll email you when it ships, and every tracking number will show here.
+                  {summary.state === 'shipped' ? (
+                    <>
+                      <strong className="text-primary">Shipped.</strong> Tracking numbers for this order aren’t on file here. Call us if you need help with it.
+                    </>
+                  ) : summary.state === 'no_details' ? (
+                    <>
+                      <strong className="text-primary">No shipping details on file.</strong> Call us if you need help with this order.
+                    </>
+                  ) : (
+                    <>
+                      <strong className="text-primary">Not shipped yet.</strong> We’ll email you when it ships, and every tracking number will show here.
+                    </>
+                  )}
                 </p>
               </div>
             )}

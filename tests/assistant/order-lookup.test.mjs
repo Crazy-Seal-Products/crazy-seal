@@ -49,6 +49,20 @@ test('with the order number and the email on the order: status, each box with it
   for (const secret of ['dana.lopez@example.com', '8135550199', '805-555-0142', '12 Bay St', '455.17']) assert.ok(!answer.includes(secret), secret)
 })
 
+test('an old order with no tracking on file, or tracking gone quiet, is described as such', async () => {
+  const db = world()
+  const o = db.tables.shopify_orders[0]
+  Object.assign(o, { shopify_created_at: '2021-04-01T15:00:00Z', processed_at: '2021-04-01T15:00:00Z', fulfillments: [{ id: 'gid://shopify/Fulfillment/9', status: 'SUCCESS', displayStatus: 'OUT_FOR_DELIVERY', createdAt: '2021-04-03T15:00:00Z', updatedAt: '2021-04-06T15:00:00Z', trackingInfo: [{ company: 'FedEx', number: '777', url: null }] }, { id: 'gid://shopify/Fulfillment/10', status: 'SUCCESS', displayStatus: 'FULFILLED', createdAt: '2021-04-03T15:00:00Z', trackingInfo: [] }] })
+  const answer = await ask({ order_number: '7173', email: 'dana.lopez@example.com' })
+  const data = JSON.parse(answer.slice(answer.indexOf('{')))
+  assert.equal(data.status, 'Shipped')
+  assert.equal(data.expected_by, null)
+  assert.deepEqual(data.shipments.map((s) => s.status), ['Shipped', 'Shipped'])
+  assert.equal(data.shipments.find((s) => s.tracking.length).tracking_note, 'No tracking update since Tue, Apr 6, 2021; where it is now isn\'t known.')
+  assert.equal(data.shipments.find((s) => !s.tracking.length).tracking_note, 'No tracking number on file for this box.')
+  assert.ok(!data.separate_boxes_notice || data.boxes > 1)
+})
+
 test('the phone number on the order works as well as the email', async () => {
   world()
   assert.match(await ask({ order_number: '7173', phone: '(805) 555-0142' }), /^VERIFIED/)

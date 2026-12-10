@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { box, BOX_1, BOX_2, orderNode } from './fixtures.mjs'
 
-const { boxCount, boxesOf, deliverySummary, liveShipments, shipmentsFromFulfillments, stepOf, lastExpectedDelivery } = await import('@/lib/orders/shipments')
+const { boxCount, boxesOf, deliverySummary, liveShipments, shipmentsFromFulfillments, stepOf, lastExpectedDelivery, STALE_AFTER_DAYS } = await import('@/lib/orders/shipments')
 const { trackingLink, carrierName } = await import('@/lib/orders/carriers')
 
 test('an order with two boxes: both tracking numbers, each linked to FedEx, oldest box first', () => {
@@ -76,6 +76,41 @@ test('an order whose boxes only have labels so far says so, not "shipped"', () =
   assert.equal(confirmed.label, 'Shipped', 'a carrier-confirmed box never reads as going back to a label')
   const mixed = shipmentsFromFulfillments([box(BOX_1, { number: '1', displayStatus: 'LABEL_PRINTED' }), box(BOX_2, { number: '2', displayStatus: 'IN_TRANSIT' })])
   assert.equal(deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, mixed).state, 'on_its_way')
+})
+
+test('old orders (the copy goes back to 2019): a box gone quiet reads as shipped, not as Shopify’s last word from years ago', () => {
+  const old = (id, extra) => box(id, { createdAt: '2021-03-02T15:00:00Z', estimatedDeliveryAt: '2021-03-05T20:00:00Z', ...extra })
+  // A 2021 box Shopify still calls "Out for delivery".
+  const stuck = shipmentsFromFulfillments([old(BOX_1, { number: '111', displayStatus: 'OUT_FOR_DELIVERY' })])
+  const [b] = boxesOf(stuck)
+  assert.deepEqual([b.stage, b.label, b.estimatedDeliveryAt], ['shipped', 'Shipped', null])
+  assert.deepEqual(b.stale, { lastUpdateAt: '2021-03-02T15:00:00Z', was: 'Out for delivery' })
+  assert.deepEqual(boxesOf(boxesOf(stuck))[0].stale, b.stale, 'reading the boxes again keeps what Shopify last said')
+  const summary = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false, placedAt: '2021-03-01T00:00:00Z' }, stuck)
+  assert.deepEqual([summary.state, summary.label], ['shipped', 'Shipped'])
+  assert.match(summary.detail, /hasn’t updated in a long time\. If something never arrived, call us\./)
+  assert.equal(lastExpectedDelivery(stuck), null, 'no 2021 "expected" date')
+  // One delivered, one stuck at "Not delivered".
+  const mixed = shipmentsFromFulfillments([old(BOX_1, { number: '1', displayStatus: 'DELIVERED', deliveredAt: '2021-03-05T18:00:00Z' }), old(BOX_2, { number: '2', displayStatus: 'NOT_DELIVERED' })])
+  const m = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, mixed)
+  assert.deepEqual([m.state, m.label, m.boxes, m.delivered], ['shipped', 'Partly delivered', 2, 1])
+  // The same box shipped two days ago is still on its way, and a recent scan keeps an older box live.
+  const recent = shipmentsFromFulfillments([box(BOX_1, { number: '1', createdAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), displayStatus: 'IN_TRANSIT' })])
+  assert.equal(boxesOf(recent)[0].stale, undefined)
+  const slow = shipmentsFromFulfillments([box(BOX_1, { number: '1', createdAt: new Date(Date.now() - (STALE_AFTER_DAYS + 5) * 86_400_000).toISOString(), displayStatus: 'IN_TRANSIT', events: [['IN_TRANSIT', new Date(Date.now() - 86_400_000).toISOString(), 'In transit', 'X', 'TX']] })])
+  assert.equal(boxesOf(slow)[0].label, 'In transit')
+})
+
+test('old orders with nothing on file: "shipped" when Shopify says so, "no shipping details" when it never did', () => {
+  const shipped = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false, placedAt: '2021-06-01T00:00:00Z' }, [])
+  assert.deepEqual([shipped.state, shipped.label], ['shipped', 'Shipped'])
+  assert.match(shipped.detail, /tracking numbers aren’t on file here/)
+  const noNumber = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, shipmentsFromFulfillments([box(BOX_1, { createdAt: '2019-09-09T15:00:00Z', displayStatus: 'FULFILLED' })]))
+  assert.deepEqual([noNumber.state, noNumber.detail], ['shipped', 'This order shipped a while ago. Its tracking numbers aren’t on file here. If something never arrived, call us.'])
+  const never = deliverySummary({ fulfillmentStatus: 'UNFULFILLED', cancelled: false, placedAt: '2021-06-01T00:00:00Z' }, [])
+  assert.deepEqual([never.state, never.label], ['no_details', 'Ordered'])
+  const fresh = deliverySummary({ fulfillmentStatus: 'UNFULFILLED', cancelled: false, placedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }, [])
+  assert.equal(fresh.state, 'preparing', 'a new order is still getting ready to ship')
 })
 
 test('the overall state as boxes ship and arrive', () => {

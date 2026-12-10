@@ -141,6 +141,8 @@ export interface Shipment {
   /** When it was handed over (Shopify's createdAt for the fulfillment). */
   shippedAt: string | null
   inTransitAt: string | null
+  /** Shopify's last change to the fulfillment (a scan or a status). */
+  updatedAt: string | null
   deliveredAt: string | null
   estimatedDeliveryAt: string | null
   /** What's in this box, when Shopify says (orders synced before December 2026 don't). */
@@ -149,7 +151,20 @@ export interface Shipment {
   events: ShipmentEvent[]
   /** Cancelled in Shopify: staff see it faded, customers don't see it. */
   cancelled: boolean
+  /**
+   * Set by boxesOf when a box that hasn't arrived has had no tracking update
+   * for STALE_AFTER_DAYS: it's shown as plain "Shipped", with no expected
+   * date, since whatever Shopify last said (a 2020 "Out for delivery") is no
+   * longer news. `was` keeps that last word for staff.
+   */
+  stale?: { lastUpdateAt: string | null; was: string }
 }
+
+/** A box with no tracking update for this long is no longer "on its way": see Shipment.stale. */
+export const STALE_AFTER_DAYS = 30
+/** An order this old that Shopify never marked shipped has no shipping details to show. */
+export const NO_DETAILS_AFTER_DAYS = 60
+const DAY_MS = 86_400_000
 
 const text = (v: unknown, max = 200): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
 const iso = (v: unknown): string | null => {
@@ -225,6 +240,7 @@ function parseShipment(raw: unknown): Shipment | null {
     packages,
     shippedAt: iso(f.createdAt),
     inTransitAt: iso(f.inTransitAt),
+    updatedAt: iso(f.updatedAt),
     deliveredAt,
     estimatedDeliveryAt: isDone(stage) ? null : iso(f.estimatedDeliveryAt),
     items,
@@ -276,6 +292,7 @@ function mergeInto(group: Shipment[]): Shipment {
     label: lead.label,
     carrier: sorted.find((s) => s.carrier)?.carrier ?? null,
     packages: [...packages.values()],
+    updatedAt: latest(sorted.map((s) => s.updatedAt)),
     deliveredAt: done ? latest(sorted.map((s) => s.deliveredAt)) : null,
     estimatedDeliveryAt: done ? null : latest(sorted.map((s) => s.estimatedDeliveryAt)),
     items: [...items.values()],
@@ -283,12 +300,29 @@ function mergeInto(group: Shipment[]): Shipment {
   }
 }
 
+/** When the box last had news: its latest scan, Shopify's last change, or when it shipped. */
+function lastActivity(s: Shipment): string | null {
+  return [s.events[0]?.at ?? null, s.updatedAt, s.inTransitAt, s.shippedAt].filter((v): v is string => Boolean(v)).sort().at(-1) ?? null
+}
+
+/** A box not delivered and not heard of for STALE_AFTER_DAYS reads as plain "Shipped" (see Shipment.stale). */
+function settle(box: Shipment, now: number): Shipment {
+  if (isDone(box.stage) || box.cancelled || box.stale) return box
+  const last = lastActivity(box)
+  const at = Date.parse(last ?? '')
+  if (Number.isFinite(at) && now - at <= STALE_AFTER_DAYS * DAY_MS) return box
+  return { ...box, stage: 'shipped', label: STAGE_LABEL.shipped, estimatedDeliveryAt: null, stale: { lastUpdateAt: last, was: box.label } }
+}
+
 /**
  * The boxes a customer (and staff) should see: shipments that aren't
  * cancelled, with fulfillments that share a tracking number merged into one
  * box (Shopify sometimes splits one box into two fulfillments), oldest first.
+ * A box that hasn't arrived and has had no tracking news for a month is
+ * shown as plain "Shipped" (old orders: Shopify's last word from years ago,
+ * like "Out for delivery", isn't true any more).
  */
-export function boxesOf(shipments: Shipment[]): Shipment[] {
+export function boxesOf(shipments: Shipment[], now = Date.now()): Shipment[] {
   const live = liveShipments(shipments)
   // Group by shared tracking number: a box joins the group of any number it shares.
   const groupOf = new Map<string, number>()
@@ -309,7 +343,11 @@ export function boxesOf(shipments: Shipment[]): Shipment[] {
     groups[target].push(s)
     for (const p of s.packages) groupOf.set(p.number, target)
   }
-  return groups.filter((g) => g.length).map(mergeInto).sort(byShipped)
+  return groups
+    .filter((g) => g.length)
+    .map(mergeInto)
+    .map((b) => settle(b, now))
+    .sort(byShipped)
 }
 
 /**
@@ -321,7 +359,7 @@ export function boxCount(shipments: Shipment[]): number {
   return boxesOf(shipments).length
 }
 
-export type OrderDelivery = 'cancelled' | 'preparing' | 'label_created' | 'partly_shipped' | 'on_its_way' | 'partly_delivered' | 'delivered'
+export type OrderDelivery = 'cancelled' | 'preparing' | 'no_details' | 'label_created' | 'partly_shipped' | 'on_its_way' | 'shipped' | 'partly_delivered' | 'delivered'
 
 export interface DeliverySummary {
   state: OrderDelivery
@@ -342,10 +380,15 @@ export interface DeliverySummary {
 /**
  * Where the whole order is. `fulfillmentStatus` is Shopify's for the order
  * (FULFILLED, PARTIALLY_FULFILLED, UNFULFILLED…); `unshipped` is the number
- * of units not shipped yet, when known.
+ * of units not shipped yet, when known; `placedAt` tells an old order (the
+ * copy goes back to 2019, much of it without tracking) from a new one.
  */
-export function deliverySummary(order: { fulfillmentStatus: string | null; cancelled: boolean; unshipped?: number | null }, shipments: Shipment[]): DeliverySummary {
-  const live = boxesOf(shipments)
+export function deliverySummary(
+  order: { fulfillmentStatus: string | null; cancelled: boolean; unshipped?: number | null; placedAt?: string | null },
+  shipments: Shipment[],
+  now = Date.now(),
+): DeliverySummary {
+  const live = boxesOf(shipments, now)
   const boxes = live.length
   const delivered = live.filter((b) => isDone(b.stage)).length
   const status = (order.fulfillmentStatus ?? '').toUpperCase()
@@ -353,6 +396,14 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
   const base = { boxes, delivered, multipleBoxes: boxes > 1 || moreToShip, moreToShip }
   if (order.cancelled) return { ...base, state: 'cancelled', label: 'Cancelled', detail: 'This order was cancelled.', moreToShip: false }
   if (!live.length) {
+    // Shopify says it shipped, but there's no shipment on file (older orders were sometimes marked by hand).
+    if (status === 'FULFILLED' || status === 'PARTIALLY_FULFILLED') {
+      return { ...base, state: 'shipped', label: 'Shipped', detail: 'This order shipped, but its tracking numbers aren’t on file here. Call us if you need help with it.' }
+    }
+    const placed = Date.parse(order.placedAt ?? '')
+    if (Number.isFinite(placed) && now - placed > NO_DETAILS_AFTER_DAYS * DAY_MS) {
+      return { ...base, state: 'no_details', label: 'Ordered', detail: 'We don’t have shipping details for this order here. Call us if you need help with it.' }
+    }
     return { ...base, state: 'preparing', label: 'Getting ready to ship', detail: 'We’re getting your order ready. Tracking numbers show here as soon as it ships.' }
   }
   if (live.every((b) => b.stage === 'preparing')) {
@@ -376,6 +427,22 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
       detail: 'Everything that has shipped so far has arrived. The rest of your order ships separately, with its own tracking number.',
     }
   }
+  // Every box not yet delivered has had no tracking news for a month: an old order, not one on its way.
+  const waiting = live.filter((b) => !isDone(b.stage))
+  if (waiting.every((b) => b.stale)) {
+    // Boxes with no tracking number at all are "not on file", not "not updated".
+    const untracked = waiting.every((b) => !b.packages.length)
+    return {
+      ...base,
+      state: 'shipped',
+      label: delivered ? 'Partly delivered' : 'Shipped',
+      detail: delivered
+        ? `Some boxes show as delivered. ${untracked ? 'The others have no tracking number on file' : 'The others haven’t had a tracking update in a long time'}. If something never arrived, call us.`
+        : untracked
+          ? 'This order shipped a while ago. Its tracking numbers aren’t on file here. If something never arrived, call us.'
+          : 'This order shipped a while ago, and its tracking hasn’t updated in a long time. If something never arrived, call us.',
+    }
+  }
   if (delivered > 0) {
     return {
       ...base,
@@ -390,9 +457,9 @@ export function deliverySummary(order: { fulfillmentStatus: string | null; cance
   return { ...base, state: 'on_its_way', label: 'On its way', detail: boxes > 1 ? 'Every box has shipped.' : 'Your order has shipped.' }
 }
 
-/** The latest expected delivery among the boxes still on the way, or null. */
-export function lastExpectedDelivery(shipments: Shipment[]): string | null {
-  return liveShipments(shipments)
+/** The latest expected delivery among the boxes still on the way, or null (never for a box gone quiet). */
+export function lastExpectedDelivery(shipments: Shipment[], now = Date.now()): string | null {
+  return boxesOf(shipments, now)
     .filter((s) => !isDone(s.stage) && s.estimatedDeliveryAt)
     .map((s) => s.estimatedDeliveryAt as string)
     .sort()

@@ -228,6 +228,7 @@ export default async function AdminOrderPage({ params }: { params: Params }) {
               fulfillmentStatus={o.fulfillment_status}
               cancelled={Boolean(o.cancelled_at)}
               unshipped={items.reduce((n, i) => n + Math.max(0, Number(i.unfulfilled_quantity ?? 0)), 0)}
+              placedAt={o.processed_at ?? o.shopify_created_at}
               emails={shipmentEmails}
             />
           </Panel>

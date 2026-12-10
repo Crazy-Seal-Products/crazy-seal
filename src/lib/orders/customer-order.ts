@@ -192,14 +192,19 @@ export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean
     },
     items,
     shipments,
-    summary: deliverySummary({ fulfillmentStatus: row.fulfillment_status, cancelled, unshipped }, shipments),
+    summary: deliverySummary({ fulfillmentStatus: row.fulfillment_status, cancelled, unshipped, placedAt: row.processed_at ?? row.shopify_created_at }, shipments),
     shipTo: a ? { name: a.name || a.firstName || null, place } : null,
     syncedAt: row.synced_at,
   }
 }
 
-const day = (value: string | null) =>
-  value ? new Date(value).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/New_York' }) : null
+/** "Tue, Dec 8", with the year when it isn't this year ("Mon, Apr 6, 2020": the copy goes back to 2019). */
+const day = (value: string | null) => {
+  if (!value) return null
+  const d = new Date(value)
+  const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear()
+  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'America/New_York' })
+}
 
 /**
  * The order in short, for the website assistant to answer from: status,
@@ -223,6 +228,11 @@ export function orderStatusForAssistant(view: CustomerOrderView): Record<string,
       status: s.label,
       carrier: s.carrier,
       tracking: s.packages.map((p) => ({ number: p.number, link: p.url })),
+      ...(!s.packages.length
+        ? { tracking_note: 'No tracking number on file for this box.' }
+        : s.stale
+          ? { tracking_note: `No tracking update since ${day(s.stale.lastUpdateAt) ?? 'long ago'}; where it is now isn't known.` }
+          : {}),
       shipped: day(s.shippedAt),
       expected: day(s.estimatedDeliveryAt),
       delivered: day(s.deliveredAt),

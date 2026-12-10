@@ -6,7 +6,7 @@
 // If this fails, the email's recipient, subject or body changed. That is only right when Crazy Seal
 // asked for the change: then run it with UPDATE_GOLDEN=1 to write the new snapshot, and say so in the
 // commit.
-import test from 'node:test'
+import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -37,7 +37,14 @@ function render() {
 }
 
 test('the on-its-way email is exactly as approved', () => {
-  const now = render()
+  // The boxes' dates are fixed, so the day is too (a box with no news for a month reads differently).
+  mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-08T12:00:00Z') })
+  let now
+  try {
+    now = render()
+  } finally {
+    mock.timers.reset()
+  }
   if (process.env.UPDATE_GOLDEN === '1') writeFileSync(file, `${JSON.stringify(now, null, 2)}\n`)
   const golden = JSON.parse(readFileSync(file, 'utf8'))
   assert.deepEqual(Object.keys(now), Object.keys(golden))

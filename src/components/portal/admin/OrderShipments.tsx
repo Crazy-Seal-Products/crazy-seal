@@ -29,20 +29,35 @@ export function OrderShipments({
   fulfillmentStatus,
   cancelled,
   unshipped,
+  placedAt,
   emails,
 }: {
   shipments: Shipment[]
   fulfillmentStatus: string | null
   cancelled: boolean
   unshipped: number
+  /** When the order was placed: an old order with no shipment on file says so instead of "Getting ready to ship". */
+  placedAt?: string | null
   /** The "on its way" email for each shipment, by its id, when there is one. */
   emails?: Record<string, ShipmentEmailNote>
 }) {
-  const summary = deliverySummary({ fulfillmentStatus, cancelled, unshipped }, shipments)
+  const summary = deliverySummary({ fulfillmentStatus, cancelled, unshipped, placedAt }, shipments)
+  if (!shipments.length) {
+    return (
+      <Empty>
+        {cancelled
+          ? 'Cancelled before it shipped.'
+          : summary.state === 'shipped'
+            ? 'Shopify marks this order shipped, but has no shipment or tracking number for it (older orders were sometimes marked by hand).'
+            : summary.state === 'no_details'
+              ? 'Shopify never marked this order shipped, and it’s too old to still be waiting. Check Shopify or your own records.'
+              : 'Not shipped yet. Tracking numbers show here as soon as Thermo ships a box.'}
+      </Empty>
+    )
+  }
   // One line per box (Shopify's fulfillments that share a tracking number are one box), then any
   // cancelled ones, faded.
   const rows = [...boxesOf(shipments).map((s, i) => ({ s, label: `Box ${i + 1}` })), ...shipments.filter((s) => s.cancelled).map((s) => ({ s, label: 'Cancelled shipment' }))]
-  if (!shipments.length) return <Empty>{cancelled ? 'Cancelled before it shipped.' : 'Not shipped yet. Tracking numbers show here as soon as Thermo ships a box.'}</Empty>
 
   return (
     <div>
@@ -100,6 +115,13 @@ export function OrderShipments({
                   )
                 )}
                 {s.items.length > 0 && <span>{s.items.map((it) => `${it.quantity} × ${it.title}${it.variant ? ` (${it.variant})` : ''}`).join(', ')}</span>}
+                {s.stale && (
+                  <HelpLabel help="This box hasn’t had a tracking update in over a month, so it shows as Shipped. In brackets is what Shopify last said about it.">
+                    <span>
+                      No tracking update since {s.stale.lastUpdateAt ? dateShort(s.stale.lastUpdateAt) : 'long ago'} ({s.stale.was})
+                    </span>
+                  </HelpLabel>
+                )}
               </p>
               {s.events.length > 0 && (
                 <details className="group mt-1">
@@ -129,8 +151,8 @@ export function OrderShipments({
 
 /** A short tracking cell for order lists: each box's tracking number as a link, at most `max`. */
 export function TrackingLinks({ shipments, max = 2 }: { shipments: Shipment[]; max?: number }) {
-  const packages = shipments
-    .filter((s) => !s.cancelled)
+  // boxesOf: split boxes once, and a box gone quiet for a month shows as shipped, not as Shopify's last word.
+  const packages = boxesOf(shipments)
     .flatMap((s) => s.packages.map((p) => ({ ...p, stage: s.stage })))
     .filter((p, i, all) => all.findIndex((q) => q.number === p.number) === i)
   if (!packages.length) return <span className="text-adm-faint">—</span>
