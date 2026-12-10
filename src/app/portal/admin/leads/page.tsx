@@ -122,14 +122,18 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
   const datesLabel = periodLabel(period.key, data.window, today)
   // What the board's closed stages hold: the leads closed on the dates picked. Before 058 nothing records when a
   // lead was closed, so they hold the closed leads that came in on those dates.
-  const closedStages = ready ? 'Won, Lost and Spam' : 'Closed and Spam'
+  const closedStages = ready ? 'Won, Lost, Spam, and Closed for older leads' : 'Closed and Spam'
   const closedRule = ready ? 'the leads closed on the dates picked' : 'the leads that came in on the dates picked'
   const closedNames = data.columns.filter((c) => c.closed).map((c) => c.label)
   const named = closedNames.join(', ').replace(/, ([^,]*)$/, ' and $1')
   const openOnBoard = board === 'status' || !isClosedStatus(status)
   const closedOnBoard = board === 'status' ? closedNames.length > 0 : board === 'owner' && (status === 'all' || isClosedStatus(status))
   const boardLine = [
-    openOnBoard ? 'Every open lead, whatever day it came in.' : null,
+    openOnBoard
+      ? board === 'owner' && status !== 'open' && status !== 'all'
+        ? `Every ${LEAD_STATUS_FILTERS.find((f) => f.key === status)?.label ?? 'open'} lead, whatever day it came in.`
+        : 'Every open lead, whatever day it came in.'
+      : null,
     closedOnBoard
       ? board === 'status'
         ? `${named} ${closedNames.length === 1 ? 'shows' : 'show'} ${closedRule} (${datesLabel}).`
@@ -179,7 +183,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
             'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
             ready
-              ? 'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today.'
+              ? 'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam, and Closed for older leads) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today. A lead closed before the board began goes by the day it came in.'
               : 'The Board shows every lead still open (New, Contacted, Qualified), whatever day it came in, so nothing you’re working drops off. Its closed stages (Closed, Spam) show the closed leads that came in on the dates picked.',
             '“Never followed up”, “Unclaimed” and “Hot leads” count every date: they are your to-do list. “Show all” lists the leads still New.',
             'When leads from other dates match the same filters and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too.',
@@ -410,7 +414,14 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
             seeAll={Object.fromEntries(
               // The list over every date: an open column holds leads from every date, and the list goes by the day a
               // lead came in, not the day it was closed, so the dated list could show fewer than the column.
-              data.columns.map((c) => [c.key, allDates({ view: 'list', group: undefined, ...(board === 'status' ? { status: c.key } : { owner: c.key }) })]),
+              // `exact`: the column holds open leads only, so the list over every date has just those.
+              data.columns.map((c) => [
+                c.key,
+                {
+                  href: allDates({ view: 'list', group: undefined, ...(board === 'status' ? { status: c.key } : { owner: c.key }) }),
+                  exact: board === 'status' ? !c.closed : status !== 'all' && !isClosedStatus(status),
+                },
+              ]),
             )}
           />
         </>

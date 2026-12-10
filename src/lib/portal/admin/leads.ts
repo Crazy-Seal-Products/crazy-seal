@@ -403,7 +403,9 @@ export async function getLeads(query: LeadQuery) {
   if (opts.board === 'status') {
     columns = statusOptions(ready).map((s) => {
       const inIt = filtered.filter((r) => leadStatus(r) === s.key).map(toItem)
-      return { key: s.key, label: s.label, help: s.help, closed: !s.open, ...columnOf(inIt) }
+      // Before 058, Closed is how a lead is finished with (Won and Lost come with it).
+      const help = !ready && s.key === 'closed' ? 'Finished with: they bought, or they won’t.' : s.help
+      return { key: s.key, label: s.label, help, closed: !s.open, ...columnOf(inIt) }
     })
     // Once 058 adds Won and Lost, "Closed" is only for older leads: no column for it once none are left.
     // Before 058 it's the only way to close a lead (other than Spam), so it always shows.

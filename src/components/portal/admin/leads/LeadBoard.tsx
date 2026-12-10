@@ -76,8 +76,8 @@ export function LeadBoard({
   reps: OwnerRef[]
   /** The stages a card can be moved to (status board). */
   targets: { key: string; label: string }[]
-  /** Per column: the list with only that column's leads, for "See all". */
-  seeAll: Record<string, string>
+  /** Per column: the list with that column's leads over every date, for "See all"; `exact` when it lists just those. */
+  seeAll: Record<string, { href: string; exact: boolean }>
   canOpenQuotes: boolean
   /** What the leads looked like when the page was made (see LiveRefresh). */
   mark: string
@@ -284,9 +284,9 @@ export function LeadBoard({
                 )}
                 {col.count > col.items.length && seeAll[col.key] && (
                   <li className="pt-1 text-center">
-                    <Link href={seeAll[col.key]} className="text-[11.5px] font-medium text-adm-blue-bright hover:underline">
-                      {/* A closed column holds the leads closed on the dates picked; the list opens every one of them. */}
-                      {col.closed ? 'See them in the list' : `See all ${col.count} in the list`}
+                    <Link href={seeAll[col.key].href} className="text-[11.5px] font-medium text-adm-blue-bright hover:underline">
+                      {/* Closed leads show by the dates picked, the list by every date: then it can hold more than the column. */}
+                      {seeAll[col.key].exact ? `See all ${col.count} in the list` : 'See them in the list'}
                     </Link>
                   </li>
                 )}
