@@ -3,11 +3,14 @@ import type { Capability } from '@/lib/contractor/roles'
 /**
  * Contractor onboarding (/portal/get-started/): the steps a contractor works
  * through, in order, to become a Qualified Crazy Seal contractor. The order is
- * Jordan's from the 2026-12-08 meeting: the welcome video, marketing for
- * social media, their customer-facing page, then build a quote, order it and
- * file the warranty (docs/meetings/contractor-core-actions.md). No quiz: the
- * user wants them to learn by doing each thing, and to watch the video.
- * Finishing the warranty, the last step, makes the company Qualified.
+ * Jordan's from the 2026-12-08 meeting: the welcome video, their
+ * customer-facing page, then build a quote, order it and file the warranty
+ * (docs/meetings/contractor-core-actions.md). No marketing step: the user,
+ * 2026-12-13, "we won't need to emphasize that for now" (the video only says
+ * Crazy Seal has material and can help). No quiz: the user wants them to
+ * learn by doing each thing, and to watch the video. Finishing the warranty,
+ * the last step, makes the company Qualified. A done row for a step no longer
+ * listed (an old "marketing" or "quiz") is ignored.
  *
  * The kit, order and warranty are practice: they open the real screens, but
  * nothing real is made (src/lib/onboarding/actions.ts). Progress belongs to
@@ -16,7 +19,7 @@ import type { Capability } from '@/lib/contractor/roles'
  * use it too.
  */
 
-export const ONBOARDING_STEPS = ['video', 'marketing', 'page', 'quote', 'order', 'warranty'] as const
+export const ONBOARDING_STEPS = ['video', 'page', 'quote', 'order', 'warranty'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 
 export function isOnboardingStep(value: unknown): value is OnboardingStep {
@@ -48,18 +51,9 @@ export const STEP_INFO: Record<OnboardingStep, StepInfo> = {
     short: 'Welcome video',
     what: 'A short video on how you make money with Crazy Seal, and how this portal helps you do it.',
     done: 'Play the video, then tap “I watched it”.',
-    minutes: 3,
+    minutes: 2,
     href: `${GET_STARTED}#welcome-video`,
     needs: 'training.view',
-  },
-  marketing: {
-    title: 'Find your marketing',
-    short: 'Your marketing',
-    what: 'Posts for social media, brochures and videos you can use to sell Crazy Seal.',
-    done: 'Open your marketing, look around, then tap Done at the top of that page.',
-    minutes: 2,
-    href: '/portal/resources/?practice=1',
-    needs: 'resources.view',
   },
   page: {
     title: 'Check your customer page',

@@ -10,7 +10,7 @@ import { IntroVideo } from './IntroVideo'
 import { QualifiedBadge, qualifiedDate } from './QualifiedBadge'
 
 const PAGE_HELP: Help = {
-  what: 'A few short steps that show you how to use this portal: the welcome video, your marketing, your customer page, then a quote, an order and a warranty.',
+  what: 'A few short steps that show you how to use this portal: the welcome video, your customer page, then a quote, an order and a warranty.',
   points: [
     'Take the steps in order. Each button opens the real screen in practice mode.',
     'Practice is pretend: no real quote, order, warranty, email or charge. Nothing goes to your customers.',

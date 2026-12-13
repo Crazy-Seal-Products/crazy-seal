@@ -123,18 +123,20 @@ const WARRANTY = { order_number: 'PRACTICE-1001', name: 'Pat Owner', email: 'pat
 // ─── the rules, plain ───
 
 test('the steps go in order; the video counts only once staff added one', () => {
-  assert.deepEqual(steps.requiredSteps(false), ['marketing', 'page', 'quote', 'order', 'warranty'], 'no quiz: they learn by doing')
-  assert.deepEqual(steps.requiredSteps(true), ['video', 'marketing', 'page', 'quote', 'order', 'warranty'])
+  assert.deepEqual(steps.requiredSteps(false), ['page', 'quote', 'order', 'warranty'], 'no quiz and no marketing step: they learn by doing')
+  assert.deepEqual(steps.requiredSteps(true), ['video', 'page', 'quote', 'order', 'warranty'])
+  assert.equal(steps.isOnboardingStep('marketing'), false, 'marketing isn’t a step any more')
   const now = { at: '2026-12-08', byName: 'Chase' }
-  assert.equal(steps.nextStep({}, false), 'marketing')
+  assert.equal(steps.nextStep({}, false), 'page')
   assert.equal(steps.nextStep({}, true), 'video')
-  assert.equal(steps.stepOpen('quote', { marketing: now }, false), false)
-  assert.equal(steps.stepOpen('quote', { marketing: now, page: now }, false), true)
-  assert.equal(steps.stepOpen('quote', { marketing: now, page: now }, true), false, 'with a video, it comes first')
+  assert.equal(steps.stepOpen('quote', {}, false), false)
+  assert.equal(steps.stepOpen('quote', { page: now }, false), true)
+  assert.equal(steps.stepOpen('quote', { page: now }, true), false, 'with a video, it comes first')
   const all = Object.fromEntries(steps.requiredSteps(false).map((s) => [s, now]))
   assert.equal(steps.allStepsDone(all, false), true)
   assert.equal(steps.allStepsDone(all, true), false)
-  assert.deepEqual(steps.onboardingProgress({ marketing: now }, false), { done: 1, total: 5, minutesLeft: 9 })
+  assert.deepEqual(steps.onboardingProgress({ page: now }, false), { done: 1, total: 4, minutesLeft: 7 })
+  assert.deepEqual(steps.onboardingProgress({ marketing: now }, false), { done: 0, total: 4, minutesLeft: 9 }, 'an old marketing step doesn’t count')
 })
 
 test('the gate leaves out only the picked discounts, only until Qualified, and promises only what would apply', () => {
@@ -186,8 +188,8 @@ test('the portal’s view never carries who saved the video, and mentions a refr
 
 test('the owner works through every step in order and the company becomes Qualified, with nothing real made', async () => {
   const db = await world()
-  assert.match((await actions.savePracticeKit(KIT)).error ?? '', /in order/i, 'the kit comes after the marketing and page steps')
-  assert.equal((await actions.confirmOnboardingStep('marketing')).ok, true)
+  assert.match((await actions.savePracticeKit(KIT)).error ?? '', /in order/i, 'the kit comes after the page step')
+  assert.match((await actions.confirmOnboardingStep('marketing')).error ?? '', /isn’t done this way/, 'marketing isn’t a step any more')
   assert.equal((await actions.confirmOnboardingStep('page')).ok, true)
   assert.equal((await actions.confirmOnboardingStep('video')).ok, false, 'no video yet, so there is nothing to watch')
 
@@ -214,7 +216,7 @@ test('the owner works through every step in order and the company becomes Qualif
   const row = db.tables.contractor_onboarding[0]
   assert.ok(row.qualified_at)
   assert.equal(row.qualified_by, 'onboarding')
-  assert.equal(db.tables.contractor_onboarding_steps.length, 5)
+  assert.equal(db.tables.contractor_onboarding_steps.length, 4, 'page, kit, order and warranty')
   assert.ok(db.tables.contractor_activity.some((a) => /Qualified Crazy Seal contractor/.test(a.summary)), 'the company’s Activity says so')
 
   // Practicing the warranty again changes nothing and qualifies nobody twice.
@@ -227,7 +229,7 @@ test('the owner works through every step in order and the company becomes Qualif
 test('a team member does the steps their role allows; a sales rep can’t place the practice order', async () => {
   const at = '2026-12-08T00:00:00Z'
   const done = (step, data = {}) => ({ contractor_id: US, step, completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data })
-  const db = await world({ as: 'pro-rep', tables: { contractor_onboarding_steps: [done('marketing'), done('page')] } })
+  const db = await world({ as: 'pro-rep', tables: { contractor_onboarding_steps: [done('page')] } })
   assert.equal((await actions.savePracticeKit(KIT)).ok, true, 'a sales rep builds kits')
   const order = await actions.placePracticeOrder()
   assert.equal(order.ok, false)
@@ -248,7 +250,7 @@ test('staff in View as can open practice but nothing they do counts', async () =
   const me = await getPortalAdmin()
   assert.ok(await startViewAs(me, { contractorId: US }), 'the view starts')
   for (const [name, run] of [
-    ['marketing', () => actions.confirmOnboardingStep('marketing')],
+    ['page', () => actions.confirmOnboardingStep('page')],
     ['kit', () => actions.savePracticeKit(KIT)],
     ['order', () => actions.placePracticeOrder()],
     ['warranty', () => actions.registerPracticeWarranty(WARRANTY)],
@@ -264,10 +266,10 @@ test('staff in View as can open practice but nothing they do counts', async () =
 
 test('with a welcome video, watching it is the first step', async () => {
   const db = await world({ video: { url: 'https://vimeo.com/937517485', title: 'Welcome' } })
-  assert.match((await actions.confirmOnboardingStep('marketing')).error, /watch the welcome video/i)
+  assert.match((await actions.confirmOnboardingStep('page')).error, /watch the welcome video/i)
   assert.equal((await actions.confirmOnboardingStep('video')).ok, true)
-  assert.equal((await actions.confirmOnboardingStep('marketing')).ok, true)
-  assert.deepEqual(db.tables.contractor_onboarding_steps.map((s) => s.step), ['video', 'marketing'])
+  assert.equal((await actions.confirmOnboardingStep('page')).ok, true)
+  assert.deepEqual(db.tables.contractor_onboarding_steps.map((s) => s.step), ['video', 'page'])
 })
 
 test('before 065 the steps answer “not switched on yet” and write nothing', async () => {
@@ -275,7 +277,7 @@ test('before 065 the steps answer “not switched on yet” and write nothing', 
   db.hooks.before.push(({ table, query }) => {
     if (table === 'contractor_onboarding' || table === 'contractor_onboarding_steps') query.failWith = { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` }
   })
-  const r = await actions.confirmOnboardingStep('marketing')
+  const r = await actions.confirmOnboardingStep('page')
   assert.equal(r.ok, false)
   assert.match(r.error, /isn’t switched on yet/)
   assert.equal((await readOnboarding(US)).available, false)
@@ -285,7 +287,7 @@ test('before 065 the steps answer “not switched on yet” and write nothing', 
 // ─── staff ───
 
 test('staff mark a contractor Qualified and take it away; taking it away restarts the steps', async () => {
-  const db = await world({ as: null, tables: { contractor_onboarding_steps: [{ contractor_id: US, step: 'marketing', completed_at: '2026-12-08T00:00:00Z', completed_by: null, completed_by_name: 'Chase', data: {} }] } })
+  const db = await world({ as: null, tables: { contractor_onboarding_steps: [{ contractor_id: US, step: 'page', completed_at: '2026-12-08T00:00:00Z', completed_by: null, completed_by_name: 'Chase', data: {} }] } })
   db.tables.staff.push({ id: 'staff-rep', auth_user_id: 'auth-rep', name: 'Amber Zep', email: 'amber@crazyseal.com', role: 'sales_rep', is_active: true })
   // Sales reps get Contractors (as the role matrix now gives Mike and Amber).
   db.tables.admin_role_permissions.push({ role: 'sales_rep', section: 'contractors', allowed: true })
@@ -392,17 +394,17 @@ test('moving from an automatic company carries the steps and Qualified to the re
     tables: {
       contractor_onboarding: [{ contractor_id: AUTO, qualified_at: at, qualified_by: 'onboarding', discounts_kept_at: at, discounts_kept_by: 'already_had' }],
       contractor_onboarding_steps: [
-        { contractor_id: AUTO, step: 'marketing', completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data: {} },
+        { contractor_id: AUTO, step: 'video', completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data: {} },
         { contractor_id: AUTO, step: 'page', completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data: {} },
-        { contractor_id: US, step: 'marketing', completed_at: '2026-12-01T00:00:00Z', completed_by: 'pro-rep', completed_by_name: 'Riley', data: {} },
+        { contractor_id: US, step: 'video', completed_at: '2026-12-01T00:00:00Z', completed_by: 'pro-rep', completed_by_name: 'Riley', data: {} },
       ],
     },
   })
   db.unique.contractor_onboarding_steps = [['contractor_id', 'step']]
   await carryOnboarding(await snapshotOnboarding(AUTO), US)
   const real = db.tables.contractor_onboarding_steps.filter((s) => s.contractor_id === US)
-  assert.deepEqual(real.map((s) => s.step).sort(), ['marketing', 'page'])
-  assert.equal(real.find((s) => s.step === 'marketing').completed_by_name, 'Riley', 'a step the real company already had stays as it was')
+  assert.deepEqual(real.map((s) => s.step).sort(), ['page', 'video'])
+  assert.equal(real.find((s) => s.step === 'video').completed_by_name, 'Riley', 'a step the real company already had stays as it was')
   const head = db.tables.contractor_onboarding.find((r) => r.contractor_id === US)
   assert.equal(head.qualified_at, at)
   assert.equal(head.qualified_by, 'onboarding')
@@ -442,7 +444,7 @@ test('a locked tier smaller than the live offer records nothing, and an early re
 test('re-saving the practice kit keeps the practice order in step; Finish qualifies when every step is done but Qualified didn’t save', async () => {
   const at = '2026-12-08T00:00:00Z'
   const done = (step, data = {}) => ({ contractor_id: US, step, completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data })
-  const db = await world({ tables: { contractor_onboarding_steps: [done('marketing'), done('page'), done('quote', {}), done('order', { number: 'PRACTICE-1001', total: 1, summary: 'old' })] } })
+  const db = await world({ tables: { contractor_onboarding_steps: [done('page'), done('quote', {}), done('order', { number: 'PRACTICE-1001', total: 1, summary: 'old' })] } })
   assert.equal((await actions.savePracticeKit(KIT)).ok, true)
   const order = db.tables.contractor_onboarding_steps.find((s) => s.step === 'order')
   const kit = db.tables.contractor_onboarding_steps.find((s) => s.step === 'quote')
@@ -465,7 +467,7 @@ test('when the welcome video can’t be read, a step waits rather than skipping 
   db.hooks.before.push(({ table, query }) => {
     if (table === 'accelerator_program') query.failWith = { code: '08006', message: 'fake: lost the connection' }
   })
-  const r = await actions.confirmOnboardingStep('marketing')
+  const r = await actions.confirmOnboardingStep('page')
   assert.equal(r.ok, false)
   assert.match(r.error, /Try again/)
   assert.equal(db.tables.contractor_onboarding_steps.length, 0)
@@ -480,12 +482,12 @@ test('the Contractors list reads each contractor’s Qualified and steps', async
     as: null,
     tables: {
       contractor_onboarding: [{ contractor_id: US, qualified_at: at, qualified_by: 'onboarding' }, { contractor_id: 'someone-else', qualified_at: at, qualified_by: 'x' }],
-      contractor_onboarding_steps: ['marketing', 'page', 'quiz'].map((step, i) => ({ contractor_id: US, step, completed_at: `2026-12-0${i + 1}T00:00:00Z`, completed_by: null, completed_by_name: null, data: {} })),
+      contractor_onboarding_steps: ['page', 'quote', 'marketing', 'quiz'].map((step, i) => ({ contractor_id: US, step, completed_at: `2026-12-0${i + 1}T00:00:00Z`, completed_by: null, completed_by_name: null, data: {} })),
     },
   })
   const { available, byId } = await onboardingSummaries([US])
   assert.equal(available, true)
-  assert.deepEqual(byId.get(US), { qualifiedAt: at, qualifiedBy: 'onboarding', steps: 2, lastStepAt: '2026-12-02T00:00:00Z' }, 'an old step name doesn’t count')
+  assert.deepEqual(byId.get(US), { qualifiedAt: at, qualifiedBy: 'onboarding', steps: 2, lastStepAt: '2026-12-02T00:00:00Z' }, 'old step names (marketing, quiz) don’t count')
   assert.equal(byId.has('someone-else'), false, 'only the contractors asked for')
 })
 
@@ -544,7 +546,7 @@ test('ticking the tier keeps it for the contractors who already have it; they st
   })
   assert.equal(view.discountsKept, true)
   assert.deepEqual(view.locked, [])
-  assert.equal(view.next, 'marketing', 'getting started is still theirs to do')
+  assert.equal(view.next, 'page', 'getting started is still theirs to do')
 
   // Ticking another box later leaves the ones already kept as they were.
   const first = kept.discounts_kept_at
@@ -646,7 +648,7 @@ test('the staff sync moves an account off its automatic company with its onboard
       contractor_member_removals: [],
       pro_magic_links: [{ id: 1, email: 'solo@example.com', used_at: at }],
       contractor_onboarding: [{ contractor_id: AUTO, qualified_at: at, qualified_by: 'onboarding', discounts_kept_at: null, discounts_kept_by: null }],
-      contractor_onboarding_steps: ['marketing', 'page'].map((step) => ({ contractor_id: AUTO, step, completed_at: at, completed_by: 'pro-solo', completed_by_name: 'Sam Solo', data: {} })),
+      contractor_onboarding_steps: ['video', 'page'].map((step) => ({ contractor_id: AUTO, step, completed_at: at, completed_by: 'pro-solo', completed_by_name: 'Sam Solo', data: {} })),
     },
   })
   // As in Postgres (051 and 065): releasing deletes the automatic company, and its onboarding with it.
@@ -667,7 +669,7 @@ test('the staff sync moves an account off its automatic company with its onboard
   const report = await syncProAccounts('Sam Admin')
   assert.deepEqual(report.linked.map((l) => l.contractorId), [REAL])
   assert.equal(db.tables.contractors.some((c) => c.id === AUTO), false, 'the automatic company is gone')
-  assert.deepEqual(db.tables.contractor_onboarding_steps.filter((r) => r.contractor_id === REAL).map((r) => r.step).sort(), ['marketing', 'page'])
+  assert.deepEqual(db.tables.contractor_onboarding_steps.filter((r) => r.contractor_id === REAL).map((r) => r.step).sort(), ['page', 'video'])
   assert.equal(db.tables.contractor_onboarding.find((r) => r.contractor_id === REAL)?.qualified_at, at, 'Qualified came along')
 })
 

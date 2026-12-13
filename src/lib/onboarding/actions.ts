@@ -137,9 +137,9 @@ const done = (r: { ok: true; qualified: boolean }, message: string, next: string
   next: r.qualified ? GET_STARTED : next,
 })
 
-/** The steps that are done by tapping a button: the video, the marketing and the customer page. */
+/** The steps that are done by tapping a button: the video and the customer page. */
 export async function confirmOnboardingStep(step: unknown): Promise<OnboardingResult> {
-  if (step !== 'video' && step !== 'marketing' && step !== 'page') return { ok: false, error: 'That step isn’t done this way.' }
+  if (step !== 'video' && step !== 'page') return { ok: false, error: 'That step isn’t done this way.' }
   const b = await begin(step)
   if (!b.ok) return b
   if (step === 'video' && !b.hasVideo) return { ok: false, error: 'The welcome video isn’t ready yet, so there’s nothing to watch. Carry on with the next step.' }

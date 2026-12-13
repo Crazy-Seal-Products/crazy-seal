@@ -4,10 +4,10 @@ import { PracticeBar } from './PracticeBar'
 
 /**
  * Getting started's bar on a real page opened from the checklist
- * (?practice=1): Resources for "your marketing", Customer view for "your
- * customer page". Nothing for an account on no team, or before 065.
+ * (?practice=1): Customer view, for "your customer page". Nothing for an
+ * account on no team, or before 065.
  */
-export async function PracticeStepBar({ viewer, step }: { viewer: ContractorViewer | null; step: 'marketing' | 'page' }) {
+export async function PracticeStepBar({ viewer, step }: { viewer: ContractorViewer | null; step: 'page' }) {
   if (!viewer) return null
   const view = await loadOnboardingView(viewer)
   const s = view.available ? view.steps.find((x) => x.key === step) : undefined

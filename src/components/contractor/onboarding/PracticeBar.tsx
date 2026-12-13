@@ -13,8 +13,8 @@ import type { OnboardingStepView } from '@/lib/onboarding/view'
 /**
  * The bar at the top of a real page opened from getting started
  * (?practice=1): which step this is, what to look at, and Done, which
- * finishes the step and goes back to the list. For the steps done by looking:
- * your marketing (Resources) and your customer page (Customer view).
+ * finishes the step and goes back to the list. For the step done by looking:
+ * your customer page (Customer view).
  */
 export function PracticeBar({ step, number, viewAs }: { step: OnboardingStepView; number: number; viewAs: boolean }) {
   const router = useRouter()
