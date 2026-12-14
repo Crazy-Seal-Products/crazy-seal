@@ -7,8 +7,8 @@
 -- added a welcome video in Admin > Contractors > Training. Watching it also finishes the company's
 -- "watch the welcome video" step of getting started (contractor_onboarding_steps, 065).
 --
---   contractor_intro_views   one row per person (a Pro account): when they first opened the
---                            welcome page, and when they got through it: 'watched' (half or
+--   contractor_intro_views   one row per person (a Pro account): when they first started the
+--                            video, and when they got through it: 'watched' (half or
 --                            more played) or 'could_not_play' (their phone or browser couldn't
 --                            play the file, so they were let through rather than held back).
 --
@@ -29,7 +29,7 @@ SET LOCAL lock_timeout = '5s';
 CREATE TABLE IF NOT EXISTS contractor_intro_views (
   pro_user_id UUID PRIMARY KEY REFERENCES pro_users(id) ON DELETE CASCADE,
   contractor_id UUID REFERENCES contractors(id) ON DELETE SET NULL,
-  -- The first time they opened the welcome page (half the video can't be watched sooner than this allows).
+  -- The first time they started playing the video (half of it can't be watched sooner than this allows).
   started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   -- When they got through it; empty while they haven't.
   done_at TIMESTAMPTZ,
@@ -49,7 +49,7 @@ DO $$
 BEGIN
   IF to_regclass('public.schema_migrations') IS NOT NULL THEN
     INSERT INTO public.schema_migrations (version, name, applied_at, applied_by)
-    VALUES ('069', '069_contractor_intro_views', NOW(), 'self')
+    VALUES ('070', '070_contractor_intro_views', NOW(), 'self')
     ON CONFLICT (version) DO NOTHING;
   END IF;
 END $$;

@@ -231,11 +231,14 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
   const { by, at } = await trainingEditor()
   const url = typeof input?.url === 'string' ? input.url.trim().slice(0, 600) : ''
   const posterRaw = typeof input?.poster === 'string' ? input.poster.trim().slice(0, 600) : ''
-  if (url && !introVideoFile(url)) return { ok: false, error: 'Upload a video file (MP4 or WebM). YouTube and Vimeo links can’t be used here: the portal has to see how much of it each person watched.' }
+  if (url && !introVideoFile(url)) return { ok: false, error: 'Upload a video file (MP4). YouTube and Vimeo links can’t be used here: the portal has to see how much of it each person watched.' }
+  const duration = introDuration(input?.duration)
+  // Without its length nobody's half could be checked, so the video isn't saved (contractors would be stuck).
+  if (url && !duration) return { ok: false, error: 'The video’s length couldn’t be read. Export it as an MP4 (H.264) and upload it again.' }
   if (posterRaw && !/^https:\/\/\S+$/.test(posterRaw)) return { ok: false, error: 'The picture needs a link that starts with https://, or leave it empty.' }
   const title = typeof input?.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : INTRO_VIDEO_TITLE
   await getAcceleratorAdmin()
-  const value = url ? { url, title, poster: posterRaw || null, duration: introDuration(input?.duration), updated_at: at, updated_by: by } : null
+  const value = url ? { url, title, poster: posterRaw || null, duration, updated_at: at, updated_by: by } : null
   // The video keeps its own saved-by line, so Program details' "Saved" stays about the program's text.
   const { data, error } = await createAdminClient().from('accelerator_program').update({ intro_video: value }).eq('id', 1).select('id')
   if (error) {

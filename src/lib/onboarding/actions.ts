@@ -12,7 +12,7 @@ import { contractorOrderCount } from '@/lib/pricing/order-count'
 import type { ShipTo } from '@/lib/pricing/types'
 import { cleanShipTo } from '@/lib/quotes/public'
 import { readOnboardingContent, type OnboardingContent } from './content'
-import { INTRO_WATCH_SHARE, introDuration } from './content-shared'
+import { INTRO_WATCH_SHARE } from './content-shared'
 import { discountsUnlocked, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts } from './gate'
 import { introApplies, noteIntroStarted, readIntroView } from './intro'
@@ -175,7 +175,7 @@ export async function startIntroVideo(): Promise<{ ok: boolean }> {
  * checks the half against the length saved with the video, and that enough
  * real time has passed since they started it.
  */
-export async function finishIntroVideo(input: { watched?: unknown; duration?: unknown; couldNotPlay?: unknown } | null): Promise<IntroResult> {
+export async function finishIntroVideo(input: { watched?: unknown; url?: unknown; couldNotPlay?: unknown } | null): Promise<IntroResult> {
   const state = await getViewerState()
   if (state.status === 'signed_out') return { ok: false, error: 'Your session ended. Sign in again.' }
   if (state.status !== 'ok') return { ok: true, message: 'Nothing to save' }
@@ -187,20 +187,20 @@ export async function finishIntroVideo(input: { watched?: unknown; duration?: un
   const video = content.video
   if (!video) return { ok: true, message: 'There’s no welcome video yet' }
 
+  // Staff swapped the video while they watched the old one: their half was of a different video.
+  if (typeof input?.url === 'string' && input.url !== video.url) return { ok: false, error: 'The welcome video was just changed. Reload this page to watch the new one.' }
   const couldNotPlay = input?.couldNotPlay === true
-  const duration = video.duration ?? introDuration(input?.duration)
+  // The half is of the length saved with the video, never the length a caller sends.
+  const duration = video.duration
   const watched = typeof input?.watched === 'number' && Number.isFinite(input.watched) ? Math.max(0, input.watched) : 0
-  if (!couldNotPlay) {
-    if (!duration) return { ok: false, error: TRY_AGAIN }
-    if (watched < duration * INTRO_WATCH_SHARE - 0.5) return { ok: false, error: 'Watch at least half of the video first.' }
-  }
+  if (!couldNotPlay && watched < duration * INTRO_WATCH_SHARE - 0.5) return { ok: false, error: 'Watch at least half of the video first.' }
 
   const view = await readIntroView(viewer.proUserId)
   if (view.failed) return { ok: false, error: TRY_AGAIN }
-  // Before 069 there's nowhere to keep it per person (and nobody is sent to the welcome page): only the company's step.
+  // Before 070 there's nowhere to keep it per person (and nobody is sent to the welcome page): only the company's step.
   // Saved once; someone let through because their phone couldn't play it is saved again when they do watch it.
   if (view.available && (!view.doneAt || (view.outcome === 'could_not_play' && !couldNotPlay))) {
-    if (!couldNotPlay && duration) {
+    if (!couldNotPlay) {
       const least = (duration * INTRO_WATCH_SHARE) / FASTEST - SLACK
       if (!view.startedAt) {
         await noteIntroStarted(viewer)

@@ -10,7 +10,7 @@ import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
 import { InfoTip, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { INTRO_VIDEO_TITLE, INTRO_WATCH_SHARE, type PortalIntroVideo } from '@/lib/onboarding/content-shared'
-import { TrackedVideo, useIntroSave, type WatchProgress } from './TrackedVideo'
+import { TrackedVideo, useIntroSave, type VideoProblem, type WatchProgress } from './TrackedVideo'
 
 const HELP: Help = {
   what: 'A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it.',
@@ -59,24 +59,32 @@ export function WelcomeIntro({
   viewAs: { back: string } | null
 }) {
   const router = useRouter()
-  const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration ?? 0 })
-  const [failed, setFailed] = useState(false)
+  const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration })
+  const [problem, setProblem] = useState<VideoProblem>(null)
+  // Can't play here, or nothing played for a while after the tap: they may carry on (not held back).
+  const failed = problem === 'unsupported' || problem === 'stuck'
   const [leaving, setLeaving] = useState(false)
-  const save = useIntroSave({ skip: Boolean(viewAs) || watched })
+  const save = useIntroSave({ url: video.url, skip: Boolean(viewAs) || watched })
   const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
   const half = Math.round(INTRO_WATCH_SHARE * 100)
   const saved = save.state.status === 'saved'
   const open = done || Boolean(viewAs) || saved
 
-  function go() {
+  // If the page doesn't change (a dropped connection), the buttons come back.
+  function leave(to: () => void) {
     setLeaving(true)
-    router.push(next)
+    to()
+    setTimeout(() => setLeaving(false), 10_000)
+  }
+
+  function go() {
+    leave(() => router.push(next))
   }
 
   async function signOut() {
     setLeaving(true)
     await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
-    router.replace(CONTRACTOR_SIGN_IN)
+    leave(() => router.replace(CONTRACTOR_SIGN_IN))
   }
 
   return (
@@ -115,7 +123,11 @@ export function WelcomeIntro({
               <InfoTip label="Welcome video" help={HELP} className="-my-1" />
             </h1>
             <p className="mt-1.5 text-sm text-[var(--p-muted)]">
-              {done ? 'You’ve watched it. Keep watching, or carry on to your portal.' : `Watch at least half of this short video to open your portal.${length(video.duration)}`}
+              {watched
+                ? 'You’ve watched it. Keep watching, or carry on to your portal.'
+                : done
+                  ? 'Your portal is open. Try the video again here, or carry on.'
+                  : `Watch at least half of this short video to open your portal.${length(video.duration)}`}
             </p>
           </div>
         </motion.div>
@@ -129,7 +141,7 @@ export function WelcomeIntro({
               save.progress(next)
             }}
             onHalf={save.half}
-            onFail={() => setFailed(true)}
+            onProblem={setProblem}
           />
         </motion.div>
 
@@ -137,7 +149,9 @@ export function WelcomeIntro({
           <div className="min-w-0 flex-1">
             {failed && !open ? (
               <>
-                <p className="text-sm text-[var(--p-muted)]">This video won’t play on this phone or browser. Carry on for now; you can watch it later on Training, on a computer.</p>
+                <p className="text-sm text-[var(--p-muted)]">
+                  {problem === 'stuck' ? 'The video hasn’t started playing.' : 'This video won’t play on this phone or browser.'} Carry on for now; you can watch it later on Training, on a computer.
+                </p>
                 {save.state.status === 'failed' && (
                   <p role="alert" className="mt-2 text-sm text-red-300">
                     {save.state.error}
@@ -148,9 +162,11 @@ export function WelcomeIntro({
               <>
                 <div className="flex items-center justify-between gap-3 text-xs font-semibold text-[var(--p-muted)]">
                   <span aria-live="polite">
-                    {saved || done ? (
+                    {problem === 'network' && !open ? (
+                      <span className="text-amber-200">The video stopped loading. Check your connection, then tap play again.</span>
+                    ) : saved || done ? (
                       <span className="inline-flex items-center gap-1 text-emerald-300">
-                        <Check className="h-3.5 w-3.5" /> {save.state.status === 'saved' && save.state.qualified ? 'Watched. Your company is Qualified!' : 'Watched. Your portal is open.'}
+                        <Check className="h-3.5 w-3.5" /> {save.state.status === 'saved' && save.state.qualified ? 'Watched. Your company is Qualified!' : watched || saved ? 'Watched. Your portal is open.' : 'Your portal is open.'}
                       </span>
                     ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
                       <span className="inline-flex items-center gap-1.5">
@@ -164,10 +180,9 @@ export function WelcomeIntro({
                       </span>
                     )}
                   </span>
-                  {!done && !viewAs && <span className="shrink-0 tabular-nums">{pct}%</span>}
                 </div>
-                <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="How much of the video you’ve watched" aria-valuemin={0} aria-valuemax={100} aria-valuenow={done ? 100 : pct}>
-                  <div className="h-full rounded-full bg-[image:var(--p-primary-grad)] transition-[width] duration-500" style={{ width: `${done ? 100 : pct}%` }} />
+                <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="How much of the video you’ve watched" aria-valuemin={0} aria-valuemax={100} aria-valuenow={watched ? 100 : pct}>
+                  <div className="h-full rounded-full bg-[image:var(--p-primary-grad)] transition-[width] duration-500" style={{ width: `${watched ? 100 : pct}%` }} />
                   <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white/60" style={{ left: `${half}%` }} />
                 </div>
                 {save.state.status === 'failed' && (

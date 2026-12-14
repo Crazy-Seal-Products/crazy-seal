@@ -8,17 +8,20 @@
 
 /**
  * The welcome video staff uploaded. Null: "coming soon". Only a video file
- * (an upload), never a YouTube or Vimeo link: the portal has to see how much
- * of it each person played, since half of it opens their portal
- * (src/lib/onboarding/intro.ts).
+ * (an upload) with its length, never a YouTube or Vimeo link: the portal has
+ * to see how much of it each person played, since half of it opens their
+ * portal (src/lib/onboarding/intro.ts), and the server checks that half
+ * against the length saved here. A file whose length couldn't be read isn't
+ * used (admin can't save one), so nobody can be held on the welcome page by a
+ * player that never knows the length.
  */
 export interface IntroVideo {
   url: string
   title: string
   /** A picture to show before it plays (optional). */
   poster: string | null
-  /** Its length in seconds, read from the file when staff saved it (null when it couldn't be read). */
-  duration: number | null
+  /** Its length in seconds, read from the file when staff saved it. */
+  duration: number
   updatedAt: string | null
   updatedBy: string | null
 }
@@ -41,7 +44,8 @@ export function introDuration(raw: unknown): number | null {
   return Number.isFinite(n) && n >= 5 && n <= 7200 ? Math.round(n * 10) / 10 : null
 }
 
-// MP4 and WebM play on every phone and browser; MOV (an iPhone's own format) doesn't, so it's refused here as at upload.
+// An MP4 (H.264) plays on every phone and browser. WebM doesn't play on older iPhones, and MOV (an iPhone's own
+// format) or an HEVC MP4 fails in some browsers: MOV is refused here as at upload, and admin suggests H.264 MP4.
 const FILE_TYPES = /\.(mp4|m4v|webm)$/i
 
 /** The welcome video's file link (an upload, on a secure link), or null for anything else. */
@@ -62,14 +66,15 @@ export function normalizeIntroVideo(raw: unknown): IntroVideo | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const url = introVideoFile(typeof r.url === 'string' ? r.url : null)
-  if (!url) return null
+  const duration = introDuration(r.duration)
+  if (!url || !duration) return null
   const poster = typeof r.poster === 'string' && /^https:\/\//.test(r.poster.trim()) ? r.poster.trim() : null
   const title = typeof r.title === 'string' && r.title.trim() ? r.title.trim().slice(0, 120) : INTRO_VIDEO_TITLE
   return {
     url,
     title,
     poster,
-    duration: introDuration(r.duration),
+    duration,
     updatedAt: typeof r.updated_at === 'string' ? r.updated_at : null,
     updatedBy: typeof r.updated_by === 'string' ? r.updated_by : null,
   }

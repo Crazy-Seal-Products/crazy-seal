@@ -84,13 +84,13 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
           setResult(null)
         }} placeholder="https://….mp4" maxLength={600} />
       </label>
-      {url && !source && <p className="text-[11.5px] text-adm-red">That isn’t a video file’s link. Upload the video below (MP4 or WebM).</p>}
+      {url && !source && <p className="text-[11.5px] text-adm-red">That isn’t a video file’s link. Upload the video below (an MP4).</p>}
       {source && (
         <p className="text-[11.5px] text-adm-muted">
           {seconds
             ? `A video file, ${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s long. Contractors watch at least half of it.`
             : length?.url === url
-              ? 'A video file. Its length couldn’t be read here; each person’s player reads it as they watch.'
+              ? 'Its length couldn’t be read, so it can’t be saved: contractors would never reach the half. Export it as an MP4 (H.264) and upload it again.'
               : 'A video file. Reading its length…'}
           {/* Reads only the file's header, for its length. */}
           {length?.url !== url && (
@@ -123,7 +123,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
             aria-label="Upload a video file"
           />
         </label>
-        <span className="text-[11px] text-adm-faint">MP4 (plays on every phone) or WebM, up to 2 GB.</span>
+        <span className="text-[11px] text-adm-faint">An MP4 (H.264) plays on every phone. Up to 2 GB.</span>
       </div>
       <label className={labelCls}>
         <HelpLabel help={`The name contractors see above the video. Leave it empty for “${INTRO_VIDEO_TITLE}”.`}>Title</HelpLabel>
@@ -140,7 +140,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
         }} placeholder="https://…" maxLength={600} />
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="submit" disabled={pending || Boolean(upload) || !dirty || Boolean(url && !source)} className={BUTTON.gold}>
+        <button type="submit" disabled={pending || Boolean(upload) || !dirty || Boolean(url && (!source || !seconds))} className={BUTTON.gold}>
           {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           Save
         </button>

@@ -179,7 +179,8 @@ test('a welcome video is a secure video file (the portal counts what was played)
   const v = content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4', duration: 100.27 })
   assert.equal(v.title, content.INTRO_VIDEO_TITLE)
   assert.equal(v.duration, 100.3)
-  assert.equal(content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4', duration: 'x' }).duration, null)
+  assert.equal(content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4', duration: 'x' }), null, 'no length: not used, so nobody waits on a half that can’t be reached')
+  assert.equal(content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4' }), null)
   assert.equal(content.introDuration(3), null, 'too short to believe')
   assert.equal(content.introDuration(90000), null, 'too long to believe')
   // Played ranges add up; skipped parts don't count.
@@ -336,7 +337,7 @@ test('a phone that can’t play the video lets them carry on, and watching it la
   assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video')?.completed_by_name, 'Chase Stiver')
 })
 
-test('nobody is sent to the welcome page in View as, without a video, before 069 or when the check fails', async () => {
+test('nobody is sent to the welcome page in View as, without a video, before 070 or when the check fails', async () => {
   // No video yet: straight in.
   await world()
   assert.equal(await intro.needsWelcome(await signedIn()), false)
@@ -352,7 +353,7 @@ test('nobody is sent to the welcome page in View as, without a video, before 069
   assert.equal(db.tables.contractor_intro_views.length, 0)
   assert.equal(db.tables.contractor_onboarding_steps.length, 0)
 
-  // Before 069: nobody is sent there, and watching still finishes the company's step.
+  // Before 070: nobody is sent there, and watching still finishes the company's step.
   db = await world({ video: VIDEO })
   db.hooks.before.push(({ table, query }) => {
     if (table === 'contractor_intro_views') query.failWith = { code: 'PGRST205', message: "Could not find the table 'public.contractor_intro_views' in the schema cache" }
@@ -368,6 +369,53 @@ test('nobody is sent to the welcome page in View as, without a video, before 069
   })
   assert.equal(await intro.needsWelcome(await signedIn()), false)
   assert.match((await actions.finishIntroVideo({ watched: 50, duration: 100 })).error, /Try again/)
+})
+
+test('the welcome save keeps when they started, never goes from watched back to couldn’t play, and refuses a swapped video', async () => {
+  const db = await world({ video: VIDEO })
+  const started = ago(90)
+  db.tables.contractor_intro_views.push({ pro_user_id: 'pro-owner', contractor_id: US, started_at: started, done_at: null, outcome: null })
+  const swapped = await actions.finishIntroVideo({ watched: 60, url: 'https://media.crazyseal.com/site-assets/training/intro-video/old.mp4' })
+  assert.match(swapped.error, /changed\. Reload/, 'half of the old video isn’t half of the new one')
+  assert.equal(db.tables.contractor_intro_views[0].done_at, null)
+  assert.equal((await actions.finishIntroVideo({ watched: 60, url: VIDEO.url })).ok, true)
+  assert.equal(db.tables.contractor_intro_views[0].started_at, started, 'saving keeps when they started')
+  assert.equal((await actions.finishIntroVideo({ couldNotPlay: true })).ok, true)
+  assert.equal(db.tables.contractor_intro_views[0].outcome, 'watched', 'a later “couldn’t play” doesn’t undo a watch')
+  assert.equal(db.tables.contractor_intro_views[0].watched_seconds, 60)
+})
+
+test('a video without a length is never used; an account on no team gets its own company, so it watches too', async () => {
+  // A saved file whose length couldn't be read: "coming soon", nobody is sent to the welcome page.
+  let db = await world({ video: { url: VIDEO.url, title: 'Welcome' } })
+  assert.equal(await intro.needsWelcome(await signedIn()), false)
+  assert.equal((await actions.finishIntroVideo({ watched: 3 })).message, 'There’s no welcome video yet')
+  assert.equal(db.tables.contractor_intro_views.length, 0)
+
+  // A Pro account on no contractor's team gets its own (automatic) company, like every account, so the welcome
+  // page is for them too; it stays with them if they later join a real contractor (it's per person).
+  db = await world({ as: null, video: VIDEO })
+  db.tables.pro_users.push({ id: 'pro-solo', email: 'solo@example.com', display_name: 'Sam Solo', shopify_customer_id: null })
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-solo'))
+  const solo = await signedIn()
+  assert.ok(solo && solo.contractor.id !== US, 'their own company')
+  assert.equal(await intro.needsWelcome(solo), true)
+  assert.equal((await actions.startIntroVideo()).ok, true)
+  assert.equal(db.tables.contractor_intro_views[0].pro_user_id, 'pro-solo')
+})
+
+test('staff save the welcome video only as an uploaded file with its length', async () => {
+  const db = await world({ as: null })
+  db.tables.staff.push({ id: 'staff-admin', auth_user_id: 'auth-admin', name: 'Sam Admin', email: 'sam@crazyseal.com', role: 'admin', is_active: true })
+  globalThis.__cs.staffUserId = 'auth-admin'
+  assert.match((await admin.saveIntroVideo({ url: 'https://www.youtube.com/watch?v=C5FvTulPDaY', duration: 100 })).error, /YouTube and Vimeo links can’t be used/)
+  assert.match((await admin.saveIntroVideo({ url: VIDEO.url })).error, /length couldn’t be read/, 'without its length nobody could reach the half')
+  assert.equal(db.tables.accelerator_program[0].intro_video, null)
+  assert.equal((await admin.saveIntroVideo({ url: VIDEO.url, title: 'Welcome', duration: 100.27 })).ok, true)
+  assert.equal(db.tables.accelerator_program[0].intro_video.duration, 100.3)
+  assert.equal(db.tables.accelerator_program[0].intro_video.url, VIDEO.url)
+  assert.equal((await admin.saveIntroVideo({ url: '' })).ok, true, 'an empty link takes it away')
+  assert.equal(db.tables.accelerator_program[0].intro_video, null)
 })
 
 test('the welcome page keeps the page they asked for, and otherwise goes on to getting started', async () => {
@@ -706,7 +754,6 @@ test('staff keep one contractor’s discounts while they get started, or stop; t
   db.tables.contractors[0].pricing_tier_id = TIER
   signInAdmin(db)
   assert.deepEqual(await admin.setDiscountsKept(US, true, 'Long-time dealer, linked late'), { ok: true, message: 'Their discounts apply now' })
-  const keptAt = db.tables.contractor_onboarding[0].discounts_kept_at
   const row = db.tables.contractor_onboarding[0]
   assert.ok(row.discounts_kept_at)
   assert.equal(row.discounts_kept_by, 'sam@crazyseal.com')
@@ -726,7 +773,9 @@ test('staff keep one contractor’s discounts while they get started, or stop; t
   // so nobody can take it away. Nobody is held back.
   assert.equal((await admin.setDiscountsKept(US, true)).ok, true)
   const manual = db.tables.contractor_onboarding[0].discounts_kept_at
-  assert.ok(manual && manual !== keptAt)
+  // (Not compared with the earlier keep's time: both can land in the same millisecond.)
+  assert.ok(manual)
+  assert.notEqual(db.tables.contractor_onboarding[0].discounts_kept_by, 'already_had', 'kept by hand this time')
   db.tables.pricing_settings[0].qualified_discounts = ['jobs']
   assert.equal((await admin.saveQualifiedDiscounts(['jobs', 'tier'])).message, 'Saved.')
   assert.equal(db.tables.contractor_onboarding[0].discounts_kept_by, 'already_had')

@@ -9,7 +9,7 @@ import { EASE_OUT_EXPO } from '@/components/motion'
 import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
 import { InfoTip, Panel, type Help } from '@/components/portal/ui'
 import { INTRO_VIDEO_TITLE, type PortalIntroVideo as Video } from '@/lib/onboarding/content-shared'
-import { TrackedVideo, useIntroSave, type WatchProgress } from './TrackedVideo'
+import { TrackedVideo, useIntroSave, type VideoProblem, type WatchProgress } from './TrackedVideo'
 
 const HELP: Help = {
   what: 'A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it.',
@@ -83,12 +83,13 @@ function ComingSoon({ className }: { className?: string }) {
 
 function Player({ video, step, className }: { video: Video; step: { done: boolean; canMark: boolean; viewAs: boolean } | null; className?: string }) {
   const router = useRouter()
-  const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration ?? 0 })
-  // A file this phone or browser can't play never starts: they can still carry on.
-  const [failed, setFailed] = useState(false)
+  const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration })
+  // This phone or browser can't play it, or it never started: say so (someone else on the team can finish the step).
+  const [problem, setProblem] = useState<VideoProblem>(null)
+  const failed = problem === 'unsupported' || problem === 'stuck'
   // Only getting started's step saves (Training just plays it); never in View as, never once it's done.
   const saving = Boolean(step && !step.done && !step.viewAs)
-  const save = useIntroSave({ skip: !saving, onSaved: () => router.refresh() })
+  const save = useIntroSave({ url: video.url, skip: !saving, onSaved: () => router.refresh() })
   const done = Boolean(step?.done) || save.state.status === 'saved'
   const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
 
@@ -116,7 +117,7 @@ function Player({ video, step, className }: { video: Video; step: { done: boolea
           save.progress(next)
         }}
         onHalf={saving ? save.half : undefined}
-        onFail={() => setFailed(true)}
+        onProblem={setProblem}
       />
       {step && !done && (
         <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-[var(--p-muted)]">
@@ -125,7 +126,9 @@ function Player({ video, step, className }: { video: Video; step: { done: boolea
           ) : !step.canMark ? (
             <p>Your role can’t do this step. When your company’s owner or an admin watches half of it, it counts for everyone.</p>
           ) : failed ? (
-            <p>This video won’t play on this phone or browser. Watch it on a computer to finish this step.</p>
+            <p>This video won’t play here. Watch it on a computer to finish this step; anyone on your team who watches half of it finishes it for everyone.</p>
+          ) : problem === 'network' ? (
+            <p>The video stopped loading. Check your connection, then tap play again.</p>
           ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
             <p className="flex items-center gap-1.5">
               <Loader2 className="h-4 w-4 animate-spin" /> {save.state.status === 'waiting' ? 'Keep watching a little longer…' : 'Saving…'}

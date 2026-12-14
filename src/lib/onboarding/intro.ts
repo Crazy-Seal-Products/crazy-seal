@@ -14,12 +14,12 @@ import { GET_STARTED } from './steps'
  * on", saved so they aren't asked again, and the only introduction the
  * simple portal gives (the menu tour is for View all).
  *
- * Saved per person (contractor_intro_views, 069), so it stays with them when
+ * Saved per person (contractor_intro_views, 070), so it stays with them when
  * their account moves company. Watching it also finishes the company's
  * "watch the welcome video" step of getting started.
  *
  * Nobody is held back by something going wrong: no video yet, the table not
- * there yet (before 069), or a read that fails all let them straight in; a
+ * there yet (before 070), or a read that fails all let them straight in; a
  * phone that can't play the file lets them carry on. Staff in View as are
  * never sent here (they can open it to see it; nothing is saved). Server only.
  */
@@ -29,7 +29,7 @@ export const WELCOME = '/portal/welcome/'
 export type IntroOutcome = 'watched' | 'could_not_play'
 
 export interface IntroView {
-  /** False before 069. */
+  /** False before 070. */
   available: boolean
   startedAt: string | null
   doneAt: string | null
@@ -47,7 +47,7 @@ let warned = false
 function warnMissing() {
   if (warned) return
   warned = true
-  console.warn('[intro] contractor_intro_views is not there yet (migration 069): nobody is sent to the welcome page')
+  console.warn('[intro] contractor_intro_views is not there yet (migration 070): nobody is sent to the welcome page')
 }
 
 export async function readIntroView(proUserId: string): Promise<IntroView> {
@@ -78,7 +78,8 @@ export async function needsWelcome(viewer: ContractorViewer): Promise<boolean> {
   if (!introApplies(viewer)) return false
   try {
     const content = await getOnboardingContent()
-    if (!content.video) return false
+    // A video is only used with its length (normalizeIntroVideo), so the half can always be reached.
+    if (!content.video?.duration) return false
     const view = await readIntroView(viewer.proUserId)
     return view.available && !view.failed && !view.doneAt
   } catch (err) {

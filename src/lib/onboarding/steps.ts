@@ -50,7 +50,7 @@ export const STEP_INFO: Record<OnboardingStep, StepInfo> = {
     title: 'Watch the welcome video',
     short: 'Welcome video',
     what: 'A short video on how you make money with Crazy Seal, and how this portal helps you do it.',
-    done: 'Play the video, then tap “I watched it”.',
+    done: 'Play at least half of the video. Skipping ahead doesn’t count.',
     minutes: 2,
     href: `${GET_STARTED}#welcome-video`,
     needs: 'training.view',
