@@ -10,8 +10,8 @@ import { DateRangePicker } from './DateRangePicker'
 import { InfoTip, type Help } from './InfoTip'
 import { hrefWith, SEGMENTS, segmentClass } from './ui'
 
-/** A little less padding on a phone, so all four buttons and the "?" fit on one row. */
-const TIGHT = 'relative overflow-hidden gap-1 px-1.5 sm:gap-1.5 sm:px-2.5'
+/** Changing the active button must not change the width of any label. */
+const TIGHT = 'relative grow justify-center overflow-hidden gap-1 px-1.5 font-semibold sm:gap-1.5 sm:px-2.5'
 
 /** What the "?" beside the dates says, unless a page has its own words. */
 const DEFAULT_HELP: Help = {
@@ -27,8 +27,8 @@ const DEFAULT_HELP: Help = {
 
 /**
  * Every admin page's date filter: Today · Month to date · Year to date ·
- * Custom. The first three are links; Custom opens the date picker and, once
- * applied, shows the dates it covers. The page's URL holds the choice
+ * Custom. The first three are links. Custom opens the date picker and keeps
+ * its label as the dates change. The page's URL holds the choice
  * (`range`, plus `from` and `to` for Custom), so a link always opens the same
  * view; the other params are kept, back to page 1.
  */
@@ -40,7 +40,7 @@ export function RangeControl({
   base,
   params,
   help = DEFAULT_HELP,
-  className,
+  children,
 }: {
   /** The range on now. */
   value: RangeKey
@@ -54,7 +54,8 @@ export function RangeControl({
   /** The page's other params. Its range, from, to, day and page are replaced. */
   params: Record<string, string | undefined>
   help?: Help
-  className?: string
+  /** Optional report grouping inside the same bar, after the date presets. */
+  children?: React.ReactNode
 }) {
   const router = useRouter()
   const [open, setOpen] = useState(false)
@@ -76,7 +77,7 @@ export function RangeControl({
     if (!chosen) return
     const drop = (e: Event) => {
       const t = e.target instanceof Element ? e.target : null
-      if (e.type === 'click' && (!t?.closest('a[href]') || t.closest('[data-range-control]'))) return
+      if (e.type === 'click' && (!t?.closest('a[href]') || t.closest('[data-range-presets]'))) return
       setChosen(null)
     }
     document.addEventListener('click', drop, true)
@@ -89,6 +90,7 @@ export function RangeControl({
   const live = chosen && chosen.at === now ? chosen : null
   const active = live?.key ?? value
   const customDates = live?.key === 'custom' ? { from: live.from!, to: live.to! } : value === 'custom' ? shown : null
+  const customLabel = customDates ? shortDatesLabel(customDates.from, customDates.to, today) : null
   const trigger = useRef<HTMLButtonElement>(null)
 
   const keep = { ...params, range: undefined, from: undefined, to: undefined, day: undefined, page: undefined }
@@ -101,36 +103,40 @@ export function RangeControl({
   }
 
   return (
-    <div data-range-control="" className={twMerge('flex max-w-full items-center gap-1', className)}>
-      <nav aria-label="Dates" className={SEGMENTS}>
-        {RANGES.filter((r) => r.key !== 'custom').map((r) => (
-          <Link
-            key={r.key}
-            href={href(r.key)}
-            scroll={false}
-            aria-current={active === r.key ? 'page' : undefined}
-            onNavigate={() => setChosen({ at: now, key: r.key })}
-            className={twMerge(segmentClass(active === r.key), TIGHT)}
+    <div data-range-control="" className="flex min-w-0 max-w-full items-center gap-1">
+      <div className={twMerge(SEGMENTS, 'min-w-0 items-center')}>
+        <nav data-range-presets="" aria-label="Dates" className="grid min-w-0 grow grid-cols-2 min-[375px]:flex min-[375px]:flex-wrap">
+          {RANGES.filter((r) => r.key !== 'custom').map((r) => (
+            <Link
+              key={r.key}
+              href={href(r.key)}
+              scroll={false}
+              aria-current={active === r.key ? 'page' : undefined}
+              onNavigate={() => setChosen({ at: now, key: r.key })}
+              className={twMerge(segmentClass(active === r.key), TIGHT)}
+            >
+              {r.label}
+              <LinkPending />
+            </Link>
+          ))}
+          <button
+            ref={trigger}
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-current={active === 'custom' ? 'true' : undefined}
+            aria-label={customLabel ? `Custom dates: ${customLabel}. Change` : 'Custom dates'}
+            title={customLabel ?? undefined}
+            onClick={() => setOpen((o) => !o)}
+            className={twMerge(segmentClass(active === 'custom'), TIGHT, open && active !== 'custom' && 'bg-adm-ink/[0.06] text-adm-ink')}
           >
-            {r.label}
-            <LinkPending />
-          </Link>
-        ))}
-        <button
-          ref={trigger}
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-current={active === 'custom' ? 'true' : undefined}
-          aria-label={customDates ? `Custom dates: ${shortDatesLabel(customDates.from, customDates.to, today)}. Change` : 'Custom dates'}
-          onClick={() => setOpen((o) => !o)}
-          className={twMerge(segmentClass(active === 'custom'), TIGHT, open && active !== 'custom' && 'bg-adm-ink/[0.06] text-adm-ink')}
-        >
-          <CalendarDays aria-hidden="true" className={twMerge('h-3.5 w-3.5 shrink-0 opacity-80', customDates && 'hidden sm:block')} />
-          {customDates ? shortDatesLabel(customDates.from, customDates.to, today) : 'Custom'}
-          <Shimmer on={pending} />
-        </button>
-      </nav>
+            <CalendarDays aria-hidden="true" className="hidden h-3.5 w-3.5 shrink-0 opacity-80 sm:block" />
+            Custom
+            <Shimmer on={pending} />
+          </button>
+        </nav>
+        {children}
+      </div>
       <InfoTip label="the dates" help={help} className="shrink-0" />
       {open && (
         <DateRangePicker

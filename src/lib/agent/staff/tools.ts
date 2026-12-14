@@ -44,7 +44,7 @@ const QUERY_PARAM = { type: 'object' as const, properties: { query: { type: 'str
 const backofficeHelp: AgentTool<{ question: string }> = {
   name: 'backoffice_help',
   description:
-    'The back-office guide: what each admin page is for and how to do everyday jobs there (orders, quotes, leads, warranties, contractors, users, tickets). Use it for every “how do I…” question about the admin before answering. It also says when the person’s role can’t open a page.',
+    'The back-office guide: what each admin page is for, how to do everyday jobs there, and every “?” help note on every page (what a number, column, button or word means). Use it for every “how do I…” and “what does … mean” question about the admin before answering. The page they’re on counts first. It also says when the person’s role can’t open a page.',
   family: 'help',
   risk: 'read',
   parameters: { type: 'object', properties: { question: { type: 'string', description: 'The question in a few words, e.g. "resend a quote link"' } }, required: ['question'] },

@@ -1,12 +1,14 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowUp, AudioLines, FileText, ImageIcon, Loader2, Mic, Paperclip, RotateCcw, Square, X } from 'lucide-react'
+import { ArrowUp, AudioLines, FileText, ImageIcon, Loader2, Mic, Paperclip, RotateCcw, Square, TicketPlus, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { ProposalView } from '@/lib/agent/actions'
-import type { WorkItem } from '@/lib/agent/live/work'
-import type { VoiceTurn } from '@/lib/agent/live/voice'
+import type { AdminSection } from '@/lib/portal/admin/sections'
+import { RECORD_SECTIONS, boardContext, canViewWork, changePanels, putOnBoard, type PanelChange, type WorkItem } from '@/lib/agent/live/work'
+import { VOICE_RECENT, type RecentLine, type VoiceTurn } from '@/lib/agent/live/voice'
 import { LIVE_NAME } from '@/lib/agent/live/config'
 import { MASCOT_HEAD } from '@/components/onboarding/mascot'
 import { markdownToHtml } from '@/components/assistant/markdown'
@@ -14,14 +16,18 @@ import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { sessionStore } from '../chat-store'
 import { ProposalCard } from '../ProposalCard'
+import { TicketForm } from '../TicketForm'
+import { useCurtisTray } from '../tray-context'
 import { uploadAttachment, UploadRefused } from '../upload'
 import { DictateButton, DictationNote, useDictation } from '../useDictation'
 import { useLiveDictation } from '../useLiveDictation'
 import { readLive, saveLive } from './live-store'
 import { useCurtisVoice } from './useCurtisVoice'
-import { HandOffFailed, type VoiceHandOff } from './voice-client'
+import { canTalkLive, HandOffFailed, type VoiceHandOff } from './voice-client'
 import { VoiceBar } from './VoiceBar'
-import { WorkBoard } from './WorkBoard'
+import { takeTalkRequest } from './TalkToCurtis'
+import { LivePanels } from './LivePanels'
+import { panelTitle, WorkBoard } from './WorkBoard'
 
 /**
  * Curtis Live's page (docs/agents/architecture.md, sections 7b and 7c): talk
@@ -32,7 +38,7 @@ import { WorkBoard } from './WorkBoard'
  * today's minutes used, no AudioWorklet), Talk falls back to hands-free words:
  * each thing the person finishes saying goes to him as a message, and he
  * answers in short text. Pictures and PDFs can go with a message. Cards
- * (sending a quote) wait for the person's yes.
+ * (sending a quote or filing a ticket) wait for the person's yes.
  */
 
 type Item =
@@ -49,6 +55,7 @@ type StreamEvent =
   | { t: 'tool'; name: string; label: string }
   | { t: 'proposal'; card: ProposalView }
   | { t: 'work'; item: WorkItem }
+  | { t: 'panel'; change: PanelChange }
   | { t: 'notice'; kind: string; message: string }
   | { t: 'done'; messageId: string | null }
   | { t: 'error'; message: string; fallback?: boolean; retry?: boolean }
@@ -80,6 +87,10 @@ export const LIVE_STARTERS: Record<string, string> = {
   log: 'I want to log a call.',
   lead: 'Someone new called in. Add them as a lead.',
   followups: 'What are my follow-ups?',
+  customer: 'Show me customers.',
+  warranty: 'Show me warranties.',
+  project: 'Show me projects.',
+  ticket: 'I want to file a support ticket.',
 }
 
 const SUGGESTIONS: { key: keyof typeof LIVE_STARTERS; label: string }[] = [
@@ -87,6 +98,10 @@ const SUGGESTIONS: { key: keyof typeof LIVE_STARTERS; label: string }[] = [
   { key: 'log', label: 'Log a call' },
   { key: 'lead', label: 'Add a new lead' },
   { key: 'followups', label: 'My follow-ups' },
+  { key: 'customer', label: 'Find a customer' },
+  { key: 'warranty', label: 'Find a warranty' },
+  { key: 'project', label: 'Find a project' },
+  { key: 'ticket', label: 'File a support ticket' },
 ]
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf'
@@ -94,21 +109,43 @@ const ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf'
 export function CurtisLive({
   email,
   firstName,
-  start,
+  page,
+  onLive,
+  onCallChange,
   unavailable,
-  canQuotes = true,
-  canLeads = true,
+  sections,
 }: {
   email: string
   firstName: string
-  start: string | null
+  page: { path: string; label: string }
+  onLive: boolean
+  onCallChange: (active: boolean) => void
   unavailable: string | null
-  /** The Quotes and Leads sections: only the starting points the role can use are offered. */
-  canQuotes?: boolean
-  canLeads?: boolean
+  sections: AdminSection[]
 }) {
   const router = useRouter()
+  const panels = useContext(LivePanels)
+  // A streamed result might arrive after the person navigated.
+  const workspace = useRef({ page, panels, onLive })
+  workspace.current = { page, panels, onLive }
+  const changeSidePanel = (panel: 'sidebar' | 'activity', open: boolean) => workspace.current.panels.change(panel, open)
+  const starters: Record<string, boolean> = {
+    quote: sections.includes('quotes'),
+    lead: sections.includes('leads'),
+    log: true,
+    followups: true,
+    customer: sections.includes('customers'),
+    warranty: sections.includes('warranties'),
+    project: sections.includes('projects'),
+    ticket: true,
+  }
   const [items, setItems] = useState<Item[]>([])
+  const [formOpen, setFormOpen] = useState(Boolean(unavailable))
+  const [ticketResult, setTicketResult] = useState<ProposalView | null>(null)
+  const showTicketResult = (card: ProposalView) => {
+    if (card.tool === 'file_ticket') setTicketResult(card.status === 'done' || card.status === 'failed' ? card : null)
+  }
+  const ticket = items.findLast((i) => i.kind === 'card' && i.card.tool === 'file_ticket' && i.card.status === 'proposed')
   const [work, setWork] = useState<WorkItem[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -117,8 +154,7 @@ export function CurtisLive({
   // The files as of now (a hand-off can wait for Curtis to be free; it must not send ones already sent).
   const filesRef = useRef<PendingFile[]>([])
   filesRef.current = files
-  const [tab, setTab] = useState<'talk' | 'work'>('talk')
-  const [workNews, setWorkNews] = useState(false)
+  const board = useRef<HTMLElement>(null)
   const [restoring, setRestoring] = useState(false)
   // Curtis's latest finished answer, read out by screen readers (the conversation itself isn't a live region).
   const [announce, setAnnounce] = useState('')
@@ -132,10 +168,18 @@ export function CurtisLive({
   const cardIds = useRef<Set<string>>(new Set())
   // When each card first appeared on this screen: by voice, a yes counts only for a card shown before the words began.
   const cardShownAt = useRef<Map<string, number>>(new Map())
-  const showCard = (id: string) => {
-    cardIds.current.add(id)
-    if (!cardShownAt.current.has(id)) cardShownAt.current.set(id, Date.now())
-  }
+  // A card received while browsing isn't visible until they return. A yes spoken
+  // before that point or while the board is hidden must never confirm it.
+  useEffect(() => {
+    const shown = cardShownAt.current
+    if (!onLive || formOpen) {
+      shown.clear()
+      return
+    }
+    for (const item of items) {
+      if (item.kind === 'card' && item.card.status === 'proposed' && !shown.has(item.card.id)) shown.set(item.card.id, Date.now())
+    }
+  }, [onLive, formOpen, items])
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -149,14 +193,28 @@ export function CurtisLive({
     },
     [email],
   )
+  const revealWork = () => {
+    if (!workspace.current.onLive) return
+    // Dismiss any overlay hiding the requested work. Docked panels can stay open.
+    if (!window.matchMedia('(min-width: 64rem)').matches) changeSidePanel('sidebar', false)
+    if (!window.matchMedia('(min-width: 1440px)').matches) changeSidePanel('activity', false)
+  }
   const putWork = useCallback(
     (item: WorkItem) => {
-      const at = workRef.current.findIndex((w) => w.id === item.id)
-      setBoard(at >= 0 ? workRef.current.map((w) => (w.id === item.id ? item : w)) : [...workRef.current, item])
-      setWorkNews(true)
+      setBoard(putOnBoard(workRef.current, item))
     },
     [setBoard],
   )
+  const applyPanel = (change: PanelChange) => {
+    if (change.panel === 'navigate') return router.push(change.href)
+    if (change.panel !== 'work') return changeSidePanel(change.panel, change.open)
+    if (change.open) revealWork()
+    setBoard(changePanels(workRef.current, change))
+  }
+  const focusWorkspace = () => {
+    changeSidePanel('sidebar', false)
+    changeSidePanel('activity', false)
+  }
 
   // Hands-free: each finished thought goes to Curtis, or waits while he's working.
   const live = useLiveDictation({
@@ -185,11 +243,17 @@ export function CurtisLive({
         copy[at] = { ...(copy[at] as Extract<Item, { kind: 'spoken' }>), text: turn.text }
         return copy
       }),
-    board: () => workRef.current,
+    board: () => boardContext(workRef.current),
+    // What was said and typed so far, so tapping Talk again picks up where it left off.
+    recent: () =>
+      items.flatMap((i): RecentLine[] =>
+        i.kind === 'user' ? [{ who: 'rep', text: i.text }] : i.kind === 'spoken' ? [{ who: i.speaker === 'rep' ? 'rep' : 'curtis', text: i.text }] : i.kind === 'assistant' && !i.failed && i.text ? [{ who: 'curtis', text: i.text }] : [],
+      ).slice(-VOICE_RECENT.lines),
   })
   // Refused for a reason trying again won't fix (switched off, today's minutes used), or failing to connect: Talk falls back to live words.
   const voiceUsable = voice.usable
   const talking = voice.active
+  useEffect(() => { onCallChange(talking || listening) }, [talking, listening, onCallChange])
   // Waiting for Curtis to be free (a typed message still being answered) before a hand-off goes.
   const idleWaiters = useRef<(() => void)[]>([])
   const whenIdle = async () => {
@@ -211,8 +275,8 @@ export function CurtisLive({
   function restore() {
     const stored = readLive(sessionStore(), email)
     if (stored) {
-      workRef.current = stored.work
-      setWork(stored.work)
+      workRef.current = stored.work.filter((w) => canViewWork(w, sections))
+      setWork(workRef.current)
       if (stored.id) {
         conversationId.current = stored.id
         setRestoring(true)
@@ -229,7 +293,7 @@ export function CurtisLive({
               ...data.messages.map((m) => ({ at: m.at, item: (m.role === 'user' ? { id: nextId(), kind: 'user', text: m.content } : { id: nextId(), kind: 'assistant', text: m.content || 'Sorry, that answer didn’t come through.', failed: m.failed }) as Item })),
               ...data.cards.map((c) => ({ at: c.createdAt, item: { id: nextId(), kind: 'card', card: c } as Item })),
             ].sort((a, b) => a.at.localeCompare(b.at))
-            for (const c of data.cards) showCard(c.id)
+            for (const c of data.cards) cardIds.current.add(c.id)
             // Anything sent while this loaded stays after what came back.
             setItems((prev) => [...merged.map((m) => m.item), ...prev])
           })
@@ -237,13 +301,21 @@ export function CurtisLive({
           .finally(() => setRestoring(false))
       }
     }
-    // A dashboard card's starting point (?start=quote): said in the conversation this tab has (a quote
-    // already being built stays on the board), or a new one.
-    if (start) {
-      if (Object.prototype.hasOwnProperty.call(LIVE_STARTERS, start) && !unavailable) void sendRef.current(LIVE_STARTERS[start])
-      router.replace('/portal/admin/live/', { scroll: false })
-    }
   }
+
+  // Only the Dashboard's Talk gesture starts voice. Never rewrite history on
+  // entry: a late replace would take someone who just pressed Back to Live again.
+  const startVoice = voice.start
+  useEffect(() => {
+    if (!onLive) return
+    let cancelled = false
+    queueMicrotask(() => {
+      if (cancelled || !workspace.current.onLive || !takeTalkRequest()) return
+      if (window.location.pathname.replace(/\/$/, '') !== '/portal/admin/live') return
+      if (!talking && !listening && !unavailable && canTalkLive(window)) startVoice()
+    })
+    return () => { cancelled = true }
+  }, [onLive, startVoice, talking, listening, unavailable])
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' })
@@ -260,12 +332,14 @@ export function CurtisLive({
     cardIds.current = new Set()
     cardShownAt.current = new Map()
     setItems([])
+    setFormOpen(false)
+    setTicketResult(null)
     setInput('')
     setFiles([])
     setStatus(null)
     setBoard([])
     saveLive(sessionStore(), email, null)
-    setTab('talk')
+    focusWorkspace()
   }
 
   async function addFiles(list: FileList | null) {
@@ -318,15 +392,26 @@ export function CurtisLive({
     const patchCurrent = (fn: (i: Extract<Item, { kind: 'assistant' }>) => Extract<Item, { kind: 'assistant' }>) =>
       setItems((prev) => prev.map((i) => (i.id === current && i.kind === 'assistant' ? fn(i) : i)))
     try {
+      const { page, panels, onLive } = workspace.current
+      if (opts.voice && (!onLive || formOpen)) opts.voice.cardsSeen = []
+      const ticketReview = onLive && !formOpen && ticket?.kind === 'card'
+        ? { id: ticket.card.id, ...Object.fromEntries(ticket.card.fields.map((f) => [f.name, f.value])) }
+        : undefined
+      const sidebar = window.matchMedia('(min-width: 64rem)').matches
+        ? panels.desktopNav ?? window.matchMedia('(min-width: 80rem)').matches
+        : panels.sidebar
+      const activity = window.matchMedia('(min-width: 1440px)').matches ? panels.desktopRail : panels.activity
       const res = await fetch('/api/admin/curtis/live/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           conversationId: conversationId.current,
           message: typed,
-          work: workRef.current,
+          work: boardContext(workRef.current),
+          sidebar, activity,
           files: ready.map((f) => f.handle),
-          page: { path: '/portal/admin/live/', label: LIVE_NAME },
+          ticketReview,
+          page,
           browser: { userAgent: navigator.userAgent, viewport: `${window.innerWidth}×${window.innerHeight}`, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
           ...(opts.voice ? { voice: opts.voice } : {}),
         }),
@@ -366,18 +451,26 @@ export function CurtisLive({
           } else if (ev.t === 'tool') {
             setStatus(ev.label)
           } else if (ev.t === 'work') {
+            revealWork()
             putWork(ev.item)
+          } else if (ev.t === 'panel') {
+            applyPanel(ev.change)
           } else if (ev.t === 'proposal') {
+            if (ev.card.status === 'proposed') {
+              setFormOpen(false)
+              revealWork()
+            }
+            showTicketResult(ev.card)
             // A card already in the chat (a spoken yes confirmed it, or a newer one replaced it) is updated
             // where it is; a new one goes after what was said so far, and anything said after it is a new bubble.
             if (cardIds.current.has(ev.card.id)) {
               setItems((prev) => prev.map((i) => (i.kind === 'card' && i.card.id === ev.card.id ? { ...i, card: ev.card } : i)))
             } else if (!shown) {
               // By voice: the card goes at the end of the conversation, under what was just said.
-              showCard(ev.card.id)
+              cardIds.current.add(ev.card.id)
               setItems((prev) => [...prev, { id: nextId(), kind: 'card', card: ev.card }])
             } else {
-              showCard(ev.card.id)
+              cardIds.current.add(ev.card.id)
               const after = nextId()
               const prevCurrent = current
               current = after
@@ -446,6 +539,14 @@ export function CurtisLive({
   }
 
   const uploading = files.some((f) => !f.handle && !f.error)
+  // Pictures added while reviewing the card go with File ticket, just as they do
+  // with spoken approval. Leave PDFs and later uploads in the composer.
+  const ticketPictures = files.flatMap((f) => f.kind === 'image' && f.handle ? [f.handle] : [])
+  const ticketWarning = [
+    ticketPictures.length ? 'Filing includes the pictures shown below.' : '',
+    files.some((f) => f.kind === 'image' && f.error) ? 'A failed upload will be left out.' : '',
+    files.some((f) => f.kind === 'pdf') ? 'PDFs stay in Live.' : '',
+  ].filter(Boolean).join(' ')
   uploadingRef.current = uploading
   // What was said during an upload goes once it's done (and Curtis isn't busy).
   useEffect(() => {
@@ -464,121 +565,188 @@ export function CurtisLive({
     if (talking) return voice.end()
     if (listening) return void live.stop()
     dictation.cancel()
+    focusWorkspace()
     if (voiceUsable) voice.start()
     else live.start()
   }
 
-  const conversation = (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        ref={scroller}
-        className="min-h-0 flex-1 space-y-3 overflow-y-auto px-1 py-2"
-        onClick={(e) => {
-          const a = (e.target as HTMLElement).closest('a')
-          const href = a?.getAttribute('href')
-          if (a && href?.startsWith('/') && !href.startsWith('//') && !href.includes('\\') && !a.target) {
-            e.preventDefault()
-            router.push(href)
+  const visible = work.filter((w) => !w.closed)
+  const closed = work.filter((w) => w.closed).reverse()
+  const waiting = (i: Item) => i.kind === 'card' && (i.card.status === 'proposed' || i.card.status === 'running')
+  const pending = items.filter(waiting).reverse()
+  const firstCard = pending[0]?.id
+  // Move expired confirmations back to the transcript, so one can't keep a phone in Work.
+  const nextExpiry = Math.min(...pending.map((i) => i.kind === 'card' && i.card.status === 'proposed' ? Date.parse(i.card.expiresAt) : Infinity))
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return
+    const timer = window.setTimeout(() => {
+      const now = Date.now()
+      setItems((prev) => prev.map((i) =>
+        i.kind === 'card' && i.card.status === 'proposed' && Date.parse(i.card.expiresAt) <= now
+          ? { ...i, card: { ...i.card, status: 'expired' } }
+          : i))
+    }, Math.max(0, nextExpiry - Date.now()) + 50)
+    return () => window.clearTimeout(timer)
+  }, [nextExpiry])
+  const hasWork = Boolean(formOpen || visible.length || pending.length || status)
+  const allClosed = !hasWork && closed.length > 0
+  const last = items.at(-1)
+
+  // The transcript stays mounted while the phone shows work. Bring the active panel or
+  // confirmation into view, and resume at the latest caption when the last panel closes.
+  useEffect(() => {
+    if (board.current) board.current.scrollTop = 0
+  }, [work, firstCard, onLive, formOpen])
+  useEffect(() => {
+    if (!hasWork && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
+  }, [hasWork, onLive])
+
+  if (!onLive) {
+    if (!talking && !listening) return null
+    const latest = visible.at(-1)
+    const hint = pending.length ? 'Review confirmation' : status || (latest ? panelTitle(latest) : 'Return to conversation')
+    return (
+      <aside aria-label="Curtis Live call" className="fixed inset-x-2 bottom-[max(.5rem,env(safe-area-inset-bottom))] z-[55] mx-auto max-w-sm overflow-hidden rounded-2xl border border-adm-gold/60 bg-adm-bg shadow-lg sm:left-auto sm:right-4 sm:w-[24rem]">
+        <Link href="/portal/admin/live/" aria-label="Return to Curtis Live" className="flex items-center gap-2 border-b border-adm-line bg-adm-gold/10 px-3 py-1.5 text-sm hover:underline">
+          <strong className="shrink-0">{LIVE_NAME}</strong>
+          <span className="ml-auto truncate text-adm-blue-bright">{hint}</span>
+          <span aria-hidden="true">›</span>
+        </Link>
+        {talking ? <VoiceBar voice={voice} busy={busy} docked /> : (
+          <div className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+            <span className="truncate" role="status">{busy ? 'Working…' : announce || 'Listening'}</span>
+            <button type="button" onClick={() => void live.stop()} className={BUTTON.default}>Stop talking</button>
+          </div>
+        )}
+      </aside>
+    )
+  }
+
+  const renderItem = (item: Item) =>
+    item.kind === 'user' ? (
+      <div key={item.id} className="flex justify-end">
+        <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-adm-gold/15 px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-ink ring-1 ring-inset ring-adm-gold/30">
+          {item.text}
+          {item.files?.length ? <span className="mt-1 block text-[11.5px] text-adm-muted">Sent: {item.files.join(', ')}</span> : null}
+        </div>
+      </div>
+    ) : item.kind === 'assistant' ? (
+      item.text ? (
+        <div key={item.id} className="flex justify-start">
+          <div
+            className={twMerge(
+              'max-w-[92%] space-y-2 break-words rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[14px] leading-relaxed [&_a]:text-adm-blue-bright [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5',
+              item.failed ? 'bg-red-500/10 text-adm-red ring-1 ring-inset ring-red-400/30' : 'adm-glass text-adm-text',
+            )}
+            dangerouslySetInnerHTML={{ __html: markdownToHtml(item.text) }}
+          />
+        </div>
+      ) : null
+    ) : item.kind === 'spoken' ? (
+      <div key={item.id} className={twMerge('flex', item.speaker === 'rep' ? 'justify-end' : 'justify-start')}>
+        <p
+          className={twMerge(
+            'max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-[14px] leading-relaxed',
+            item.speaker === 'rep' ? 'rounded-br-md bg-adm-gold/15 text-adm-ink ring-1 ring-inset ring-adm-gold/30' : 'adm-glass rounded-bl-md text-adm-text',
+          )}
+        >
+          <span className="sr-only">{item.speaker === 'rep' ? 'You said: ' : 'Curtis said: '}</span>
+          {item.text.trim()}
+        </p>
+      </div>
+    ) : item.kind === 'card' ? (
+      <ProposalCard
+        key={item.id}
+        card={item.card}
+        extraBody={item === ticket ? () => ({ attachments: ticketPictures }) : undefined}
+        hold={item === ticket && uploading ? 'Wait for the upload to finish.' : null}
+        warning={item === ticket ? ticketWarning : null}
+        onFieldChange={item.card.tool === 'file_ticket' ? (name, value) => {
+          setItems((prev) => prev.map((i) => i.id === item.id && i.kind === 'card'
+            ? { ...i, card: { ...i.card, fields: i.card.fields.map((f) => f.name === name ? { ...f, value } : f) } }
+            : i))
+        } : undefined}
+        onDecided={(card, message, changed) => {
+          setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, card } : i)))
+          showTicketResult(card)
+          if (item === ticket && card.status === 'done' && ticketPictures.length) {
+            setFiles((prev) => prev.filter((f) => !f.handle || !ticketPictures.includes(f.handle)))
           }
+          if (changed) putWork(changed)
+          // Talking: Curtis hears what they pressed, so he doesn't ask for a yes that was already given.
+          if (talking) voice.note('thinking', `They pressed a button on the card "${card.title}" on the screen. Result: ${JSON.stringify(String(message ?? card.status).slice(0, 400))}`)
         }}
-      >
-        {unavailable && <p className="rounded-xl border border-adm-gold/40 bg-adm-gold/10 p-3 text-[13px] leading-relaxed text-adm-gold-text">{unavailable}</p>}
-        {!items.length && !restoring && !unavailable && (
-          <div className="space-y-3">
-            <div className="flex items-start gap-2">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={MASCOT_HEAD} alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a]" />
-              <div className="adm-glass rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-text">
-                Hi {firstName || 'there'}! Tap <strong>Talk</strong> and let’s talk it through: a quote for someone, a call to log, a new lead. I’ll do it while we talk, and you’ll see it on the board (Work, on a phone).
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-1.5 pl-10">
-              {SUGGESTIONS.filter((s) => (s.key !== 'quote' || canQuotes) && (s.key !== 'lead' || canLeads)).map((s) => (
-                <button key={s.key} type="button" onClick={() => void send(LIVE_STARTERS[s.key])} className="rounded-full border border-adm-line bg-adm-input px-3 py-1.5 text-[12.5px] text-adm-text transition hover:border-adm-gold/60 hover:text-adm-ink">
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {restoring && (
-          <p className="flex items-center gap-2 text-[12.5px] text-adm-muted">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Bringing back your conversation…
-          </p>
-        )}
-        {items.map((item) =>
-          item.kind === 'user' ? (
-            <div key={item.id} className="flex justify-end">
-              <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-adm-gold/15 px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-ink ring-1 ring-inset ring-adm-gold/30">
-                {item.text}
-                {item.files?.length ? <span className="mt-1 block text-[11.5px] text-adm-muted">Sent: {item.files.join(', ')}</span> : null}
-              </div>
-            </div>
-          ) : item.kind === 'assistant' ? (
-            item.text ? (
-              <div key={item.id} className="flex justify-start">
-                <div
-                  className={twMerge(
-                    'max-w-[92%] space-y-2 break-words rounded-2xl rounded-bl-md px-3.5 py-2.5 text-[14px] leading-relaxed [&_a]:text-adm-blue-bright [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5',
-                    item.failed ? 'bg-red-500/10 text-adm-red ring-1 ring-inset ring-red-400/30' : 'adm-glass text-adm-text',
-                  )}
-                  dangerouslySetInnerHTML={{ __html: markdownToHtml(item.text) }}
-                />
-              </div>
-            ) : null
-          ) : item.kind === 'spoken' ? (
-            <div key={item.id} className={twMerge('flex', item.speaker === 'rep' ? 'justify-end' : 'justify-start')}>
-              <p
-                className={twMerge(
-                  'max-w-[88%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-[14px] leading-relaxed',
-                  item.speaker === 'rep' ? 'rounded-br-md bg-adm-gold/15 text-adm-ink ring-1 ring-inset ring-adm-gold/30' : 'adm-glass rounded-bl-md text-adm-text',
-                )}
-              >
-                <span className="sr-only">{item.speaker === 'rep' ? 'You said: ' : 'Curtis said: '}</span>
-                {item.text.trim()}
-              </p>
-            </div>
-          ) : item.kind === 'card' ? (
-            <ProposalCard
-              key={item.id}
-              card={item.card}
-              onDecided={(card, message, changed) => {
-                setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, card } : i)))
-                if (changed) putWork(changed)
-                // Talking: Curtis hears what they pressed, so he doesn't ask for a yes that was already given.
-                if (talking) voice.note('thinking', `They pressed a button on the card "${card.title}" on the screen. Result: ${JSON.stringify(String(message ?? card.status).slice(0, 400))}`)
-              }}
-            />
-          ) : (
-            <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-adm-ink/[0.04] px-3 py-2 text-[12.5px] text-adm-text">
-              <span className="min-w-0 flex-1">{item.text}</span>
-              {item.retry && (
-                <button type="button" onClick={() => void send(item.retry!)} disabled={busy} className={BUTTON.default}>
-                  <RotateCcw className="h-3.5 w-3.5" /> Try again
-                </button>
-              )}
-            </div>
-          ),
-        )}
-        {busy && (
-          <p className="flex items-center gap-2 text-[12.5px] text-adm-muted" role="status">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {status ?? 'Working on it…'}
-          </p>
-        )}
-        {live.text && (
-          <div className="flex justify-end">
-            <p className="max-w-[88%] rounded-2xl rounded-br-md border border-dashed border-adm-gold/50 px-3.5 py-2 text-[14px] italic leading-relaxed text-adm-muted">{live.text}</p>
-          </div>
+      />
+    ) : (
+      <div key={item.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-adm-ink/[0.04] px-3 py-2 text-[12.5px] text-adm-text">
+        <span className="min-w-0 flex-1">{item.text}</span>
+        {item.retry && (
+          <button type="button" onClick={() => void send(item.retry!)} disabled={busy} className={BUTTON.default}>
+            <RotateCcw className="h-3.5 w-3.5" /> Try again
+          </button>
         )}
       </div>
+    )
 
+  const conversation = (
+    <div
+      ref={scroller}
+      className="min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1 py-2 [overflow-wrap:anywhere]"
+      onClick={(e) => {
+        const a = (e.target as HTMLElement).closest('a')
+        const href = a?.getAttribute('href')
+        if (a && href?.startsWith('/') && !href.startsWith('//') && !href.includes('\\') && !a.target) {
+          e.preventDefault()
+          router.push(href)
+        }
+      }}
+    >
+      {unavailable && <p className="rounded-xl border border-adm-gold/40 bg-adm-gold/10 p-3 text-[13px] leading-relaxed text-adm-gold-text">{unavailable}</p>}
+      {!items.length && !restoring && !unavailable && !talking && (
+        <div className="space-y-3">
+          <div className="flex items-start gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={MASCOT_HEAD} alt="" className="mt-0.5 h-8 w-8 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a]" />
+            <div className="adm-glass rounded-2xl rounded-tl-md px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-text">
+              Hi {firstName || 'there'}! Tap <strong>Talk</strong> or type what you need. I can pull up records and work on tasks while we talk.
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5 pl-10">
+            {SUGGESTIONS.filter((s) => starters[s.key]).map((s) => (
+              <button key={s.key} type="button" onClick={() => void send(LIVE_STARTERS[s.key])} className="rounded-full border border-adm-line bg-adm-input px-3 py-1.5 text-[12.5px] text-adm-text transition hover:border-adm-gold/60 hover:text-adm-ink">
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {restoring && (
+        <p className="flex items-center gap-2 text-[12.5px] text-adm-muted">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> Bringing back your conversation…
+        </p>
+      )}
+      {items.filter((i) => !waiting(i)).map(renderItem)}
+      {busy && (
+        <p className="flex items-center gap-2 text-[12.5px] text-adm-muted" role="status">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> {status ?? 'Working on it…'}
+        </p>
+      )}
+      {live.text && (
+        <div className="flex justify-end">
+          <p className="max-w-[88%] rounded-2xl rounded-br-md border border-dashed border-adm-gold/50 px-3.5 py-2 text-[14px] italic leading-relaxed text-adm-muted">{live.text}</p>
+        </div>
+      )}
+    </div>
+  )
+
+  const composer = (
+    <>
       {/* Curtis's latest answer, for screen readers (the conversation itself isn't a live region). */}
       <p className="sr-only" role="status" aria-live="polite">
         {announce}
       </p>
       {/* The composer: Talk (out loud with Curtis, or hands-free words), or type, with pictures and PDFs. */}
       <div className="border-t border-adm-line pt-3">
-        {talking && <VoiceBar voice={voice} busy={busy} />}
         {files.length > 0 && (
           <ul className="mb-2 flex flex-wrap gap-1.5">
             {files.map((f) => (
@@ -593,7 +761,8 @@ export function CurtisLive({
             ))}
           </ul>
         )}
-        <div className="flex min-w-0 items-end gap-1.5 sm:gap-2">
+        {talking && <VoiceBar voice={voice} busy={busy} />}
+        <div className={twMerge('min-w-0 items-end gap-1.5 sm:gap-2', talking ? 'hidden lg:flex' : 'flex')}>
           {talking ? null : voiceUsable || (live.supported && !liveFailed) ? (
             <button
               type="button"
@@ -640,7 +809,7 @@ export function CurtisLive({
             <ArrowUp className="h-5 w-5" />
           </button>
         </div>
-        <div className="mt-1.5 flex min-h-[1.25rem] items-start gap-1.5 text-[12px] text-adm-muted" aria-live="polite">
+        <div className={twMerge('mt-1.5 min-h-[1.25rem] items-start gap-1.5 text-[12px] text-adm-muted', talking ? 'hidden lg:flex' : 'flex')} aria-live="polite">
           <InfoTip
             label="talking to Curtis Live"
             size="xs"
@@ -681,70 +850,151 @@ export function CurtisLive({
           </span>
         </div>
       </div>
-    </div>
+    </>
   )
 
   return (
-    <div className="flex h-[calc(100dvh-11rem)] min-h-[26rem] min-w-0 flex-col gap-3 lg:h-[calc(100dvh-9.5rem)]">
+    <div className="flex h-full min-h-0 min-w-0 flex-col gap-3 overflow-hidden">
       <header className="flex min-w-0 items-center gap-2">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={MASCOT_HEAD} alt="" className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a] ring-2 ring-adm-gold/60" />
+        <img src={MASCOT_HEAD} alt="" className="hidden h-9 w-9 shrink-0 rounded-full bg-gradient-to-b from-[#fff3d6] to-[#e8b04a] ring-2 ring-adm-gold/60 lg:block" />
         <div className="min-w-0">
-          <h1 className="text-[18px] font-semibold leading-tight text-adm-ink">{LIVE_NAME}</h1>
-          <p className="truncate text-[12px] text-adm-muted">
+          <h1 className="truncate text-[18px] font-semibold leading-tight text-adm-ink">
+            <span className="hidden lg:inline">{LIVE_NAME}</span>
+            <span className="lg:hidden">{hasWork ? 'Work' : 'Talk'}</span>
+          </h1>
+          <p className="hidden truncate text-[12px] text-adm-muted lg:block">
             {talking ? 'Talking' : listening ? 'Listening' : busy ? 'Working' : 'Ready'}
-            <span className="hidden sm:inline"> · builds quotes, logs calls and adds leads while you talk</span>
+            <span className="hidden sm:inline"> · ask for a record or start a task</span>
           </p>
         </div>
         <InfoTip
           label={LIVE_NAME}
           help={{
-            what: `${LIVE_NAME} does the work while you talk: quotes, notes and follow-ups, new leads, and lookups.`,
+            what: `${LIVE_NAME} can build quotes, file support tickets, log notes and look up records while you talk.`,
             points: [
               'Tap Talk and just talk with him: he answers out loud, asks for what’s missing, and tells you when something sounds off. The words show as you go.',
-              'The right side (Work on a phone) shows what he builds, live: the quote with its kit and price, notes, new leads.',
+              'You can visit other admin pages while talking. Use the call bar to mute, end or return to your work.',
+              'Work appears beside the conversation on desktop and replaces it on a phone. Ask Curtis to close a panel or bring it back. You can also ask for the admin menu or Activity.',
               'Quotes are saved when you say so, and go to the customer only when you tell him to send and say yes (or press Send quote on the card).',
+              'Say “report what just happened” to draft a support ticket. Check the type and urgency, then say “yes, file the ticket” or press File ticket. The ticket button opens a form even if Curtis can’t answer.',
               'Add a photo or PDF with the paperclip (a measurement sheet, a picture of the roof): he reads it.',
-              'He can only do what your role can. Notes he logs show on the record’s page under Staff notes (and on your Dashboard); quotes are in Quotes.',
+              'He can only do what your role can. Look for his notes under Staff notes on the record and in My follow-ups. Saved quotes are in Quotes.',
               'New conversation clears this page. What was saved, sent or logged stays in the admin.',
             ],
           }}
         />
-        <button type="button" onClick={newConversation} disabled={busy} aria-label="New conversation" title="New conversation" className={twMerge(BUTTON.default, 'ml-auto shrink-0')}>
-          <RotateCcw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New conversation</span>
-        </button>
+        <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+          {closed.length > 0 && (
+            <select
+              aria-label="Reopen a panel"
+              className="w-28 min-w-0 truncate rounded-lg border border-adm-line bg-adm-input p-2 text-sm text-adm-ink sm:w-36"
+              value=""
+              onChange={(e) => applyPanel({ panel: 'work', open: true, id: e.target.value })}
+            >
+              <option disabled value="">Reopen ({closed.length})</option>
+              {closed.map((w) => <option key={w.id} value={w.id}>{panelTitle(w)}</option>)}
+            </select>
+          )}
+          <button type="button" aria-label="Support ticket form" title="File a support ticket without chat" aria-expanded={formOpen}
+            onClick={() => { revealWork(); setFormOpen(!formOpen) }} className={twMerge(BUTTON.default, 'shrink-0')}>
+            <TicketPlus className="size-4" /> <span className="hidden sm:inline">Support ticket</span>
+          </button>
+          {talking && (
+            <button type="button" onClick={() => fileInput.current?.click()} disabled={busy} aria-label="Attach a picture or PDF" className="grid size-9 shrink-0 place-items-center rounded-lg border border-adm-line text-adm-text lg:hidden">
+              <Paperclip className="size-4" />
+            </button>
+          )}
+          <button type="button" onClick={newConversation} disabled={busy} aria-label="New conversation" title="New conversation" className={twMerge(BUTTON.default, 'ml-auto shrink-0')}>
+            <RotateCcw className="h-3.5 w-3.5" /> <span className="hidden sm:inline">New conversation</span>
+          </button>
+        </div>
       </header>
 
-      {/* Phones: one side at a time. */}
-      <div className="flex gap-1 rounded-xl bg-adm-ink/[0.05] p-1 lg:hidden" role="tablist" aria-label="Talk or work">
-        {(['talk', 'work'] as const).map((t) => (
-          <button
-            key={t}
-            id={`live-tab-${t}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            aria-controls={`live-panel-${t}`}
-            onClick={() => {
-              setTab(t)
-              if (t === 'work') setWorkNews(false)
-            }}
-            className={twMerge('relative flex-1 rounded-lg py-2 text-[13px] font-medium transition', tab === t ? 'bg-adm-input text-adm-ink shadow-sm' : 'text-adm-muted')}
-          >
-            {t === 'talk' ? 'Talk' : `Work${work.length ? ` (${work.length})` : ''}`}
-            {t === 'work' && workNews && tab !== 'work' && <span aria-label="New work" className="absolute right-3 top-2 h-2 w-2 rounded-full bg-adm-gold" />}
-          </button>
-        ))}
-      </div>
-
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-4 lg:grid-cols-[minmax(340px,440px)_minmax(0,1fr)]">
-        <section id="live-panel-talk" role="tabpanel" aria-labelledby="live-tab-talk" aria-label="Conversation" className={twMerge('min-h-0 min-w-0 flex-col', tab === 'talk' ? 'flex' : 'hidden lg:flex')}>
+      {/* One voice bar and one set of confirmation controls, even across orientation changes. */}
+      <div className={twMerge(
+        'grid min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden grid-rows-[minmax(0,1fr)_auto]',
+        allClosed ? 'lg:mx-auto lg:w-full lg:max-w-3xl' : 'lg:grid-cols-[minmax(320px,30%)_minmax(0,1fr)] lg:gap-x-5',
+      )}>
+        <section id="live-panel-talk" aria-label="Conversation" className={twMerge('col-start-1 row-start-1 min-h-0 min-w-0 flex-col overflow-hidden', hasWork ? 'hidden lg:flex' : 'flex')}>
           {conversation}
         </section>
-        <section id="live-panel-work" role="tabpanel" aria-labelledby="live-tab-work" aria-label="Work" className={twMerge('min-h-0 min-w-0 overflow-y-auto pb-4', tab === 'work' ? 'block' : 'hidden lg:block')}>
-          <WorkBoard work={work} busy={busy} />
+        <section
+          ref={board}
+          id="live-panel-work"
+          aria-label="Work"
+          className={twMerge('col-start-1 row-start-1 min-h-0 min-w-0 space-y-3 overflow-y-auto pb-3 lg:col-start-2 lg:row-span-2 lg:row-start-1', allClosed ? 'hidden' : !hasWork && 'hidden lg:block')}
+        >
+          {status && <p role="status" className="flex items-center gap-2 p-2 text-sm text-adm-muted lg:hidden"><Loader2 className="size-4 animate-spin" />{status}</p>}
+          {formOpen && (
+            <LiveTicketForm
+              pageLabel={page.label}
+              notice={unavailable}
+              onClose={() => setFormOpen(false)}
+              onFiled={({ number }) => {
+                if (talking) voice.note('thinking', `They filed support ticket #${number} using the form. It is already filed.`)
+                if (board.current) board.current.scrollTop = 0
+              }}
+            />
+          )}
+          {pending.map(renderItem)}
+          {(visible.length > 0 || !hasWork) && (
+            <WorkBoard
+              work={visible}
+              busy={busy}
+              onClose={(id) => applyPanel({ panel: 'work', id, open: false })}
+              onPage={(item, page) => {
+                if (item.kind !== 'followups') void send(`Show page ${page} of the ${RECORD_SECTIONS[item.kind]} results.`)
+              }}
+              onSelect={(item) => {
+                putWork(item)
+                if (talking) voice.note('thinking', `They picked a ${item.kind} from the matches. Use the newest open record for their next request.`)
+              }}
+            />
+          )}
         </section>
+        <div className="col-start-1 row-start-2 min-w-0">
+          {hasWork && ticketResult && (
+            <div role="status" className="flex items-center gap-2 pb-2 text-[13px] lg:hidden">
+              <p className={twMerge('min-w-0 flex-1', ticketResult.status === 'done' ? 'text-adm-green' : 'text-adm-red')}>
+                {ticketResult.message}{' '}
+                {ticketResult.link && <Link href={ticketResult.link.href} className="font-semibold text-adm-blue-bright underline">{ticketResult.link.label}</Link>}
+              </p>
+              <button type="button" aria-label="Dismiss ticket update" onClick={() => setTicketResult(null)} className="grid size-9 place-items-center"><X className="size-4" /></button>
+            </div>
+          )}
+          {/* A failed request or a written reply still needs to reach people without two-way audio. */}
+          {hasWork && last && (last.kind === 'notice' || (last.kind === 'assistant' && (!talking || last.failed)) || (last.kind === 'card' && last.card.status === 'failed' && last.card.tool !== 'file_ticket')) && (
+            <div className="max-h-[22dvh] overflow-y-auto pb-2 lg:hidden">{renderItem(last)}</div>
+          )}
+          {composer}
+        </div>
       </div>
     </div>
+  )
+}
+
+/** The same non-AI form and persistent draft as Support. The live call stays mounted. */
+function LiveTicketForm({ pageLabel, notice, onClose, onFiled }: {
+  pageLabel: string
+  notice: string | null
+  onClose: () => void
+  onFiled: (ticket: { number: number }) => void
+}) {
+  const { attachments, draftStore } = useCurtisTray()
+  return (
+    <section aria-label="File a support ticket" data-tone="orange" className="adm-work overflow-hidden rounded-2xl" data-curtis-ui>
+      <header className="adm-work-head flex items-center gap-3 px-4 py-3.5">
+        <span aria-hidden="true" className="adm-work-icon grid size-10 shrink-0 place-items-center rounded-xl">
+          <TicketPlus className="size-5" strokeWidth={2.2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="adm-work-kicker text-[11px] font-bold uppercase tracking-[0.08em]">Support</p>
+          <h2 className="mt-0.5 text-[16px] font-bold leading-snug text-adm-ink">File a support ticket</h2>
+        </div>
+        <button type="button" aria-label="Close ticket form" className="grid size-9 place-items-center rounded-lg text-adm-muted transition hover:bg-adm-ink/[0.07] hover:text-adm-ink" onClick={onClose}><X className="size-4" /></button>
+      </header>
+      <TicketForm className="px-4 py-4" attachments={attachments} draftStore={draftStore} pageLabel={pageLabel} notice={notice} onFiled={onFiled} />
+    </section>
   )
 }

@@ -1,29 +1,37 @@
+import { PagePanelPending } from '@/components/portal/admin/PagePanel'
+
 /**
  * Shown inside the admin shell the moment a link is clicked, while the next
- * page's data loads, so navigation never looks stuck.
+ * page's data loads, so navigation never looks stuck. Shaped like the pages
+ * themselves: a title, then one box with its blue title bar and tabs; the
+ * right-hand panel shows a placeholder too, not the Activity, until the page
+ * says what goes there.
  */
 
 const bar = 'rounded bg-adm-ink/[0.07]'
 
 export default function AdminLoading() {
   return (
-    <div role="status" aria-label="Loading" className="animate-pulse">
-      <div className="mb-3 space-y-2">
-        <div className={`h-6 w-44 ${bar}`} />
-        <div className={`h-3.5 w-full max-w-md ${bar}`} />
+    <div role="status" aria-label="Loading" className="animate-pulse motion-reduce:animate-none">
+      <PagePanelPending />
+      <div className="mb-3 flex items-center justify-between gap-4">
+        <div className={`h-7 w-44 ${bar}`} />
+        <div className={`hidden h-8 w-64 sm:block ${bar}`} />
       </div>
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <div key={i} className="adm-glass space-y-2 rounded-[10px] px-3 py-2.5">
-            <div className={`h-2.5 w-20 ${bar}`} />
-            <div className={`h-5 w-16 ${bar}`} />
+      <div className="adm-glass overflow-hidden rounded-xl">
+        <div className="bg-primary px-4 pb-3 pt-4 @lg:px-6">
+          <div className="flex items-center gap-3">
+            <div className="size-6 rounded bg-white/15" />
+            <div className="h-6 w-48 rounded bg-white/15" />
           </div>
-        ))}
-      </div>
-      <div className="adm-glass mt-2 overflow-hidden rounded-[10px]">
-        <div className="h-9 border-b border-adm-line" />
+          <div className="mt-4 flex gap-2">
+            {[64, 88, 72, 56].map((w, i) => (
+              <div key={i} className="h-9 rounded-lg bg-white/10" style={{ width: w }} />
+            ))}
+          </div>
+        </div>
         {Array.from({ length: 8 }, (_, i) => (
-          <div key={i} className="flex items-center gap-4 border-b border-adm-line-soft px-3 py-2.5 last:border-0">
+          <div key={i} className="flex items-center gap-4 border-b border-adm-line-soft px-4 py-3 last:border-0">
             <div className={`h-3 w-24 ${bar}`} />
             <div className={`h-3 flex-1 ${bar}`} />
             <div className={`hidden h-3 w-20 sm:block ${bar}`} />

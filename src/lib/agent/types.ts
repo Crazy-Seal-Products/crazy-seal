@@ -1,8 +1,11 @@
 import type { AdminRole, AdminSection } from '@/lib/portal/admin/sections'
 import type { DecisionLog, ToolFamily } from '@/lib/ai/decisions/tasks'
 import type { AgentLimits } from './limits'
-import type { WorkItem } from './live/work'
+import type { PanelChange, WorkItem } from './live/work'
 import type { ProposalView } from './actions'
+import type { StaffTicketType, Urgency } from '@/lib/support/staff-types'
+import type { ContractorRole } from '@/lib/contractor/roles'
+import type { AccountViewer, ContractorViewer } from '@/lib/contractor/viewer'
 
 /**
  * The agent tool contract (docs/agents/architecture.md, section 1). Every
@@ -25,8 +28,36 @@ export interface StaffActor {
   viewAs?: { adminEmail: string } | null
 }
 
-/** Who is chatting. The contractor portal's actor ({ kind: 'contractor', viewer, viewAs }) joins this union when its agent is built. */
+/**
+ * A Pro Hub account in the contractor portal (Crazy Curtis for contractors,
+ * ./dealer). Built fresh for each request from getViewerState(), the same read
+ * every portal page makes (./dealer/agent.ts).
+ */
+export interface ContractorActor {
+  kind: 'contractor'
+  /** The account's email, lower case: proposals, limits and the audit are keyed by it. */
+  email: string
+  name: string
+  /** For the audit and proposals: "contractor:owner", or "contractor:personal" for an account on no team. */
+  role: string
+  /** Their role at their company (what the portal's own pages check with can()); null on no team. */
+  contractorRole: ContractorRole | null
+  proUserId: string
+  account: AccountViewer
+  /** Their company, when they work for one; null for the personal portal. */
+  viewer: ContractorViewer | null
+  /**
+   * Crazy Seal staff using the portal with View as: who is behind it. They can do what the account
+   * can (src/lib/contractor/guard.ts); every audit row and proposal records them.
+   */
+  viewAs: { adminEmail: string; adminName: string } | null
+}
+
+/** Who is chatting in the admin: the staff agents' tools take this. */
 export type Actor = StaffActor
+
+/** Anyone an agent can talk to: the registry, the turn and the audit work for both. */
+export type AnyActor = StaffActor | ContractorActor
 
 export interface Turn {
   role: 'user' | 'assistant'
@@ -37,7 +68,7 @@ export interface Turn {
 export interface ToolContext {
   agent: string
   conversationId: string | null
-  /** The admin page the person is on. */
+  /** The page the person is on (in the admin, or the contractor portal). */
   page: { path: string; label: string }
   /** Signed handles of the screenshots and videos in the person's tray right now. */
   attachments: string[]
@@ -47,6 +78,8 @@ export interface ToolContext {
   browser: { userAgent: string; viewport: string; timeZone: string }
   limits: AgentLimits
   logDecision: (entry: DecisionLog) => void
+  /** The contractor portal: what only the browser knows (training progress). Absent in the admin. */
+  portal?: PortalTurn
   /**
    * Curtis Live's work board (./live/work.ts): the items the browser sent, which tools read and
    * update in place, and emit() to show a changed item at once. Absent for the support Curtis.
@@ -54,15 +87,27 @@ export interface ToolContext {
   live?: LiveContext
 }
 
+/**
+ * What the contractor portal's browser sends with a message that the server can't read itself.
+ * It's the person's own browser telling about the person: it only shapes their own answers.
+ */
+export interface PortalTurn {
+  /** The training lessons this browser has marked done (lessonKey(module, lesson)), from the Training page. */
+  training: string[]
+}
+
 export interface LiveContext {
   work: WorkItem[]
   emit: (item: WorkItem) => void
+  panel: (change: PanelChange) => void
   /** Pictures and PDFs sent with this message: links the tools can keep (a quote's notes, a log). */
   files: { kind: 'image' | 'pdf'; url: string; name: string }[]
   /** A card that changed during the turn (confirmed by a spoken yes, or replaced): shown again with its new status. */
   card: (card: ProposalView) => void
   /** Cards proposed in this very message: a spoken yes can't press one (the person hasn't seen it yet). */
   proposedThisTurn: Set<string>
+  /** Current choices on the displayed ticket card, for a hands-free confirmation. */
+  ticketReview?: { id: string; kind: StaffTicketType; urgency: Urgency; attachments: string[] }
   /**
    * By voice (./live/voice.ts): the cards that were on the person's screen before they started saying
    * this message's words. A spoken yes may press only one of those (the yes must come after the card).
@@ -104,7 +149,7 @@ export type ExecuteResult =
   | { ok: true; message: string; link?: { href: string; label: string }; data?: Record<string, unknown>; work?: WorkItem }
   | { ok: false; error: string }
 
-export interface AgentTool<I extends Record<string, unknown> = Record<string, unknown>> {
+export interface AgentTool<I extends Record<string, unknown> = Record<string, unknown>, A extends AnyActor = Actor> {
   name: string
   description: string
   family: ToolFamily
@@ -113,16 +158,16 @@ export interface AgentTool<I extends Record<string, unknown> = Record<string, un
   parameters: { type: 'object'; properties: Record<string, unknown>; required?: string[] }
   /** Checks and cleans the model's (or the card's) input. A string is the error the model sees. */
   parse(raw: Record<string, unknown>): I | string
-  /** Who can see and use it: role, sections, View as. */
-  allowed(actor: Actor): boolean
+  /** Who can see and use it: role, sections (a contractor's capabilities), View as. */
+  allowed(actor: A): boolean
   /** Row-level checks once the input is known ("only your own tickets"). A string is why not. */
-  scope?(actor: Actor, input: I): Promise<true | string>
+  scope?(actor: A, input: I): Promise<true | string>
   /** Reads: the answer for the model (data, not instructions). */
-  run?(actor: Actor, input: I, ctx: ToolContext): Promise<string>
+  run?(actor: A, input: I, ctx: ToolContext): Promise<string>
   /** Writes: the card the person confirms. A string is why it can't be offered. */
-  propose?(actor: Actor, input: I, ctx: ToolContext): Promise<Proposal | string>
+  propose?(actor: A, input: I, ctx: ToolContext): Promise<Proposal | string>
   /** Writes: what Confirm does, with the card's final input. (Direct writes get the turn's live context too.) */
-  execute?(actor: Actor, input: I, ctx: Pick<ToolContext, 'agent' | 'conversationId'> & { live?: LiveContext }): Promise<ExecuteResult>
+  execute?(actor: A, input: I, ctx: Pick<ToolContext, 'agent' | 'conversationId'> & { live?: LiveContext }): Promise<ExecuteResult>
   /**
    * A write that happens at once, without a card: one that changes only the back office (saving a
    * quote nobody has been sent, logging a call). It still needs the person to have asked for it in
@@ -131,9 +176,11 @@ export interface AgentTool<I extends Record<string, unknown> = Record<string, un
    * a customer is direct; one for a contractor shows in their portal at once, so it keeps its card).
    */
   direct?: boolean | ((proposalInput: Record<string, unknown>) => boolean)
+  /** Acts on an existing card. Require approval in the latest message and fall back to its button. */
+  confirmsCard?: boolean
   /**
    * How sure the policy check must be that the person asked for it (default: the check's own bar,
-   * 0.5). Higher for a write that stands in for the person's own press of a button (confirm_send).
+   * 0.5). Higher for a write that stands in for the person's own press of a button.
    */
   minPolicy?: number
   /** Card fields the person may change before confirming (parsed again with parse()). */

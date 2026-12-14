@@ -30,6 +30,7 @@ function setup() {
   const work = []
   const ctx = {
     agent: 'curtis-live',
+    page: { path: '/portal/admin/live/', label: 'Curtis Live' },
     conversationId: null,
     live: {
       work,

@@ -295,3 +295,48 @@ test('OnlyTheStarterSees holds: a Developer looking at the admin as a Sales rep 
     ['staff_view_end', 'dana@crazyseal.com', A.email],
   ])
 })
+
+test('holds (2026-12-08): Open portal can start on one of the contractor\'s portal pages, and only on a portal page', async () => {
+  const db = setup()
+  signInA()
+  // The contractor record's Pipeline panel opens a job or a quote in their portal: Open portal with `next`.
+  const job = `/portal/projects/${QUOTE}/`
+  const toJob = await post(viewAs, '/api/admin/view-as/', { contractor_id: KIRK, next: job })
+  assert.equal(toJob.status, 303)
+  assert.equal(toJob.headers.get('location'), `https://crazyseal.com${job}`)
+  assert.equal((await getViewerState()).viewer.contractor.id, KIRK, 'the same view as Open portal: Kirk Roofing, as its owner')
+  assert.deepEqual(db.tables.admin_view_as_log.map((r) => r.action), ['start'], 'logged like any other view')
+  // Anything that isn't a contractor portal page on this site opens the portal's dashboard instead.
+  for (const next of ['https://evil.example/portal/', '//evil.example/portal/', '/portal/admin/users/', '/portal/../portal/admin/', '/portal/%2e%2e/portal/admin/users/', '/portal/%2E%2E/%2e%2e/api/admin/x', '/portal/./admin/', '/pro/login/', 'javascript:alert(1)']) {
+    const res = await post(viewAs, '/api/admin/view-as/', { contractor_id: KIRK, next })
+    assert.equal(res.headers.get('location'), 'https://crazyseal.com/portal/', `ignored: ${next}`)
+  }
+  // Without View as, `next` changes nothing: the route still refuses.
+  db.tables.admin_role_permissions.push({ role: 'sales_rep', section: 'view_as', allowed: false })
+  clearAdminCache()
+  const refused = await post(viewAs, '/api/admin/view-as/', { contractor_id: KIRK, next: job })
+  assert.equal(refused.status, 403)
+})
+
+test('holds (2026-12-08): a pipeline link while the same admin views the same contractor opens it in that view, with no new view, log line or visit', async () => {
+  const db = setup()
+  signInA()
+  const jar = globalThis.__vs.jar
+  const job = `/portal/projects/${QUOTE}/`
+  await post(viewAs, '/api/admin/view-as/', { contractor_id: KIRK, next: '/portal/pipeline/' })
+  const mark = jar.get(VIEW_AS_MARK_COOKIE)
+  const again = await post(viewAs, '/api/admin/view-as/', { contractor_id: KIRK, next: job })
+  assert.equal(again.headers.get('location'), `https://crazyseal.com${job}`)
+  assert.equal(jar.get(VIEW_AS_MARK_COOKIE), mark, 'the same view: tabs already open stay usable')
+  assert.deepEqual(db.tables.admin_view_as_log.map((r) => r.action), ['start'], 'no end-and-start pair')
+  assert.equal(db.tables.contractor_activity.filter((r) => r.action === 'view_as').length, 1, 'one visit line in their Activity, not one per click')
+  // Plain Open portal (no page) still starts a fresh view, as before. (Its marker comes from the cookie, so
+  // within the same second it can match the last one; the log shows the new view.)
+  await openPortal(KIRK)
+  assert.deepEqual(db.tables.admin_view_as_log.map((r) => r.action), ['start', 'exit', 'start'])
+  // A view of someone else (here Mike's login) isn't reused for Kirk Roofing's page.
+  await viewAccount('pro-1')
+  await post(viewAs, '/api/admin/view-as/', { contractor_id: KIRK, next: job })
+  assert.deepEqual(db.tables.admin_view_as_log.map((r) => r.action).slice(-3), ['start', 'exit', 'start'], 'Mike\'s view ended, a view of Kirk Roofing started')
+  assert.equal((await getViewerState()).viewer.contractor.id, KIRK)
+})

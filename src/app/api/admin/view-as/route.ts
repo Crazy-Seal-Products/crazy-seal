@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { adminCan, getPortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
-import { adminPage, NO_ACCOUNT_ID, startViewAs } from '@/lib/pro/view-as'
+import { adminPage, getViewAs, NO_ACCOUNT_ID, startViewAs } from '@/lib/pro/view-as'
 import { logContractorActivity } from '@/lib/contractor/activity'
+import { safePortalNext } from '@/lib/contractor/next-path'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
@@ -12,6 +13,9 @@ import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
  * which opens their account if they have one and the base view if not; or a
  * contractor (contractor_id), which opens their contractor portal.
  */
+/** A live view with less time than this left isn't reused for a page link: a fresh one starts instead. */
+const REUSE_MIN_MS = 10 * 60_000
+
 /** The admin page the View as button was pressed on, so Back to admin can return there. */
 function openedFrom(request: NextRequest): string | null {
   try {
@@ -58,10 +62,22 @@ export async function POST(request: NextRequest) {
   const customerId = String(form.get('customer_id') ?? '')
   const contractorId = String(form.get('contractor_id') ?? '')
   if (contractorId) {
+    // Open portal can start on one of their pages (a job or a quote from the contractor's pipeline panel):
+    // only a contractor portal page on this site (safePortalNext), never the admin or another host.
+    const next = safePortalNext(form.get('next'))
+    // Such a link, while this admin already has a live view of the same contractor, opens the page in
+    // that view: the portal tabs already open stay usable, and the contractor's Activity doesn't get a
+    // visit line for every item clicked. (getViewAs checks the cookie is this admin's, with View as.)
+    if (next) {
+      const live = await getViewAs()
+      if (live && live.contractorId === contractorId && live.mark && live.expiresAt - Date.now() > REUSE_MIN_MS) {
+        return NextResponse.redirect(new URL(next, url), 303)
+      }
+    }
     const user = await startViewAs(admin, { contractorId }, openedFrom(request))
     if (!user) return NextResponse.json({ error: 'Contractor not found' }, { status: 404 })
     await logVisit(contractorId, admin)
-    return NextResponse.redirect(new URL('/portal/', url), 303)
+    return NextResponse.redirect(new URL(next ?? '/portal/', url), 303)
   }
   const user = await startViewAs(admin, proUserId ? { proUserId } : { customerId }, openedFrom(request))
   if (!user) {

@@ -41,7 +41,7 @@ import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme }
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
-import { PortalFeedbackButton } from './PortalFeedbackButton'
+import { PortalCurtis, type PortalCurtisStatus } from './curtis/PortalCurtis'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
@@ -100,6 +100,12 @@ export interface FrameViewer {
   viewAs: { adminName: string; back: string; mark: string | null } | null
   /** Whose portal this is, for the once-per-session intro. */
   introKey: string
+  /**
+   * Crazy Curtis in the corner: whether he answers (or his box sends to the team instead), how many
+   * of their requests have an unread reply, whose chat this browser tab remembers, and the account
+   * (for the training progress its browser keeps).
+   */
+  curtis: { status: PortalCurtisStatus; unread: number; chatKey: string; proUserId: string }
 }
 
 type Phase = 'intro' | 'settling' | 'ready'
@@ -514,8 +520,17 @@ export function PortalFrame({
           </div>
         </div>
       </LayoutGroup>
-      <div data-tour="portal-feedback" className="contents">
-        <PortalFeedbackButton firstName={viewer.firstName} />
+      {/* Crazy Curtis: the round seal button in the corner (the welcome tour's "Ask Crazy Curtis" step points at it).
+          On the light look his panel is light too (the page column's colors). */}
+      <div className={t.content ? `contents ${PORTAL_LIGHT_CLASS}` : 'contents'} style={t.content ? themeStyle(t.content) : undefined}>
+        <PortalCurtis
+          firstName={viewer.firstName}
+          chatKey={viewer.curtis.chatKey}
+          proUserId={viewer.curtis.proUserId}
+          pageLabel={flatNav.find((i) => i.href === current)?.label ?? 'Portal'}
+          status={viewer.curtis.status}
+          unread={viewer.curtis.unread}
+        />
       </div>
       {/* Add to home screen: the steps the account menu or a ?home-screen=1 link asks for, and the pop-up now and then (src/lib/home-screen/settings.ts). */}
       <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />

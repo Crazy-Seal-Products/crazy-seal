@@ -1,3 +1,21 @@
+/**
+ * Warranty registration values that aren't server-only, so the photo viewer
+ * (a client component) and the server share them.
+ *
+ * IMAGE_TYPES and REVIEWS_FOR_MARKETING are the old Zoho CRM picklists
+ * (Contacts' Image_Type and Reviews_for_Marketing), still stored on each
+ * registration and still read by the Zoho sync. Staff no longer sort
+ * registrations for marketing (the user's call, 2026-12-13): a registration
+ * is approved or doesn't qualify, and its job type is worked out (jobTypeOf).
+ */
+
+/** A registration's review status. "flagged" is the stored word for Doesn't qualify. */
+export const REGISTRATION_STATUSES = [
+  { key: 'submitted', label: 'To review' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'flagged', label: 'Doesn’t qualify' },
+] as const
+
 export const IMAGE_TYPES = [
   'RV',
   'Commercial',
@@ -15,51 +33,6 @@ export const REVIEWS_FOR_MARKETING = [
   'Repairs/Non Warranty',
 ] as const
 
-export const REVIEW_CLASSIFICATIONS = [
-  {
-    value: 'Use For Marketing/Website',
-    label: 'Use for marketing',
-    hint: 'Website, ads, social',
-    shortcut: '1',
-    tone: 'marketing',
-  },
-  {
-    value: 'Good Photos & Review',
-    label: 'Good photos & review',
-    hint: 'Keep both',
-    shortcut: '2',
-    tone: 'strong',
-  },
-  {
-    value: 'Good Photos',
-    label: 'Good photos',
-    hint: 'Photos only',
-    shortcut: '3',
-    tone: 'good',
-  },
-  {
-    value: 'Good Review',
-    label: 'Good review',
-    hint: 'Review only',
-    shortcut: '4',
-    tone: 'good',
-  },
-  {
-    value: 'Reviewed',
-    label: 'Reviewed',
-    hint: 'Logged, not using',
-    shortcut: '5',
-    tone: 'neutral',
-  },
-  {
-    value: 'Repairs/Non Warranty',
-    label: 'Repairs / non-warranty',
-    hint: 'Does not qualify',
-    shortcut: '6',
-    tone: 'reject',
-  },
-] as const
-
 export type ImageType = (typeof IMAGE_TYPES)[number]
 export type ReviewsForMarketing = (typeof REVIEWS_FOR_MARKETING)[number]
 
@@ -70,9 +43,21 @@ export function normalizeZohoPicklist(value: string | null | undefined): string 
   return trimmed
 }
 
-export function needsClassification(row: {
-  reviews_for_marketing?: string | null
-  image_type?: string | null
-}): boolean {
-  return !row.reviews_for_marketing
+/**
+ * The kind of job a registration is for, from what we already know, so
+ * nobody has to pick it: the image type on the record when there is one (set
+ * in the old Zoho CRM, or by staff before 2026-12-13), otherwise the form's
+ * project type. "RV Roof" is RV; "Other" is Commercial when they gave a
+ * business name and Non-RV when they didn't. Null when nothing says (most
+ * WordPress imports with no Zoho type).
+ */
+export function jobTypeOf(r: { image_type?: string | null; customer_details?: string | null }): string | null {
+  const saved = normalizeZohoPicklist(r.image_type)
+  if (saved) return saved
+  const lines = (r.customer_details ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+  const project = lines.find((l) => /^project type:/i.test(l))?.replace(/^project type:\s*/i, '').toLowerCase()
+  if (!project) return null
+  if (project.startsWith('rv')) return 'RV'
+  const business = lines.some((l) => !/^(project type|square footage):/i.test(l))
+  return business ? 'Commercial' : 'Non-RV'
 }

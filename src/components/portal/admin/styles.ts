@@ -19,3 +19,8 @@ export const BUTTON = {
   danger:
     'inline-flex h-8 items-center gap-1.5 rounded-md border border-red-400/40 px-2.5 text-[12px] font-medium text-adm-red transition hover:bg-red-500/10 disabled:opacity-60',
 } as const
+
+// Larger touch targets on the standalone Dashboard forms.
+export const taskInput = twMerge(inputCls, 'block h-11 min-w-0 rounded-lg sm:text-sm')
+export const taskTextarea = twMerge(textareaCls, 'block min-h-28 rounded-lg py-2.5 sm:text-sm')
+export const taskLabel = twMerge(labelCls, 'min-w-0 space-y-1.5 text-sm text-adm-text')

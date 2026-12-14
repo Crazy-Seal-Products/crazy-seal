@@ -1,11 +1,14 @@
 import type { Metadata } from 'next'
+import { ShoppingCart } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { ABANDONED_PAGES, getAbandonedCheckouts } from '@/lib/portal/admin/catalog'
 import { dateShort, dateTime, dayKey, money, money0, num } from '@/lib/portal/admin/format'
 import { type SearchParams } from '@/lib/portal/admin/params'
 import { datesLabel, parsePeriod, periodLabel, windowFor } from '@/lib/portal/admin/ranges'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
-import { CellLink, Empty, PageHeader, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
+import { CellLink, Empty, PageHeader, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Abandoned carts' }
 
@@ -24,57 +27,73 @@ export default async function AdminAbandonedPage({ searchParams }: { searchParam
   const value = rows.reduce((n, r) => n + Number(r.totalPriceSet.shopMoney.amount), 0)
   const known = rows.filter((r) => r.customer?.defaultEmailAddress?.emailAddress)
   const dates = datesLabel(w.from, w.to, today)
+  const when = `${period.key === 'custom' ? '' : `${periodLabel(period.key, w, today)} · `}${dates}`
   const most = ABANDONED_PAGES * 100
 
   return (
     <>
       <PageHeader
         title="Abandoned carts"
-        description={`${period.key === 'custom' ? '' : `${periodLabel(period.key, w, today)} · `}${dates} · checkouts started on buy.crazyseal.com that never became an order. Live from Shopify.`}
         help={{
-          what: 'Shoppers who started to pay on our online store but did not finish. They might still buy if we reach out.',
+          what: 'Shoppers who started to pay on our online store (buy.crazyseal.com) but did not finish: checkouts that never became an order. They might still buy if we reach out.',
           points: [
-            `This list comes straight from Shopify (the system that runs our online store). It shows the checkouts started on the dates picked, newest first, up to ${most}.`,
+            `This list comes live from Shopify (the system that runs our online store). It shows the checkouts started on the dates picked, newest first, up to ${most}.`,
             'The dates start on Month to date: from the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. Shopify only keeps recent checkouts, so older dates may be empty.',
             'Click a name to open that customer. “Guest” means we have no customer record for them.',
             'Open cart opens their checkout in a new tab, with their items still in it.',
           ],
         }}
-      >
-        <StatGrid count={4}>
-          <Stat
-            label="Started"
-            value={capped ? `${num(rows.length)}+` : num(rows.length)}
-            sub={capped ? `the newest ${num(most)} shown` : 'in these dates'}
-            help={`Unfinished checkouts started on the dates picked.${capped ? ` There were more than ${num(most)}, so only the newest ${num(most)} are listed and counted.` : ''}`}
-          />
-          <Stat
-            label="Value of these carts"
-            value={money0(value)}
-            sub={`${num(rows.length)} listed`}
-            help="The cart totals of the checkouts listed below, added up."
-          />
-          <Stat
-            label="With a known customer"
-            value={num(known.length)}
-            sub="can be followed up"
-            tone="dealers"
-            help="Listed checkouts from a customer whose email we have, so we can contact them."
-          />
-          <Stat
-            label="Kept by Shopify"
-            value={num(count)}
-            sub="every date"
-            tone="info"
-            help="How many unfinished checkouts (payment pages) Shopify has on record, whatever the dates picked. Shopify only keeps recent ones."
-          />
-        </StatGrid>
-        <Toolbar>
-          <RangeControl value={period.key} window={w} today={today} base={BASE} params={{}} />
-        </Toolbar>
-      </PageHeader>
+        actions={<RangeControl value={period.key} window={w} today={today} base={BASE} params={{}} />}
+      />
 
-      <Panel>
+      <PagePanel
+        title="Abandoned carts"
+        help={{
+          what: 'The unfinished checkouts started on the dates picked at the top, in numbers.',
+          points: ['Kept by Shopify is the exception: it counts every date Shopify still has.'],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Value of these carts"
+          value={money0(value)}
+          sub={`${num(rows.length)} listed`}
+          help="The cart totals of the checkouts in the list, added up."
+        />
+        <PanelStat
+          label="Started"
+          value={capped ? `${num(rows.length)}+` : num(rows.length)}
+          sub={capped ? `The newest ${num(most)} shown` : 'In these dates'}
+          help={`Unfinished checkouts started on the dates picked.${capped ? ` There were more than ${num(most)}, so only the newest ${num(most)} are listed and counted.` : ''}`}
+        />
+        <PanelStat
+          label="With a known customer"
+          value={num(known.length)}
+          sub="Can be followed up"
+          help="Listed checkouts from a customer whose email we have, so we can contact them."
+        />
+        <PanelStat
+          label="Kept by Shopify"
+          value={num(count)}
+          sub="Every date"
+          help="How many unfinished checkouts (payment pages) Shopify has on record, whatever the dates picked. Shopify only keeps recent ones."
+        />
+        <PanelNote>{when}. Checkouts started on buy.crazyseal.com that never became an order, live from Shopify.</PanelNote>
+      </PagePanel>
+
+      <PageBox
+        icon={<ShoppingCart />}
+        title="Unfinished checkouts"
+        help={{
+          what: 'Checkouts started on the dates picked that never became an order, newest first.',
+          points: [
+            'Click a name to open that customer. “Guest” means we have no customer record for them.',
+            'Open cart opens their checkout in a new tab, with their items still in it.',
+          ],
+        }}
+        helpLabel="the abandoned checkouts"
+        meta={`${when} · ${capped ? `the newest ${num(rows.length)}` : `${num(rows.length)} checkout${rows.length === 1 ? '' : 's'}`} · ${money0(value)}`}
+      >
         {rows.length ? (
           <Table>
             <THead>
@@ -147,7 +166,7 @@ export default async function AdminAbandonedPage({ searchParams }: { searchParam
         ) : (
           <Empty>No abandoned checkouts in these dates.</Empty>
         )}
-      </Panel>
+      </PageBox>
     </>
   )
 }

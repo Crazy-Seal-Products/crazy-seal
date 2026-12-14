@@ -6,9 +6,10 @@ import { isDealerOrderTags, planShopifySync } from '@/lib/contractors/shopify-ma
 import { placeLabel, type AdminContractor } from '@/lib/contractors/types'
 import { memo } from './cache'
 import { isMissingTable } from './permissions'
-import { legacyId as legacyIdOf } from './format'
+import { dayKey, dayStartIso, legacyId as legacyIdOf } from './format'
+import { shiftDay, windowFor, type Period, type Window } from './ranges'
 import { getRepRoster, repsOnTags } from './reps'
-import { allCustomers, allOrders, customerName, orderSales, type CustomerLite, type OrderLite } from './sales'
+import { allCustomers, allOrders, customerName, inWindow, orderSales, type CustomerLite, type OrderLite } from './sales'
 
 /**
  * Dealer data for the Crazy Seal Admin:
@@ -105,8 +106,9 @@ export interface ContractorListRow extends AdminContractor {
   /** Orders in the history kept here (see getCoverage). */
   historySales: number
   historyOrders: number
-  recentSales: number
-  recentOrders: number
+  /** Orders in the dates picked in the date bar (see getContractorList). */
+  rangeSales: number
+  rangeOrders: number
   /** Their orders the sales team tagged "Dealer". */
   dealerSales: number
   dealerOrders: number
@@ -144,8 +146,6 @@ async function contractorAccounts(): Promise<{ repOf: Map<string, string>; teamO
   return { repOf, teamOf }
 }
 
-const RECENT_DAYS = 90
-
 /** Shopify ids of the dealer roster: customers tagged Dealer, Pro or Professional, or with an order tagged Dealer. */
 function rosterIds(customers: CustomerLite[], orders: OrderLite[]): Set<string> {
   const ids = new Set(customers.filter((c) => c.is_dealer).map((c) => c.shopify_id))
@@ -158,8 +158,13 @@ function rosterIds(customers: CustomerLite[], orders: OrderLite[]): Set<string> 
  * contractors added by hand, and the Shopify dealers the sync added), with
  * their linked Shopify customers' spending and their Pro Hub account. Also
  * what the Shopify sync would do now, so the page can offer it.
+ *
+ * `period` is the dates picked in the admin's date bar (Month to date when
+ * none): each contractor's rangeSales and rangeOrders, and the summary's
+ * range totals, count the orders placed in it. Lifetime and history totals
+ * always count everything.
  */
-export async function getContractorList() {
+export async function getContractorList(period: Period = { key: 'mtd' }) {
   const [records, customers, users, orders, warranties, repRoster, { repOf, teamOf }] = await Promise.all([
     listAdminContractors(),
     allCustomers(),
@@ -173,7 +178,10 @@ export async function getContractorList() {
   // Rep-name tags the sales team puts on orders (the Sales reps roster).
   const repNames = repRoster.reps.map((r) => r.name)
   const repsOf = (tags: string[]) => repsOnTags(tags, repNames)
-  const since = new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString()
+  // allOrders is newest first, so the last order is the first day with data.
+  const firstDay = orders.length ? dayKey(orders[orders.length - 1].shopify_created_at) : null
+  const window = windowFor(period, { today: dayKey(new Date()), firstDay })
+  const inRange = (o: OrderLite) => inWindow(o.shopify_created_at, window)
   const customerById = new Map(customers.map((c) => [c.shopify_id, c]))
   const ordersBy = new Map<string, OrderLite[]>()
   for (const o of orders) if (!o.cancelled_at && o.customer_shopify_id) ordersBy.set(o.customer_shopify_id, [...(ordersBy.get(o.customer_shopify_id) ?? []), o])
@@ -185,7 +193,7 @@ export async function getContractorList() {
     // users are newest sign-in first, so the account in use wins.
     const user = users.find((u) => (u.shopify_customer_id && ids.has(u.shopify_customer_id)) || emails.has(u.email.toLowerCase()))
     const theirs = linked.flatMap((c) => ordersBy.get(c.shopify_id) ?? [])
-    const recent = theirs.filter((o) => o.shopify_created_at >= since)
+    const inDates = theirs.filter(inRange)
     const dealerOrders = theirs.filter(isDealerOrder)
     const repCount = new Map<string, number>()
     for (const o of dealerOrders) for (const rep of repsOf(o.tags)) repCount.set(rep, (repCount.get(rep) ?? 0) + 1)
@@ -210,8 +218,8 @@ export async function getContractorList() {
       lifetimeOrders: linked.reduce((n, c) => n + c.number_of_orders, 0),
       historySales: theirs.reduce((n, o) => n + orderSales(o), 0),
       historyOrders: theirs.length,
-      recentSales: recent.reduce((n, o) => n + orderSales(o), 0),
-      recentOrders: recent.length,
+      rangeSales: inDates.reduce((n, o) => n + orderSales(o), 0),
+      rangeOrders: inDates.length,
       dealerSales: dealerOrders.reduce((n, o) => n + orderSales(o), 0),
       dealerOrders: dealerOrders.length,
       lastOrderAt,
@@ -228,11 +236,11 @@ export async function getContractorList() {
   let dealerOrderSales = 0
   let dealerOrderCount = 0
   let allHistory = 0
-  let allRecent = 0
+  let allRange = 0
   for (const o of orders) {
     if (o.cancelled_at) continue
     allHistory += orderSales(o)
-    if (o.shopify_created_at >= since) allRecent += orderSales(o)
+    if (inRange(o)) allRange += orderSales(o)
     if (!isDealerOrder(o)) continue
     dealerOrderSales += orderSales(o)
     dealerOrderCount += 1
@@ -270,7 +278,7 @@ export async function getContractorList() {
   const allLifetime = customers.reduce((n, c) => n + (c.amount_spent ?? 0), 0)
   const lifetime = sum((d) => d.lifetime)
   const historySales = sum((d) => d.historySales)
-  const recentSales = sum((d) => d.recentSales)
+  const rangeSales = sum((d) => d.rangeSales)
 
   return {
     contractors,
@@ -281,16 +289,16 @@ export async function getContractorList() {
       onPortal: contractors.filter((d) => d.portal !== 'none').length,
       noAccount: contractors.filter((d) => d.portal === 'none').length,
       withShopify: contractors.filter((d) => d.customerCount > 0).length,
-      orderedRecently: contractors.filter((d) => d.recentOrders > 0).length,
+      orderedInRange: contractors.filter((d) => d.rangeOrders > 0).length,
       lifetime,
       allLifetime,
       lifetimeShare: allLifetime ? lifetime / allLifetime : 0,
       historySales,
       allHistory,
       historyShare: allHistory ? historySales / allHistory : 0,
-      recentSales,
-      allRecent,
-      recentShare: allRecent ? recentSales / allRecent : 0,
+      rangeSales,
+      allRange,
+      rangeShare: allRange ? rangeSales / allRange : 0,
       dealerOrders: dealerOrderCount,
       dealerOrderSales,
       dealerOrderShare: allHistory ? dealerOrderSales / allHistory : 0,
@@ -306,7 +314,9 @@ export async function getContractorList() {
       })),
       held: plan.held.length,
     },
-    recentDays: RECENT_DAYS,
+    /** The dates the range totals cover, and the first day with data (where Custom's calendar starts). */
+    window,
+    firstDay,
   }
 }
 
@@ -335,9 +345,13 @@ export async function getRepContractors(repId: string): Promise<RepContractorRow
     .sort((a, b) => (b.lastOrderAt ?? '').localeCompare(a.lastOrderAt ?? '') || a.name.localeCompare(b.name))
 }
 
-/** One contractor with their linked Shopify customers and their orders in the history kept here, newest first. */
-export async function getContractorDetail(id: string) {
-  const [{ contractors }, customers, orders] = await Promise.all([getContractorList(), allCustomers(), allOrders()])
+/**
+ * One contractor with their linked Shopify customers and their orders in the
+ * history kept here, newest first. `period` sets their range totals, as in
+ * getContractorList.
+ */
+export async function getContractorDetail(id: string, period?: Period) {
+  const [{ contractors, window, firstDay }, customers, orders] = await Promise.all([getContractorList(period), allCustomers(), allOrders()])
   const contractor = contractors.find((d) => d.id === id)
   if (!contractor) return null
   const ids = new Set(contractor.shopifyCustomerIds)
@@ -345,7 +359,8 @@ export async function getContractorDetail(id: string) {
     contractor,
     customers: customers.filter((c) => ids.has(c.shopify_id)).sort((a, b) => (b.amount_spent ?? 0) - (a.amount_spent ?? 0)),
     orders: orders.filter((o) => o.customer_shopify_id && ids.has(o.customer_shopify_id)),
-    recentDays: RECENT_DAYS,
+    window,
+    firstDay,
   }
 }
 
@@ -472,20 +487,35 @@ export interface ViewAsLogRow {
   created_at: string
 }
 
-/** Recent View as starts, and how many in the last 30 days. */
-export async function getViewAsLog(limit = 8): Promise<{ recent: ViewAsLogRow[]; last30: number }> {
+/**
+ * The newest View as starts, and how many started in `period` (the dates
+ * picked in the date bar, Month to date when none). `firstDay` is the day of
+ * the first start on record, where Custom's calendar begins.
+ */
+export async function getViewAsLog(period: Period = { key: 'mtd' }, limit = 8) {
   const db = createAdminClient()
-  const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
-  const [recent, count] = await Promise.all([
+  const starts = () => db.from('admin_view_as_log').select('created_at').eq('action', 'start')
+  const [recent, first] = await Promise.all([
     db
       .from('admin_view_as_log')
       .select('admin_name, admin_email, pro_user_email, pro_user_id, created_at')
       .eq('action', 'start')
       .order('created_at', { ascending: false })
       .limit(limit),
-    db.from('admin_view_as_log').select('id', { count: 'exact', head: true }).eq('action', 'start').gte('created_at', since),
+    starts().order('created_at', { ascending: true }).limit(1).returns<{ created_at: string }[]>(),
   ])
-  return { recent: (recent.data ?? []) as ViewAsLogRow[], last30: count.count ?? 0 }
+  if (first.error) console.error('[view-as] first start', first.error.message)
+  const firstDay = first.data?.length ? dayKey(first.data[0].created_at) : null
+  const window = windowFor(period, { today: dayKey(new Date()), firstDay })
+  // Counted by the database: a read returns at most 1,000 rows.
+  const { count, error } = await inDays(db.from('admin_view_as_log').select('id', { count: 'exact', head: true }).eq('action', 'start'), window)
+  if (error) console.error('[view-as] count', error.message)
+  return { recent: (recent.data ?? []) as ViewAsLogRow[], inRange: count ?? 0, window, firstDay }
+}
+
+/** A query narrowed to rows created on the store-time days of `w` (New York midnight to midnight). */
+function inDays<Q extends { gte(column: string, value: string): Q; lt(column: string, value: string): Q }>(q: Q, w: Pick<Window, 'from' | 'to'>): Q {
+  return q.gte('created_at', dayStartIso(w.from)).lt('created_at', dayStartIso(shiftDay(w.to, 1)))
 }
 
 export interface ApplicationRow {
@@ -504,26 +534,41 @@ export interface ApplicationRow {
   first_utm_source: string | null
 }
 
-export async function getApplications() {
+/**
+ * Every "Become a dealer" form, newest first, with how many came in during
+ * `period` (the dates picked in the date bar, Month to date when none).
+ */
+export async function getApplications(period: Period = { key: 'mtd' }) {
   const supabase = createAdminClient()
-  const { data, error } = await supabase
-    .from('leads')
-    .select('id, created_at, name, email, phone, business_name, business_type, website, location, how_heard, message, status, first_utm_source')
-    .eq('lead_type', 'business')
-    .order('created_at', { ascending: false })
-    .limit(500)
+  const forms = () => supabase.from('leads').select('id', { count: 'exact', head: true }).eq('lead_type', 'business')
+  const [{ data, error }, first, all] = await Promise.all([
+    supabase
+      .from('leads')
+      .select('id, created_at, name, email, phone, business_name, business_type, website, location, how_heard, message, status, first_utm_source')
+      .eq('lead_type', 'business')
+      .order('created_at', { ascending: false })
+      .limit(500),
+    supabase.from('leads').select('created_at').eq('lead_type', 'business').order('created_at', { ascending: true }).limit(1).returns<{ created_at: string }[]>(),
+    forms(),
+  ])
   if (error) throw new Error(error.message)
   const rows = (data ?? []) as ApplicationRow[]
 
   const types = new Map<string, number>()
   for (const r of rows) types.set(r.business_type || 'Not given', (types.get(r.business_type || 'Not given') ?? 0) + 1)
-  const since30 = new Date(Date.now() - 30 * 86_400_000).toISOString()
+  const firstDay = first.data?.length ? dayKey(first.data[0].created_at) : null
+  const window = windowFor(period, { today: dayKey(new Date()), firstDay })
+  // Counted by the database, so the numbers stay right past the 500 forms the list shows.
+  const inRange = await inDays(forms(), window)
+  if (all.error || inRange.error) console.error('[applications] count', (all.error ?? inRange.error)?.message)
 
   return {
     rows,
+    window,
+    firstDay,
     summary: {
-      total: rows.length,
-      last30: rows.filter((r) => r.created_at >= since30).length,
+      total: all.count ?? rows.length,
+      inRange: inRange.count ?? 0,
       open: rows.filter((r) => !r.status || r.status === 'new').length,
     },
     types: [...types].map(([label, count]) => ({ key: label, label, count })).sort((a, b) => b.count - a.count),

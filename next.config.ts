@@ -10,8 +10,9 @@ import { REDIRECTS } from "./src/lib/redirects";
  * - Referrer-Policy: other sites learn the page's origin, not its full address
  *   (quote and certificate links carry a secret in the URL).
  * - Permissions-Policy: no camera or microphone; location only for our own
- *   pages (the contractor finder's "use my location"). Admin pages also allow
- *   the camera, microphone and screen capture, for Crazy Curtis's videos.
+ *   pages (the contractor finder's "use my location"). The contractor portal
+ *   allows the microphone (Crazy Curtis's voice button); admin pages also allow
+ *   the camera and screen capture, for Crazy Curtis's videos.
  *
  * A full Content-Security-Policy for scripts is not here: the tag manager,
  * the Meta pixel, Turnstile and the review and video embeds each need an
@@ -38,6 +39,12 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
+      // The contractor portal: the microphone, for Crazy Curtis's voice button (dictation). The camera
+      // stays off: a photo for a request comes from the phone's own picker, which needs no permission.
+      {
+        source: "/portal/:path*",
+        headers: [{ key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=(self)" }],
+      },
       // Admin pages only: Crazy Curtis records a short video for a staff ticket, of the screen
       // (display-capture) or with the camera and microphone. Listed after the rule above so this
       // Permissions-Policy wins there; every other page keeps camera and microphone off. A browser

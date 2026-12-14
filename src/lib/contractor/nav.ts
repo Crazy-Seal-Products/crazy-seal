@@ -73,6 +73,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Sell',
     help: 'Winning work: your jobs, your customers and your price quotes.',
     items: [
+      { href: '/portal/pipeline/', label: 'Leads & quotes', icon: 'estimates', needs: 'projects.view', help: 'Your leads, open quotes and jobs on one screen, with the next step for each.' },
       { href: '/portal/projects/', label: 'Pipeline', icon: 'projects', needs: 'projects.view', help: 'Every job from first call to finished, step by step.' },
       { href: '/portal/customers/', label: 'Customers', icon: 'customers', needs: 'customers.view', help: 'The people and businesses you work for.' },
       { href: '/portal/quotes/', label: 'Quote builder', icon: 'quotes', needs: 'quotes.view', help: 'Get Crazy Seal’s price for a roof’s materials, and make your customer’s proposal.' },

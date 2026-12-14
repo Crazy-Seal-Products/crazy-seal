@@ -3,30 +3,57 @@
 import React from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { CalendarClock, ExternalLink, FileText, Mail, MessageSquareText, NotebookPen, Phone, PhoneCall, Send, Truck, UserPlus, Users } from 'lucide-react'
+import { CalendarClock, ChevronLeft, ShoppingBag, Package, HardHat, ChevronRight, ExternalLink, FolderOpen, ShieldCheck, X, FileText, Mail, MessageSquareText, NotebookPen, Phone, PhoneCall, Send, Truck, UserPlus, Users } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { LIVE_LOG_TYPES, LIVE_RECORD_TYPES, type LiveLeadItem, type LiveLogItem, type LiveQuoteItem, type WorkItem } from '@/lib/agent/live/work'
+import { PAGE_SIZE, LIVE_LOG_TYPES, LIVE_RECORD_TYPES, type LiveLookupItem, type LiveLeadItem, type LiveLogItem, type LiveQuoteItem, type WorkItem } from '@/lib/agent/live/work'
 import { APPLICATIONS, usd } from '@/lib/pricing/types'
+import { followUpLabel } from '@/lib/portal/admin/format'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import { Badge } from '@/components/portal/admin/ui'
 
-/**
- * Curtis Live's work board: what he is building or has done in this
- * conversation, updating while the person talks. The quote being built sits
- * on top; everything else follows, newest first.
- */
-export function WorkBoard({ work, busy }: { work: WorkItem[]; busy: boolean }) {
+const RECORD_LABEL = {
+  customer: { title: 'Customer', icon: Users },
+  warranty: { title: 'Warranty', icon: ShieldCheck },
+  project: { title: 'Project', icon: FolderOpen },
+  contractor: { title: 'Contractor', icon: HardHat },
+  order: { title: 'Order', icon: ShoppingBag },
+  saved_quote: { title: 'Saved quote', icon: FileText },
+  lead_record: { title: 'Lead', icon: UserPlus },
+  application: { title: 'Dealer application', icon: HardHat },
+  product: { title: 'Product', icon: Package },
+  followups: { title: 'My follow-ups', icon: CalendarClock },
+}
+
+export function panelTitle(w: WorkItem): string {
+  if (w.kind === 'quote') return [w.saved?.number || 'Quote', w.draft.buyer.name].filter(Boolean).join(' · ')
+  if (w.kind === 'log') return `Log · ${w.about.label}`
+  if (w.kind === 'lead') return `Lead · ${w.name}`
+  if (w.kind === 'followups') return RECORD_LABEL.followups.title
+  return `${RECORD_LABEL[w.kind].title} · ${w.rows.length === 1 ? w.rows[0].title : 'Matches'}`
+}
+
+/** New and reopened panels come first, including when a quote is in progress. */
+interface RecordControls {
+  busy: boolean
+  onSelect: (item: LiveLookupItem) => void
+  onPage: (item: LiveLookupItem, page: number) => void
+}
+
+export function WorkBoard({ work, busy, onClose, onSelect, onPage }: RecordControls & {
+  work: WorkItem[]
+  onClose: (id: string) => void
+}) {
   const reduce = useReducedMotion()
-  const open = [...work].reverse().find((w): w is LiveQuoteItem => w.kind === 'quote' && w.status === 'draft') ?? null
-  const rest = [...work].reverse().filter((w) => w !== open)
-  const ordered = open ? [open, ...rest] : rest
+  const ordered = [...work].reverse()
 
   if (!work.length) {
     return (
-      <div className="flex h-full min-h-[16rem] flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-adm-line p-6 text-center">
-        <NotebookPen className="h-7 w-7 text-adm-faint" aria-hidden="true" />
-        <p className="max-w-sm text-[13.5px] leading-relaxed text-adm-muted">
-          Quotes, notes and new leads show up here as Curtis Live works on them. Tell him who it’s for and about the roof, and watch the quote fill in.
+      <div className="flex h-full min-h-[16rem] flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-adm-line bg-adm-ink/[0.015] p-6 text-center">
+        <span className="grid size-12 place-items-center rounded-2xl bg-adm-ink/[0.05] text-adm-muted" aria-hidden="true">
+          <NotebookPen className="size-6" />
+        </span>
+        <p className="max-w-sm text-[14px] leading-relaxed text-adm-muted">
+          Ask Curtis to pull up a record or start a task. You can close a panel and ask him to bring it back.
         </p>
       </div>
     )
@@ -36,8 +63,11 @@ export function WorkBoard({ work, busy }: { work: WorkItem[]; busy: boolean }) {
     <ul className="space-y-3" aria-busy={busy}>
       <AnimatePresence initial={false}>
         {ordered.map((w) => (
-          <motion.li key={w.id} layout={!reduce} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
-            {w.kind === 'quote' ? <QuoteCard item={w} /> : w.kind === 'log' ? <LogCard item={w} /> : <LeadCard item={w} />}
+          <motion.li key={w.id} className="relative [overflow-wrap:anywhere]" layout={!reduce} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+            {w.kind === 'quote' ? <QuoteCard item={w} /> : w.kind === 'log' ? <LogCard item={w} /> : w.kind === 'lead' ? <LeadCard item={w} /> : <RecordCard item={w} onSelect={onSelect} onPage={onPage} busy={busy} />}
+            <button type="button" onClick={() => onClose(w.id)} aria-label={`Close ${panelTitle(w)}`} title="Close panel" className="absolute right-2 top-2.5 z-10 grid size-9 place-items-center rounded-lg text-adm-muted transition hover:bg-adm-ink/[0.07] hover:text-adm-ink">
+              <X className="size-4" />
+            </button>
           </motion.li>
         ))}
       </AnimatePresence>
@@ -45,29 +75,124 @@ export function WorkBoard({ work, busy }: { work: WorkItem[]; busy: boolean }) {
   )
 }
 
-const CARD = 'adm-glass overflow-hidden rounded-2xl border border-adm-line'
+/** A work-board card: its colour comes from data-tone (globals.css, .adm-work). */
+const CARD = 'adm-work overflow-hidden rounded-2xl'
+
+/** A card's header: its icon in a coloured tile, a small line saying what it is, and the title. */
+function CardHead({ icon: Icon, kicker, children, aside }: { icon: React.ComponentType<{ className?: string; strokeWidth?: number }>; kicker: React.ReactNode; children: React.ReactNode; aside?: React.ReactNode }) {
+  return (
+    <header className="adm-work-head flex min-h-16 items-center gap-3 px-4 py-3.5 pr-12">
+      <span aria-hidden="true" className="adm-work-icon grid size-10 shrink-0 place-items-center rounded-xl">
+        <Icon className="size-5" strokeWidth={2.2} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="adm-work-kicker text-[11px] font-bold uppercase tracking-[0.08em]">{kicker}</p>
+        <h3 className="mt-0.5 text-[16px] font-bold leading-snug text-adm-ink">{children}</h3>
+      </div>
+      {aside}
+    </header>
+  )
+}
+
+function RecordCard({ item, onSelect, onPage, busy }: RecordControls & { item: LiveLookupItem }) {
+  const { title, icon: Icon } = RECORD_LABEL[item.kind]
+  const followups = item.kind === 'followups'
+  const { browse } = item
+  const pages = browse ? Math.ceil(browse.total / PAGE_SIZE) : 1
+  const choosing = !followups && (Boolean(browse) || item.rows.length > 1)
+  return (
+    <section className={CARD} data-tone={followups ? 'violet' : 'blue'} aria-label={title}>
+      <CardHead
+        icon={Icon}
+        kicker={followups ? 'Your list' : choosing ? 'Pick one' : 'Record'}
+        aside={
+          (choosing || followups) && (
+            <span className="rounded-full bg-adm-ink/[0.06] px-2.5 py-1 text-[12.5px] font-bold tabular-nums text-adm-ink">{(browse?.total ?? item.rows.length).toLocaleString('en-US')}</span>
+          )
+        }
+      >
+        {title}
+        {choosing && ' matches'}
+      </CardHead>
+      {browse && pages > 1 && (
+        <div className="adm-work-head flex items-center justify-between gap-2 px-3 py-1 text-sm">
+          <button type="button" className="grid size-10 place-items-center rounded-lg hover:bg-adm-ink/5 disabled:opacity-30" aria-label="Previous page" disabled={busy || browse.page <= 1} onClick={() => onPage(item, browse.page - 1)}>
+            <ChevronLeft className="size-4" />
+          </button>
+          <span className="tabular-nums text-adm-text" aria-live="polite">Page {browse.page} of {pages}</span>
+          <button type="button" className="grid size-10 place-items-center rounded-lg hover:bg-adm-ink/5 disabled:opacity-30" aria-label="Next page" disabled={busy || browse.page >= pages} onClick={() => onPage(item, browse.page + 1)}>
+            <ChevronRight className="size-4" />
+          </button>
+        </div>
+      )}
+      {choosing && <p className="px-4 pt-3 text-[13px] text-adm-muted">Say which one you want or tap a name for details.</p>}
+      {!item.rows.length && <p className="p-4 text-[14px] text-adm-muted">No open follow-ups.</p>}
+      <div className="divide-y divide-adm-line-soft">
+        {item.rows.map((row, index) => {
+          const heading = (
+            <span className="min-w-0 flex-1">
+              <span className={twMerge('block font-semibold leading-snug text-adm-ink', choosing || followups ? 'text-base' : 'text-xl')}>{row.title}</span>
+              {row.subtitle && <span className="mt-1 block text-sm text-adm-muted">{followups ? `Follow up ${followUpLabel(row.subtitle)}` : row.subtitle}</span>}
+            </span>
+          )
+          if (choosing) {
+            return (
+              <button
+                key={row.id}
+                type="button"
+                onClick={() => onSelect({ ...item, browse: undefined, id: `${item.kind}-${row.id}`, rows: [row] })}
+                className="group flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-adm-ink/[0.04]"
+              >
+                <span className="grid size-7 shrink-0 place-items-center rounded-full bg-adm-ink/[0.06] text-[12px] font-bold tabular-nums text-adm-muted group-hover:bg-adm-blue-bright/15 group-hover:text-adm-ink">{index + 1}</span>
+                {heading}
+                <ChevronRight className="size-4 shrink-0 text-adm-muted transition group-hover:translate-x-0.5 group-hover:text-adm-ink" />
+              </button>
+            )
+          }
+          return (
+            <div key={row.id} className="@container p-4">
+              {heading}
+              <dl className={twMerge('mt-4 grid gap-x-5 gap-y-3', !followups && '@[30rem]:grid-cols-2')}>
+                {Object.entries(row.fields ?? {}).map(([label, value]) => (
+                  <div key={label} className={value.length > 56 ? 'col-span-full' : undefined}>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-adm-muted">{label}</dt>
+                    <dd className="mt-1 text-[15px] font-medium text-adm-ink">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {row.admin_link && (
+                <Link href={row.admin_link} className="mt-4 inline-flex h-9 items-center gap-1.5 rounded-lg border border-adm-line bg-adm-input px-3 text-[13px] font-semibold text-adm-blue-bright transition hover:border-adm-blue-bright/60">
+                  Open record <ChevronRight className="size-3.5" aria-hidden="true" />
+                </Link>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
 
 function QuoteCard({ item }: { item: LiveQuoteItem }) {
   const d = item.draft
   const p = item.preview
   const b = d.buyer
   const roofName = APPLICATIONS.find((a) => a.key === d.roof.application)?.label
-  const status =
-    item.status === 'sent' ? (
-      <Badge tone="good">Sent</Badge>
-    ) : item.status === 'saved' ? (
-      <Badge tone="info">Saved · not sent</Badge>
-    ) : (
-      <Badge tone="gold">Building</Badge>
-    )
+  const status = item.status === 'sent' ? <Badge tone="good">Sent</Badge> : item.status === 'saved' ? <Badge tone="info">Saved · not sent</Badge> : <Badge tone="gold">Building</Badge>
+  const total = p ? p.total : item.saved ? item.saved.total : null
   const place = [b.street, [b.city, b.state].filter(Boolean).join(', '), b.zip].filter(Boolean).join(' · ')
 
   return (
-    <section className={CARD} aria-label={item.saved ? `Quote ${item.saved.number}` : 'Quote being built'}>
-      <header className="flex flex-wrap items-center gap-2 border-b border-adm-line px-4 py-3">
-        <FileText className="h-4 w-4 text-adm-gold" aria-hidden="true" />
-        <h3 className="text-[14px] font-semibold text-adm-ink">{item.saved ? item.saved.number : 'New quote'}</h3>
-        {status}
+    <section className={CARD} data-tone={item.status === 'sent' ? 'green' : 'gold'} aria-label={item.saved ? `Quote ${item.saved.number}` : 'Quote being built'}>
+      <header className="adm-work-head flex flex-wrap items-center gap-3 px-4 py-3.5 pr-12">
+        <span aria-hidden="true" className="adm-work-icon grid size-10 shrink-0 place-items-center rounded-xl">
+          <FileText className="size-5" strokeWidth={2.2} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="adm-work-kicker text-[11px] font-bold uppercase tracking-[0.08em]">Quote</p>
+          <h3 className="mt-0.5 flex flex-wrap items-center gap-2 text-[16px] font-bold leading-snug text-adm-ink">
+            {item.saved ? item.saved.number : 'New quote'}
+            {status}
         <InfoTip
           label="this quote"
           size="xs"
@@ -81,13 +206,13 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
             ],
           }}
         />
-        <span className="ml-auto text-right">
-          {p ? <span className="block text-[18px] font-semibold tabular-nums text-adm-ink">{usd(p.total)}</span> : item.saved ? <span className="block text-[18px] font-semibold tabular-nums text-adm-ink">{usd(item.saved.total)}</span> : null}
-        </span>
+          </h3>
+        </div>
+        {total != null && <span className="ml-auto text-right text-[24px] font-extrabold leading-none tracking-tight tabular-nums text-adm-ink">{usd(total)}</span>}
       </header>
 
-      <div className="grid gap-4 px-4 py-3 sm:grid-cols-2">
-        <dl className="space-y-1.5 text-[13px]">
+      <div className="grid gap-x-6 gap-y-4 px-4 py-4 sm:grid-cols-2">
+        <dl className="space-y-2 text-[13.5px]">
           <Row label="For">
             {d.audience === 'contractor' ? (
               <span className="flex items-center gap-1.5">
@@ -104,7 +229,7 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
           {b.phone && <Row label="Phone">{b.phone}</Row>}
           {place && <Row label="Ship to">{place}</Row>}
         </dl>
-        <dl className="space-y-1.5 text-[13px]">
+        <dl className="space-y-2 text-[13.5px]">
           <Row label="Roof">{roofName ?? <Missing>RV or flat roof</Missing>}</Row>
           <Row label="Over">{d.roof.installMethod ? (d.roof.installMethod === 'direct-to-deck' ? 'Bare wood decking' : 'The existing roof') : <Missing>existing roof or deck</Missing>}</Row>
           <Row label="Size">
@@ -121,11 +246,11 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
         </dl>
       </div>
 
-      {item.problem && <p className="mx-4 mb-3 rounded-lg bg-red-500/10 px-3 py-2 text-[12.5px] text-adm-red ring-1 ring-inset ring-red-400/30">{item.problem}</p>}
+      {item.problem && <p className="mx-4 mb-4 rounded-xl bg-red-500/10 px-3.5 py-2.5 text-[13px] text-adm-red ring-1 ring-inset ring-red-400/30">{item.problem}</p>}
 
       {p && (
-        <div className="border-t border-adm-line px-4 py-3">
-          <table className="w-full text-[12.5px]">
+        <div className="adm-work-well mx-4 mb-4 rounded-xl px-3.5 py-3">
+          <table className="w-full text-[13px]">
             <caption className="sr-only">The kit</caption>
             <thead>
               <tr className="text-left text-[11px] uppercase tracking-wide text-adm-faint">
@@ -149,7 +274,7 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
               ))}
             </tbody>
           </table>
-          <dl className="mt-2 space-y-1 border-t border-adm-line pt-2 text-[12.5px]">
+          <dl className="mt-2.5 space-y-1.5 border-t border-adm-line pt-2.5 text-[13px]">
             {p.discountPct > 0 && (
               <div className="flex justify-between text-adm-green">
                 <dt>
@@ -164,7 +289,7 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
               </dt>
               <dd className="tabular-nums">{p.shipping === 'free' ? 'Free' : p.shippingTotal != null ? usd(p.shippingTotal) : 'Freight, priced by staff'}</dd>
             </div>
-            <div className="flex justify-between text-[14px] font-semibold text-adm-ink">
+            <div className="flex items-baseline justify-between pt-1 text-[16px] font-extrabold text-adm-ink">
               <dt>Total</dt>
               <dd className="tabular-nums">{usd(p.total)}</dd>
             </div>
@@ -175,28 +300,32 @@ function QuoteCard({ item }: { item: LiveQuoteItem }) {
       )}
 
       {item.status === 'draft' && item.missing.length > 0 && (
-        <div className="border-t border-adm-line px-4 py-2.5 text-[12.5px] text-adm-muted">
-          <span className="font-medium text-adm-text">Still needed: </span>
-          {item.missing.join(' · ')}
+        <div className="adm-work-foot flex flex-wrap items-center gap-1.5 px-4 py-3 text-[12.5px]">
+          <span className="mr-1 font-semibold text-adm-text">Still needed</span>
+          {item.missing.map((m) => (
+            <span key={m} className="rounded-full border border-dashed border-adm-gold/60 bg-adm-gold/10 px-2.5 py-0.5 font-medium text-adm-gold-text">
+              {m}
+            </span>
+          ))}
         </div>
       )}
 
       {item.saved && (
-        <footer className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-adm-line px-4 py-2.5 text-[12.5px]">
-          <Link href={item.saved.href} className="inline-flex items-center gap-1 font-medium text-adm-blue-bright hover:underline">
+        <footer className="adm-work-foot flex flex-wrap items-center gap-x-2 gap-y-2 px-4 py-3 text-[12.5px]">
+          <Link href={item.saved.href} className={PILL}>
             Open {item.saved.number} <ExternalLink className="h-3 w-3" aria-hidden="true" />
           </Link>
           {item.saved.buyerLink && (
-            <a href={item.saved.buyerLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-adm-blue-bright hover:underline">
+            <a href={item.saved.buyerLink} target="_blank" rel="noreferrer" className={PILL}>
               Buyer’s page <ExternalLink className="h-3 w-3" aria-hidden="true" />
             </a>
           )}
           {item.sent ? (
-            <span className="inline-flex items-center gap-1 text-adm-green">
+            <span className="ml-1 inline-flex items-center gap-1 font-medium text-adm-green">
               <Send className="h-3.5 w-3.5" aria-hidden="true" /> {item.sent.emailed ? `Emailed to ${item.sent.to}` : `Saved, but the email to ${item.sent.to} didn’t go`}
             </span>
           ) : (
-            <span className="text-adm-muted">Not sent yet. Say “send it” when you’re ready.</span>
+            <span className="ml-1 text-adm-muted">Not sent yet. Say “send it” when you’re ready.</span>
           )}
         </footer>
       )}
@@ -218,79 +347,73 @@ function LogCard({ item }: { item: LiveLogItem }) {
   const kind = LIVE_LOG_TYPES.find((t) => t.key === item.type)?.label ?? 'Note'
   const about = LIVE_RECORD_TYPES.find((t) => t.key === item.about.type)?.label ?? 'Other'
   return (
-    <section className={twMerge(CARD, 'px-4 py-3')} aria-label={`${kind} logged`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <Icon className="h-4 w-4 text-adm-blue-bright" aria-hidden="true" />
-        <h3 className="text-[13.5px] font-semibold text-adm-ink">{kind} logged</h3>
-        <span className="text-[12.5px] text-adm-muted">
-          {about}:{' '}
-          {item.about.href ? (
-            <Link href={item.about.href} className="text-adm-blue-bright hover:underline">
-              {item.about.label}
-            </Link>
-          ) : (
-            item.about.label
-          )}
-        </span>
+    <section className={CARD} data-tone="cyan" aria-label={`${kind} logged`}>
+      <CardHead icon={Icon} kicker={`${kind} logged · ${about}`}>
+        {item.about.href ? (
+          <Link href={item.about.href} className="hover:underline">
+            {item.about.label}
+          </Link>
+        ) : (
+          item.about.label
+        )}
+      </CardHead>
+      <div className="grid gap-3 px-4 py-4">
+        <p className="adm-work-well whitespace-pre-wrap rounded-xl px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-text">{item.note}</p>
         {item.followUpOn && (
-          <span className="ml-auto inline-flex items-center gap-1 text-[12px] font-medium text-adm-gold-text">
-            <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Follow up {followUpLabel(item.followUpOn)}
+          <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-adm-gold/15 px-3 py-1 text-[12.5px] font-semibold text-adm-gold-text ring-1 ring-inset ring-adm-gold/40">
+            <CalendarClock className="size-4" aria-hidden="true" /> Follow up {followUpLabel(item.followUpOn)}
           </span>
         )}
       </div>
-      <p className="mt-1.5 whitespace-pre-wrap text-[13px] leading-relaxed text-adm-text">{item.note}</p>
     </section>
   )
 }
 
 function LeadCard({ item }: { item: LiveLeadItem }) {
   return (
-    <section className={twMerge(CARD, 'px-4 py-3')} aria-label="New lead">
-      <div className="flex flex-wrap items-center gap-2">
-        <UserPlus className="h-4 w-4 text-adm-green" aria-hidden="true" />
-        <h3 className="text-[13.5px] font-semibold text-adm-ink">New lead</h3>
-        <Link href={item.href} className="text-[13px] font-medium text-adm-blue-bright hover:underline">
+    <section className={CARD} data-tone="green" aria-label="New lead">
+      <CardHead icon={UserPlus} kicker="New lead">
+        <Link href={item.href} className="hover:underline">
           {item.name}
           {item.company ? `, ${item.company}` : ''}
         </Link>
+      </CardHead>
+      <div className="grid gap-3 px-4 py-4">
+        {(item.email || item.phone) && (
+          <p className="flex flex-wrap gap-2 text-[13px] text-adm-text">
+            {item.email && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-adm-ink/[0.05] px-3 py-1">
+                <Mail className="size-3.5 text-adm-muted" aria-hidden="true" /> {item.email}
+              </span>
+            )}
+            {item.phone && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-adm-ink/[0.05] px-3 py-1">
+                <Phone className="size-3.5 text-adm-muted" aria-hidden="true" /> {item.phone}
+              </span>
+            )}
+          </p>
+        )}
+        {item.interest && <p className="adm-work-well rounded-xl px-3.5 py-2.5 text-[14px] leading-relaxed text-adm-text">{item.interest}</p>}
+        <Link href={item.href} className={twMerge(PILL, 'w-fit')}>
+          Open lead <ChevronRight className="size-3.5" aria-hidden="true" />
+        </Link>
       </div>
-      <p className="mt-1 flex flex-wrap gap-x-3 text-[12.5px] text-adm-muted">
-        {item.email && (
-          <span className="inline-flex items-center gap-1">
-            <Mail className="h-3.5 w-3.5" aria-hidden="true" /> {item.email}
-          </span>
-        )}
-        {item.phone && (
-          <span className="inline-flex items-center gap-1">
-            <Phone className="h-3.5 w-3.5" aria-hidden="true" /> {item.phone}
-          </span>
-        )}
-      </p>
-      {item.interest && <p className="mt-1.5 text-[13px] leading-relaxed text-adm-text">{item.interest}</p>}
     </section>
   )
 }
 
+/** A small button-like link on a card's footer. */
+const PILL = 'inline-flex h-9 items-center gap-1.5 rounded-lg border border-adm-line bg-adm-input px-3 text-[13px] font-semibold text-adm-blue-bright transition hover:border-adm-blue-bright/60'
+
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex gap-3">
-      <dt className="w-16 shrink-0 text-adm-faint">{label}</dt>
-      <dd className="min-w-0 flex-1 break-words text-adm-text">{children}</dd>
+      <dt className="w-16 shrink-0 pt-px text-[11px] font-semibold uppercase tracking-[0.06em] text-adm-muted">{label}</dt>
+      <dd className="min-w-0 flex-1 break-words font-medium text-adm-ink">{children}</dd>
     </div>
   )
 }
 
 function Missing({ children }: { children: React.ReactNode }) {
   return <span className="italic text-adm-faint">{children}?</span>
-}
-
-/** "today", "tomorrow", "Fri, Dec 12". */
-export function followUpLabel(day: string, now = new Date()): string {
-  const today = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
-  if (day === today) return 'today'
-  const t = new Date(`${today}T12:00:00Z`)
-  t.setUTCDate(t.getUTCDate() + 1)
-  if (day === t.toISOString().slice(0, 10)) return 'tomorrow'
-  const d = new Date(`${day}T12:00:00Z`)
-  return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
 }

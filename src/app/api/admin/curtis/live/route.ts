@@ -10,7 +10,8 @@ import { staffActor } from '@/lib/agent/staff/agent'
 import { CURTIS_LIVE } from '@/lib/agent/live/agent'
 import { isLiveChat, LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
 import { cleanWork } from '@/lib/agent/live/work'
-import { readAttachments } from '@/lib/support/attachments'
+import { readAttachment } from '@/lib/support/attachments'
+import { isStaffTicketType, isUrgency, MAX_ATTACHMENTS } from '@/lib/support/staff-types'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
 /**
@@ -50,10 +51,30 @@ async function ownChat(id: unknown, email: string): Promise<Conversation | null>
 }
 
 /** The pictures and PDFs sent with this message, as the model reads them (only the sender's own uploads). */
-function filesFrom(handles: unknown, email: string): ChatFile[] {
-  return readAttachments(Array.isArray(handles) ? handles.slice(0, 6) : [], email).flatMap((a): ChatFile[] =>
-    a.kind === 'screenshot' ? [{ kind: 'image', url: a.url, name: a.url.split('/').pop() ?? 'picture' }] : a.kind === 'document' ? [{ kind: 'pdf', url: a.url, name: a.url.split('/').pop() ?? 'document.pdf' }] : [],
-  )
+function filesFrom(handles: unknown, email: string) {
+  const files: ChatFile[] = []
+  const attachments: string[] = []
+  const seen = new Set<string>()
+  for (const handle of Array.isArray(handles) ? handles.slice(0, MAX_ATTACHMENTS) : []) {
+    const a = readAttachment(handle, email)
+    if (!a || seen.has(a.key)) continue
+    seen.add(a.key)
+    const name = a.url.split('/').pop()
+    if (a.kind === 'screenshot') {
+      files.push({ kind: 'image', url: a.url, name: name || 'picture' })
+      attachments.push(handle)
+    } else if (a.kind === 'document') {
+      // PDFs are for the model only. They cannot be attached to a support ticket.
+      files.push({ kind: 'pdf', url: a.url, name: name || 'document.pdf' })
+    }
+  }
+  return { files, attachments }
+}
+
+function ticketReviewFrom(raw: unknown, attachments: string[]) {
+  if (!raw || typeof raw !== 'object') return
+  const { id, kind, urgency } = raw as Record<string, unknown>
+  if (typeof id === 'string' && UUID_RE.test(id) && isStaffTicketType(kind) && isUrgency(urgency)) return { id, kind, urgency, attachments }
 }
 
 export async function POST(request: NextRequest) {
@@ -61,15 +82,18 @@ export async function POST(request: NextRequest) {
   const actor = await staffActor()
   if (!actor) return NextResponse.json({ error: 'Your session ended. Sign in again.' }, { status: 401 })
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
-  const files = filesFrom(body?.files, actor.email)
+  const { files, attachments } = filesFrom(body?.files, actor.email)
   const typed = typeof body?.message === 'string' ? body.message.trim() : ''
   const message = typed || (files.length ? 'Here you go.' : '')
   if (!message) return NextResponse.json({ error: 'Say or type something first.' }, { status: 400 })
   if (message.length > MAX_USER_CHARS) return NextResponse.json({ error: `Please keep messages under ${MAX_USER_CHARS} characters.` }, { status: 400 })
 
   const status = await curtisStatus()
-  if (!status.available) return NextResponse.json({ error: status.message.replace('Crazy Curtis is', `${LIVE_NAME} is`).replace(/ File a ticket below.*$/, ' The pages’ own buttons still work.'), code: status.reason }, { status: 503 })
-  if (!isConfigured(liveSettings().model)) return NextResponse.json({ error: `${LIVE_NAME} can’t reach his AI right now. The pages’ own buttons still work.`, code: 'not_configured' }, { status: 503 })
+  if (!status.available || !isConfigured(liveSettings().model)) {
+    const reason = status.available ? 'not_configured' : status.reason
+    const message = reason === 'not_configured' ? 'can’t answer right now' : 'is switched off for now'
+    return NextResponse.json({ error: `${LIVE_NAME} ${message}. Use the ticket button in Live to contact the developers.`, code: reason }, { status: 503 })
+  }
 
   let conversation: Conversation | null = null
   if (body?.conversationId) {
@@ -97,9 +121,11 @@ export async function POST(request: NextRequest) {
   return agentTurnResponse(CURTIS_LIVE, actor, conversation, {
     message,
     page: { path: str(page.path, 500) || '/portal/admin/live/', label: str(page.label, 80) || LIVE_NAME },
-    attachments: [],
+    attachments,
+    ticketReview: ticketReviewFrom(body?.ticketReview, attachments),
     browser: { userAgent: str(browser.userAgent, 400) || (request.headers.get('user-agent') ?? '').slice(0, 400), viewport: str(browser.viewport, 20), timeZone: str(browser.timeZone, 60) },
-    work: cleanWork(body?.work),
+    work: cleanWork(body?.work, actor.sections),
+    panels: { sidebar: body?.sidebar === true, activity: body?.activity === true },
     files,
     ...(body?.voice && typeof body.voice === 'object' ? { voice: voiceFrom(body.voice as Record<string, unknown>) } : {}),
   })

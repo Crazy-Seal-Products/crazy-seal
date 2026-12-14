@@ -3,11 +3,14 @@
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActionResult } from '@/components/portal/admin/controls'
+import { logContractorActivity } from '@/lib/contractor/activity'
 import { requirePortalAdmin, type PortalAdmin } from '@/lib/portal/admin/auth'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
+import { canDeleteQuotes } from '@/lib/portal/admin/sections'
+import { roofSummary } from '@/lib/pricing/engine'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { usd } from '@/lib/pricing/types'
-import { closeCheckoutFirst, createCheckout, linkOrderToProject, NO_DRAFT, retireDraft } from './checkout'
+import { CLAIM_MS, closeCheckoutFirst, createCheckout, linkOrderToProject, NO_DRAFT, retireDraft } from './checkout'
 import { CheckoutNotClosed, QuoteError, repriceQuote } from './create'
 import { getQuote } from './data'
 import { emailQuoteToBuyer } from './emails'
@@ -300,6 +303,71 @@ export async function linkQuoteOrder(id: string, orderRef: string): Promise<Acti
   })
   if (quote.project_id) await linkOrderToProject(quote.project_id, order.shopify_id, admin.email)
   return done(id, `Linked to ${order.name}`)
+}
+
+/**
+ * "Delete quote" (the bin by Buyer's page), for test quotes and mistakes: Admins and Developers
+ * only (canDeleteQuotes). The quote is gone from the admin and the contractor portal with its
+ * history (quote_events), and the buyer's link stops working. The same guards as a contractor's
+ * Delete quote (deletePortalQuote): never an ordered quote, which stays on record with its order;
+ * its open checkout is closed in Shopify first, so no invoice for it can be paid once it's gone
+ * (if that draft was just paid, the quote is ordered now and stays; if Shopify can't close it,
+ * nothing is deleted); and not while another request is opening its checkout. Unlike the portal,
+ * a quote a contractor on terms asked us to invoice can go too: staff decide that one. A
+ * contractor's quote leaves a line in their portal's Activity; staff notes about it keep its number.
+ */
+export async function deleteQuoteAsStaff(id: string): Promise<ActionResult> {
+  const f = await staffQuote(id)
+  if (!f.ok) return f
+  const { admin, quote } = f
+  if (!canDeleteQuotes(admin.role)) return { ok: false, error: 'Only Admins and Developers can delete a quote.' }
+  if (quote.status === 'ordered' || quote.shopify_order_id) return { ok: false, error: 'An ordered quote stays on record with its order, so it can’t be deleted.' }
+
+  const ready = await closeCheckoutFirst(quote, { actor: actorOf(admin), reason: 'deleting it' })
+  if (!ready.ok) {
+    revalidatePath(`/portal/admin/quotes/${id}`)
+    return { ok: false, error: ready.paid ? `${ready.error} It stays on record with its order.` : ready.error }
+  }
+  const stale = new Date(Date.now() - CLAIM_MS).toISOString()
+  const { data, error } = await createAdminClient()
+    .from('quotes')
+    .delete()
+    .eq('id', id)
+    .in('status', ['open', 'checkout', 'lost', 'cancelled'])
+    .is('shopify_draft_order_id', null)
+    .is('shopify_order_id', null)
+    // Not while another request is opening its checkout (a fresh claim, with no draft yet).
+    .or(`status.neq.checkout,checkout_at.is.null,checkout_at.lt."${stale}"`)
+    .select('id')
+  if (error) {
+    console.error('[admin quotes] delete failed', error.message)
+    return { ok: false, error: 'The quote couldn’t be deleted. Try again.' }
+  }
+  if (!data?.length) {
+    revalidatePath(`/portal/admin/quotes/${id}`)
+    return { ok: false, error: 'This quote changed, or its checkout is opening right now. Reload and try again.' }
+  }
+
+  const what = `${quote.number} (${roofSummary(quote.inputs)}, ${usd(quote.total)})`
+  console.info(`[admin quotes] ${admin.email} deleted quote ${what}`)
+  if (quote.contractor_id) {
+    const first = admin.name.split(' ')[0] || admin.name
+    await logContractorActivity(quote.contractor_id, {
+      actorId: null,
+      actorName: `${first} (Crazy Seal)`,
+      actorRole: 'crazy_seal',
+      entity: 'quotes',
+      entityId: id,
+      action: 'delete',
+      summary: `${first} (Crazy Seal) deleted quote ${what}`,
+    })
+  }
+  revalidatePath('/portal/admin/quotes')
+  revalidatePath(`/portal/admin/quotes/${id}`)
+  revalidatePath('/portal/quotes')
+  revalidatePath(`/portal/quotes/${id}`)
+  if (quote.project_id) revalidatePath(`/portal/projects/${quote.project_id}`)
+  return { ok: true, message: `${quote.number} deleted` }
 }
 
 /** Tries again to close a Shopify draft the quote still points at (one Shopify couldn't delete before). */

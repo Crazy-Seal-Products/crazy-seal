@@ -166,8 +166,10 @@ export async function openVoiceTicket(t: Omit<VoiceTicket, 'charged'>): Promise<
  * ticket to use next (re-signed with the new total). The mark lives a day, so an old ticket sent
  * again counts nothing; across midnight UTC the ticket's own count still holds. Two reports at the
  * same moment (a closing tab's beacon racing a heartbeat) can still count one stretch twice; never fewer.
+ * `used` and `costUsd` are the time it really ran so far (held the same way) and its list price: a
+ * ten-second conversation counts a minute against the limits but costs ten seconds.
  */
-export async function chargeVoice(ticket: VoiceTicket, reported: unknown, now = Date.now()): Promise<{ ticket: VoiceTicket; added: number; total: number; costUsd: number }> {
+export async function chargeVoice(ticket: VoiceTicket, reported: unknown, now = Date.now()): Promise<{ ticket: VoiceTicket; added: number; total: number; used: number; costUsd: number }> {
   const elapsed = (now - ticket.startedAt) / 1000
   const asked = typeof reported === 'number' && Number.isFinite(reported) ? reported : 0
   const seconds = Math.floor(Math.max(0, Math.min(asked, elapsed + 5, ticket.maxSeconds + 60)))
@@ -176,7 +178,9 @@ export async function chargeVoice(ticket: VoiceTicket, reported: unknown, now = 
   const added = Math.max(0, seconds - counted)
   const total = counted + added
   await Promise.all([add(ticket.email, added), total > mark ? hit(MARK, ticket.id, DAY, total - mark) : null])
-  return { ticket: { ...ticket, charged: total }, added, total, costUsd: voiceCostUsd(total) }
+  // `total` is what counts against the limits (never under the first minute, so starting is never
+  // free); `used` is the time the conversation really ran, which is what GPT-Live bills (by the second).
+  return { ticket: { ...ticket, charged: total }, added, total, used: seconds, costUsd: voiceCostUsd(seconds) }
 }
 
 /** List price for so many seconds, in dollars. */

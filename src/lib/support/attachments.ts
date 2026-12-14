@@ -138,7 +138,8 @@ export async function startAttachmentUpload(input: {
     bytes: input.bytes,
     durationMs: input.kind === 'video' && Number.isFinite(input.durationMs) ? Math.max(0, Math.round(input.durationMs!)) : null,
     source: input.source ?? null,
-    pagePath: input.pagePath?.startsWith('/portal/admin') ? input.pagePath.slice(0, 300) : null,
+    // An admin page, or a contractor portal page (Crazy Curtis in the portal attaches photos too).
+    pagePath: input.pagePath?.startsWith('/portal/') ? input.pagePath.slice(0, 300) : null,
     by: input.email.trim().toLowerCase(),
     exp: Math.floor(now.getTime() / 1000) + HANDLE_HOURS * 3600,
   }

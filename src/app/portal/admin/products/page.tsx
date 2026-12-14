@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { Package } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getProductsWithStats } from '@/lib/portal/admin/catalog'
 import { getCoverage } from '@/lib/portal/admin/sales'
@@ -6,24 +7,9 @@ import { comparedWith, comparisonsFor, covers, datesLabel, parsePeriod, periodLa
 import { dateLong, dateShort, dayKey, money, money0, num } from '@/lib/portal/admin/format'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
-import {
-  Badge,
-  CellLink,
-  delta,
-  Empty,
-  PageHeader,
-  Panel,
-  Segmented,
-  Stat,
-  StatGrid,
-  Table,
-  TBody,
-  Td,
-  Th,
-  THead,
-  Toolbar,
-  Tr,
-} from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
+import { Badge, CellLink, delta, Empty, hrefWith, PageHeader, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Products' }
 
@@ -33,6 +19,12 @@ const STATUS = [
   { key: 'all', label: 'All' },
   { key: 'archived', label: 'Archived & draft' },
 ] as const
+/** The title bar's words for each tab. */
+const STATUS_TITLE: Record<(typeof STATUS)[number]['key'], string> = {
+  active: 'Active products',
+  all: 'All products',
+  archived: 'Archived & draft products',
+}
 
 function price(p: { priceRangeV2: { minVariantPrice: { amount: string }; maxVariantPrice: { amount: string } } }) {
   const min = Number(p.priceRangeV2.minVariantPrice.amount)
@@ -54,7 +46,8 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const covered = comparisons.filter((c) => covers(firstDay, c.window))
   const noLastYear = comparisons.some((c) => c.kind === 'lastYear' && !covers(firstDay, c.window))
   const { products: all, totals, compared } = await getProductsWithStats(w, covered.map((c) => c.window))
-  const products = all.filter((p) => (status === 'all' ? true : status === 'active' ? p.status === 'ACTIVE' : p.status !== 'ACTIVE'))
+  const inTab = (p: { status: string }, key: (typeof STATUS)[number]['key']) => (key === 'all' ? true : key === 'active' ? p.status === 'ACTIVE' : p.status !== 'ACTIVE')
+  const products = all.filter((p) => inTab(p, status))
   const vs = (k: 'units' | 'sales') =>
     covered.map((c, i) => ({ delta: delta(totals[k], compared[i][k]), label: c.brief, full: c.label, dates: datesLabel(c.window.from, c.window.to, today) }))
   const versus = comparedWith(covered, today)
@@ -64,19 +57,13 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
   const salesAll = all.reduce((n, p) => n + p.stats.sales, 0)
   const top = all[0]
   const statusParam = status === 'active' ? undefined : status
+  const tab = (key: (typeof STATUS)[number]['key']) => hrefWith(BASE, periodParams(period, w), { status: key, page: undefined })
+  const active = all.filter((p) => p.status === 'ACTIVE').length
 
   return (
     <>
       <PageHeader
         title="Products"
-        description={
-          <>
-            {`${period.key === 'custom' ? '' : `${rangeLabel} · `}${dates}`}
-            {versus && ` · ${versus}`}
-            {noLastYear && <span className="text-adm-faint"> · last year isn’t in the saved order history yet</span>}
-            <span className="text-adm-faint"> · live catalog from Shopify · sales from orders since {dateLong(coverage.first)}</span>
-          </>
-        }
         help={{
           what: 'Everything we sell in our online store, and how much of each has sold. Click a product to see more about it.',
           points: [
@@ -88,52 +75,70 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
             'Active (blue) means it is for sale. Draft and Archived (grey) products are hidden from customers.',
           ],
         }}
-      >
-        <StatGrid count={4}>
-          <Stat
-            label="Active products"
-            value={num(all.filter((p) => p.status === 'ACTIVE').length)}
-            sub={`${num(all.length)} in the catalog`}
-            tone="info"
-            help="Products that are switched on for sale in Shopify. Underneath: all products, including drafts and archived ones."
-          />
-          <Stat
-            label="Product sales"
-            value={money0(totals.sales)}
-            compare={vs('sales')}
-            sub="line items, before order-level discounts"
-            help="What all items sold for in the dates picked, minus refunds. Products since removed from Shopify, and custom items on orders our staff made, still count. Tax, shipping and discounts on the whole order are not included."
-          />
-          <Stat label="Units sold" value={num(totals.units)} compare={vs('units')} help="How many items we sold in the dates picked, including products since removed from Shopify and custom items on orders our staff made. Refunded items are taken off." />
-          <Stat
-            label="Top seller"
-            value={<span className="text-[15px]">{top?.stats.picked.sales ? top.title : '—'}</span>}
-            sub={top?.stats.picked.sales ? money0(top.stats.picked.sales) : undefined}
-            help="The product that brought in the most money in the dates picked. Underneath: how much."
-          />
-        </StatGrid>
-        <Toolbar>
-          <Segmented
-            options={STATUS.map((s) => ({
-              ...s,
-              count: all.filter((p) => (s.key === 'all' ? true : s.key === 'active' ? p.status === 'ACTIVE' : p.status !== 'ACTIVE')).length,
-            }))}
-            value={status}
-            param="status"
-            base={BASE}
-            params={periodParams(period, w)}
-          />
-          <RangeControl value={period.key} window={w} today={today} min={firstDay} base={BASE} params={{ status: statusParam }} />
-        </Toolbar>
-      </PageHeader>
+        actions={<RangeControl value={period.key} window={w} today={today} min={firstDay} base={BASE} params={{ status: statusParam }} />}
+      />
 
-      <Panel
-        title={`${products.length} products`}
-        meta={`${money0(salesAll)} all-time sales of the products in the catalog`}
+      <PagePanel
+        title="Products"
+        help={{
+          what: 'How our products sold in the dates picked at the top, and how many are for sale.',
+          points: [
+            'Product sales, Units sold and Top seller count the dates picked. The small % numbers compare them with earlier dates.',
+            'They count every product, whatever the tab.',
+            'Press Active products to list them.',
+          ],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Product sales"
+          value={money0(totals.sales)}
+          compare={vs('sales')}
+          sub="Line items, before order-level discounts"
+          help="What all items sold for in the dates picked, minus refunds. Products since removed from Shopify, and custom items on orders our staff made, still count. Tax, shipping and discounts on the whole order are not included."
+        />
+        <PanelStat
+          label="Units sold"
+          value={num(totals.units)}
+          compare={vs('units')}
+          help="How many items we sold in the dates picked, including products since removed from Shopify and custom items on orders our staff made. Refunded items are taken off."
+        />
+        <PanelStat
+          label="Top seller"
+          value={<span className="block whitespace-normal text-[15px] leading-snug">{top?.stats.picked.sales ? top.title : '—'}</span>}
+          sub={top?.stats.picked.sales ? money0(top.stats.picked.sales) : undefined}
+          help="The product that brought in the most money in the dates picked. Underneath: how much."
+        />
+        <PanelStat
+          label="Active products"
+          value={num(active)}
+          sub={`${num(all.length)} in the catalog`}
+          href={tab('active')}
+          active={status === 'active'}
+          help="Products that are switched on for sale in Shopify. Underneath: all products, including drafts and archived ones."
+        />
+        <PanelNote>
+          {`${period.key === 'custom' ? '' : `${rangeLabel} · `}${dates}`}
+          {versus && `, ${versus}`}.{noLastYear && ' Last year isn’t in the saved order history yet.'} Live catalog from Shopify; sales from orders since {dateLong(coverage.first)}.
+        </PanelNote>
+      </PagePanel>
+
+      <PageBox
+        icon={<Package />}
+        title={STATUS_TITLE[status]}
         help={{
           what: 'The products in the tab you picked. The ones that sold the most in the dates picked come first, then the best sellers of all time.',
-          points: ['Units and Sales are for the dates picked at the top. “All” means our whole order history.', 'Last sold is the date of the latest order with the product.'],
+          points: [
+            'Active: for sale now. Archived & draft: hidden from customers. All: both.',
+            'Units and Sales are for the dates picked at the top. “All” means our whole order history.',
+            'Last sold is the date of the latest order with the product.',
+          ],
         }}
+        helpLabel="the product list"
+        meta={`${num(products.length)} product${products.length === 1 ? '' : 's'} · ${money0(salesAll)} all-time sales of the products in the catalog`}
+        tabsLabel="Product tabs"
+        tabs={STATUS.map((s) => ({ key: s.key, label: s.label, count: all.filter((p) => inTab(p, s.key)).length, href: tab(s.key) }))}
+        value={status}
       >
         {products.length ? (
           <Table>
@@ -217,7 +222,7 @@ export default async function AdminProductsPage({ searchParams }: { searchParams
         ) : (
           <Empty>No products here.</Empty>
         )}
-      </Panel>
+      </PageBox>
     </>
   )
 }

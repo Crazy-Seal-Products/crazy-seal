@@ -1,12 +1,14 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, GraduationCap, ListOrdered, Settings2 } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getAcceleratorAdmin } from '@/lib/portal/admin/accelerator'
 import { toPortalModule } from '@/lib/portal/accelerator'
 import { moduleMinutes } from '@/lib/portal/modules'
 import { ago, num } from '@/lib/portal/admin/format'
-import { Badge, PageHeader, Panel, Stat, StatGrid } from '@/components/portal/admin/ui'
+import { Badge, PageHeader } from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelGrid, PanelStat } from '@/components/portal/admin/PagePanel'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { AddModuleButton } from '@/components/portal/admin/accelerator/AddModuleButton'
 import { ModuleRowControls } from '@/components/portal/admin/accelerator/ModuleRowControls'
@@ -39,7 +41,6 @@ export default async function AdminAcceleratorPage() {
     <>
       <PageHeader
         title="Training"
-        description="The program contractors work through under Training in their portal. Changes show there as soon as you save."
         help={{
           what: 'The training course contractors take under Training in their portal. You change its lessons here.',
           points: [
@@ -57,104 +58,117 @@ export default async function AdminAcceleratorPage() {
             <AddModuleButton />
           </>
         }
+      />
+
+      <PagePanel
+        title="Training"
+        help={{
+          what: 'The training course at a glance: what contractors can see now, how long it takes, and the last change.',
+          points: ['Lessons and time count only published modules.'],
+        }}
       >
-        <StatGrid count={4}>
-          <Stat
-            label="Published modules"
-            value={num(live.length)}
-            sub={drafts ? `plus ${drafts} draft${drafts === 1 ? '' : 's'}` : 'no drafts'}
-            tone="dealers"
-            help="Modules contractors can see now. Drafts are hidden until you publish them."
-          />
-          <Stat label="Lessons" value={num(lessons)} sub={`${num(videos)} videos`} help="Lessons in the published modules. Below: how many of them are videos." />
-          <Stat
+        <PanelStat
+          hero
+          label="Published modules"
+          value={num(live.length)}
+          sub={drafts ? `Plus ${drafts} draft${drafts === 1 ? '' : 's'}` : 'No drafts'}
+          help="Modules contractors can see now. Drafts are hidden until you publish them."
+        />
+        <PanelGrid>
+          <PanelStat compact label="Lessons" value={num(lessons)} sub={`${num(videos)} videos`} help="Lessons in the published modules. Below: how many of them are videos." />
+          <PanelStat
+            compact
             label="Total time"
             value={`${(minutes / 60).toFixed(1)} hrs`}
-            sub="every lesson, start to finish"
-            tone="info"
+            sub="Every lesson, start to finish"
             help="The minutes set on each lesson in the published modules, added up. It’s our estimate, not time anyone really spent."
           />
-          <Stat
-            label="Last edit"
-            value={lastEdit ? ago(lastEdit.at) : '—'}
-            sub={lastEdit?.by ?? undefined}
-            tone="info"
-            help="When someone last saved a change to the training, and who."
-          />
-        </StatGrid>
-      </PageHeader>
+        </PanelGrid>
+        <PanelStat label="Last edit" value={lastEdit ? ago(lastEdit.at) : '—'} sub={lastEdit?.by ?? undefined} help="When someone last saved a change to the training, and who." />
+      </PagePanel>
 
-      <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_340px]">
-        <Panel
-          title="Modules"
-          meta="in the order contractors take them"
-          tone="dealers"
-          help={{
-            what: 'Every module, in the order contractors take them. Click a title or Edit to change its lessons.',
-            points: [
-              '“Live” modules show in the portal. “Draft” ones are hidden. Click the switch to change it.',
-              'Use the arrows to change the order. At least one module must stay live.',
-            ],
-          }}
-        >
-          <ol className="divide-y divide-adm-line-soft">
-            {rows.map(({ row, mod, minutes }, i) => {
-              const Icon = MODULE_ICON_META[mod.icon].icon
-              const href = `${BASE}${row.slug}/`
-              return (
-                // On phones the switch, arrows and Edit wrap under the title instead of squeezing it.
-                <li key={row.id} data-row="" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
-                  <span
-                    className={
-                      row.is_published
-                        ? 'grid h-7 w-7 shrink-0 place-items-center rounded-full bg-adm-gold/15 text-[12px] font-bold text-adm-gold-text ring-1 ring-inset ring-adm-gold/40'
-                        : 'grid h-7 w-7 shrink-0 place-items-center rounded-full bg-adm-ink/[0.05] text-adm-muted ring-1 ring-inset ring-adm-ink/15'
-                    }
-                    title={row.is_published ? `Module ${mod.number}` : 'Draft'}
-                  >
-                    {row.is_published ? mod.number : <Icon className="h-3.5 w-3.5" />}
-                  </span>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={mod.thumbnail} alt="" className="hidden h-11 w-[72px] shrink-0 rounded-md object-cover ring-1 ring-adm-line sm:block" />
-                  <div className="min-w-0 flex-1 basis-40">
-                    <Link href={href} data-row-link="" className="flex items-center gap-2 text-[13px] font-semibold text-adm-ink hover:underline">
-                      <span className="truncate">{row.title}</span>
-                      {!row.is_published && <Badge tone="warn">Draft</Badge>}
-                    </Link>
-                    <p className="truncate text-[11.5px] text-adm-muted">
-                      {row.eyebrow} · {mod.lessons.length} lesson{mod.lessons.length === 1 ? '' : 's'} · {minutes} min
-                      <span className="hidden @2xl:inline">
-                        {' · '}edited {ago(row.updated_at)}
-                        {row.updated_by && ` by ${row.updated_by}`}
+      <PageBox
+        icon={<GraduationCap />}
+        tabsLabel="Training parts"
+        views={[
+          {
+            id: 'modules',
+            label: 'Modules',
+            icon: <ListOrdered />,
+            count: rows.length,
+            meta: 'In the order contractors take them',
+            help: {
+              what: 'Every module, in the order contractors take them. Click a title or Edit to change its lessons.',
+              points: [
+                '“Live” modules show in the portal. “Draft” ones are hidden. Click the switch to change it.',
+                'Use the arrows to change the order. At least one module must stay live.',
+              ],
+            },
+            content: (
+              <ol className="divide-y divide-adm-line-soft">
+                {rows.map(({ row, mod, minutes }, i) => {
+                  const Icon = MODULE_ICON_META[mod.icon].icon
+                  const href = `${BASE}${row.slug}/`
+                  return (
+                    // On phones the switch, arrows and Edit wrap under the title instead of squeezing it.
+                    <li key={row.id} data-row="" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5 @lg:px-6">
+                      <span
+                        className={
+                          row.is_published
+                            ? 'grid h-7 w-7 shrink-0 place-items-center rounded-full bg-adm-gold/15 text-[12px] font-bold text-adm-gold-text ring-1 ring-inset ring-adm-gold/40'
+                            : 'grid h-7 w-7 shrink-0 place-items-center rounded-full bg-adm-ink/[0.05] text-adm-muted ring-1 ring-inset ring-adm-ink/15'
+                        }
+                        title={row.is_published ? `Module ${mod.number}` : 'Draft'}
+                      >
+                        {row.is_published ? mod.number : <Icon className="h-3.5 w-3.5" />}
                       </span>
-                    </p>
-                  </div>
-                  <div className="ml-auto flex shrink-0 items-center gap-3">
-                    <ModuleRowControls slug={row.slug} published={row.is_published} first={i === 0} last={i === rows.length - 1} />
-                    <Link href={href} className={BUTTON.default}>
-                      Edit
-                    </Link>
-                  </div>
-                </li>
-              )
-            })}
-          </ol>
-        </Panel>
-
-        <Panel
-          title="Program details"
-          meta="top of the portal’s Training page"
-          help="The name, headline and short intro that contractors see at the top of the Training page in their portal."
-        >
-          <ProgramForm initial={{ name: program.name, title: program.title, description: program.description }} />
-          {program.updated_at && (
-            <p className="border-t border-adm-line px-3 py-1.5 text-[11px] text-adm-faint">
-              Saved {ago(program.updated_at)}
-              {program.updated_by && ` by ${program.updated_by}`}
-            </p>
-          )}
-        </Panel>
-      </div>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={mod.thumbnail} alt="" className="hidden h-11 w-[72px] shrink-0 rounded-md object-cover ring-1 ring-adm-line sm:block" />
+                      <div className="min-w-0 flex-1 basis-40">
+                        <Link href={href} data-row-link="" className="flex items-center gap-2 text-[13px] font-semibold text-adm-ink hover:underline">
+                          <span className="truncate">{row.title}</span>
+                          {!row.is_published && <Badge tone="warn">Draft</Badge>}
+                        </Link>
+                        <p className="truncate text-[11.5px] text-adm-muted">
+                          {row.eyebrow} · {mod.lessons.length} lesson{mod.lessons.length === 1 ? '' : 's'} · {minutes} min
+                          <span className="hidden @2xl:inline">
+                            {' · '}edited {ago(row.updated_at)}
+                            {row.updated_by && ` by ${row.updated_by}`}
+                          </span>
+                        </p>
+                      </div>
+                      <div className="ml-auto flex shrink-0 items-center gap-3">
+                        <ModuleRowControls slug={row.slug} published={row.is_published} first={i === 0} last={i === rows.length - 1} />
+                        <Link href={href} className={BUTTON.default}>
+                          Edit
+                        </Link>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ol>
+            ),
+          },
+          {
+            id: 'program',
+            label: 'Program details',
+            icon: <Settings2 />,
+            meta: 'Top of the portal’s Training page',
+            help: 'The name, headline and short intro that contractors see at the top of the Training page in their portal.',
+            content: (
+              <div className="max-w-2xl @lg:px-3">
+                <ProgramForm initial={{ name: program.name, title: program.title, description: program.description }} />
+                {program.updated_at && (
+                  <p className="border-t border-adm-line px-3 py-2 text-[11px] text-adm-faint">
+                    Saved {ago(program.updated_at)}
+                    {program.updated_by && ` by ${program.updated_by}`}
+                  </p>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
     </>
   )
 }

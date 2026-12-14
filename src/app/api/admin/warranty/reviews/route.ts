@@ -88,7 +88,7 @@ export async function PATCH(request: NextRequest) {
     if (!id) {
       return NextResponse.json({ error: 'id is required' }, { status: 400 })
     }
-    // The same classifications the Warranties page allows (classifyRegistration).
+    // The old Zoho picklist's values (the Warranties page no longer sorts registrations for marketing).
     if (reviews_for_marketing && !(REVIEWS_FOR_MARKETING as readonly string[]).includes(reviews_for_marketing)) {
       return NextResponse.json({ error: 'Unknown classification' }, { status: 400 })
     }

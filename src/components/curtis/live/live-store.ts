@@ -40,7 +40,9 @@ export function readLive(storage: Store | null, email: string, now = Date.now())
 export function saveLive(storage: Store | null, email: string, value: { id: string | null; work: WorkItem[] } | null, now = Date.now()): void {
   if (!storage) return
   try {
-    if (value && (value.id || value.work.length)) storage.setItem(keyFor(email), JSON.stringify({ id: value.id, at: now, work: value.work } satisfies StoredLive))
+    // Record lookups are only for this visit. Never restore a customer's details from a stale permission check.
+    const work = value?.work.filter((w) => !('rows' in w)) ?? []
+    if (value && (value.id || work.length)) storage.setItem(keyFor(email), JSON.stringify({ id: value.id, at: now, work } satisfies StoredLive))
     else storage.removeItem(keyFor(email))
   } catch {
     // Blocked or full storage: the board just won't come back after a reload.
@@ -53,7 +55,7 @@ export function saveLive(storage: Store | null, email: string, value: { id: stri
  * cleanWork drops because the server works it out again.
  */
 function cleanWorkForBoard(raw: unknown): WorkItem[] {
-  const cleaned = cleanWork(raw)
+  const cleaned = cleanWork(raw).filter((w) => !('rows' in w))
   const byId = new Map((Array.isArray(raw) ? raw : []).map((r) => [(r as { id?: unknown })?.id, r as Record<string, unknown>]))
   return cleaned.map((w) => {
     const r = byId.get(w.id)

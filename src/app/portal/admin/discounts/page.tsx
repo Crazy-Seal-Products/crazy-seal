@@ -1,24 +1,12 @@
 import type { Metadata } from 'next'
+import { BadgePercent } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getDiscounts } from '@/lib/portal/admin/catalog'
 import { dateShort, humanize, money0, num } from '@/lib/portal/admin/format'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
-import {
-  Badge,
-  Empty,
-  PageHeader,
-  Panel,
-  Segmented,
-  Stat,
-  StatGrid,
-  Table,
-  TBody,
-  Td,
-  Th,
-  THead,
-  Toolbar,
-  Tr,
-} from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
+import { Badge, Empty, hrefWith, PageHeader, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Discounts' }
 
@@ -28,6 +16,12 @@ const TABS = [
   { key: 'all', label: 'All' },
   { key: 'expired', label: 'Expired & scheduled' },
 ] as const
+/** The title bar's words for each tab. */
+const TAB_TITLE: Record<(typeof TABS)[number]['key'], string> = {
+  active: 'Active discounts',
+  all: 'All discounts',
+  expired: 'Expired & scheduled discounts',
+}
 
 export default async function AdminDiscountsPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('discounts')
@@ -36,48 +30,70 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
   const all = await getDiscounts()
   const match = (status: string, key: string) => (key === 'all' ? true : key === 'active' ? status === 'ACTIVE' : status !== 'ACTIVE')
   const rows = all.filter((d) => match(d.status, tab)).sort((a, b) => b.sales - a.sales || (b.usageCount ?? 0) - (a.usageCount ?? 0))
+  const tabHref = (key: (typeof TABS)[number]['key']) => hrefWith(BASE, {}, { tab: key })
 
   const used = all.filter((d) => d.orders > 0)
   return (
     <>
       <PageHeader
         title="Discounts"
-        description="Live from Shopify. Order counts and sales come from orders in the history here that used each code."
         help={{
-          what: 'Our discount codes and automatic discounts, straight from Shopify (the system that runs our online store). To make or change a discount, use Shopify.',
+          what: 'Our discount codes and automatic discounts, live from Shopify (the system that runs our online store). To make or change a discount, use Shopify.',
           points: [
             'Orders and Sales count orders in our order history that used the code. Cancelled orders are left out.',
             'Sales is the full total of those orders, not the money the code took off.',
             'Automatic discounts apply by themselves, with no code, so their Orders and Sales show 0.',
           ],
         }}
-      >
-        <StatGrid count={4}>
-          <Stat
-            label="Active discounts"
-            value={num(all.filter((d) => d.status === 'ACTIVE').length)}
-            sub={`${num(all.length)} total`}
-            tone="info"
-            help="Discounts customers can use right now. The small number counts all of them, including ended and future ones."
-          />
-          <Stat label="Codes used in history" value={num(used.length)} help="How many of these discounts had their code used on at least one order in our order history." />
-          <Stat
-            label="Orders with a code"
-            value={num(used.reduce((n, d) => n + d.orders, 0))}
-            help="Orders in our order history that used one of these codes. An order with two codes counts once for each code."
-          />
-          <Stat
-            label="Sales from those orders"
-            value={money0(used.reduce((n, d) => n + d.sales, 0))}
-            help="The full totals of those orders, with tax and shipping, after refunds. It is not the money the codes took off."
-          />
-        </StatGrid>
-        <Toolbar>
-          <Segmented options={TABS.map((t) => ({ ...t, count: all.filter((d) => match(d.status, t.key)).length }))} value={tab} param="tab" base={BASE} params={{}} />
-        </Toolbar>
-      </PageHeader>
+      />
 
-      <Panel>
+      <PagePanel
+        title="Discounts"
+        help={{
+          what: 'Our discounts in numbers, and what the orders that used their codes add up to.',
+          points: ['These count every discount, whatever the tab.', 'Press Active discounts to list them.'],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Active discounts"
+          value={num(all.filter((d) => d.status === 'ACTIVE').length)}
+          sub={`${num(all.length)} total`}
+          href={tabHref('active')}
+          active={tab === 'active'}
+          help="Discounts customers can use right now. The small number counts all of them, including ended and future ones."
+        />
+        <PanelStat label="Codes used in history" value={num(used.length)} help="How many of these discounts had their code used on at least one order in our order history." />
+        <PanelStat
+          label="Orders with a code"
+          value={num(used.reduce((n, d) => n + d.orders, 0))}
+          help="Orders in our order history that used one of these codes. An order with two codes counts once for each code."
+        />
+        <PanelStat
+          label="Sales from those orders"
+          value={money0(used.reduce((n, d) => n + d.sales, 0))}
+          help="The full totals of those orders, with tax and shipping, after refunds. It is not the money the codes took off."
+        />
+        <PanelNote>Live from Shopify. Order counts and sales come from orders in the history here that used each code.</PanelNote>
+      </PagePanel>
+
+      <PageBox
+        icon={<BadgePercent />}
+        title={TAB_TITLE[tab]}
+        help={{
+          what: 'The discounts in the tab you picked. The ones with the most sales come first, then the most used.',
+          points: [
+            'Active: customers can use it right now.',
+            'Expired & scheduled: it has ended, or hasn’t started yet.',
+            'All: every discount in Shopify.',
+          ],
+        }}
+        helpLabel="the discount list"
+        meta={`${num(rows.length)} discount${rows.length === 1 ? '' : 's'}`}
+        tabsLabel="Discount tabs"
+        tabs={TABS.map((t) => ({ key: t.key, label: t.label, count: all.filter((d) => match(d.status, t.key)).length, href: tabHref(t.key) }))}
+        value={tab}
+      >
         {rows.length ? (
           <Table>
             <THead>
@@ -148,7 +164,7 @@ export default async function AdminDiscountsPage({ searchParams }: { searchParam
         ) : (
           <Empty>No discounts here.</Empty>
         )}
-      </Panel>
+      </PageBox>
     </>
   )
 }

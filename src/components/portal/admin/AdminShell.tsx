@@ -2,6 +2,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
 import Link from 'next/link'
+import Form from 'next/form'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEscape } from './modal'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -32,6 +33,7 @@ import {
   MessageCircleQuestion,
   MapPinned,
   Megaphone,
+  Radar,
   Menu,
   Moon,
   Package,
@@ -49,6 +51,7 @@ import {
   Trophy,
   Truck,
   UserCog,
+  ScanEye,
   UserRoundPlus,
   Users,
   X,
@@ -62,8 +65,10 @@ import { ago } from '@/lib/portal/admin/format'
 import type { AdminSection } from '@/lib/portal/admin/sections'
 import { AccountMenu } from './AccountMenu'
 import { InfoTip, type Help } from './InfoTip'
+import { PagePanelContext, PagePanelSkeleton, PagePanelView, type PagePanelContent } from './PagePanel'
 import { CurtisLauncher, type CurtisStatus } from '@/components/curtis/CurtisPanel'
 import { CurtisTrayProvider } from '@/components/curtis/tray-context'
+import { LivePanels } from '@/components/curtis/live/LivePanels'
 import { LIVE_NAME } from '@/lib/agent/live/config'
 import { RowLinks } from './RowLinks'
 import { StaffViewBar, type StaffViewing } from './StaffViewBar'
@@ -71,6 +76,8 @@ import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE, type AdminTheme } from './prefs'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { adminTourSteps } from '@/components/onboarding/admin-tour'
 import { AdminHomeScreenPopup } from '@/components/home-screen/admin'
+
+const CurtisLive = React.lazy(() => import('@/components/curtis/live/CurtisLive').then(({ CurtisLive }) => ({ default: CurtisLive })))
 
 const LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-150.png'
 
@@ -118,6 +125,9 @@ const OVERVIEW: Item = {
   help: 'How sales are doing, and the orders that still need shipping.',
 }
 
+/** The Sales heading's name when it also opens Overview. */
+const OVERVIEW_SALES = 'Overview / Sales'
+
 /** Support, for every role: Crazy Curtis, filing a ticket, and the tickets you filed. Below the categories, always in view. */
 const HELP: Item = {
   href: '/portal/admin/help/',
@@ -133,7 +143,7 @@ const TODAY: Item = {
   label: 'Dashboard',
   icon: Sun,
   section: 'today',
-  help: 'Your start page: talk to Curtis Live, start a quote, and see your quotes, follow-ups and leads.',
+  help: 'Open the quote builder, log a call, add a lead, review follow-ups or talk to Curtis.',
 }
 
 /** Curtis Live: the Crazy Curtis who does the work while you talk. Everyone has it (his tools follow the role). */
@@ -142,7 +152,7 @@ const LIVE: Item = {
   label: LIVE_NAME,
   icon: Mic,
   section: 'help',
-  help: 'Talk (or type) and he builds quotes, logs calls and follow-ups, and adds leads, live.',
+  help: 'Ask Curtis to open records, build quotes, log calls, add leads or check follow-ups.',
 }
 
 const GROUPS: Group[] = [
@@ -166,8 +176,17 @@ const GROUPS: Group[] = [
   {
     id: 'marketing',
     label: 'Marketing',
-    help: 'How people find our website, and what turns them into leads and buyers.',
-    items: [{ href: '/portal/admin/marketing/', label: 'Performance', icon: Megaphone, section: 'marketing', help: 'How people find our website, and what brings in leads and sales.' }],
+    help: 'How people find our website, what turns them into leads and buyers, and the roofing companies we are checking.',
+    items: [
+      { href: '/portal/admin/marketing/', label: 'Performance', icon: Megaphone, section: 'marketing', help: 'How people find our website, and what brings in leads and sales.' },
+      {
+        href: '/portal/admin/prospects/',
+        label: 'Prospects',
+        icon: Radar,
+        section: 'prospects',
+        help: 'Roofing companies we found (not ones that came to us), to check which do commercial flat roofs, then reach out.',
+      },
+    ],
   },
   {
     id: 'dealers',
@@ -209,7 +228,7 @@ const GROUPS: Group[] = [
     help: 'Help requests, the AI helpers, and the website’s timed tasks. Developers only.',
     items: [
       { href: '/portal/admin/support/', label: 'Support inbox', icon: LifeBuoy, section: 'support', badge: 'newTickets', help: 'Help requests from customers, dealers and staff. The number counts new ones.' },
-      { href: '/portal/admin/ai/', label: 'AI review', icon: Sparkles, section: 'ai_review', help: 'Chats with our AI helpers, to check and improve their answers.' },
+      { href: '/portal/admin/ai/', label: 'AI review', icon: Sparkles, section: 'ai_review', help: 'Chats with our AI helpers, to check and improve their answers, and what Crazy Curtis and Curtis Live are used for and cost.' },
       { href: '/portal/admin/assistant/', label: 'Assistant', icon: Bot, section: 'assistant', help: 'An AI helper for questions about customers, orders, warranties and products.' },
       { href: '/portal/admin/jobs/', label: 'Scheduled jobs', icon: CalendarClock, section: 'jobs', help: 'Tasks the website runs on its own on a timer, and how they went.' },
     ],
@@ -217,8 +236,12 @@ const GROUPS: Group[] = [
   {
     id: 'access',
     label: 'Access',
-    help: 'Who can use this admin.',
-    items: [{ href: '/portal/admin/users/', label: 'Users & roles', icon: UserCog, section: 'users', help: 'Everyone who can sign in, and what each staff role can open.' }],
+    help: 'Who can use this admin, and what they see.',
+    items: [
+      { href: '/portal/admin/users/', label: 'Users & roles', icon: UserCog, section: 'users', help: 'Everyone who can sign in, and what each staff role can open.' },
+      // Developers only (DEVELOPER_ONLY in lib/portal/admin/sections).
+      { href: '/portal/admin/staff-view/', label: 'View as staff', icon: ScanEye, section: 'staff_view', help: 'See the admin the way a sales rep, staff member or admin sees it. Only for looking. Developers only.' },
+    ],
   },
 ]
 
@@ -237,6 +260,10 @@ const QUICK_LINKS: { href: string; label: string; title: string; icon: LucideIco
 /** Sidebar surfaces sit on the blue glass, so they use their own blue-white tints. */
 const SIDE_LINE = 'border-[rgb(120_175_240/0.18)]'
 
+/** The pages whose right-hand panel is the Activity; every other page may put its own summary there (PagePanel). */
+const ACTIVITY_PAGES = new Set(['/portal/admin/today', '/portal/admin', '/portal/admin/live'])
+const noSubscribe = () => () => {}
+
 function norm(path: string | null) {
   return (path ?? '').replace(/\/+$/, '') || '/'
 }
@@ -254,6 +281,9 @@ function activeHref(pathname: string): string | null {
 }
 
 function crumbs(pathname: string): [string, string] {
+  if (pathname === '/portal/admin/today/log') return ['Dashboard', 'Log a call']
+  if (pathname === '/portal/admin/today/follow-ups') return ['Dashboard', 'My follow-ups']
+  if (pathname === '/portal/admin/leads/new') return ['Leads', 'Add a lead']
   const active = activeHref(pathname)
   for (const g of GROUPS) {
     const item = g.items.find((i) => norm(i.href) === active)
@@ -286,6 +316,7 @@ export interface AdminShellProps {
   theme: AdminTheme
   /** Whether Crazy Curtis is on for this person, or the plain ticket form is all they get (and why). */
   curtis: CurtisStatus
+  liveUnavailable?: string | null
   /** A Developer viewing the admin as this staff member (the bar under the top bar), or null. */
   viewing?: StaffViewing | null
   children: React.ReactNode
@@ -304,6 +335,7 @@ function useDrawerFocus(open: boolean) {
   const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     if (!open) return
+    if (!panel.current?.getClientRects().length) return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     ;(panel.current?.querySelector<HTMLElement>('[data-drawer-close]') ?? panel.current)?.focus()
     return () => opener?.focus()
@@ -311,30 +343,92 @@ function useDrawerFocus(open: boolean) {
   return panel
 }
 
-export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, curtis, viewing, children }: AdminShellProps) {
+export function AdminShell({ admin, sections, badges, sync, activity, railOpen, navCollapsed, theme: initialTheme, curtis, liveUnavailable = null, viewing, children }: AdminShellProps) {
   const pathname = norm(usePathname())
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
   const [activityPath, setActivityPath] = useState<string | null>(null)
-  const [rail, setRail] = useState(railOpen)
-  const [collapsed, setCollapsed] = useState<boolean | null>(navCollapsed)
+  const [savedRail, setRail] = useState(railOpen)
+  const [savedNav, setCollapsed] = useState<boolean | null>(navCollapsed)
+  // Live starts with the full workspace on every visit. Its controls never write the admin cookies.
+  const onLive = pathname === norm(LIVE.href)
+  // Load Live on first visit. Keep one owner even when the routed page changes.
+  const [visitedLive, setVisitedLive] = useState(onLive)
+  if (onLive && !visitedLive) setVisitedLive(true)
+  const [inCall, setInCall] = useState(false)
+  const [liveNav, setLiveNav] = useState(false)
+  const [liveRail, setLiveRail] = useState(false)
+  if (!onLive && (liveNav || liveRail)) {
+    setLiveNav(false)
+    setLiveRail(false)
+  }
+  const rail = onLive ? liveRail : savedRail
+  const collapsed = onLive ? false : savedNav
   const [theme, setTheme] = useState(initialTheme)
-  const hasActivity = sections.includes('orders') || sections.includes('applications')
-  const drawerOpen = drawerPath === pathname
-  const activityOpen = activityPath === pathname
+  const hasActivity = sections.includes('orders') || sections.includes('applications') || sections.includes('leads')
+  // A page's own panel (PagePanel.tsx), shown in the rail and the drawer instead of the activity while it's open.
+  const [panelContent, setPanelContent] = useState<PagePanelContent | null>(null)
+  const pagePanel = panelContent && norm(panelContent.path) === pathname ? panelContent : null
+  const hasRail = hasActivity || pagePanel !== null
+  // Until the page has said what goes in the panel (the first paint after a full load), pages other
+  // than these show a placeholder there rather than the Activity they're about to replace.
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false)
+  const panelPending = (!hydrated && !pagePanel && !ACTIVITY_PAGES.has(pathname)) || (pagePanel?.pending === true && !ACTIVITY_PAGES.has(pathname))
+  const shownPanel = pagePanel?.pending ? null : pagePanel
+  const pagePanelApi = useMemo(
+    () => ({
+      set: setPanelContent,
+      clear: (path: string) => setPanelContent((now) => (now?.path === path ? null : now)),
+      open: () => {
+        if (!window.matchMedia('(min-width: 1440px)').matches) return setActivityPath(pathname)
+        setRail(true)
+        remember(RAIL_COOKIE, '1')
+      },
+    }),
+    [pathname, setPanelContent, setActivityPath, setRail],
+  )
+  const drawerOpen = onLive ? liveNav : drawerPath === pathname
+  const activityOpen = onLive ? liveRail && hasActivity : activityPath === pathname
+  const changeLivePanel = (panel: 'sidebar' | 'activity', open: boolean) => {
+    if (!onLive) {
+      // Voice commands operate the current page without changing saved preferences.
+      const wide = window.matchMedia('(min-width: 64rem)').matches
+      if (panel === 'sidebar') {
+        if (wide) setCollapsed(!open)
+        else setDrawerPath(open ? pathname : null)
+        if (open && !wide) setActivityPath(null)
+      } else if (hasActivity) {
+        if (window.matchMedia('(min-width: 1440px)').matches) setRail(open)
+        else setActivityPath(open ? pathname : null)
+        if (open && !wide) setDrawerPath(null)
+      }
+      return
+    }
+    if (panel === 'sidebar') setLiveNav(open)
+    else if (hasActivity) setLiveRail(open)
+    // A phone has room for just one drawer at a time.
+    if (open && !window.matchMedia('(min-width: 64rem)').matches) {
+      if (panel === 'sidebar') setLiveRail(false)
+      else setLiveNav(false)
+    }
+  }
+  const closeMenu = () => onLive ? setLiveNav(false) : setDrawerPath(null)
+  const closeActivity = () => onLive ? setLiveRail(false) : setActivityPath(null)
   const menuPanel = useDrawerFocus(drawerOpen)
   const activityPanel = useDrawerFocus(activityOpen)
   // Escape closes whichever drawer is open, like the tour and the admin's pop-ups.
   useEscape(() => {
-    setDrawerPath(null)
-    setActivityPath(null)
+    if (!onLive || !window.matchMedia('(min-width: 64rem)').matches) closeMenu()
+    if (!onLive || !window.matchMedia('(min-width: 1440px)').matches) closeActivity()
   })
 
   const toggleRail = () => {
+    if (onLive) return changeLivePanel('activity', !rail)
     const next = !rail
     setRail(next)
     remember(RAIL_COOKIE, next ? '1' : '0')
   }
   const setNav = (next: boolean) => {
+    if (onLive) return setLiveNav(!next)
     setCollapsed(next)
     remember(NAV_COOKIE, next ? '1' : '0')
   }
@@ -371,17 +465,17 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
       autoStart
       // A phone's menu or Activity drawer would sit over what the tour points at: closed when it opens.
       onOpen={() => {
-        setDrawerPath(null)
-        setActivityPath(null)
+        closeMenu()
+        closeActivity()
       }}
     >
     {/* Crazy Curtis's tray and video recorder outlive the page, so a screen recording carries on across pages. */}
     <CurtisTrayProvider>
-    <div data-theme={theme} className="cs-admin min-h-screen bg-adm-bg text-adm-ink">
+    <div data-theme={theme} className={twMerge('cs-admin bg-adm-bg text-adm-ink', onLive ? 'h-dvh overflow-hidden' : 'min-h-screen')}>
       <div aria-hidden="true" className="adm-aurora pointer-events-none fixed inset-0" />
 
-      <div className="relative flex min-h-screen">
-        <aside
+      <div className={twMerge('relative flex', onLive ? 'h-full min-h-0' : 'min-h-screen')}>
+        {(!onLive || liveNav) && <aside
           data-tour="admin-sidebar"
           className={twMerge(
             'adm-sidebar sticky top-0 z-40 hidden h-screen shrink-0 border-r transition-[width] duration-200 lg:flex',
@@ -407,16 +501,16 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
               <NavToggle collapsed={collapsed} onClick={() => setNav(!collapsed)} />
             </>
           )}
-        </aside>
+        </aside>}
 
         <AnimatePresence>
           {drawerOpen && (
-            <motion.div className="fixed inset-0 z-50 lg:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <button aria-label="Close menu" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setDrawerPath(null)} />
+            <motion.div className={twMerge('fixed inset-0 z-50 lg:hidden', (onLive || inCall) && 'bottom-24')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <button aria-label="Close menu" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeMenu} />
               <motion.aside
                 ref={menuPanel}
                 role="dialog"
-                aria-modal="true"
+                aria-modal={!onLive && !inCall}
                 aria-label="Menu"
                 tabIndex={-1}
                 initial={{ x: '-100%' }}
@@ -428,7 +522,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
                 <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed={false} />
                 <button
                   data-drawer-close
-                  onClick={() => setDrawerPath(null)}
+                  onClick={closeMenu}
                   className="absolute right-3 top-5 grid h-8 w-8 place-items-center rounded-full bg-white/10"
                   aria-label="Close menu"
                 >
@@ -439,54 +533,86 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
           )}
         </AnimatePresence>
 
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <TopBar
             pathname={pathname}
             sections={sections}
-            hasActivity={hasActivity}
+            hasActivity={hasRail}
             sync={sync}
             rail={rail}
             theme={theme}
-            onMenu={() => setDrawerPath(pathname)}
+            onMenu={() => onLive ? changeLivePanel('sidebar', !liveNav) : setDrawerPath(pathname)}
+            liveNav={onLive ? liveNav : undefined}
             onToggleRail={toggleRail}
             onToggleTheme={toggleTheme}
-            onOpenActivity={() => setActivityPath(pathname)}
+            onOpenActivity={() => onLive ? changeLivePanel('activity', true) : setActivityPath(pathname)}
           />
           {viewing && <StaffViewBar viewing={viewing} />}
-          <main id="adm-main" className="flex-1 px-3 py-3 sm:px-4 lg:px-5 lg:py-4">
+          <main id="adm-main" className={twMerge('flex-1 px-3 py-3 sm:px-4 lg:px-5 lg:py-4', onLive && 'min-h-0 overflow-hidden')}>
             <RowLinks root="#adm-main" />
-            <div className="mx-auto w-full max-w-[1500px]">{children}</div>
+            {/* The route can still contain a loading screen during Back/Forward.
+                Only one of the route and the full Live workspace may take up space. */}
+            <PagePanelContext.Provider value={pagePanelApi}>
+              <div hidden={onLive} className="mx-auto w-full max-w-[1500px]">{children}</div>
+            </PagePanelContext.Provider>
+            {visitedLive && sections.includes('help') && (
+              <LivePanels.Provider value={{
+                sidebar: onLive ? liveNav : drawerOpen,
+                activity: onLive ? liveRail : activityOpen,
+                desktopNav: onLive ? liveNav : collapsed === null ? null : !collapsed,
+                desktopRail: rail && hasActivity,
+                change: changeLivePanel,
+              }}>
+                <React.Suspense fallback={onLive ? <p role="status">Opening Curtis…</p> : null}>
+                  <CurtisLive
+                    email={admin.email.toLowerCase()}
+                    firstName={firstName}
+                    page={{ path: pathname + '/', label: crumbs(pathname)[1] }}
+                    onLive={onLive}
+                    onCallChange={setInCall}
+                    unavailable={liveUnavailable}
+                    sections={sections}
+                  />
+                </React.Suspense>
+              </LivePanels.Provider>
+            )}
           </main>
           {/* Same centred width as the page; the email may break before its @. The bottom padding lets the
               page scroll its last row (and, on phones, this line) up clear of the round feedback button. */}
-          <footer className="px-3 pb-20 text-[11px] text-adm-faint sm:px-4 sm:pb-12 lg:px-5">
+          {!onLive && <footer className={twMerge("px-3 pb-20 text-[11px] text-adm-faint sm:px-4 sm:pb-12 lg:px-5", inCall && 'pb-28 sm:pb-28')}>
             <p className="mx-auto w-full max-w-[1500px]">
               Crazy Seal Admin · Shopify data via Supabase copy · <EmailText email={admin.email} />
             </p>
-          </footer>
+          </footer>}
         </div>
 
-        {rail && hasActivity && (
-          <aside data-tour="admin-activity" aria-label="Activity" className="adm-activity sticky top-0 hidden h-screen w-[264px] shrink-0 border-l min-[1440px]:block">
-            <ActivityRail activity={activity} sections={sections} close={{ label: 'Hide activity', icon: PanelRightClose, onClick: toggleRail }} />
+        {rail && hasRail && (
+          <aside data-tour="admin-activity" aria-label={shownPanel?.title ?? 'Activity'} className="adm-activity sticky top-0 hidden h-screen w-[264px] shrink-0 border-l min-[1440px]:block">
+            {shownPanel ? (
+              <PagePanelView content={shownPanel} close={{ label: `Hide ${shownPanel.title.toLowerCase()}`, icon: PanelRightClose, onClick: toggleRail }} />
+            ) : panelPending ? (
+              <PagePanelSkeleton />
+            ) : (
+              <ActivityRail activity={activity} sections={sections} close={{ label: 'Hide activity', icon: PanelRightClose, onClick: toggleRail }} />
+            )}
           </aside>
         )}
 
         {/* Crazy Curtis: the round seal button in the corner (data-tour="admin-feedback" is on it, for the tour).
             Not on Curtis Live's own page, where he'd sit over the conversation. */}
-        {!pathname.startsWith('/portal/admin/live') && <CurtisLauncher firstName={admin.name.split(' ')[0]} email={admin.email} pageLabel={crumbs(pathname).join(' › ')} status={curtis} unreadTickets={badges.myTickets} />}
+        {!onLive && !inCall && <CurtisLauncher firstName={admin.name.split(' ')[0]} email={admin.email} pageLabel={crumbs(pathname).join(' › ')} status={curtis} unreadTickets={badges.myTickets} />}
         {/* "Add the admin to your home screen" once in a while (on a computer, "to your phone"), and the steps a ?home-screen=1 link asks for (src/lib/home-screen/settings.ts). */}
         <AdminHomeScreenPopup userKey={admin.email} />
 
         <AnimatePresence>
           {activityOpen && (
-            <motion.div className="fixed inset-0 z-50 min-[1440px]:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-              <button aria-label="Close activity" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setActivityPath(null)} />
+            <motion.div className={twMerge('fixed inset-0 z-50 min-[1440px]:hidden', onLive && 'bottom-24 lg:bottom-0 lg:left-auto lg:w-[290px]', !onLive && inCall && 'bottom-24')} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <button aria-label="Close activity" className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeActivity} />
               <motion.aside
                 ref={activityPanel}
                 role="dialog"
-                aria-modal="true"
-                aria-label="Activity"
+                aria-modal={!onLive && !inCall}
+                aria-label={shownPanel?.title ?? 'Activity'}
                 tabIndex={-1}
                 initial={{ x: '100%' }}
                 animate={{ x: 0 }}
@@ -494,12 +620,18 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
                 transition={{ type: 'spring', stiffness: 340, damping: 36 }}
                 className="adm-activity absolute inset-y-0 right-0 w-[290px] max-w-[88vw] border-l shadow-2xl"
               >
-                <ActivityRail
-                  activity={activity}
-                  sections={sections}
-                  close={{ label: 'Close activity', icon: X, onClick: () => setActivityPath(null) }}
-                  onNavigate={() => setActivityPath(null)}
-                />
+                {shownPanel ? (
+                  <PagePanelView content={shownPanel} close={{ label: `Close ${shownPanel.title.toLowerCase()}`, icon: X, onClick: closeActivity }} onNavigate={closeActivity} />
+                ) : panelPending ? (
+                  <PagePanelSkeleton />
+                ) : (
+                  <ActivityRail
+                    activity={activity}
+                    sections={sections}
+                    close={{ label: 'Close activity', icon: X, onClick: closeActivity }}
+                    onNavigate={closeActivity}
+                  />
+                )}
               </motion.aside>
             </motion.div>
           )}
@@ -547,8 +679,10 @@ function EmailText({ email }: { email: string }) {
  * Fits without scrolling on desktop: rows shrink from 34px towards 25px as
  * the window gets shorter (flex shrink outside a category, a vh-based height
  * inside one), and category headings shrink from 34px to 28px. Only below
- * that does the nav scroll (and in the mobile drawer). Overview is the
+ * that does the nav scroll (and in the mobile drawer). Dashboard is the
  * biggest link. Each category folds open and closed; only Sales starts open.
+ * Sales is also Overview ("Overview / Sales"): its name opens the Overview page
+ * and the list, its arrow only folds.
  */
 function Sidebar({
   pathname,
@@ -589,11 +723,15 @@ function Sidebar({
       </Link>
 
       <nav className={twMerge('scrollbar-none flex min-h-0 flex-1 flex-col overflow-y-auto pb-2', collapsed ? 'px-2' : 'px-3')} aria-label="Admin">
-        {can('today') && <NavLink item={TODAY} on={pathname === '/portal/admin/today'} collapsed={collapsed} big />}
-        {can('help') && <NavLink item={LIVE} on={pathname === '/portal/admin/live'} collapsed={collapsed} />}
-        {can('overview') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
+        {can('today') && <NavLink item={TODAY} on={pathname.startsWith('/portal/admin/today')} collapsed={collapsed} big />}
+        {/* Talk to Curtis opens Live. Keep a menu link for roles without a Dashboard. */}
+        {can('help') && !can('today') && <NavLink item={LIVE} on={pathname === '/portal/admin/live'} collapsed={collapsed} />}
+        {/* Overview is the Sales heading when there is one (see below); on its own only for a role without Sales pages. */}
+        {can('overview') && !groups.some((g) => g.id === 'sales') && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed={collapsed} big />}
 
         {groups.map((g, gi) => {
+          // Sales doubles as Overview: its name opens the Overview page (and the list), its arrow only folds.
+          const overview = g.id === 'sales' && can('overview')
           const links = g.items.map((item) => (
             <NavLink
               key={item.href}
@@ -609,6 +747,7 @@ function Sidebar({
             return (
               <React.Fragment key={g.id}>
                 <GroupDivider label={g.label} />
+                {overview && <NavLink item={OVERVIEW} on={pathname === '/portal/admin'} collapsed />}
                 {links}
               </React.Fragment>
             )
@@ -618,8 +757,15 @@ function Sidebar({
           return (
             <FoldingGroup
               key={g.id}
-              label={g.label}
-              help={{ what: g.help, points: g.items.map((i) => `${i.label}: ${i.help}`) }}
+              label={overview ? OVERVIEW_SALES : g.label}
+              page={overview ? { href: OVERVIEW.href, on: pathname === '/portal/admin', name: g.label } : undefined}
+              help={{
+                what: g.help,
+                points: [
+                  ...(overview ? [`Select ${OVERVIEW_SALES} to see sales and orders waiting to ship. Use the arrow to open or close the list without leaving this page.`] : []),
+                  ...g.items.map((i) => `${i.label}: ${i.help}`),
+                ],
+              }}
               tour={gi === 0 ? 'admin-fold' : undefined}
               open={openGroups.ids.includes(g.id)}
               onToggle={(next) => openGroups.set(g.id, next)}
@@ -762,6 +908,7 @@ function FoldingGroup({
   onToggle,
   hasActive,
   waiting,
+  page,
   children,
 }: {
   label: string
@@ -773,6 +920,11 @@ function FoldingGroup({
   onToggle: (open: boolean) => void
   hasActive: boolean
   waiting: { count: number; tone: 'blue' | 'gold'; words: string }
+  /**
+   * The heading is also a page (Sales is Overview): its name opens the page and the list, and only
+   * the arrow folds. `on`: that page is the one open; `name`: the list's own name, for the arrow.
+   */
+  page?: { href: string; on: boolean; name: string }
   children: React.ReactNode
 }) {
   const id = useId()
@@ -784,51 +936,87 @@ function FoldingGroup({
     setAnimated(true)
     onToggle(!open)
   }
+  const heading = twMerge(
+    'group/fold flex min-h-[clamp(28px,3.6vh,34px)] min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] hover:text-white',
+    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
+    hasActive || page?.on ? 'text-white' : 'text-[#e2ecf8]',
+  )
+  const chevron = (
+    <ChevronDown
+      aria-hidden="true"
+      strokeWidth={2.2}
+      className={twMerge(
+        'h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
+        open ? 'rotate-0' : '-rotate-90',
+        'text-[#c9d9ec] group-hover/fold:text-white',
+      )}
+    />
+  )
+  const name = (
+    <>
+      {/* A long name ("Warranties & projects") is set a touch smaller to fit on one line, and
+          wraps to a second rather than being cut off when it still doesn't. */}
+      <span className={twMerge('line-clamp-2 min-w-0 flex-1 leading-[1.15]', label.length > 18 && 'text-[14px] tracking-[-0.005em]')}>{label}</span>
+      {hasActive && !open && (
+        <span aria-hidden="true" title="You're on one of its pages" className="h-1.5 w-1.5 shrink-0 rounded-full bg-adm-gold shadow-[0_0_8px_rgb(245_197_66/0.9)]" />
+      )}
+      {!open && waiting.count > 0 && (
+        <span
+          title={waiting.words}
+          className={twMerge(
+            'grid h-[18px] min-w-[18px] place-items-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums',
+            waiting.tone === 'gold' ? 'bg-adm-gold text-adm-gold-ink' : 'bg-[#2f80d8] text-white',
+          )}
+        >
+          <span aria-hidden="true">{waiting.count}</span>
+          <span className="sr-only">, {waiting.words}</span>
+        </span>
+      )}
+    </>
+  )
   return (
     <div className={twMerge('mt-1.5 flex shrink-0 flex-col border-t pt-1.5', SIDE_LINE)}>
-      <div className="flex items-center">
-      <button
-        type="button"
-        id={`${id}-heading`}
-        data-tour={tour}
-        onClick={toggle}
-        aria-expanded={open}
-        aria-controls={open ? `${id}-panel` : undefined}
-        className={twMerge(
-          'group/fold flex min-h-[clamp(28px,3.6vh,34px)] min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] hover:text-white',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
-          hasActive ? 'text-white' : 'text-[#e2ecf8]',
+      <div data-tour={tour} className="flex items-center">
+        {page ? (
+          <>
+            <Link
+              href={page.href}
+              id={`${id}-heading`}
+              aria-current={page.on ? 'page' : undefined}
+              // Opens the list too (never closes it): what's in Sales is usually next.
+              onNavigate={() => {
+                if (open) return
+                setAnimated(true)
+                onToggle(true)
+              }}
+              className={twMerge(
+                heading,
+                'relative',
+                page.on && 'bg-gradient-to-r from-[rgb(56_140_230/0.45)] to-[rgb(56_140_230/0.14)] shadow-[inset_0_0_0_1px_rgb(120_175_240/0.3)]',
+              )}
+            >
+              {page.on && <span aria-hidden="true" className="absolute inset-y-1 -left-3 w-[3px] rounded-r-full bg-adm-gold shadow-[0_0_12px_rgb(245_197_66/0.85)]" />}
+              {name}
+            </Link>
+            <button
+              type="button"
+              onClick={toggle}
+              aria-expanded={open}
+              aria-controls={open ? `${id}-panel` : undefined}
+              aria-label={`${page.name} pages`}
+              title={open ? `Fold away the ${page.name} pages` : `Show the ${page.name} pages`}
+              className="group/fold grid h-[clamp(28px,3.6vh,34px)] w-7 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
+            >
+              {chevron}
+            </button>
+          </>
+        ) : (
+          <button type="button" id={`${id}-heading`} onClick={toggle} aria-expanded={open} aria-controls={open ? `${id}-panel` : undefined} className={heading}>
+            {name}
+            {chevron}
+          </button>
         )}
-      >
-        {/* A long name ("Warranties & projects") is set a touch smaller to fit on one line, and
-            wraps to a second rather than being cut off when it still doesn't. */}
-        <span className={twMerge('line-clamp-2 min-w-0 flex-1 leading-[1.15]', label.length > 18 && 'text-[14px] tracking-[-0.005em]')}>{label}</span>
-        {hasActive && !open && (
-          <span aria-hidden="true" title="You're on one of its pages" className="h-1.5 w-1.5 shrink-0 rounded-full bg-adm-gold shadow-[0_0_8px_rgb(245_197_66/0.9)]" />
-        )}
-        {!open && waiting.count > 0 && (
-          <span
-            title={waiting.words}
-            className={twMerge(
-              'grid h-[18px] min-w-[18px] place-items-center rounded-full px-1.5 text-[10.5px] font-bold tabular-nums',
-              waiting.tone === 'gold' ? 'bg-adm-gold text-adm-gold-ink' : 'bg-[#2f80d8] text-white',
-            )}
-          >
-            <span aria-hidden="true">{waiting.count}</span>
-            <span className="sr-only">, {waiting.words}</span>
-          </span>
-        )}
-        <ChevronDown
-          aria-hidden="true"
-          strokeWidth={2.2}
-          className={twMerge(
-            'h-4 w-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
-            open ? 'rotate-0' : '-rotate-90',
-            'text-[#c9d9ec] group-hover/fold:text-white',
-          )}
-        />
-      </button>
-      <InfoTip label={label} help={help} size="xs" tone="light" />
+        <InfoTip label={label} help={help} size="xs" tone="light" />
       </div>
       <AnimatePresence initial={false}>
         {open && (
@@ -867,7 +1055,7 @@ function NavLink({
   collapsed: boolean
   count?: number
   countTone?: 'blue' | 'gold'
-  /** Overview: the biggest link in the sidebar. */
+  /** Dashboard (or Overview, for a role without Sales pages): the biggest links in the sidebar. */
   big?: boolean
 }) {
   const Icon = item.icon
@@ -945,6 +1133,7 @@ function TopBar({
   rail,
   theme,
   onMenu,
+  liveNav,
   onToggleRail,
   onToggleTheme,
   onOpenActivity,
@@ -956,6 +1145,7 @@ function TopBar({
   rail: boolean
   theme: AdminTheme
   onMenu: () => void
+  liveNav?: boolean
   onToggleRail: () => void
   onToggleTheme: () => void
   onOpenActivity: () => void
@@ -965,7 +1155,7 @@ function TopBar({
   const iconBtn = 'grid h-8 w-8 shrink-0 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink'
   return (
     <header className="sticky top-0 z-30 flex h-12 items-center gap-1.5 border-b border-adm-line bg-adm-bg/70 px-3 backdrop-blur-xl max-[359px]:gap-1 max-[359px]:px-2 sm:gap-2 sm:px-4 lg:px-5">
-      <button onClick={onMenu} data-tour="admin-menu" className={twMerge(iconBtn, 'lg:hidden')} aria-label="Open menu">
+      <button onClick={onMenu} data-tour="admin-menu" className={twMerge(iconBtn, liveNav === undefined && 'lg:hidden')} aria-expanded={liveNav} aria-label={liveNav ? 'Close menu' : 'Open menu'}>
         <Menu className="h-4 w-4" />
       </button>
       <p className="min-w-0 truncate text-[13px] font-semibold">
@@ -984,7 +1174,7 @@ function TopBar({
         </Link>
       )}
       {sales && (
-      <form action="/portal/admin/search/" method="get" role="search" data-tour="admin-search" className="relative ml-auto hidden w-64 md:block">
+      <Form action="/portal/admin/search/" role="search" data-tour="admin-search" className="relative ml-auto hidden w-64 md:block">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-adm-faint" />
         <input
           type="search"
@@ -993,7 +1183,7 @@ function TopBar({
           aria-label="Search orders and customers"
           className="h-8 w-full rounded-md border border-adm-line bg-adm-input pl-8 pr-2.5 text-base text-adm-ink placeholder:text-adm-faint sm:text-[12.5px] focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25"
         />
-      </form>
+      </Form>
       )}
       {sales && <SyncButton sync={sync} />}
       <TourButton className="h-8 rounded-md border border-adm-line px-1 text-[12px] font-semibold text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink sm:pr-2.5" />
@@ -1025,7 +1215,7 @@ function adminHelp(sales: boolean, activity: boolean): Help {
   return {
     what: 'This is the Crazy Seal admin: the staff side of the website. It is where we look after orders, customers, contractors and the website itself.',
     points: [
-      'The menu on the left lists every area. Click a heading, like Sales, to open or close it. Its ? says what is inside.',
+      'Use the arrow beside a menu heading to open or close its list. The question mark explains what’s inside.',
       'A number beside a menu item counts things waiting for someone, like orders to ship.',
       ...(sales
         ? [
@@ -1033,7 +1223,7 @@ function adminHelp(sales: boolean, activity: boolean): Help {
             'The Synced button copies the newest orders and customers from Shopify, the system that runs our online store. It also happens on its own.',
           ]
         : []),
-      ...(activity ? ['Activity, on the right, shows what is happening now: orders to ship and new dealer applications.'] : []),
+      ...(activity ? ['Activity on the right shows recent orders, open leads and dealer applications you can access.'] : []),
       'The sun or moon button switches between a light and a dark screen.',
       'The Tour button, with the seal, walks you through the admin again.',
       'Anywhere you see a ?, point at it or tap it to read what that thing means.',
@@ -1091,7 +1281,7 @@ function RailSection({ title, help, aside, children }: { title: string; help: He
 }
 
 /**
- * What's happening now: orders to ship, the latest orders, dealer applications
+ * What's happening now: orders to ship, the latest orders, leads, dealer applications
  * and the Shopify sync, on dark green glass in both themes (.adm-activity in
  * globals.css). Its close button sits in its own header: Hide activity on wide
  * screens, Close in the drawer (which also closes when a link is followed).
@@ -1107,7 +1297,7 @@ function ActivityRail({
   close: { label: string; icon: LucideIcon; onClick: () => void }
   onNavigate?: () => void
 }) {
-  const { toShip, latest, applications, sync } = activity
+  const { toShip, latest, leads, applications, sync } = activity
   const orders = sections.includes('orders')
   const CloseIcon = close.icon
   return (
@@ -1134,6 +1324,7 @@ function ActivityRail({
                     'Latest orders are the five newest orders. Click one to open it.',
                   ]
                 : []),
+              ...(leads ? [leads.mine ? 'Leads shows your latest open leads.' : 'Leads shows the team’s latest open leads.'] : []),
               ...(sections.includes('applications') ? ['Dealer applications are businesses asking to sell or install Crazy Seal.'] : []),
               'It updates each time you open a page.',
             ],
@@ -1206,6 +1397,45 @@ function ActivityRail({
             </ul>
           </RailSection>
         </>
+      )}
+
+      {leads && sections.includes('leads') && (
+        <RailSection
+          title="Leads"
+          help={leads.mine ? 'Your three newest open leads. Select the count to see all your open leads.' : 'The three newest open leads across the team. Select the count to see all open leads.'}
+          aside={
+            <Link
+              href={`/portal/admin/leads/?range=all&status=open${leads.mine ? '&owner=mine' : ''}`}
+              onClick={onClose}
+              className="normal-case tracking-normal text-adm-blue-bright hover:underline"
+            >
+              {leads.count === null ? 'View leads' : `${leads.count} open`} →
+            </Link>
+          }
+        >
+          {leads.latest.length === 0 && (
+            <p className="text-[12px] text-adm-muted">{leads.count === null ? 'Couldn’t load leads.' : leads.mine ? 'No open leads assigned to you.' : 'No open leads.'}</p>
+          )}
+          <ul className="space-y-0.5">
+            {leads.latest.map((lead) => (
+              <li key={lead.id}>
+                <Link
+                  href={`/portal/admin/leads/${lead.id}/`}
+                  onClick={onClose}
+                  className="flex items-center gap-2 rounded-md px-1.5 py-1 transition hover:bg-adm-ink/[0.05]"
+                >
+                  <span className="grid size-6 shrink-0 place-items-center rounded bg-adm-gold/10 text-adm-gold-text">
+                    <UserRoundPlus aria-hidden="true" className="size-3" />
+                  </span>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate text-[12px] font-medium">{lead.label}</span>
+                    <span className="block text-[10.5px] text-adm-muted">{lead.status} · {lead.when}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </RailSection>
       )}
 
       {sections.includes('applications') && (

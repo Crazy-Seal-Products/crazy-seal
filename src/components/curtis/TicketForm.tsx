@@ -2,7 +2,7 @@
 
 import React, { useId, useState, useTransition } from 'react'
 import Link from 'next/link'
-import { Bug, CircleCheck, Lightbulb, LifeBuoy, Loader2, MapPin } from 'lucide-react'
+import { Bug, CircleCheck, Lightbulb, LifeBuoy, Loader2, MapPin, TicketPlus } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { fileStaffTicket } from '@/lib/support/staff-actions'
 import { STAFF_TICKET_TYPES, URGENCIES, type StaffTicketType, type Urgency } from '@/lib/support/staff-types'
@@ -99,11 +99,11 @@ export function TicketForm({
   if (filed) {
     return (
       <div className={twMerge('grid place-items-center gap-2 px-4 py-8 text-center', className)} role="status">
-        <span className="grid h-12 w-12 place-items-center rounded-full bg-adm-green/15 text-adm-green">
-          <CircleCheck className="h-6 w-6" />
+        <span className="grid size-14 place-items-center rounded-2xl bg-adm-green/15 text-adm-green ring-1 ring-inset ring-adm-green/30">
+          <CircleCheck className="size-7" />
         </span>
-        <p className="text-[15px] font-semibold text-adm-ink">Ticket #{filed.number} is in</p>
-        <p className="max-w-xs text-[12.5px] leading-relaxed text-adm-muted">You can follow it under My tickets. When a developer replies or it moves along, you’ll see a dot on Support.</p>
+        <p className="text-[17px] font-bold text-adm-ink">Ticket #{filed.number} is in</p>
+        <p className="max-w-xs text-[13px] leading-relaxed text-adm-muted">You can follow it under My tickets. When a developer replies or it moves along, you’ll see a dot on Support.</p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
           <Link href={`/portal/admin/help/${filed.id}/`} className={BUTTON.default}>
             Open ticket #{filed.number}
@@ -118,7 +118,9 @@ export function TicketForm({
 
   return (
     <form
-      className={twMerge('grid gap-3', className)}
+      // The choices take the ticket colour (globals.css, [data-tone]).
+      data-tone="orange"
+      className={twMerge('@container grid gap-4', className)}
       onSubmit={(e) => {
         e.preventDefault()
         submit()
@@ -127,7 +129,7 @@ export function TicketForm({
       {notice && <p className="rounded-md bg-adm-gold/10 px-3 py-2 text-[12.5px] leading-relaxed text-adm-gold-text">{notice}</p>}
 
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1 flex items-center gap-1 text-[12px] font-semibold text-adm-ink">
+        <legend className="mb-1.5 flex items-center gap-1 text-[13.5px] font-bold text-adm-ink">
           What kind of ticket?
           <InfoTip
             label="Ticket type"
@@ -138,7 +140,8 @@ export function TicketForm({
             }}
           />
         </legend>
-        <div className="grid gap-1.5 sm:grid-cols-3">
+        {/* Side by side only where each has room for its hint. */}
+        <div className="grid gap-2 @[40rem]:grid-cols-3">
           {STAFF_TICKET_TYPES.map((t) => {
             const Icon = ICONS[t.key]
             const on = type === t.key
@@ -147,15 +150,22 @@ export function TicketForm({
                 key={t.key}
                 className={twMerge(
                   // The radio is hidden; its label shows the keyboard focus.
-                  'flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-adm-blue-bright',
-                  on ? 'border-adm-blue-bright bg-adm-blue-bright/10 ring-1 ring-adm-blue-bright/40' : 'border-adm-line bg-adm-input hover:border-adm-blue-bright/50',
+                  'flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-left shadow-sm transition has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[rgb(var(--tone))]',
+                  on
+                    ? 'border-[rgb(var(--tone)/0.75)] bg-[rgb(var(--tone)/0.1)] ring-1 ring-[rgb(var(--tone)/0.45)]'
+                    : 'border-adm-line bg-adm-input hover:border-[rgb(var(--tone)/0.55)]',
                 )}
               >
                 <input type="radio" name="ticket-type" value={t.key} checked={on} onChange={() => setType(t.key)} className="sr-only" />
-                <Icon className={twMerge('mt-0.5 h-4 w-4 shrink-0', on ? 'text-adm-blue-bright' : 'text-adm-muted')} />
+                <span
+                  aria-hidden="true"
+                  className={twMerge('grid size-8 shrink-0 place-items-center rounded-lg', on ? 'adm-work-icon' : 'bg-adm-ink/[0.06] text-adm-muted')}
+                >
+                  <Icon className="size-4" />
+                </span>
                 <span className="min-w-0">
-                  <span className="block text-[12.5px] font-semibold leading-snug text-adm-ink">{t.label}</span>
-                  <span className="block text-[11.5px] leading-snug text-adm-muted">{t.hint}</span>
+                  <span className="block text-[13.5px] font-bold leading-snug text-adm-ink">{t.label}</span>
+                  <span className="mt-0.5 block text-[12px] leading-snug text-adm-muted">{t.hint}</span>
                 </span>
               </label>
             )
@@ -164,26 +174,23 @@ export function TicketForm({
       </fieldset>
 
       <fieldset className="grid gap-1.5">
-        <legend className="mb-1 flex items-center gap-1 text-[12px] font-semibold text-adm-ink">
+        <legend className="mb-1.5 flex items-center gap-1 text-[13.5px] font-bold text-adm-ink">
           How soon?
           <InfoTip label="Urgency" size="xs" help={{ what: 'How soon this needs a fix.', points: URGENCIES.map((u) => `${u.label}: ${u.hint}`) }} />
         </legend>
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-2 gap-2">
           {URGENCIES.map((u) => {
             const on = urgency === u.key
             return (
               <label
                 key={u.key}
-                className={twMerge(
-                  'flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[12.5px] font-semibold transition has-[:focus-visible]:outline-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-adm-blue-bright',
-                  on
-                    ? u.key === 'urgent'
-                      ? 'border-red-400/70 bg-red-500/10 text-adm-red'
-                      : 'border-adm-blue-bright bg-adm-blue-bright/10 text-adm-ink'
-                    : 'border-adm-line bg-adm-input text-adm-text hover:border-adm-blue-bright/50',
-                )}
+                // Urgent fills red when picked; Wishlist the ticket colour (globals.css, .adm-choice).
+                data-tone={u.key === 'urgent' ? 'red' : undefined}
+                data-on={on || undefined}
+                className="adm-choice flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-3 text-[14px] font-bold transition"
               >
                 <input type="radio" name="ticket-urgency" value={u.key} checked={on} onChange={() => setUrgency(u.key)} className="sr-only" />
+                {on && <CircleCheck aria-hidden="true" className="size-4" />}
                 {u.label}
               </label>
             )
@@ -194,7 +201,7 @@ export function TicketForm({
       <div className="grid gap-1">
         <div className="flex items-end justify-between gap-2">
           <span className="flex items-center gap-1">
-            <label htmlFor={detailsId} className="text-[12px] font-semibold text-adm-ink">
+            <label htmlFor={detailsId} className="text-[13.5px] font-bold text-adm-ink">
               What happened, or what do you need?
             </label>
             <InfoTip
@@ -225,7 +232,7 @@ export function TicketForm({
           rows={5}
           maxLength={MAX}
           placeholder="e.g. I clicked Send on a quote and nothing happened. I expected the customer to get an email."
-          className={twMerge(textareaCls, 'min-h-[7rem] resize-y rounded-lg px-3 py-2.5 text-base leading-relaxed sm:text-[13.5px]')}
+          className={twMerge(textareaCls, 'min-h-[8rem] resize-y rounded-xl px-3.5 py-3 text-base leading-relaxed shadow-inner sm:text-[14px]')}
         />
         <DictationNote dictation={dictation} />
       </div>
@@ -237,12 +244,12 @@ export function TicketForm({
         <span className="truncate">Attached for you: {pageLabel}, the time, and your browser.</span>
       </p>
 
-      {error && <p className="rounded-md bg-red-500/10 px-3 py-2 text-[12px] text-adm-red">{error}</p>}
+      {error && <p className="rounded-lg bg-red-500/10 px-3 py-2 text-[12.5px] text-adm-red ring-1 ring-inset ring-red-400/30">{error}</p>}
 
-      <div className="flex items-center justify-end gap-2 border-t border-adm-line pt-3">
-        {attachments.uploading && <span className="mr-auto text-[11.5px] text-adm-muted">Uploading…</span>}
-        <button type="submit" disabled={pending || attachments.uploading} className={BUTTON.gold}>
-          {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+      <div className="flex items-center justify-end gap-2 border-t border-adm-line pt-3.5">
+        {attachments.uploading && <span className="mr-auto text-[12px] text-adm-muted">Uploading…</span>}
+        <button type="submit" disabled={pending || attachments.uploading} className={twMerge(BUTTON.gold, 'h-11 rounded-xl px-5 text-[14px] font-bold')}>
+          {pending ? <Loader2 className="size-4 animate-spin" /> : <TicketPlus className="size-4" />}
           File ticket
         </button>
       </div>

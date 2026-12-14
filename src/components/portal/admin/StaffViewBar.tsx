@@ -69,7 +69,7 @@ export function StaffViewBar({ viewing }: { viewing: StaffViewing }) {
                 points: [
                   'It’s only for looking. Nothing can be saved or sent while you look. A button that would change something takes you to a page that says nothing was saved.',
                   'The account menu shows their name, because that’s what they see.',
-                  '“Back to my view” takes you back to them on Users & roles. The view also ends by itself after 2 hours, or when you sign out.',
+                  '“Back to my view” takes you back to View as staff. The view also ends by itself after 2 hours, or when you sign out.',
                 ],
               }}
             />

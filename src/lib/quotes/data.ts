@@ -163,13 +163,18 @@ const NEEDS_STAFF = [
 
 type Filter = { op: 'eq'; col: string; val: string } | { op: 'in'; col: string; vals: string[] } | { op: 'not_null'; col: string } | { op: 'or'; filters: string }
 
+/** Apply the same row scope to admin quote lists and Curtis's read-only searches. */
+export function repQuoteFilter(repId: string | null): string {
+  const unassigned = 'and(audience.eq.public,rep_id.is.null)'
+  return repId && UUID_RE.test(repId) ? `rep_id.eq.${repId},${unassigned}` : unassigned
+}
+
 /** The list's filters as plain steps, applied the same way to the rows query and each count. */
 function filtersFor(opts: Omit<AdminQuoteQuery, 'page'>, status: AdminStatusFilter): Filter[] {
   const out: Filter[] = []
   // A Sales rep: their own quotes, and the website's quotes no rep has yet (repSeesQuote).
   if (opts.repId !== undefined) {
-    const unassigned = 'and(audience.eq.public,rep_id.is.null)'
-    out.push({ op: 'or', filters: opts.repId && UUID_RE.test(opts.repId) ? `rep_id.eq.${opts.repId},${unassigned}` : unassigned })
+    out.push({ op: 'or', filters: repQuoteFilter(opts.repId) })
   }
   if (opts.audience !== 'all') out.push({ op: 'eq', col: 'audience', val: opts.audience })
   if (status === 'active') out.push({ op: 'in', col: 'status', vals: ['open', 'checkout'] })

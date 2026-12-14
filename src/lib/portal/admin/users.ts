@@ -116,6 +116,25 @@ export function signedInWithin(rows: AdminUserRow[], days: number): number {
   return rows.filter((r) => r.lastSignInAt && Date.parse(r.lastSignInAt) > since).length
 }
 
+/**
+ * Whether a Developer (not already looking as someone) can view the admin as this account: active
+ * staff below Developer with a login, not themselves, and no backup login (that one signs in as a
+ * Developer). For View as staff and the button on Users & roles; startStaffView checks again.
+ */
+export function canViewAsStaff(me: { email: string; role: AdminRole; viewedBy?: unknown }, row: AdminUserRow): boolean {
+  return (
+    me.role === TOP_ROLE &&
+    !me.viewedBy &&
+    row.type === 'staff' &&
+    Boolean(row.staffId) &&
+    row.status !== 'off' &&
+    row.role !== null &&
+    row.role !== TOP_ROLE &&
+    row.email !== me.email &&
+    !row.backup
+  )
+}
+
 const TYPE_ORDER: Record<AccountType, number> = { staff: 0, backup: 1, login: 2, dealer: 3 }
 
 export async function getAdminUsers(): Promise<AdminUserRow[]> {

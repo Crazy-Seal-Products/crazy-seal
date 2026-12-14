@@ -7,8 +7,8 @@ import { twMerge } from 'tailwind-merge'
 import { saveCost, type CostInput } from '@/lib/pricing/pricing-actions'
 import type { PriceBookEditorRow } from '@/lib/pricing/price-book'
 import { usd } from '@/lib/pricing/types'
-import { BUTTON, inputCls } from '../styles'
 import { HelpLabel } from '../ui'
+import { pricingInput, secondaryButton, tableCell as cell, tableClass, tableHead } from './ui'
 
 /**
  * The price book: optional overrides for each Shopify variant quotes use.
@@ -18,7 +18,6 @@ import { HelpLabel } from '../ui'
  * list. Empty fields: the price list.
  */
 
-const cell = 'px-2 py-1.5 align-middle'
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
 
 function BookRow({ row }: { row: PriceBookEditorRow }) {
@@ -44,10 +43,10 @@ function BookRow({ row }: { row: PriceBookEditorRow }) {
   const unused = row.units == null
 
   return (
-    <tr className={twMerge('border-t border-adm-line-soft', (!v.active || unused) && 'opacity-55')}>
+    <tr className={twMerge('border-t border-adm-line', (!v.active || unused) && 'opacity-55')}>
       <td className={twMerge(cell, 'max-w-[16rem]')}>
         <span className="block truncate font-medium text-adm-ink">{row.product_title}</span>
-        <span className="block truncate text-[11px] text-adm-muted">
+        <span className="block truncate text-[13px] text-adm-muted">
           {row.variant_title}
           {unused && ' · not a size quotes use'}
         </span>
@@ -55,14 +54,14 @@ function BookRow({ row }: { row: PriceBookEditorRow }) {
       <td className={twMerge(cell, 'text-right tabular-nums text-adm-muted')}>{usd(row.shopify_price)}</td>
       <td className={twMerge(cell, 'text-right tabular-nums')}>{row.retail_price != null ? usd(row.retail_price) : '—'}</td>
       <td className={cell}>
-        <input className={twMerge(inputCls, 'w-24 text-right tabular-nums')} aria-label={`Material cost for ${row.variant_title}`} inputMode="decimal" placeholder={row.sheet_cost != null ? usd(row.sheet_cost) : 'Cost'} value={v.cost} onChange={(e) => set({ cost: e.target.value })} />
+        <input className={twMerge(pricingInput, 'w-28 text-right tabular-nums')} aria-label={`Material cost for ${row.variant_title}`} inputMode="decimal" placeholder={row.sheet_cost != null ? usd(row.sheet_cost) : 'Cost'} value={v.cost} onChange={(e) => set({ cost: e.target.value })} />
       </td>
       <td className={cell}>
-        <input className={twMerge(inputCls, 'w-20 text-right tabular-nums')} aria-label={`Markup for ${row.variant_title}`} inputMode="decimal" placeholder="List" value={v.markup} onChange={(e) => set({ markup: e.target.value })} />
+        <input className={twMerge(pricingInput, 'w-20 text-right tabular-nums')} aria-label={`Markup for ${row.variant_title}`} inputMode="decimal" placeholder="List" value={v.markup} onChange={(e) => set({ markup: e.target.value })} />
       </td>
       <td className={twMerge(cell, 'text-right tabular-nums')}>
         <span className="font-semibold text-adm-ink">{full != null ? usd(full) : '—'}</span>
-        <span className={twMerge('block text-[10.5px]', fixed != null ? 'text-adm-warn' : 'text-adm-faint')}>{fixed != null ? 'fixed on every quote' : 'retail; bands lower it'}</span>
+        <span className={twMerge('block text-xs', fixed != null ? 'text-adm-warn' : 'text-adm-faint')}>{fixed != null ? 'fixed on every quote' : 'retail; bands lower it'}</span>
       </td>
       <td className={twMerge(cell, 'text-right tabular-nums')}>{margin != null ? `${Math.round(margin * 1000) / 10}%` : '—'}</td>
       <td className={twMerge(cell, 'text-center')}>
@@ -73,7 +72,7 @@ function BookRow({ row }: { row: PriceBookEditorRow }) {
           <button
             type="button"
             disabled={pending || !dirty}
-            className={BUTTON.default}
+            className={secondaryButton}
             onClick={() =>
               start(async () => {
                 const r = await saveCost(row.variant_id, v)
@@ -86,7 +85,7 @@ function BookRow({ row }: { row: PriceBookEditorRow }) {
             {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save
           </button>
           {saved && !dirty && <Check aria-label="Saved" className="h-3.5 w-3.5 text-adm-green" />}
-          {error && <span className="text-[11px] text-adm-red">{error}</span>}
+          {error && <span className="text-[13px] text-adm-red">{error}</span>}
         </span>
       </td>
     </tr>
@@ -95,25 +94,26 @@ function BookRow({ row }: { row: PriceBookEditorRow }) {
 
 export function PriceBookEditor({ rows }: { rows: PriceBookEditorRow[] }) {
   return (
+    // Full height, no inner scroll box: the page scrolls past it in one motion (the section bar jumps over it).
     <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left text-[12.5px] text-adm-text">
+      <table className={tableClass}>
         <thead>
-          <tr className="border-b border-adm-line bg-adm-head text-[10.5px] uppercase tracking-[0.08em] text-adm-muted">
-            <th className="px-2 py-1.5 font-semibold">Variant</th>
-            <th className="px-2 py-1.5 text-right font-semibold">
+          <tr className={tableHead}>
+            <th className="px-3 py-3 font-semibold">Variant</th>
+            <th className="px-3 py-3 text-right font-semibold">
               <HelpLabel help="The price in our online store (Shopify, the system that runs it). Quotes don’t use this price.">Shopify</HelpLabel>
             </th>
-            <th className="px-2 py-1.5 text-right font-semibold">Price list</th>
-            <th className="px-2 py-1.5 font-semibold">Cost override</th>
-            <th className="px-2 py-1.5 font-semibold">Fixed markup</th>
-            <th className="px-2 py-1.5 text-right font-semibold">
+            <th className="px-3 py-3 text-right font-semibold">Price list</th>
+            <th className="px-3 py-3 font-semibold">Cost override</th>
+            <th className="px-3 py-3 font-semibold">Fixed markup</th>
+            <th className="px-3 py-3 text-right font-semibold">
               <HelpLabel help="The full price a quote uses for one, before any discount. Bigger roofs get lower band prices, unless a fixed markup is set.">Quoted at</HelpLabel>
             </th>
-            <th className="px-2 py-1.5 text-right font-semibold">
+            <th className="px-3 py-3 text-right font-semibold">
               <HelpLabel help="How much of the full price is left after our cost.">Margin</HelpLabel>
             </th>
-            <th className="px-2 py-1.5 text-center font-semibold">Use</th>
-            <th className="px-2 py-1.5" />
+            <th className="px-3 py-3 text-center font-semibold">Use</th>
+            <th className="px-3 py-3 font-semibold">Actions</th>
           </tr>
         </thead>
         <tbody>

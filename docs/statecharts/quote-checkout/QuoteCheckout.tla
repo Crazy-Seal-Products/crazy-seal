@@ -23,13 +23,16 @@
 \* checkout (StaffEditsDetails, StaffEditsQuote; actor "staffedit"). The rep's Send and Resend
 \* open the checkout as staff (StaffChecksOut) and email it, which the model doesn't need to tell
 \* apart from Create checkout.
+\* Added 2026-12-13 (only when Fixed): staff's Delete quote (StaffDeletes, actor "close"), for test
+\* quotes, on any quote, public or a contractor's, with the same guarded delete as the portal's.
 \*
 \* Code this model describes (chore/nextjs-security-patch, 2026-12-05):
 \*   src/lib/quotes/checkout.ts         createCheckout (claim, Shopify, save or release), discardDraft, checkoutBlocker
 \*   src/lib/quotes/create.ts           repriceQuote, updateBuyerInfo; handoffs from decideHandoff (src/lib/pricing/engine.ts)
 \*   src/lib/quotes/handoff.ts          requestHandoff ("Talk to a specialist", a terms contractor's order)
 \*   src/lib/quotes/admin-actions.ts    overrideQuotePrice, repriceQuoteAsStaff, markQuoteLost / cancelQuote,
-\*                                      reopenQuote, createQuoteCheckout, linkQuoteOrder, resendQuoteLink
+\*                                      reopenQuote, createQuoteCheckout, linkQuoteOrder, resendQuoteLink,
+\*                                      deleteQuoteAsStaff (Delete quote, 2026-12-13)
 \*   src/lib/quotes/send.ts             sendQuoteToBuyer (Send / Resend: createCheckout as staff, then the email)
 \*   src/lib/quotes/staff-edit.ts       updateStaffQuote (Edit before checkout)
 \*   src/lib/quotes/portal-actions.ts   placePortalOrder, refreshPortalQuote, savePortalQuoteInfo, savePortalProposal,
@@ -53,7 +56,7 @@
 \* link's and the portal's Refresh, staff's Reprice, the cron's re-offer, the portal's Save
 \* changes), "details" (filling in missing details, "Talk to a specialist"), "contractor" (payment
 \* terms changing, Place order on terms, the proposal, Delete quote), "close" (Mark lost, Cancel,
-\* Link order, Reopen), "override" (staff's price
+\* Link order, Reopen, staff's Delete quote), "override" (staff's price
 \* override), "staffedit" (staff's Edit before checkout) and "pay" (the buyer paying an invoice, the order arriving, the order cancelled or
 \* deleted). The offer can always end. Each config names the actors its rules need.
 \*
@@ -444,8 +447,7 @@ SavesProposal ==
 Deletes ==
     /\ status' = "deleted" /\ qDraft' = 0 /\ claimBy' = 0 /\ req' = Touch(0)
     /\ UNCHANGED <<order, orderLive>>
-ContractorDeletes ==
-    /\ Fixed /\ "contractor" \in Actors /\ audience = "contractor"
+GuardedDelete ==
     /\ status \in {"open", "checkout", "lost", "cancelled"} /\ order = "none"
     /\ IF qDraft = 0
        THEN /\ ~(status = "checkout" /\ claimBy # 0 /\ claimFresh)
@@ -454,6 +456,11 @@ ContractorDeletes ==
             /\ o.kind # "failed" /\ drafts' = o.ds
             /\ IF o.kind = "closed" THEN Deletes ELSE PaidNow /\ req' = Touch(0)
     /\ UNCHANGED <<rev, live, missing, handoff, claimFresh, pending, staffVars, others, flags>>
+ContractorDeletes == Fixed /\ "contractor" \in Actors /\ audience = "contractor" /\ GuardedDelete
+\* Staff's Delete quote (deleteQuoteAsStaff, Admins and Developers; added 2026-12-13 for test
+\* quotes): any quote, public or a contractor's, and the same guarded delete. Unlike the portal it
+\* has no terms-order lock, which the model leaves out of ContractorDeletes anyway.
+StaffDeletes == Fixed /\ "close" \in Actors /\ GuardedDelete
 
 \* ---------------------------------------------------------------- staff
 \* Mark lost or Cancel. Before the fix: status, the draft's columns cleared in the same update, then
@@ -614,7 +621,7 @@ Next ==
     \/ FillsInOnLink \/ ContractorFillsIn \/ AsksForSpecialist
     \/ ContractorOrdersOnTerms \/ ContractorOrderRefused \/ ContractorRedecides \/ TermsChange \/ SavesProposal \/ ContractorDeletes
     \/ \E k \in {"lost", "cancelled"} : Closes(k)
-    \/ LinksOrder \/ ReopenReads \/ ReopenWrites \/ StaffClosesOld \/ SweepsEnded
+    \/ LinksOrder \/ ReopenReads \/ ReopenWrites \/ StaffClosesOld \/ SweepsEnded \/ StaffDeletes
     \/ \E s \in Staff : OverrideWrites(s) \/ OverrideReprices(s)
     \/ \E d \in Drafts : Pays(d) \/ OrderArrives(d)
     \/ OrderGone
@@ -639,8 +646,9 @@ EndedOffersCantBePaid == ~paidExpired
 \* A quote has at most one invoice the buyer can pay (checkout.ts: "Two clicks at once can't make
 \* two drafts", "One draft per revision").
 OneInvoiceAtATime == Cardinality({d \in Drafts : Payable(d)}) <= 1
-\* After a contractor deletes a quote, none of its invoices can be paid (deletePortalQuote: "Its
-\* checkout is closed in Shopify first, so no invoice for it can be paid once it's gone").
+\* After a quote is deleted (a contractor's Delete quote, or staff's), none of its invoices can be
+\* paid (deletePortalQuote, deleteQuoteAsStaff: "Its checkout is closed in Shopify first, so no
+\* invoice for it can be paid once it's gone").
 DeletedQuotesCantBePaid == ~paidDeleted
 
 \* Staff. A quote handed to staff with no invoice out shows in Admin > Quotes > Needs staff

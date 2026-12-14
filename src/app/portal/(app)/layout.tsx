@@ -11,6 +11,7 @@ import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { cookies } from 'next/headers'
 import { PORTAL_INTRO_COOKIE, PORTAL_THEME_COOKIE, portalThemeFor } from '@/lib/contractor/theme'
 import { PortalFrame } from '@/components/contractor/PortalFrame'
+import { curtisFor } from '@/lib/agent/dealer/status'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,6 +38,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
   if (state.status === 'personal') {
     const { account } = state
     const intro = introFor(`${account.proUserId}${account.viewAs ? ':view' : ''}`)
+    const curtis = await curtisFor(account)
     return (
       <PortalFrame
         nav={navForPersonal()}
@@ -52,6 +54,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
           theme,
           viewAs: account.viewAs ? { adminName: account.viewAs.adminName, back: VIEW_AS_HOME, mark: account.viewAs.mark } : null,
           introKey: intro.introKey,
+          curtis,
         }}
       >
         {children}
@@ -65,6 +68,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
   if (!viewer.viewAs && can(viewer.role, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)
 
   const intro = introFor(`${viewer.contractor.id}:${viewer.proUserId}${viewer.viewAs ? ':view' : ''}`)
+  const curtis = await curtisFor(viewer)
   return (
     <PortalFrame
       nav={navFor(viewer.role)}
@@ -87,6 +91,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
             }
           : null,
         introKey: intro.introKey,
+        curtis,
       }}
     >
       {children}

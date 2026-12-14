@@ -1,45 +1,27 @@
 import React from 'react'
 import type { Metadata } from 'next'
-import { ChevronDown, Star } from 'lucide-react'
+import Link from 'next/link'
+import { ArrowLeftRight, ChevronDown, ShieldAlert, ShieldCheck, Star } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import {
   CLAIM_STATUSES,
   getClaims,
   getRegistrations,
   getTransfers,
-  needsEditedPhotos,
   photosOf,
   REGISTRATION_STATUSES,
-  REVIEW_FILTERS,
+  STATUS_FILTERS,
   TRANSFER_STATUSES,
 } from '@/lib/portal/admin/warranty'
-import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails, setRegistrationStatus } from '@/lib/portal/admin/warranty-actions'
+import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails } from '@/lib/portal/admin/warranty-actions'
+import { jobTypeOf } from '@/lib/warranty/classification'
 import { dateShort, dateTime, dayKey, num, pct } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
-import { parsePeriod, periodParams } from '@/lib/portal/admin/ranges'
+import { parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
-import {
-  Badge,
-  CellLink,
-  Empty,
-  hrefWith,
-  InfoTip,
-  PageHeader,
-  Pagination,
-  Panel,
-  SearchBox,
-  Segmented,
-  Stat,
-  StatGrid,
-  Table,
-  TBody,
-  Td,
-  Th,
-  THead,
-  Toolbar,
-  Tr,
-} from '@/components/portal/admin/ui'
-import { StatusSelect } from '@/components/portal/admin/controls'
+import { Badge, CellLink, Empty, hrefWith, InfoTip, PageHeader, Pagination, SearchBox, Segmented, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
 import { DetailsForm, ReviewLauncher, StatusNotesForm } from '@/components/portal/admin/warranty-client'
 
 export const metadata: Metadata = { title: 'Warranties' }
@@ -50,26 +32,48 @@ const TABS = [
   { key: 'claims', label: 'Claims' },
   { key: 'transfers', label: 'Transfers' },
 ] as const
-const STATUS_FILTERS = [{ key: 'all', label: 'Any status' }, ...REGISTRATION_STATUSES] as const
+type Tab = (typeof TABS)[number]['key']
 const INSTALL_FILTERS = [
   { key: 'all', label: 'Any installer' },
   { key: 'contractor', label: 'Dealer / contractor' },
   { key: 'diy', label: 'DIY' },
 ] as const
 
-function classificationTone(v: string | null) {
-  if (!v) return 'warn' as const
-  if (v === 'Repairs/Non Warranty') return 'bad' as const
-  if (v === 'Use For Marketing/Website') return 'gold' as const
-  if (v.startsWith('Good')) return 'good' as const
-  return 'neutral' as const
+/** The title bar's words and icon for each tab. */
+const TAB_TITLE: Record<Tab, string> = { registrations: 'Warranty registrations', claims: 'Warranty claims', transfers: 'Warranty transfers' }
+const TAB_ICON: Record<Tab, React.ReactNode> = { registrations: <ShieldCheck />, claims: <ShieldAlert />, transfers: <ArrowLeftRight /> }
+const REGISTRATIONS_HELP = {
+  what: 'The registrations that match your filters, newest first. Click a name to open one.',
+  points: [
+    'To review a registration, open it, or press “Review photos on this page” to go through them one by one: Approve, or Doesn’t qualify with the reason.',
+    'Job type (RV, Commercial, Non-RV) is worked out from the form, so nobody has to pick it.',
+  ],
+}
+const CLAIMS_HELP = {
+  what: 'People who say the product failed and ask us to fix it under the warranty. Click a row to see the details and photos.',
+  points: [
+    'When you change the status to In review, Resolved or Denied and save, the customer gets a short email about it.',
+    'Resolution notes are only for staff. They are never emailed.',
+    '“Edit details” fixes their contact details, order number or what failed. It doesn’t email anyone.',
+  ],
+}
+const TRANSFERS_HELP = {
+  what: 'New owners who ask for the warranty to be put in their name. Click a row to see the details.',
+  points: [
+    'Set the status to Processed when the transfer is done, or Denied if not. Then click Save.',
+    'Transfer notes start with anything the new owner wrote on the form. Saving doesn’t email anyone.',
+  ],
 }
 
 type Tone = React.ComponentProps<typeof Badge>['tone']
+const REGISTRATION_TONE: Record<string, Tone> = { submitted: 'warn', approved: 'good', flagged: 'bad' }
 const CLAIM_TONE: Record<string, Tone> = { submitted: 'warn', in_review: 'gold', resolved: 'good', denied: 'bad' }
 const TRANSFER_TONE: Record<string, Tone> = { submitted: 'warn', processed: 'good', denied: 'bad' }
 
-const STATUS_HELP = 'Submitted means it’s new. Approved means we checked it and it’s OK. Flagged means something is wrong with it.'
+const STATUS_HELP = 'To review: nobody has checked it yet. Approved: it qualifies for the warranty. Doesn’t qualify: it doesn’t, and the registration’s staff notes say why.'
+
+/** A link in the right-hand panel's small lines. */
+const PANEL_LINK = 'font-medium text-adm-blue-bright underline-offset-2 hover:underline'
 
 function orderLabel(order: string | null) {
   return order ? `Order #${order.replace(/^#/, '')}` : null
@@ -97,6 +101,8 @@ function Facts({ rows }: { rows: [string, React.ReactNode][] }) {
  * is the toggle.
  */
 function CaseRow({
+  id,
+  selected,
   status,
   statuses,
   tones,
@@ -108,6 +114,8 @@ function CaseRow({
   side,
   children,
 }: {
+  id: string
+  selected: boolean
   status: string
   statuses: readonly { key: string; label: string }[]
   tones: Record<string, Tone>
@@ -121,7 +129,7 @@ function CaseRow({
 }) {
   const label = statuses.find((x) => x.key === status)?.label ?? status
   return (
-    <details className="group/case border-b border-adm-line-soft last:border-b-0 open:bg-adm-ink/[0.025]">
+    <details id={`case-${id}`} open={selected} className="group/case scroll-mt-16 border-b border-adm-line-soft last:border-b-0 open:bg-adm-ink/[0.025]">
       <summary className="grid cursor-pointer list-none grid-cols-[5.75rem_minmax(0,1fr)_auto_auto] items-center gap-x-3 px-3 py-2 transition-colors hover:bg-adm-blue-bright/[0.06] @3xl:grid-cols-[5.75rem_minmax(9rem,15rem)_minmax(0,1fr)_4.5rem_4.5rem_auto] [&::-webkit-details-marker]:hidden">
         <span>
           <Badge tone={tones[status] ?? 'neutral'}>{label}</Badge>
@@ -151,176 +159,197 @@ function CaseRow({
   )
 }
 
+/**
+ * Warranty forms in one box: registrations (filters and search in the strip under the title bar;
+ * the date bar at the top right of the page, as on the other pages), claims and transfers are its
+ * tabs. The numbers that sat in tiles on top are in the right-hand panel (PagePanel).
+ */
 export default async function AdminWarrantiesPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('warranties')
   const sp = await searchParams
   const tab = pick(sp.tab, TABS, 'registrations')
+  const selectedCase = one(sp.case)
   const q = one(sp.q)
-  // A search looks through every registration unless a review filter was picked;
-  // otherwise searching for an already-classified warranty finds nothing.
-  const defaultReview = q ? 'all' : 'needs_review'
-  const review = pick(sp.review, REVIEW_FILTERS, defaultReview)
-  const status = pick(sp.status, STATUS_FILTERS, 'all')
+  // The list starts on the ones to review. A search looks through every status unless one was
+  // picked; otherwise searching for an approved registration finds nothing.
+  const defaultStatus = q ? 'all' : 'submitted'
+  const status = pick(sp.status, STATUS_FILTERS, defaultStatus)
   const install = pick(sp.install, INSTALL_FILTERS, 'all')
   const page = pageNum(sp.page)
   const today = dayKey(new Date())
   // The registration list starts on Month to date; the ones to review are counted (and linked) over every date.
   const period = parsePeriod(sp, { today })
 
-  const [data, claims, transfers] = await Promise.all([getRegistrations({ review, status, install, q, page, period }), getClaims(), getTransfers()])
+  const [data, claims, transfers] = await Promise.all([getRegistrations({ status, install, q, page, period }), getClaims(), getTransfers()])
   const s = data.summary
   const dates = periodParams(period, data.window)
-  const reviewAll = s.needsReviewElsewhere > 0 && (
-    <CellLink href={hrefWith(BASE, {}, { range: 'all' })} className="font-medium">
-      Show all {num(s.needsReview)}
-    </CellLink>
+  const reviewAll = s.toReviewElsewhere > 0 && (
+    <Link href={hrefWith(BASE, {}, { range: 'all' })} className={PANEL_LINK}>
+      Show all {num(s.toReview)}
+    </Link>
   )
   const openClaims = claims.filter((c) => c.status === 'submitted' || c.status === 'in_review').length
   const openTransfers = transfers.filter((t) => t.status === 'submitted').length
   const params = {
     tab: tab === 'registrations' ? undefined : tab,
-    review: review === defaultReview ? undefined : review,
-    status: status === 'all' ? undefined : status,
+    status: status === defaultStatus ? undefined : status,
     install: install === 'all' ? undefined : install,
     q,
     ...dates,
   }
   // Registrations matching the same filters and search on other dates (one still to edit, an older one searched for).
+  const allDates = hrefWith(BASE, params, { range: 'all', from: undefined, to: undefined, page: undefined })
   const elsewhere = data.elsewhere > 0 && (
     <>
       {num(data.elsewhere)} more from other dates ·{' '}
-      <CellLink href={hrefWith(BASE, params, { range: 'all', from: undefined, to: undefined, page: undefined })} className="font-medium">
+      <CellLink href={allDates} className="font-medium">
         Show all
       </CellLink>
     </>
   )
-  const editsAll = s.needsEditsElsewhere > 0 && (
-    <CellLink href={hrefWith(BASE, {}, { review: 'needs_edits', range: 'all' })} className="font-medium">
-      Show all
-    </CellLink>
+  // The same, on the blue title bar.
+  const elsewhereMeta = data.elsewhere > 0 && (
+    <>
+      {num(data.elsewhere)} more from other dates ·{' '}
+      <Link href={allDates} scroll={false} className="font-semibold text-white underline underline-offset-2 hover:text-adm-gold-bright">
+        Show all
+      </Link>
+    </>
   )
+  // The tabs keep only the dates; each starts with its own filters.
+  const tabHref = (key: Tab) => hrefWith(BASE, dates, { tab: key === 'registrations' ? undefined : key })
+  const meta =
+    tab === 'claims' ? (
+      `${num(claims.length)} ${claims.length === 1 ? 'claim' : 'claims'} · ${num(openClaims)} open`
+    ) : tab === 'transfers' ? (
+      `${num(transfers.length)} ${transfers.length === 1 ? 'transfer' : 'transfers'} · ${num(openTransfers)} waiting`
+    ) : (
+      <>
+        {num(data.total)} {data.total === 1 ? 'registration' : 'registrations'}
+        {data.pages > 1 && ` · page ${page} of ${data.pages}`}
+        {elsewhereMeta && <> · {elsewhereMeta}</>}
+      </>
+    )
 
   return (
     <>
       <PageHeader
         title="Warranties"
-        description="Warranty registrations from crazyseal.com and the Pro Hub, plus claims and transfers. Review each registration's photos and mark what can be used for marketing."
         help={{
-          what: 'Warranty forms people send us after a roof job. Here you check them and sort their photos for marketing.',
+          what: 'Warranty forms people send us after a roof job. Here you check them: does each job qualify for the warranty?',
           points: [
-            '“Registrations” are warranty sign-ups. Each one can have the customer’s photos, a star rating and a short review.',
+            '“Registrations” are warranty sign-ups, from crazyseal.com and the Pro Hub, with the customer’s before and after photos, a star rating and a short review. Look at each one’s photos, then Approve it, or mark it Doesn’t qualify and say why.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
-            'The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. Claims and Transfers always list every date.',
-            'The tiles at the top count every registration, whatever filters or dates you pick below, except “Came in”, which counts the dates picked. “Show all” under a tile lists those registrations from every date.',
+            'The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates with the date bar at the top right. Claims and Transfers always list every date, so the bar shows only on Registrations.',
+            'The numbers in the panel on the right (the Summary button on smaller screens) count every registration, whatever filters or dates you pick, except “Came in”, which counts the dates picked. “Show all” under a number lists those registrations from every date.',
             'The number on the Registrations tab counts the dates picked; Claims and Transfers count every date.',
             'When registrations from other dates match the same filters and search, the list says how many, and “Show all” lists them too.',
           ],
         }}
-      >
-        <StatGrid>
-          <Stat
-            hero
-            label="Registrations to review"
-            value={num(s.needsReview)}
-            sub={reviewAll ? <>{num(s.needsReviewElsewhere)} from other dates · {reviewAll}</> : `of ${num(s.total)} registrations`}
-            help="Registrations nobody has sorted for marketing yet, from every date. “Show all” lists them all; otherwise the small line shows how many registrations there are in all."
-          />
-          <Stat label="Came in" value={num(s.received)} help="Registrations sent to us on the dates picked below." />
-          <Stat
-            label="Marketing-ready"
-            value={num(s.marketing)}
-            sub={
-              <>
-                {num(s.needsEdits)} still need edited photos{editsAll && <> · {editsAll}</>}
-              </>
-            }
-            tone="dealers"
-            help="Registrations marked “Use For Marketing/Website”, from every date. The small line counts ones marked for marketing or good photos that have no edited photos yet; “Show all” lists them from every date."
-          />
-          <Stat
-            label="Average rating"
-            value={s.avgRating ? `${s.avgRating.toFixed(1)} / 5` : '—'}
-            help="The average of the star ratings customers gave, from 1 to 5. Forms with no rating are left out."
-          />
-          <Stat
-            label="Installed by a pro"
-            value={pct(s.contractorShare)}
-            sub="dealer or contractor"
-            tone="info"
-            help="Out of all registrations, the share where a dealer or contractor did the job. The rest were done by the customer, or the form doesn’t say."
-          />
-          <Stat
-            label="Open claims · transfers"
-            value={`${num(openClaims)} · ${num(openTransfers)}`}
-            sub={`${num(claims.length)} claims · ${num(transfers.length)} transfers`}
-            tone="info"
-            help="First, claims that are Submitted or In review. Then, transfers that are still Submitted. These still need someone to act."
-          />
-        </StatGrid>
-        <Toolbar>
-          <Segmented
-            options={TABS.map((t) => ({ ...t, count: t.key === 'claims' ? claims.length : t.key === 'transfers' ? transfers.length : s.received }))}
-            value={tab}
-            param="tab"
-            base={BASE}
-            params={dates}
-          />
-        </Toolbar>
-      </PageHeader>
+        actions={tab === 'registrations' ? <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} /> : undefined}
+      />
 
-      {tab === 'registrations' && (
-        <>
-          <Toolbar className="mb-2">
-            <Segmented options={REVIEW_FILTERS.map((f) => ({ ...f, count: data.reviewCounts[f.key] }))} value={review} param="review" base={BASE} params={params} />
-            <Segmented options={STATUS_FILTERS} value={status} param="status" base={BASE} params={params} />
-            <Segmented options={INSTALL_FILTERS} value={install} param="install" base={BASE} params={params} />
-            <InfoTip
-              label="these filters"
-              help={{
-                what: 'Pick what to show. At first you see only “Needs review”. A search looks through every registration in the dates picked unless you pick a review filter.',
-                points: [
-                  '“Needs review”: not sorted for marketing yet. “Classified”: already sorted.',
-                  '“Needs edited photos”: marked for marketing or good photos, but no edited photos are uploaded yet.',
-                  '“Marketing-ready”: marked “Use For Marketing/Website”.',
-                  '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
-                ],
-              }}
-            />
-            <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />
-            <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, order #, installer…" />
-          </Toolbar>
-          <Panel
-            title={`${num(data.total)} registrations`}
-            meta={
-              data.pages > 1 || elsewhere ? (
-                <>
-                  {data.pages > 1 && `page ${page} of ${data.pages}`}
-                  {data.pages > 1 && elsewhere && ' · '}
-                  {elsewhere}
-                </>
-              ) : undefined
-            }
-            actions={
-              <>
-                <ReviewLauncher registrations={data.rows}>Review photos on this page</ReviewLauncher>
-                {data.rows.length > 0 && (
-                  <InfoTip
-                    label="Review photos on this page"
-                    help={{
-                      what: 'Opens a big photo viewer for the registrations on this page, one at a time.',
-                      points: [
-                        'Press 1 to 6, or click a choice, to sort one for marketing. It saves and moves to the next one.',
-                        'Sorting a Submitted registration makes it Approved. “Repairs / non-warranty” makes it Flagged.',
-                        'Click the star on a photo to mark it a favorite for the designer to edit.',
-                      ],
-                    }}
-                  />
-                )}
-              </>
-            }
-            help="The registrations that match your filters, newest first. Click a name to open one. A new Status saves as soon as you pick it."
-          >
+      <PagePanel
+        title="Warranties"
+        help={{
+          what: 'The registrations still to review, how many were approved or didn’t qualify, ratings, and the claims and transfers still waiting.',
+          points: ['“Came in” follows the dates picked. The rest count every registration, whatever the filters, dates or search.', '“Show all” under a number lists those registrations from every date.'],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Registrations to review"
+          value={num(s.toReview)}
+          sub={reviewAll ? <>{num(s.toReviewElsewhere)} from other dates · {reviewAll}</> : `of ${num(s.total)} registrations`}
+          help="Registrations nobody has approved or turned down yet, from every date. “Show all” lists them all; otherwise the small line shows how many registrations there are in all."
+        />
+        <PanelStat label="Came in" value={num(s.received)} sub={periodLabel(period.key, data.window, today)} help="Registrations sent to us on the dates picked." />
+        <PanelStat
+          label="Approved · Doesn’t qualify"
+          value={`${num(s.approved)} · ${num(s.notQualified)}`}
+          sub={`of ${num(s.total)} registrations`}
+          help="First, registrations approved for the warranty. Then, the ones marked Doesn’t qualify (their staff notes say why). Both from every date."
+        />
+        <PanelStat
+          label="Average rating"
+          value={s.avgRating ? `${s.avgRating.toFixed(1)} / 5` : '—'}
+          help="The average of the star ratings customers gave, from 1 to 5. Forms with no rating are left out."
+        />
+        <PanelStat
+          label="Installed by a pro"
+          value={pct(s.contractorShare)}
+          sub="dealer or contractor"
+          help="Out of all registrations, the share where a dealer or contractor did the job. The rest were done by the customer, or the form doesn’t say."
+        />
+        <PanelStat
+          label="Open claims · transfers"
+          value={`${num(openClaims)} · ${num(openTransfers)}`}
+          sub={`${num(claims.length)} claims · ${num(transfers.length)} transfers`}
+          help="First, claims that are Submitted or In review. Then, transfers that are still Submitted. These still need someone to act."
+        />
+        <PanelNote>All but “Came in” count every registration, whatever the filters and dates.</PanelNote>
+      </PagePanel>
+
+      <PageBox
+        icon={TAB_ICON[tab]}
+        title={TAB_TITLE[tab]}
+        help={tab === 'claims' ? CLAIMS_HELP : tab === 'transfers' ? TRANSFERS_HELP : REGISTRATIONS_HELP}
+        helpLabel={tab === 'claims' ? 'warranty claims' : tab === 'transfers' ? 'warranty transfers' : 'these registrations'}
+        meta={meta}
+        tabsLabel="Warranty forms"
+        tabs={TABS.map((t) => ({
+          key: t.key,
+          label: t.label,
+          count: t.key === 'claims' ? claims.length : t.key === 'transfers' ? transfers.length : s.received,
+          href: tabHref(t.key),
+        }))}
+        value={tab}
+        actions={
+          tab === 'registrations' && data.rows.length > 0 ? (
+            <span className="flex items-center gap-0.5">
+              <ReviewLauncher registrations={data.rows} className="h-9 rounded-lg text-[13px]">
+                {/* Shorter on a phone, so the Summary button still fits beside it. */}
+                <span className="@xl:hidden">Review photos</span>
+                <span className="hidden @xl:inline">Review photos on this page</span>
+              </ReviewLauncher>
+              <InfoTip
+                label="Review photos on this page"
+                tone="light"
+                help={{
+                  what: 'Opens a big photo viewer for the registrations on this page, one at a time.',
+                  points: [
+                    'Approve (or press A) saves and moves to the next one.',
+                    'Doesn’t qualify (or press D) asks why, then Confirm saves it and moves on. The reason is saved as a staff note on the registration.',
+                    'Skip moves on without saving. Nothing in the viewer emails anyone.',
+                  ],
+                }}
+              />
+            </span>
+          ) : undefined
+        }
+        toolbar={
+          tab === 'registrations' ? (
+            <>
+              <Segmented options={STATUS_FILTERS.map((f) => ({ ...f, count: data.statusCounts[f.key] }))} value={status} param="status" base={BASE} params={params} />
+              <Segmented options={INSTALL_FILTERS} value={install} param="install" base={BASE} params={params} />
+              <InfoTip
+                label="these filters"
+                help={{
+                  what: 'Pick what to show. At first you see only “To review”. A search looks through every status in the dates picked unless you pick one.',
+                  points: [
+                    '“To review”: nobody has approved or turned it down yet. “Approved”: it qualifies. “Doesn’t qualify”: it doesn’t.',
+                    '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
+                  ],
+                }}
+              />
+              <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, order #, installer…" />
+            </>
+          ) : undefined
+        }
+      >
+        {tab === 'registrations' && (
+          <>
             {data.rows.length ? (
               <Table>
                 <THead>
@@ -336,16 +365,9 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                   </Th>
                   <Th
                     className="hidden @2xl:table-cell"
-                    help={{
-                      what: 'How we sorted this registration for marketing.',
-                      points: [
-                        'Gold: use it for marketing. Blue: good photos or a good review. Grey: checked, but we won’t use it.',
-                        'Red: a repair, or not a warranty job. Amber “Needs review”: not sorted yet.',
-                        'A plain tag shows the kind of job, like RV. “Needs edits” means no edited photos are uploaded yet.',
-                      ],
-                    }}
+                    help="The kind of job, worked out from the form: RV when they picked RV roof; for any other roof, Commercial when they gave a business name and Non-RV when they didn’t. Older registrations keep the type they were given before. A dash means the form doesn’t say."
                   >
-                    Review
+                    Job
                   </Th>
                   <Th help={`${STATUS_HELP} Contractors can see this status for their own jobs.`}>Status</Th>
                 </THead>
@@ -360,7 +382,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                           {r.name || r.email}
                         </CellLink>
                         <span className="block truncate text-[11px] text-adm-muted">
-                          {/* Narrow panels hide the Registered column: the date leads this line instead. */}
+                          {/* Narrow boxes hide the Registered column: the date leads this line instead. */}
                           <span className="@md:hidden" title={dateTime(r.created_at)}>
                             {dateShort(r.created_at)} ·{' '}
                           </span>
@@ -397,14 +419,16 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                         {photosOf(r).length || '—'}
                       </Td>
                       <Td className="hidden @2xl:table-cell">
-                        <span className="flex flex-wrap gap-1">
-                          <Badge tone={classificationTone(r.reviews_for_marketing)}>{r.reviews_for_marketing ?? 'Needs review'}</Badge>
-                          {r.image_type && <Badge tone="neutral" dot={false}>{r.image_type}</Badge>}
-                          {needsEditedPhotos(r) && <Badge tone="warn" dot={false}>Needs edits</Badge>}
-                        </span>
+                        {jobTypeOf(r) ? (
+                          <Badge tone="neutral" dot={false}>
+                            {jobTypeOf(r)}
+                          </Badge>
+                        ) : (
+                          <span className="text-adm-faint">—</span>
+                        )}
                       </Td>
                       <Td>
-                        <StatusSelect value={r.status} options={REGISTRATION_STATUSES} action={setRegistrationStatus.bind(null, r.id)} label={`Status for ${r.name}`} />
+                        <Badge tone={REGISTRATION_TONE[r.status] ?? 'neutral'}>{REGISTRATION_STATUSES.find((x) => x.key === r.status)?.label ?? r.status}</Badge>
                       </Td>
                     </Tr>
                   ))}
@@ -416,32 +440,19 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
               </Empty>
             )}
             <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="registrations" />
-          </Panel>
-        </>
-      )}
+          </>
+        )}
 
-      {tab === 'claims' && (
-        <Panel
-          title={`${num(claims.length)} warranty claims`}
-          helpLabel="warranty claims"
-          help={{
-            what: 'People who say the product failed and ask us to fix it under the warranty. Click a row to see the details and photos.',
-            points: [
-              'When you change the status to In review, Resolved or Denied and save, the customer gets a short email about it.',
-              'Resolution notes are only for staff. They are never emailed.',
-              '“Edit details” fixes their contact details, order number or what failed. It doesn’t email anyone.',
-            ],
-          }}
-          meta={`${num(openClaims)} open`}
-          tone="dealers"
-        >
-          {claims.length ? (
+        {tab === 'claims' &&
+          (claims.length ? (
             <div>
               {claims.map((c) => {
                 const photos = c.photo_urls?.filter(Boolean) ?? []
                 return (
                   <CaseRow
                     key={c.id}
+                    id={c.id}
+                    selected={selectedCase === c.id}
                     status={c.status}
                     statuses={CLAIM_STATUSES}
                     tones={CLAIM_TONE}
@@ -514,29 +525,16 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             </div>
           ) : (
             <Empty>No claims yet.</Empty>
-          )}
-        </Panel>
-      )}
+          ))}
 
-      {tab === 'transfers' && (
-        <Panel
-          title={`${num(transfers.length)} warranty transfers`}
-          helpLabel="warranty transfers"
-          help={{
-            what: 'New owners who ask for the warranty to be put in their name. Click a row to see the details.',
-            points: [
-              'Set the status to Processed when the transfer is done, or Denied if not. Then click Save.',
-              'Transfer notes start with anything the new owner wrote on the form. Saving doesn’t email anyone.',
-            ],
-          }}
-          meta={`${num(openTransfers)} waiting`}
-          tone="info"
-        >
-          {transfers.length ? (
+        {tab === 'transfers' &&
+          (transfers.length ? (
             <div>
               {transfers.map((t) => (
                 <CaseRow
                   key={t.id}
+                  id={t.id}
+                  selected={selectedCase === t.id}
                   status={t.status}
                   statuses={TRANSFER_STATUSES}
                   tones={TRANSFER_TONE}
@@ -584,9 +582,8 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
             </div>
           ) : (
             <Empty>No transfers yet.</Empty>
-          )}
-        </Panel>
-      )}
+          ))}
+      </PageBox>
     </>
   )
 }

@@ -166,6 +166,13 @@ body {
   color: white;
 }
 
+/* Reserve the rail on every admin page, even short ones. With the custom
+   scrollbar below, scrollbar-gutter alone can still shift the date bar when
+   results change, or when a tab without the bar is picked. */
+html:has(#adm-main) {
+  overflow-y: scroll;
+}
+
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 8px;
@@ -757,6 +764,30 @@ h1, h2, h3 {
   border-color: #e3b42a;
 }
 
+/* A page's one box (PageBox.tsx, Pricing): lifted off the page with a deeper, layered shadow, and
+   it rises in when the page opens. Still for anyone who asks their device for less motion. */
+.cs-admin .adm-box {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.3),
+    0 14px 30px -14px rgb(0 0 0 / 0.65),
+    0 32px 60px -40px rgb(2 12 30 / 0.9);
+  animation: adm-box-in 0.34s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.cs-admin[data-theme='light'] .adm-box {
+  box-shadow:
+    0 1px 2px rgb(15 35 70 / 0.06),
+    0 10px 24px -12px rgb(15 35 70 / 0.22),
+    0 30px 60px -36px rgb(15 35 70 / 0.32);
+}
+@keyframes adm-box-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-admin .adm-box { animation: none; }
+}
+
 /* The Custom dates picker (DateRangePicker.tsx): the popover opens, the phone sheet slides up,
    months slide the way you moved, and a range button shimmers while its dates load. All of it
    stays still for anyone who asks their device for less motion. */
@@ -791,6 +822,114 @@ h1, h2, h3 {
   .adm-month-next { animation: adm-month-next 200ms ease-out; }
   .adm-month-prev { animation: adm-month-prev 200ms ease-out; }
   .adm-shimmer { animation: adm-shimmer 1.1s ease-in-out infinite; }
+}
+
+/* Dashboard task cards and the voice shortcut share the same neutral surface. */
+.cs-admin .adm-action,
+.cs-admin .adm-talk {
+  background: #101e31;
+  border: 1px solid var(--adm-line);
+  box-shadow: 0 1px 2px rgb(0 20 47 / 0.05), 0 3px 7px rgb(0 20 47 / 0.035);
+}
+.cs-admin[data-theme='light'] :is(.adm-action, .adm-talk) { background: #fff; }
+.cs-admin :is(.adm-action, .adm-talk):is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--adm-blue-bright) 50%, var(--adm-line));
+  box-shadow: 0 2px 3px rgb(0 20 47 / 0.04), 0 6px 14px rgb(0 20 47 / 0.07);
+}
+.cs-admin :is(.adm-action, .adm-talk):focus-visible {
+  outline: 2px solid var(--adm-blue-bright);
+  outline-offset: 3px;
+}
+@keyframes adm-card-in {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cs-admin .adm-card-in { animation: adm-card-in 360ms ease-out backwards; animation-delay: calc(var(--i) * 55ms); }
+  .cs-admin :is(.adm-action, .adm-talk) { transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease; }
+  .cs-admin :is(.adm-action, .adm-talk):is(:hover, :focus-visible) { transform: translateY(-3px); }
+  .cs-admin .adm-action-go { transition: transform 180ms ease; }
+  .cs-admin .adm-action:hover .adm-action-go { transform: translateX(3px); }
+}
+
+/* ── Curtis Live's work board and cards (WorkBoard.tsx, ProposalCard.tsx) ──
+   Each kind of work has a colour (data-tone: --tone and --tone-deep as RGB): a coloured top edge, a
+   tinted header and an icon tile, on a solid surface with a firm border and layered shadow. A card
+   waiting for someone's OK glows softly (held still for anyone whose device asks for less motion). */
+.cs-admin [data-tone='gold'] { --tone: 245 197 66; --tone-deep: 214 148 18; }
+.cs-admin [data-tone='cyan'] { --tone: 34 211 238; --tone-deep: 8 145 178; }
+.cs-admin [data-tone='green'] { --tone: 52 211 153; --tone-deep: 5 150 105; }
+.cs-admin [data-tone='blue'] { --tone: 108 182 255; --tone-deep: 37 99 235; }
+.cs-admin [data-tone='violet'] { --tone: 167 139 250; --tone-deep: 124 58 237; }
+.cs-admin [data-tone='orange'] { --tone: 251 146 60; --tone-deep: 234 88 12; }
+.cs-admin [data-tone='red'] { --tone: 248 113 113; --tone-deep: 220 38 38; }
+.cs-admin [data-tone='slate'] { --tone: 148 163 184; --tone-deep: 100 116 139; }
+
+.cs-admin .adm-work {
+  position: relative;
+  background: linear-gradient(180deg, rgb(var(--tone) / 0.09), transparent 7rem), #0f1c30;
+  border: 1px solid rgb(var(--tone) / 0.3);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 1px 2px rgb(0 0 0 / 0.35),
+    0 8px 18px -8px rgb(0 0 0 / 0.55),
+    0 22px 44px -28px rgb(var(--tone) / 0.45);
+}
+.cs-admin[data-theme='light'] .adm-work {
+  background: linear-gradient(180deg, rgb(var(--tone) / 0.1), transparent 7rem), #ffffff;
+  border-color: rgb(var(--tone-deep) / 0.26);
+  box-shadow:
+    0 1px 2px rgb(15 35 70 / 0.07),
+    0 6px 16px -6px rgb(15 35 70 / 0.12),
+    0 22px 40px -26px rgb(var(--tone-deep) / 0.4);
+}
+/* The coloured top edge. */
+.cs-admin .adm-work::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: linear-gradient(90deg, rgb(var(--tone)), rgb(var(--tone-deep)) 55%, rgb(var(--tone-deep) / 0.15));
+  pointer-events: none;
+}
+.cs-admin .adm-work-head { border-bottom: 1px solid rgb(var(--tone) / 0.18); }
+.cs-admin .adm-work-foot { border-top: 1px solid rgb(var(--tone) / 0.16); background: rgb(var(--tone) / 0.04); }
+.cs-admin .adm-work-icon {
+  background: linear-gradient(135deg, rgb(var(--tone)), rgb(var(--tone-deep)));
+  color: #0b1a2e;
+  box-shadow: 0 8px 16px -8px rgb(var(--tone-deep) / 0.9), inset 0 1px 0 rgb(255 255 255 / 0.45);
+}
+.cs-admin .adm-work-kicker { color: rgb(var(--tone)); }
+.cs-admin[data-theme='light'] .adm-work-kicker { color: rgb(var(--tone-deep)); }
+.cs-admin[data-theme='light'] [data-tone='gold'] .adm-work-kicker,
+.cs-admin[data-theme='light'] .adm-work[data-tone='gold'] .adm-work-kicker { color: #8a5a00; }
+/* A soft block for a long value (a ticket's details, a logged note) and for totals. */
+.cs-admin .adm-work-well { background: rgb(var(--tone) / 0.07); border: 1px solid rgb(var(--tone) / 0.16); }
+.cs-admin[data-theme='light'] .adm-work-well { background: rgb(var(--tone) / 0.08); border-color: rgb(var(--tone-deep) / 0.16); }
+/* A choice on a card (a ticket's type and urgency): picked ones are filled with the card's colour. */
+.cs-admin .adm-choice { border: 1px solid var(--adm-line); background: var(--adm-input); color: var(--adm-text); }
+.cs-admin .adm-choice:hover { border-color: rgb(var(--tone) / 0.6); }
+.cs-admin .adm-choice[data-on] {
+  background: linear-gradient(135deg, rgb(var(--tone)), rgb(var(--tone-deep)));
+  border-color: transparent;
+  color: #0b1a2e;
+  box-shadow: 0 6px 14px -8px rgb(var(--tone-deep) / 0.95), inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+.cs-admin .adm-choice:has(:focus-visible) { outline: 2px solid rgb(var(--tone)); outline-offset: 2px; }
+/* Waiting for an OK: a soft glowing outline. */
+.cs-admin .adm-work-attn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px rgb(var(--tone) / 0.55);
+  pointer-events: none;
+}
+@keyframes adm-attn {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cs-admin .adm-work-attn::after { animation: adm-attn 2.4s ease-in-out infinite; }
 }
 
 /* ── Contractor portal: light pages ──

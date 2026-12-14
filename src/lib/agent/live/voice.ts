@@ -23,8 +23,37 @@ export const VOICE_USAGE_PATH = '/api/admin/curtis/live/voice/usage/'
 export const VOICE_CENTS_PER_MINUTE = 5
 /** How often the page reports the seconds so far (and once more at the end). */
 export const VOICE_HEARTBEAT_MS = 20_000
-/** Nobody has said anything for this long: the conversation ends by itself (it costs while open). */
-export const VOICE_IDLE_SECONDS = 120
+/**
+ * Nobody has said anything for this long: the conversation ends by itself (it costs while open).
+ * A minute since 2026-12-13 (was two): tapping Talk again picks up where it left off (VOICE_RECENT).
+ */
+export const VOICE_IDLE_SECONDS = 60
+/** The quiet time before the hang-up, in words: "a minute". */
+export const VOICE_IDLE_WORDS = VOICE_IDLE_SECONDS === 60 ? 'a minute' : `${Math.round(VOICE_IDLE_SECONDS / 60)} minutes`
+
+/** What a new call is told of the conversation so far: its last lines, so Talk picks up where it left off. */
+export const VOICE_RECENT = { lines: 12, charsPerLine: 300, chars: 2400 }
+export interface RecentLine {
+  who: 'rep' | 'curtis'
+  text: string
+}
+
+/** The last lines as the page sent them, cleaned: who said it, and the words, cut short; the newest kept. */
+export function cleanRecent(raw: unknown): RecentLine[] {
+  if (!Array.isArray(raw)) return []
+  const out: RecentLine[] = []
+  let chars = 0
+  for (const r of raw.slice(-VOICE_RECENT.lines).reverse()) {
+    const line = r && typeof r === 'object' ? (r as Record<string, unknown>) : {}
+    const who = line.who === 'rep' || line.who === 'curtis' ? line.who : null
+    const text = typeof line.text === 'string' ? line.text.replace(/\s+/g, ' ').trim().slice(0, VOICE_RECENT.charsPerLine) : ''
+    if (!who || !text) continue
+    if (chars + text.length > VOICE_RECENT.chars) break
+    chars += text.length
+    out.unshift({ who, text })
+  }
+  return out
+}
 /** Curtis is told to wrap up this long before the conversation's limit. */
 export const VOICE_WRAP_UP_SECONDS = 60
 /** Shorter than this left today, and a conversation isn't started. */

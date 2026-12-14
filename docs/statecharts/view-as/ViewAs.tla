@@ -135,7 +135,7 @@ SignsOut ==
     /\ staffView' = "none"
     /\ UNCHANGED <<aAllowed, staleAllowed, cookieBy, target, ruthAccount, kirkOwner, changedInView, strayChange, staleBase, leaked, wrongPortal, repSawOthers, exited, logOpen>>
 
-\* B, a Developer, presses View as on A in Users & roles (startStaffView), or "Back to my view" (endStaffView,
+\* B, a Developer, presses View as on A in View as staff or Users & roles (startStaffView), or "Back to my view" (endStaffView,
 \* which also runs when the cookie's two hours run out).
 StartsStaffView ==
     /\ StaffView

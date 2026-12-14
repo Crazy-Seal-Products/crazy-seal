@@ -64,7 +64,7 @@ export function PermissionMatrix({ matrix, canEdit, counts }: { matrix: Matrix; 
                             <Lock className="h-3.5 w-3.5" aria-label={`${r.label} always has ${s.label}`} />
                           </span>
                         ) : devOnly ? (
-                          <span title={`${s.group} is for Developers only`} className="text-[11px] text-adm-faint">
+                          <span title={`Only Developers can open ${s.label}`} className="text-[11px] text-adm-faint">
                             Developers only
                           </span>
                         ) : always ? (

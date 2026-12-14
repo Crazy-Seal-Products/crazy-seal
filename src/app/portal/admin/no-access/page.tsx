@@ -29,7 +29,7 @@ export default async function AdminNoAccessPage({ searchParams }: { searchParams
               : 'Your role can’t open any part of this admin yet. Your role decides what you can open.',
           points: [
             wanted && isDeveloperOnly(wanted.key)
-              ? `${wanted.label} is in the ${wanted.group} part, which only ${top}s can open. It can’t be given to other roles.`
+              ? `Only ${top}s can open ${wanted.label}. It can’t be given to other roles.`
               : `If you need it, ask a ${top}. They can let your role open it on the Users & roles page.`,
             ...(open.length ? ['The links below are the parts you can open.'] : []),
           ],

@@ -1,17 +1,21 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { Activity, ArrowRight, ExternalLink, Loader2, RefreshCw, Search } from 'lucide-react'
+import { Activity, ArrowRight, ExternalLink, Loader2, Network, RefreshCw, Search } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import type { SitemapEntry, SitemapSource, SitemapStatus } from '@/lib/sitemap-data'
 import { num } from '@/lib/portal/admin/format'
-import { Badge, Empty, InfoTip, Panel, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
+import { Badge, Empty, InfoTip, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { BOX_BUTTON, PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelGrid, PanelStat } from '@/components/portal/admin/PagePanel'
 import { BUTTON, inputCls } from '@/components/portal/admin/styles'
 
 /**
  * Every route on the new site plus every legacy WordPress URL and where it
  * goes (GET /api/admin/sitemap), with a health check that requests the URLs
- * in the current view in batches (POST /api/admin/sitemap/health).
+ * in the current view in batches (POST /api/admin/sitemap/health). One box
+ * (PageBox) with the search and filters under its title bar; the totals are
+ * in the page's right-hand panel (PagePanel).
  */
 
 interface HealthResult {
@@ -157,90 +161,52 @@ export function SitemapManager() {
     setChecking(false)
   }
 
-  // '…' while the first load runs, '—' if it failed, otherwise the number.
-  const value = (n: number) => (entries.length ? num(n) : loading ? '…' : error ? '—' : num(n))
-  const has = entries.length > 0
-
-  return (
-    <div className="grid gap-2">
-      <StatGrid className="md:grid-cols-4 xl:grid-cols-4">
-        <Stat
+  // The tiles that used to sit on top, now in the right-hand panel. Made again only when the
+  // numbers change, not on every keystroke or health-check step.
+  const panel = useMemo(() => {
+    // '…' while the first load runs, '—' if it failed, otherwise the number.
+    const value = (n: number) => (entries.length ? num(n) : loading ? '…' : error ? '—' : num(n))
+    const has = entries.length > 0
+    return (
+      <PagePanel
+        title="Sitemap"
+        help={{
+          what: 'How many addresses the list holds, and how many work.',
+          points: ['These count every address, whatever the search and filters show.', 'Refresh in the box loads them again.'],
+        }}
+      >
+        <PanelStat
           hero
           label="Total URLs"
           value={value(entries.length)}
           sub={has ? `${num(counts.legacy)} from WordPress` : undefined}
           help="Every address in the list: our website’s pages, project pages, store products, and old addresses from the WordPress website. The small line counts the old ones."
         />
-        <Stat
-          label="Live"
-          value={value(counts.live)}
-          sub="on the new site"
-          help="Addresses that are pages on our website now. This includes project pages, store products and admin pages."
-        />
-        <Stat
-          label="Redirected"
-          value={value(counts.redirected)}
-          sub="old URLs that redirect"
-          tone="info"
-          help="Old WordPress addresses that send visitors on to a working page."
-        />
-        <Stat
+        <PanelGrid>
+          <PanelStat
+            compact
+            label="Live"
+            value={value(counts.live)}
+            sub="On the new site"
+            help="Addresses that are pages on our website now. This includes project pages, store products and admin pages."
+          />
+          <PanelStat compact label="Redirected" value={value(counts.redirected)} sub="Old URLs that redirect" help="Old WordPress addresses that send visitors on to a working page." />
+        </PanelGrid>
+        <PanelStat
           label="Missing"
           value={<span className={counts.missing > 0 ? 'text-adm-red' : undefined}>{value(counts.missing)}</span>}
-          sub={!has ? undefined : counts.missing > 0 ? 'old URLs that go nowhere' : 'every old URL resolves'}
-          tone="dealers"
+          sub={!has ? undefined : counts.missing > 0 ? 'Old URLs that go nowhere' : 'Every old URL resolves'}
           help="Old WordPress addresses that don’t lead to a page on our website. Add a redirect for each one on the Redirects page."
         />
-      </StatGrid>
+      </PagePanel>
+    )
+  }, [entries.length, counts, loading, error])
 
-      <Toolbar>
-        <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
-          <span className="sr-only">Search URLs</span>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-adm-faint" />
-          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search URLs, titles, redirects…" className={twMerge(inputCls, 'pl-8')} />
-        </label>
-        <Choice
-          label="Source"
-          value={source}
-          onChange={setSource}
-          options={SOURCES.map((s) => ({
-            key: s,
-            label: s === 'all' ? 'All sources' : SOURCE_LABELS[s],
-            count: searched.filter(bySource(s)).filter(byStatus(status)).length,
-          }))}
-        />
-        <Choice
-          label="Status"
-          value={status}
-          onChange={setStatus}
-          options={STATUSES.map((s) => ({
-            key: s,
-            label: s === 'all' ? 'All statuses' : cap(s),
-            count: searched.filter(bySource(source)).filter(byStatus(s)).length,
-          }))}
-        />
-        {checked.length > 0 && (
-          <Choice
-            label="Health"
-            value={healthFilter}
-            onChange={setHealthFilter}
-            options={[
-              { key: 'all', label: 'Any health' },
-              { key: 'ok', label: 'OK', count: healthCounts.ok },
-              { key: 'problem', label: 'Problems', count: healthCounts.problem },
-              { key: 'unchecked', label: 'Not checked', count: healthCounts.unchecked },
-            ]}
-          />
-        )}
-      </Toolbar>
-
-      {error && (
-        <p role="alert" className="rounded-md border border-red-400/30 bg-red-500/10 px-3 py-2 text-[12px] text-adm-red">
-          Couldn&apos;t load the sitemap: {error}
-        </p>
-      )}
-
-      <Panel
+  return (
+    <>
+      {panel}
+      <PageBox
+        icon={<Network />}
         title={`${num(shown.length)} of ${num(entries.length)} URLs`}
         helpLabel="this list"
         help={{
@@ -252,45 +218,100 @@ export function SitemapManager() {
           ],
         }}
         meta={
-          // Narrow panels drop this so the title isn't cut; the Health filter shows the same counts.
-          checking || checked.length ? (
-            <span className="hidden @xl:inline">
-              {checking
-                ? `checking ${num(checkable.length)} URLs…`
-                : `${num(checked.filter((h) => healthKind(h) === 'ok').length)} OK · ${num(checked.filter((h) => healthKind(h) === 'problem').length)} problems of ${num(checked.length)} checked`}
-            </span>
-          ) : undefined
+          checking
+            ? `Checking ${num(checkable.length)} URLs…`
+            : checked.length
+              ? `${num(checked.filter((h) => healthKind(h) === 'ok').length)} OK · ${num(checked.filter((h) => healthKind(h) === 'problem').length)} problems of ${num(checked.length)} checked`
+              : 'Every page on the new site, and every old WordPress address'
         }
         actions={
           <>
-            <button type="button" onClick={refresh} disabled={loading} aria-label="Refresh" className={twMerge(BUTTON.default, 'h-7 px-2')}>
+            <button type="button" onClick={refresh} disabled={loading} aria-label="Refresh" className={twMerge(BOX_BUTTON, 'disabled:opacity-60')}>
               <RefreshCw className={twMerge('h-3.5 w-3.5', loading && 'animate-spin')} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            <InfoTip
-              label="Run health check"
-              help="Opens each address in the list now, except admin pages, and shows if it works. A long list takes a few minutes. It changes nothing on the website."
+            <span className="inline-flex items-center">
+              <InfoTip
+                label="Run health check"
+                tone="light"
+                help="Opens each address in the list now, except admin pages, and shows if it works. A long list takes a few minutes. It changes nothing on the website."
+              />
+              <button
+                type="button"
+                onClick={runHealthCheck}
+                disabled={checking || loading || !checkable.length}
+                title={`Requests the ${num(checkable.length)} URLs in this view (admin pages are skipped) and records the final status after redirects`}
+                className={twMerge(BUTTON.gold, 'h-9 rounded-lg px-3 text-[13px]')}
+              >
+                {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
+                {checking ? (
+                  `Checking… ${Math.round(progress * 100)}%`
+                ) : (
+                  // On a phone the title bar's buttons share one row with Summary: the shorter words fit.
+                  <>
+                    <span className="sm:hidden">Health check</span>
+                    <span className="hidden sm:inline">Run health check</span>
+                  </>
+                )}
+              </button>
+            </span>
+          </>
+        }
+        toolbar={
+          <>
+            <label className="relative min-w-[12rem] flex-1 sm:max-w-xs">
+              <span className="sr-only">Search URLs</span>
+              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-adm-faint" />
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search URLs, titles, redirects…" className={twMerge(inputCls, 'pl-8')} />
+            </label>
+            <Choice
+              label="Source"
+              value={source}
+              onChange={setSource}
+              options={SOURCES.map((s) => ({
+                key: s,
+                label: s === 'all' ? 'All sources' : SOURCE_LABELS[s],
+                count: searched.filter(bySource(s)).filter(byStatus(status)).length,
+              }))}
             />
-            <button
-              type="button"
-              onClick={runHealthCheck}
-              disabled={checking || loading || !checkable.length}
-              title={`Requests the ${num(checkable.length)} URLs in this view (admin pages are skipped) and records the final status after redirects`}
-              className={twMerge(BUTTON.gold, 'h-7 px-2.5')}
-            >
-              {checking ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Activity className="h-3.5 w-3.5" />}
-              {checking ? `Checking… ${Math.round(progress * 100)}%` : 'Run health check'}
-            </button>
+            <Choice
+              label="Status"
+              value={status}
+              onChange={setStatus}
+              options={STATUSES.map((s) => ({
+                key: s,
+                label: s === 'all' ? 'All statuses' : cap(s),
+                count: searched.filter(bySource(source)).filter(byStatus(s)).length,
+              }))}
+            />
+            {checked.length > 0 && (
+              <Choice
+                label="Health"
+                value={healthFilter}
+                onChange={setHealthFilter}
+                options={[
+                  { key: 'all', label: 'Any health' },
+                  { key: 'ok', label: 'OK', count: healthCounts.ok },
+                  { key: 'problem', label: 'Problems', count: healthCounts.problem },
+                  { key: 'unchecked', label: 'Not checked', count: healthCounts.unchecked },
+                ]}
+              />
+            )}
           </>
         }
       >
+        {error && (
+          <p role="alert" className="border-b border-red-400/30 bg-red-500/10 px-4 py-2 text-[12px] text-adm-red @lg:px-6">
+            Couldn&apos;t load the sitemap: {error}
+          </p>
+        )}
         {checking && (
           <div aria-hidden="true" className="h-0.5 bg-adm-ink/[0.06]">
             <div className="h-full bg-adm-gold transition-[width] duration-300" style={{ width: `${Math.round(progress * 100)}%` }} />
           </div>
         )}
         {checkError && (
-          <p role="alert" className="border-b border-adm-line px-3 py-2 text-[12px] text-adm-red">
+          <p role="alert" className="border-b border-adm-line px-4 py-2 text-[12px] text-adm-red @lg:px-6">
             {checkError}
           </p>
         )}
@@ -358,8 +379,8 @@ export function SitemapManager() {
         ) : (
           !error && <Empty>{entries.length ? 'No URLs match the current filters.' : 'No URLs found.'}</Empty>
         )}
-      </Panel>
-    </div>
+      </PageBox>
+    </>
   )
 }
 

@@ -16,8 +16,9 @@ import type { TeamMember } from '@/lib/contractor/types'
 import { shortDate, sinceLabel } from '@/lib/contractor/dates'
 import { MAGIC_LINK_MINUTES } from '@/lib/pro/config'
 import { ActionButton, SaveState, StatusSelect, type ActionResult } from '../controls'
+import { BoxSection } from '../PageBox'
 import { BUTTON, inputCls, labelCls } from '../styles'
-import { Badge, Empty, Panel, Table, TBody, Td, Th, THead, Tr } from '../ui'
+import { Badge, Empty, Table, TBody, Td, Th, THead, Tr } from '../ui'
 
 const ROLE_OPTIONS = CONTRACTOR_ROLES.map((r) => ({ key: r, label: ROLE_INFO[r].label }))
 
@@ -28,8 +29,8 @@ const STATUS_BADGE: Record<TeamMember['status'], { tone: 'good' | 'warn' | 'bad'
 }
 
 /**
- * The contractor's portal team in the admin: each person's role and access,
- * resend and remove, and "Add person" (usually their owner, who gets an email
+ * The contractor's portal team in the admin (a part of the contractor page's box): each person's
+ * role and access, resend and remove, and "Add person" (usually their owner, who gets an email
  * to set a password). Actions are in contractor-portal-actions.
  */
 export function TeamPanel({
@@ -49,11 +50,10 @@ export function TeamPanel({
   const owners = members.filter((m) => m.role === 'owner' && m.status === 'active').length
 
   return (
-    <Panel
+    <BoxSection
       title="Contractor portal"
       meta={members.length ? `${members.length} on the team${owners ? '' : ' · no owner yet'}` : 'nobody on the team yet'}
-      tone="dealers"
-      className="mb-2"
+      flush
       help={{
         what: 'Their own side of our website, where their team handles quotes, projects, orders and warranties. These are the people who can sign in to it.',
         points: [
@@ -154,7 +154,7 @@ export function TeamPanel({
         </Empty>
       )}
       {adding && <AddPersonForm contractorId={contractorId} suggested={members.length ? null : suggested} onClose={members.length ? () => setAdding(false) : undefined} />}
-    </Panel>
+    </BoxSection>
   )
 }
 
@@ -189,7 +189,7 @@ function AddPersonForm({
           }
         })
       }}
-      className="grid gap-2 border-t border-adm-line px-3 py-2.5 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_10rem_auto] @2xl:items-end"
+      className="grid gap-2 border-t border-adm-line px-4 py-3 @lg:px-6 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_10rem_auto] @2xl:items-end"
     >
       <label className={labelCls}>
         <span>Email</span>

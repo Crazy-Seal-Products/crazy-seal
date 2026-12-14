@@ -1,13 +1,15 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Paperclip } from 'lucide-react'
+import { Archive, Paperclip } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { entryEmail, entryName, entrySummary, formTitle, getArchiveEntries, getArchiveOverview } from '@/lib/portal/admin/archive'
 import { isWarrantyRegistrationForm } from '@/lib/warranty/legacy'
 import { dateLong, dateShort, dateTime, num } from '@/lib/portal/admin/format'
 import { one, pageNum, type SearchParams } from '@/lib/portal/admin/params'
-import { Badge, CellLink, Empty, hrefWith, PageHeader, Pagination, Panel, SearchBox, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
+import { Badge, CellLink, Empty, hrefWith, PageHeader, Pagination, SearchBox, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelGrid, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
 import { FormPicker } from '@/components/portal/admin/archive/FormPicker'
 
 export const metadata: Metadata = { title: 'Form archive' }
@@ -38,62 +40,82 @@ export default async function AdminArchivePage({ searchParams }: { searchParams:
         help={{
           what: 'Forms people sent on our old website, before this one. We keep them so you can look them up. New forms go to Leads and Warranties instead.',
           points: [
+            'These are Gravity Forms entries from the old WordPress website, kept for reference.',
             'Pick one kind of form in the menu, or search by name, email, phone or order number.',
             'Click a name to see everything they wrote and any files they sent.',
             'Gold tags are warranty sign-ups. You can send their confirmation email again.',
+            'The counts are in the panel on the right (the Summary button on smaller screens).',
           ],
         }}
-        description={
+      />
+
+      <PagePanel
+        title="Form archive"
+        help={{
+          what: 'How many forms the archive holds, and when they were sent.',
+          points: ['These numbers count the whole archive. The menu and the search box don’t change them.', 'Press Archived entries to list every form again.'],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Archived entries"
+          value={num(overview.total)}
+          sub={`From ${num(overview.forms.length)} forms`}
+          href={BASE}
+          active={!form && !q}
+          help="Every form saved from the old website, of every kind. The small line counts how many different forms there were."
+        />
+        <PanelGrid>
+          <PanelStat
+            compact
+            label="Warranty"
+            value={num(overview.warranty)}
+            sub="Can resend confirmations"
+            help="How many of the saved forms were warranty sign-ups. For these you can send the confirmation email again."
+          />
+          <PanelStat
+            compact
+            label="Other forms"
+            value={num(overview.total - overview.warranty)}
+            sub="Contact, quotes, dealers, VIP…"
+            help="All the other saved forms, like contact forms, quote requests and dealer sign-ups."
+          />
+        </PanelGrid>
+        <PanelStat
+          label="Submitted"
+          value={`${year(overview.oldest)}–${year(overview.newest)}`}
+          sub={overview.newest ? `Last on ${dateLong(overview.newest)}` : undefined}
+          help="The years of the first and the last saved form."
+        />
+        <PanelNote>
+          New submissions are under{' '}
+          <Link href="/portal/admin/leads/" className={LINK}>
+            Leads
+          </Link>{' '}
+          and{' '}
+          <Link href="/portal/admin/warranties/" className={LINK}>
+            Warranties
+          </Link>
+          .
+        </PanelNote>
+      </PagePanel>
+
+      <PageBox
+        icon={<Archive />}
+        title={form ? form.title : 'All forms'}
+        meta={`${num(data.total)} ${data.total === 1 ? 'entry' : 'entries'}${q ? ` matching “${q}”` : ''}`}
+        helpLabel="these entries"
+        help={{
+          what: 'The saved forms that match the menu and the search, newest first.',
+          points: ['Click a name to open the whole form.', 'A paperclip counts the files someone sent with it.'],
+        }}
+        toolbar={
           <>
-            Gravity Forms submissions from the old WordPress site, kept for reference. New submissions are under{' '}
-            <Link href="/portal/admin/leads/" className={LINK}>
-              Leads
-            </Link>{' '}
-            and{' '}
-            <Link href="/portal/admin/warranties/" className={LINK}>
-              Warranties
-            </Link>
-            .
+            <FormPicker forms={overview.forms} value={form?.id ?? null} total={overview.total} base={BASE} params={params} />
+            <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, order #, entry #, note…" />
           </>
         }
       >
-        <StatGrid count={4}>
-          <Stat
-            hero
-            label="Archived entries"
-            value={num(overview.total)}
-            sub={`from ${num(overview.forms.length)} forms`}
-            help="Every form saved from the old website, of every kind. The small line counts how many different forms there were."
-          />
-          <Stat
-            label="Warranty registrations"
-            value={num(overview.warranty)}
-            sub="can resend confirmations"
-            tone="dealers"
-            help="How many of the saved forms were warranty sign-ups. For these you can send the confirmation email again."
-          />
-          <Stat
-            label="Other forms"
-            value={num(overview.total - overview.warranty)}
-            sub="contact, quotes, dealers, VIP…"
-            tone="info"
-            help="All the other saved forms, like contact forms, quote requests and dealer sign-ups."
-          />
-          <Stat
-            label="Submitted"
-            value={`${year(overview.oldest)}–${year(overview.newest)}`}
-            sub={overview.newest ? `last on ${dateLong(overview.newest)}` : undefined}
-            tone="info"
-            help="The years of the first and the last saved form."
-          />
-        </StatGrid>
-        <Toolbar>
-          <FormPicker forms={overview.forms} value={form?.id ?? null} total={overview.total} base={BASE} params={params} />
-          <SearchBox base={BASE} params={params} value={q} placeholder="Name, email, phone, order #, entry #, note…" />
-        </Toolbar>
-      </PageHeader>
-
-      <Panel title={form ? form.title : 'All forms'} meta={q ? `matching “${q}”` : undefined}>
         {data.rows.length ? (
           <Table className="table-fixed">
             <THead>
@@ -164,7 +186,7 @@ export default async function AdminArchivePage({ searchParams }: { searchParams:
           </Empty>
         )}
         <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun={data.total === 1 ? 'entry' : 'entries'} />
-      </Panel>
+      </PageBox>
     </>
   )
 }

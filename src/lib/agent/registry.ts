@@ -2,7 +2,7 @@ import type { ChatTool } from '@/lib/ai/providers'
 import { policyCheck } from '@/lib/ai/decisions/tasks'
 import { cancelAction, claimAction, finishAction, getAction, recordBlocked, saveProposal, toView, type ActionRow, type ProposalView } from './actions'
 import type { AuditEntry } from './audit'
-import type { Actor, AgentTool, Proposal, ToolContext, ToolFamily } from './types'
+import type { AgentTool, AnyActor, Proposal, ToolContext, ToolFamily } from './types'
 import type { WorkItem } from './live/work'
 import { clearAdminCache } from '@/lib/portal/admin/cache'
 
@@ -38,7 +38,7 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /** The tools this person may use, narrowed to `families` when given. */
-export function visibleTools(tools: AgentTool[], actor: Actor, families: ToolFamily[] | null): AgentTool[] {
+export function visibleTools<A extends AnyActor>(tools: AgentTool<Record<string, unknown>, A>[], actor: A, families: ToolFamily[] | null): AgentTool<Record<string, unknown>, A>[] {
   return tools.filter((t) => t.allowed(actor) && (!families || families.includes(t.family)))
 }
 
@@ -49,21 +49,24 @@ export interface TurnTools {
 }
 
 /** The model's tools for one message, each wrapped in the checks above. */
-export function chatToolsFor(opts: {
-  tools: AgentTool[]
-  actor: Actor
+export function chatToolsFor<A extends AnyActor>(opts: {
+  tools: AgentTool<Record<string, unknown>, A>[]
+  actor: A
   ctx: ToolContext
   families: ToolFamily[] | null
   onProposal: (card: ProposalView) => void
   onAudit: (entry: AuditEntry) => void
 }): TurnTools {
   const { actor, ctx } = opts
+  // The plain form's name where this person is: "Just file a ticket" in the admin, "Send a ticket" in the contractor portal.
+  const form = actor.kind === 'contractor' ? '“Send a ticket”' : '“Just file a ticket”'
   let calls = 0
-  const audit = (tool: AgentTool, outcome: AuditEntry['outcome'], extra: Partial<AuditEntry> = {}) =>
+  type Tool = AgentTool<Record<string, unknown>, A>
+  const audit = (tool: Tool, outcome: AuditEntry['outcome'], extra: Partial<AuditEntry> = {}) =>
     opts.onAudit({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, outcome, ...extra })
 
   /** A direct write, after its policy check: recorded, run once, finished and audited; its work item shown. */
-  async function runDirect(tool: AgentTool, input: Record<string, unknown>, proposal: Proposal, started: number): Promise<string> {
+  async function runDirect(tool: Tool, input: Record<string, unknown>, proposal: Proposal, started: number): Promise<string> {
     if (tool.risk === 'read' || !tool.execute) throw new Error('This can’t be done from chat.')
     // Marked direct from the start, so one cut off before it finished isn't shown as a card later.
     const saved = await saveProposal({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal: { ...proposal, direct: true }, minutes: ctx.limits.proposalMinutes })
@@ -76,7 +79,7 @@ export function chatToolsFor(opts: {
       audit(tool, 'error', { input: proposal.input, actionId: saved.row.id, detail: 'not claimed', ms: Date.now() - started })
       return 'That couldn’t be done just now. Tell the person to try again.'
     }
-    let result: Awaited<ReturnType<NonNullable<AgentTool['execute']>>>
+    let result: Awaited<ReturnType<NonNullable<Tool['execute']>>>
     try {
       // Longer than a lookup's limit: a save that is cut off while it carries on would invite a second one.
       result = await withTimeout(tool.execute(actor, proposal.input, { agent: ctx.agent, conversationId: ctx.conversationId, live: ctx.live }), Math.max(ctx.limits.toolTimeoutMs, DIRECT_TIMEOUT_MS))
@@ -137,7 +140,12 @@ export function chatToolsFor(opts: {
             audit(tool, 'invalid', { input, detail: proposal, ms: Date.now() - started })
             return proposal
           }
-          const policy = await policyCheck({ action: proposal.action, turns: ctx.turns }, { timeoutMs: ctx.limits.decisionTimeoutMs, log: ctx.logDecision })
+          const policy = await policyCheck({ action: proposal.action, turns: ctx.turns, confirmation: tool.confirmsCard, audience: actor.kind === 'contractor' ? 'contractor' : 'staff' }, { timeoutMs: ctx.limits.decisionTimeoutMs, log: ctx.logDecision })
+          // Confirmations already have a card. A second card would lose the original's editable fields.
+          if (tool.confirmsCard && policy.probability === null) {
+            audit(tool, 'blocked', { input: proposal.input, detail: 'confirmation check unavailable', ms: Date.now() - started })
+            return `I couldn't verify that confirmation. Ask them to press ${proposal.confirmLabel} on the existing card.`
+          }
           const underBar = tool.minPolicy != null && policy.probability !== null && policy.probability < tool.minPolicy
           if (!policy.allowed || underBar) {
             await recordBlocked({ agent: ctx.agent, conversationId: ctx.conversationId, actor, tool: tool.name, risk: tool.risk, proposal, why: `policy check ${policy.probability}` })
@@ -152,8 +160,8 @@ export function chatToolsFor(opts: {
           if (!saved.ok) {
             audit(tool, 'error', { input: proposal.input, detail: saved.missing ? 'agent_actions missing' : 'proposal not saved', ms: Date.now() - started })
             return saved.missing
-              ? 'Actions from chat aren’t switched on yet (a database update is still to come). Tell the person to use “Just file a ticket” below the chat, or the button on the page.'
-              : 'That couldn’t be prepared. Tell the person to try again, or use “Just file a ticket”.'
+              ? `Actions from chat aren’t switched on yet (a database update is still to come). Tell the person to use ${form}, or the button on the page.`
+              : `That couldn’t be prepared. Tell the person to try again, or use ${form}.`
           }
           opts.onProposal(toView(saved.row))
           audit(tool, 'proposed', { input: proposal.input, actionId: saved.row.id, detail: proposal.action, ms: Date.now() - started })
@@ -184,9 +192,9 @@ export type DecideAction =
  * current role: it must be their own proposal, still waiting and unexpired,
  * the tool still theirs to use, and the (possibly edited) input valid.
  */
-export async function decideAction(opts: {
-  tools: AgentTool[]
-  actor: Actor
+export async function decideAction<A extends AnyActor>(opts: {
+  tools: AgentTool<Record<string, unknown>, A>[]
+  actor: A
   actionId: string
   decision: 'confirm' | 'cancel'
   edits?: Record<string, unknown>
@@ -229,12 +237,12 @@ export async function decideAction(opts: {
     return { ok: false, status: 409, error: now.status === 'expired' || now.status === 'proposed' ? 'This card expired. Ask Curtis again.' : 'That was already done or cancelled.', card: toView(now) }
   }
   const started = Date.now()
-  let result: Awaited<ReturnType<NonNullable<AgentTool['execute']>>>
+  let result: Awaited<ReturnType<NonNullable<AgentTool<Record<string, unknown>, A>['execute']>>>
   try {
     result = await tool.execute(actor, input, { agent: row.agent, conversationId: row.conversation_id })
   } catch (err) {
     console.error(`[agent] ${row.tool} failed`, err)
-    result = { ok: false, error: 'That didn’t work. Ask Curtis to try again, or file a ticket.' }
+    result = { ok: false, error: actor.kind === 'contractor' ? 'That didn’t work. Ask Curtis to try again, or use “Send a ticket”.' : 'That didn’t work. Ask Curtis to try again, or file a ticket.' }
   }
   const done = result.ok
     ? { status: 'done' as const, input, result: { message: result.message, ...(result.link ? { link: result.link } : {}) } }

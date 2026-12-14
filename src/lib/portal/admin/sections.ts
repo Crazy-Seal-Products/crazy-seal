@@ -8,7 +8,7 @@
  */
 
 export const ADMIN_ROLES = [
-  { key: 'developer', label: 'Developer', description: 'Everything, including the Site and Support areas, roles and the permission matrix.' },
+  { key: 'developer', label: 'Developer', description: 'Everything, including the Site and Support areas, roles, the permission matrix and View as staff.' },
   { key: 'admin', label: 'Admin', description: 'The sections ticked below, never the Site or Support areas. Can manage Staff and Sales reps.' },
   { key: 'staff', label: 'Staff', description: 'The sections ticked below, never the Site or Support areas. Can’t manage other users.' },
   { key: 'sales_rep', label: 'Sales rep', description: 'Their Dashboard, their own numbers and quotes (and the quote builder), View as of any contractor, plus the sections ticked below: the sales sections of their day (which show every rep’s orders and customers), contractors and applications, and warranties and projects. Can’t manage other users.' },
@@ -49,6 +49,11 @@ export function normalizeRole(raw: string | null | undefined): AdminRole {
   return ADMIN_ROLES.some((r) => r.key === value) ? (value as AdminRole) : 'staff'
 }
 
+/** Who may delete a quote for good (Admin > Quotes > a quote, for test quotes and mistakes): Admins and Developers. */
+export function canDeleteQuotes(role: AdminRole): boolean {
+  return role === TOP_ROLE || role === 'admin'
+}
+
 /** Who may change whom: the top role manages everyone, Admins manage Staff and Sales reps, they manage nobody. */
 export function canManageRole(actor: AdminRole, target: AdminRole): boolean {
   if (actor === TOP_ROLE) return true
@@ -80,6 +85,8 @@ export const ADMIN_SECTIONS = [
   { key: 'quotes', label: 'Quotes', group: 'Sales', href: '/portal/admin/quotes/' },
   { key: 'pricing', label: 'Pricing', group: 'Sales', href: '/portal/admin/pricing/' },
   { key: 'marketing', label: 'Performance', group: 'Marketing', href: '/portal/admin/marketing/' },
+  // Roofing companies we found and are checking (069_prospects). Not for Sales reps by default (SALES_SECTIONS).
+  { key: 'prospects', label: 'Prospects', group: 'Marketing', href: '/portal/admin/prospects/' },
   { key: 'contractors', label: 'Contractors', group: 'Contractors', href: '/portal/admin/dealers/contractors/' },
   { key: 'portal_accounts', label: 'Portal accounts', group: 'Contractors', href: '/portal/admin/dealers/portal/' },
   { key: 'view_as', label: 'View as', group: 'Contractors', href: '/portal/admin/dealers/view-as/' },
@@ -97,6 +104,8 @@ export const ADMIN_SECTIONS = [
   { key: 'assistant', label: 'Assistant', group: 'Support', href: '/portal/admin/assistant/' },
   { key: 'jobs', label: 'Scheduled jobs', group: 'Support', href: '/portal/admin/jobs/' },
   { key: 'users', label: 'Users & roles', group: 'Access', href: '/portal/admin/users/' },
+  // Developers only (DEVELOPER_ONLY): look at the admin as a Sales rep, Staff member or Admin sees it.
+  { key: 'staff_view', label: 'View as staff', group: 'Access', href: '/portal/admin/staff-view/' },
   // Last, so it is never where someone lands by default (homeFor picks the first section they have).
   { key: 'help', label: 'Support', group: 'Help', href: '/portal/admin/help/' },
 ] as const
@@ -145,14 +154,19 @@ const NOT_FOR_STAFF: readonly AdminSection[] = []
 /** Groups only Developers can open. */
 const DEVELOPER_GROUPS: readonly string[] = ['Site', 'Support']
 
+/** Single sections only Developers can open, in groups others share: View as staff (Access, beside Users & roles). */
+const DEVELOPER_SECTIONS: readonly string[] = ['staff_view']
+
 /**
  * Developers only: the Site area (Site assets, Redirects, Sitemap, Form
- * archive) and the Support area (Support inbox, AI review, Assistant,
- * Scheduled jobs). Unlike other sections these aren't on the Users & roles
- * matrix, so no saved permission can open them to another role (see
- * ./permissions).
+ * archive), the Support area (Support inbox, AI review, Assistant,
+ * Scheduled jobs) and View as staff. Unlike other sections these aren't on
+ * the Users & roles matrix, so no saved permission can open them to another
+ * role (see ./permissions).
  */
-export const DEVELOPER_ONLY: readonly AdminSection[] = ADMIN_SECTIONS.filter((s) => DEVELOPER_GROUPS.includes(s.group)).map((s) => s.key)
+export const DEVELOPER_ONLY: readonly AdminSection[] = ADMIN_SECTIONS.filter((s) => DEVELOPER_GROUPS.includes(s.group) || DEVELOPER_SECTIONS.includes(s.key)).map(
+  (s) => s.key,
+)
 
 export function isDeveloperOnly(section: AdminSection): boolean {
   return DEVELOPER_ONLY.includes(section)

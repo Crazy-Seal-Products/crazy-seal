@@ -1,5 +1,6 @@
 import React from 'react'
 import Link from 'next/link'
+import Form from 'next/form'
 import { ArrowDownRight, ArrowUpRight, ChevronLeft, ChevronRight, ExternalLink, Search } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { humanize } from '@/lib/portal/admin/format'
@@ -53,6 +54,7 @@ export function Panel({
   tone,
   help,
   helpLabel,
+  big = false,
 }: {
   title?: React.ReactNode
   meta?: React.ReactNode
@@ -65,6 +67,8 @@ export function Panel({
   help?: Help
   /** What the "?" is about when the title isn't plain text. */
   helpLabel?: string
+  /** A larger title, easy to spot from across the page (Overview). */
+  big?: boolean
 }) {
   return (
     <section
@@ -80,15 +84,15 @@ export function Panel({
         // The title keeps its width (it truncates only when it alone is wider than the panel); the
         // grey meta takes whatever is left over (at least 3rem, or it moves under the title), and the
         // actions drop to a second line when they don't fit beside them.
-        <header className={twMerge('flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5', BORDER)}>
+        <header className={twMerge('flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-1.5', big && 'min-h-12 gap-x-2.5 px-4 py-2', BORDER)}>
           {title && (
-            <h2 className="flex min-w-0 max-w-full shrink-0 items-center gap-2 text-[13px] font-semibold text-adm-ink">
-              <span aria-hidden="true" className={twMerge('h-3 w-[3px] shrink-0 rounded-full', TONE_TICK[tone ?? 'info'])} />
-              <span className="min-w-0 truncate">{title}</span>
-              {help && <InfoTip label={helpLabel ?? textOf(title, 'this panel')} help={help} className="-my-1 -ml-1.5 shrink-0" />}
+            <h2 className={twMerge('flex min-w-0 max-w-full shrink-0 items-center gap-2 text-[13px] font-semibold text-adm-ink', big && 'gap-2.5 text-[18px] font-bold tracking-tight')}>
+              <span aria-hidden="true" className={twMerge('h-3 w-[3px] shrink-0 rounded-full', big && 'h-[18px] w-1', TONE_TICK[tone ?? 'info'])} />
+              <span className={big ? 'min-w-0 leading-tight' : 'min-w-0 truncate'}>{title}</span>
+              {help && <InfoTip label={helpLabel ?? textOf(title, 'this panel')} help={help} size={big ? 'md' : undefined} className="-my-1 -ml-1.5 shrink-0" />}
             </h2>
           )}
-          {meta && <span className="min-w-12 flex-1 basis-0 truncate text-[11.5px] text-adm-muted">{meta}</span>}
+          {meta && <span className={twMerge('text-adm-muted', big ? 'text-[12.5px] leading-snug' : 'min-w-12 flex-1 basis-0 truncate text-[11.5px]')}>{meta}</span>}
           {actions && <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">{actions}</div>}
         </header>
       )}
@@ -116,6 +120,7 @@ export function PageHeader({
   children,
   help,
   helpLabel,
+  big = false,
 }: {
   title: React.ReactNode
   description?: React.ReactNode
@@ -125,12 +130,14 @@ export function PageHeader({
   help?: Help
   /** What the "?" is about when the title isn't plain text. */
   helpLabel?: string
+  /** A larger title (Overview). */
+  big?: boolean
 }) {
   return (
     <div className="mb-3 space-y-2.5">
-      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+      <div className={twMerge('flex flex-wrap items-end justify-between gap-x-4 gap-y-2', big && 'items-center')}>
         <div className="min-w-0">
-          <h1 className="flex items-center gap-1 text-lg font-semibold leading-tight tracking-tight text-adm-ink sm:text-xl">
+          <h1 className={twMerge('flex items-center gap-1 text-lg font-semibold leading-tight tracking-tight text-adm-ink sm:text-xl', big && 'gap-1.5 text-[28px] font-bold sm:text-[34px]')}>
             <span className="min-w-0">{title}</span>
             {help && <InfoTip label={helpLabel ?? textOf(title, 'this page')} help={help} size="md" className="-my-1" />}
           </h1>
@@ -217,6 +224,7 @@ export function Stat({
   upIsGood = true,
   hero = false,
   help,
+  big = false,
 }: {
   label: string
   value: React.ReactNode
@@ -232,20 +240,22 @@ export function Stat({
   hero?: boolean
   /** How this number is worked out, in plain words, behind a "?" after the label. */
   help?: Help
+  /** A larger label and number, easy to spot from across the page (Overview). */
+  big?: boolean
 }) {
   const rows = (compare ?? [{ delta: delta ?? null, label: deltaLabel ?? '' }]).filter(
     (c): c is StatCompare & { delta: number } => c.delta != null && Number.isFinite(c.delta),
   )
   return (
-    <div className={twMerge('adm-glass relative overflow-hidden rounded-[10px] px-3 py-2.5', hero && 'adm-hero')}>
+    <div className={twMerge('adm-glass relative overflow-hidden rounded-[10px] px-3 py-2.5', big && '@container py-3', hero && 'adm-hero')}>
       <span aria-hidden="true" className={twMerge('absolute inset-x-0 top-0 h-px', hero ? TONE_RULE.dealers : TONE_RULE[tone])} />
       {/* Label and sub-line take up to two lines on a narrow tile rather than cutting off; the value's
           line is tall enough for commas and descenders (the margins make up the difference). */}
       <div className="flex items-center gap-0.5">
-        <p className={twMerge('line-clamp-2 min-w-0 text-[11px] font-medium', hero ? 'text-adm-hero-text' : 'text-adm-muted')}>{label}</p>
-        {help && <InfoTip label={label} help={help} size="xs" className={twMerge('-my-1', hero && 'text-adm-hero-soft')} />}
+        <p className={twMerge('line-clamp-2 min-w-0 text-[11px] font-medium', big && 'text-[15px] font-semibold leading-tight', hero ? 'text-adm-hero-text' : big ? 'text-adm-soft' : 'text-adm-muted')}>{label}</p>
+        {help && <InfoTip label={label} help={help} size={big ? 'sm' : 'xs'} className={twMerge('-my-1', hero && 'text-adm-hero-soft')} />}
       </div>
-      <p className={twMerge('mt-0.5 truncate text-[20px] font-semibold leading-[1.2] tracking-tight tabular-nums', hero ? 'text-adm-hero-ink' : 'text-adm-ink')}>
+      <p className={twMerge('mt-0.5 truncate text-[20px] font-semibold leading-[1.2] tracking-tight tabular-nums', big && 'mt-1 text-[clamp(18px,16cqi,26px)] font-bold', hero ? 'text-adm-hero-ink' : 'text-adm-ink')}>
         {value}
       </p>
       {rows.length ? (
@@ -557,10 +567,10 @@ export function SearchBox({
   value?: string
   className?: string
 }) {
-  // A plain GET form: works without JavaScript and keeps the other filters.
+  // Use client navigation during a call, with a regular GET as the no-JS fallback.
   const keep = Object.entries(params).filter(([k, v]) => v && k !== 'q' && k !== 'page')
   return (
-    <form action={base} method="get" role="search" className={twMerge('relative min-w-[12rem] flex-1 sm:max-w-xs', className)}>
+    <Form action={base} role="search" className={twMerge('relative min-w-[12rem] flex-1 sm:max-w-xs', className)}>
       {keep.map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
@@ -575,7 +585,7 @@ export function SearchBox({
           BORDER,
         )}
       />
-    </form>
+    </Form>
   )
 }
 

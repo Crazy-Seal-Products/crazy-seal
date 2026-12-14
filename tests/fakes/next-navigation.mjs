@@ -9,3 +9,11 @@ export function notFound() {
 export function permanentRedirect(url) {
   redirect(url)
 }
+
+// Rendering client controls to static HTML needs a URL but never navigates.
+export function useRouter() {
+  return {}
+}
+export function useSearchParams() {
+  return new URLSearchParams()
+}

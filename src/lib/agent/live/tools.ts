@@ -1,22 +1,27 @@
+import { ADMIN_SECTIONS, type AdminSection } from '@/lib/portal/admin/sections'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { searchQuoteCustomers } from '@/lib/quotes/customer-search'
 import { createAdminQuote } from '@/lib/quotes/admin-create'
 import { resendQuoteLink } from '@/lib/quotes/admin-actions'
 import { addQuoteEvent } from '@/lib/quotes/events'
-import { claimLead, markLeadCalled } from '@/lib/portal/admin/lead-actions'
+import { insertStaffLead, parseLead, type LeadInput } from '@/lib/portal/admin/new-lead'
+import { markLeadCalled } from '@/lib/portal/admin/lead-actions'
 import { usd } from '@/lib/pricing/types'
 import { roofSummary } from '@/lib/pricing/engine'
 import { getQuote } from '@/lib/quotes/data'
 import { repSeesQuote, type QuoteRow } from '@/lib/quotes/types'
-import { finishFollowUp, logStaffNote, openFollowUps, recordHref } from '@/lib/notes/staff-notes'
-import { cancelWaitingFor, latestWaiting, savedFor } from '../actions'
+import { NOTE_SECTIONS, finishFollowUp, logStaffNote, openFollowUps, recordHref } from '@/lib/notes/staff-notes'
+import { cancelWaitingFor, savedFor, waitingActions } from '../actions'
 import { writeAudit, type AuditEntry } from '../audit'
 import { decideAction } from '../registry'
 import { STAFF_TOOLS } from '../staff/tools'
-import { inSections, type Actor, type AgentTool, type ToolContext } from '../types'
+import { everyone, inSections, type Actor, type AgentTool, type ToolContext } from '../types'
 import { applyChanges, draftLine, draftMissing, newQuoteItem, previewDraft, toAdminQuoteInput, type QuoteChanges } from './quote'
-import { cleanWork, LIVE_LOG_TYPES, LIVE_RECORD_TYPES, newWorkId, type LiveLeadItem, type LiveLogItem, type LiveLogType, type LiveQuoteItem, type LiveRecordType } from './work'
+import { RECORD_TOOLS } from './records'
+import { ADMIN_TOOLS } from './admin-tools'
+import { ORDER_TOOLS } from './order-tools'
+import { canViewWork, cleanWork, LOOKUP_KINDS, RECORD_SECTIONS, LIVE_LOG_TYPES, LIVE_RECORD_TYPES, newWorkId, type LiveLeadItem, type LiveLogItem, type LiveLogType, type LiveQuoteItem, type LiveRecordType } from './work'
 
 /**
  * Curtis Live's tools (docs/agents/architecture.md, section 7b). They wrap the
@@ -27,12 +32,12 @@ import { cleanWork, LIVE_LOG_TYPES, LIVE_RECORD_TYPES, newWorkId, type LiveLeadI
  *   quote           build the quote on the board: priced live, nothing saved
  *   save_quote      save it, not sent (direct: the back office only)
  *   send_quote      email it to the buyer (a card the person confirms)
- *   confirm_send    the person said yes to the waiting send card
+ *   confirm_send / confirm_ticket    the person said yes to a quote or ticket card
  *   log             a call, note or follow-up about anything (direct)
  *   add_lead        someone new who called in (direct)
  *   follow_ups      their open follow-ups
  *   finish_follow_up  mark one done (direct)
- * plus the support Curtis's lookups (orders, customers, quotes, leads, warranties, contractors, the guide).
+ * plus record panels (customers, warranties, projects), panel controls and the staff support tools.
  */
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -98,9 +103,10 @@ function liveOf(ctx: Pick<ToolContext, 'live'>) {
 
 /** The quote a call is about: by its board id, else the newest one not sent yet. */
 function quoteItem(ctx: Pick<ToolContext, 'live'>, id: string | null): LiveQuoteItem | null {
-  const quotes = liveOf(ctx).work.filter((w): w is LiveQuoteItem => w.kind === 'quote')
+  const quotes = liveOf(ctx).work.filter((w): w is LiveQuoteItem & { closed?: boolean } => w.kind === 'quote')
   if (id) return quotes.find((q) => q.id === id) ?? null
-  return [...quotes].reverse().find((q) => q.status === 'draft') ?? [...quotes].reverse().find((q) => q.status === 'saved') ?? null
+  const newest = [...quotes].reverse()
+  return newest.find((q) => q.status === 'draft' && !q.closed) ?? newest.find((q) => q.status === 'draft') ?? newest.find((q) => q.status === 'saved') ?? null
 }
 
 /** What the model is told about a quote after each change: short, and what to ask next. */
@@ -462,66 +468,72 @@ const sendQuote: AgentTool<QuoteRef> = {
   label: 'Getting the email ready…',
 }
 
-const confirmSend: AgentTool<{ action_id?: string }> = {
-  name: 'confirm_send',
-  description:
-    'The person just said yes to a card they were shown in an earlier message (sending a quote, or saving a contractor’s quote): "yes", "go ahead", "send it", "save it". This presses its button for them. Never in the same message as the card: they must see it first.',
-  family: 'actions',
-  risk: 'write',
-  direct: true,
-  // It stands in for the person's own press of Send quote: the check must be sure they said yes.
-  minPolicy: 0.8,
-  parameters: { type: 'object', properties: {} },
-  // The card's id is the server's own (set in propose), kept when a card is parsed again on Confirm.
-  parse: (raw) => (typeof raw.action_id === 'string' && UUID_RE.test(raw.action_id) ? { action_id: raw.action_id } : {}),
-  allowed: inSections('quotes'),
-  propose: async (actor, _input, ctx) => {
-    if (!ctx.conversationId) return 'There’s no card waiting.'
-    const row = await latestWaiting(ctx.conversationId, actor.email, QUOTE_CARDS)
-    if (!row) return 'There’s no card waiting (it may have expired, been pressed, or been replaced). If they still want it, call send_quote (to email it) or save_quote (to save it) again.'
-    // A card made in this same message hasn't been seen yet: the yes has to come after it.
-    if (ctx.live?.proposedThisTurn.has(row.id)) return `They haven’t seen that card yet. Tell them to check it and say yes (or press ${row.summary.confirmLabel}); don’t press it for them now.`
-    // By voice, the yes has to start after the card was on their screen: words begun before it (or a
-    // customer on speaker, or an echo) can't count as a yes to it.
-    if (ctx.live?.voice && !ctx.live.voice.cardsSeen.includes(row.id)) return `They started saying that before the card was on their screen, so it can’t count as a yes to it. Tell them what it will do in a sentence and ask them to say yes now (or press ${row.summary.confirmLabel}).`
-    // The card's copy of the quote must still be the board's: otherwise it would send something else.
-    const card = itemOf(row.input)
-    const now = card ? (ctx.live?.work.find((w) => w.id === card.id) as LiveQuoteItem | undefined) : undefined
-    if (card && now && (JSON.stringify(now.draft) !== JSON.stringify(card.draft) || now.saved?.quoteId !== card.saved?.quoteId)) {
-      await retireCards(actor, ctx, card.id)
-      return 'The quote changed after that card was made, so the card was cancelled. Call the tool again to show them a new one.'
-    }
-    return {
-      title: row.summary.title,
-      lines: row.summary.lines,
-      confirmLabel: row.summary.confirmLabel,
-      action: `Say yes to the waiting card and do it: ${row.summary.action}`,
-      input: { action_id: row.id },
-    }
-  },
-  execute: async (actor, input, ctx) => {
-    const audits: AuditEntry[] = []
-    const r = await decideAction({ tools: LIVE_TOOLS, actor, actionId: String(input.action_id ?? ''), decision: 'confirm', onAudit: (e) => audits.push(e) })
-    await writeAudit(audits)
-    if (r.card) ctx.live?.card(r.card)
-    if (!r.ok) return { ok: false, error: r.error }
-    return { ok: true, message: r.message, ...(r.work ? { work: r.work } : {}) }
-  },
-  label: 'Doing it…',
+/** A yes only operates on the card the person reviewed. The model supplies no id or edits. */
+function confirmation(target: 'quote' | 'ticket'): AgentTool {
+  const ticket = target === 'ticket'
+  const accepts = (name: string) => ticket ? name === 'file_ticket' : QUOTE_CARDS.includes(name)
+  return {
+    name: ticket ? 'confirm_ticket' : 'confirm_send',
+    description: ticket
+      ? 'The person just explicitly agreed to file the support ticket shown in an earlier message. Press File ticket using their displayed choices. Never use this to draft a ticket, change it, or confirm a quote.'
+      : 'The person just said yes to sending a quote or saving a contractor’s quote shown in an earlier message. Never use this for a ticket or in the same message as the card.',
+    family: ticket ? 'tickets' : 'actions',
+    risk: 'write',
+    direct: true,
+    confirmsCard: true,
+    minPolicy: 0.8,
+    parameters: { type: 'object', properties: {} },
+    parse: (raw) => (typeof raw.action_id === 'string' && UUID_RE.test(raw.action_id) ? { action_id: raw.action_id } : {}),
+    allowed: ticket ? everyone : inSections('quotes'),
+    propose: async (actor, _input, ctx) => {
+      if (!/^\/portal\/admin\/live\/?(?:[?#]|$)/.test(ctx.page?.path ?? '')) return 'Return to Curtis Live to review and confirm the card.'
+      if (!ctx.conversationId) return 'There’s no card waiting.'
+      const [row, other] = await waitingActions(ctx.conversationId, actor.email)
+      if (!row) return 'There’s no card waiting. It may have expired, been pressed, or been replaced. Check before trying again.'
+      if (other) return 'Several cards are waiting. Ask them to press the button on the one they mean.'
+      if (row.agent !== ctx.agent || !accepts(row.tool) || row.summary.direct) return 'That is a different action. Ask them to review the card and press its button.'
+      // A card made in this same message hasn't been seen yet: the yes has to come after it.
+      if (ctx.live?.proposedThisTurn.has(row.id)) return `They haven’t seen that card yet. Tell them to check it and say yes (or press ${row.summary.confirmLabel}); don’t press it for them now.`
+      // By voice, the yes has to start after the card was on their screen: words begun before it (or a
+      // customer on speaker, or an echo) can't count as a yes to it.
+      if (ctx.live?.voice && !ctx.live.voice.cardsSeen.includes(row.id)) return `They started saying that before the card was on their screen, so it can’t count as a yes to it. Tell them what it will do in a sentence and ask them to say yes now (or press ${row.summary.confirmLabel}).`
+      if (ticket) {
+        if (ctx.live?.ticketReview?.id !== row.id) return 'I can’t verify the displayed ticket choices. Ask them to review the ticket and press File ticket.'
+      } else {
+        // The card's copy of the quote must still be the board's: otherwise it would send something else.
+        const card = itemOf(row.input)
+        const now = card ? (ctx.live?.work.find((w) => w.id === card.id) as LiveQuoteItem | undefined) : undefined
+        if (card && now && (JSON.stringify(now.draft) !== JSON.stringify(card.draft) || now.saved?.quoteId !== card.saved?.quoteId)) {
+          await retireCards(actor, ctx, card.id)
+          return 'The quote changed after that card was made, so the card was cancelled. Call the tool again to show them a new one.'
+        }
+      }
+      return {
+        title: row.summary.title,
+        lines: row.summary.lines,
+        confirmLabel: row.summary.confirmLabel,
+        action: `Say yes to the waiting card and do it: ${row.summary.action}`,
+        input: { action_id: row.id },
+      }
+    },
+    execute: async (actor, input, ctx) => {
+      const audits: AuditEntry[] = []
+      const review = ctx.live?.ticketReview
+      const r = await decideAction({
+        tools: LIVE_TOOLS.filter((t) => accepts(t.name)), actor, actionId: String(input.action_id ?? ''), decision: 'confirm',
+        edits: ticket && review && review.id === input.action_id ? { kind: review.kind, urgency: review.urgency, attachments: review.attachments } : undefined,
+        onAudit: (e) => audits.push(e),
+      })
+      await writeAudit(audits)
+      if (r.card) ctx.live?.card(r.card)
+      if (!r.ok) return { ok: false, error: r.error }
+      return { ok: true, message: r.message, ...(r.work ? { work: r.work } : {}) }
+    },
+    label: ticket ? 'Filing your ticket…' : 'Doing it…',
+  }
 }
 
 // ─── Logging ───
-
-const SECTION_OF: Record<LiveRecordType, Parameters<typeof inSections>[0] | null> = {
-  lead: 'leads',
-  quote: 'quotes',
-  customer: 'customers',
-  contractor: 'contractors',
-  order: 'orders',
-  warranty: 'warranties',
-  project: 'projects',
-  other: null,
-}
 
 /** Where each kind of record lives, by the id in its admin page's address. */
 const RECORD_TABLE: Record<Exclude<LiveRecordType, 'other' | 'quote'>, { table: string; column: string; uuid: boolean }> = {
@@ -556,7 +568,7 @@ type LogInput = {
 const logTool: AgentTool<LogInput> = {
   name: 'log',
   description:
-    'Log a call, note, email, text, visit or meeting about anything in the back office, with an optional follow-up day. Find the record first with a lookup and pass the id from its admin_link (for a quote, the long id in /portal/admin/quotes/<id>/, not its Q- number) and its name. Website projects and anything without a lookup: use about_type "other" with a clear label. Saved at once for staff only (customers never see it).',
+    'Log a call, note, email, text, visit or meeting about anything in the back office, with an optional follow-up day. Find the record first with a lookup and pass the id from its admin_link (for a quote, the long id in /portal/admin/quotes/<id>/, not its Q- number) and its name. For a website project use find_projects. For anything without a lookup use about_type "other" with a clear label. Saved at once for staff only (customers never see it).',
   family: 'actions',
   risk: 'write',
   direct: true,
@@ -588,7 +600,7 @@ const logTool: AgentTool<LogInput> = {
   },
   allowed: (actor) => actor.kind === 'staff',
   scope: async (actor, input) => {
-    const section = SECTION_OF[input.about_type]
+    const section = NOTE_SECTIONS[input.about_type]
     if (section && !actor.sections.includes(section)) return `Their role can’t open ${input.about_type}s, so they can’t log about one.`
     if (input.about_type === 'other' || !input.about_id) return true
     // The record must be real (a made-up id would leave a note nobody finds), and a quote one this person may open.
@@ -646,19 +658,6 @@ const logTool: AgentTool<LogInput> = {
   label: 'Logging it…',
 }
 
-type LeadInput = {
-  name: string
-  email: string | null
-  phone: string | null
-  company: string | null
-  wants: 'quote' | 'business' | 'contact'
-  project: 'rv' | 'commercial' | 'residential' | null
-  zip: string | null
-  details: string
-}
-
-const PROJECT_TYPE = { rv: 'RV', commercial: 'Commercial', residential: 'Residential' } as const
-
 const addLead: AgentTool<LeadInput> = {
   name: 'add_lead',
   description:
@@ -680,18 +679,7 @@ const addLead: AgentTool<LeadInput> = {
     },
     required: ['name', 'wants', 'details'],
   },
-  parse: (raw) => {
-    const name = text(raw.name, 120)
-    if (!name) return 'Give their name.'
-    const email = text(raw.email, 160)?.toLowerCase().replace(/\s+/g, '') ?? null
-    if (email && !EMAIL_RE.test(email)) return `"${raw.email}" isn’t an email address. Ask them to spell it.`
-    const phone = text(raw.phone, 40)
-    if (phone && phone.replace(/\D/g, '').length < 10) return 'Check the phone number: it needs 10 digits.'
-    if (!email && !phone) return 'A lead needs an email or a phone number.'
-    const wants = (['quote', 'business', 'contact'] as const).find((w) => w === raw.wants) ?? 'contact'
-    const project = (['rv', 'commercial', 'residential'] as const).find((p) => p === raw.project) ?? null
-    return { name, email, phone, company: text(raw.company, 160), wants, project, zip: text(raw.zip, 10), details: longText(raw.details, 2000) ?? '' }
-  },
+  parse: parseLead,
   allowed: inSections('leads'),
   propose: async (_actor, input) => ({
     title: 'Add this lead?',
@@ -706,28 +694,8 @@ const addLead: AgentTool<LeadInput> = {
   }),
   execute: async (actor, input) => {
     const i = input as unknown as LeadInput
-    const { data, error } = await createAdminClient()
-      .from('leads')
-      .insert({
-        name: i.name,
-        email: i.email,
-        phone: i.phone,
-        business_name: i.company,
-        location: i.zip,
-        project_type: i.project ? PROJECT_TYPE[i.project] : null,
-        lead_type: i.wants,
-        texting_consent: false,
-        message: `Logged by ${actor.name} (Crazy Seal) with ${'Curtis Live'}: ${i.details}`,
-        source_page: '/portal/admin/live/',
-      })
-      .select('id, created_at')
-      .single<{ id: string; created_at: string }>()
-    if (error) {
-      console.error('[curtis live] lead not added', error.message)
-      return { ok: false, error: 'The lead couldn’t be added. Try again.' }
-    }
-    // A Sales rep's own lead (best effort: before 058, or for other roles, it stays unclaimed).
-    if (actor.role === 'sales_rep') await claimLead(data.id).catch(() => undefined)
+    const data = await insertStaffLead(actor, i, 'curtis_live')
+    if (!data) return { ok: false, error: 'The lead couldn’t be added. Try again.' }
     const item: LiveLeadItem = {
       kind: 'lead',
       id: newWorkId('l'),
@@ -745,6 +713,25 @@ const addLead: AgentTool<LeadInput> = {
   label: 'Adding the lead…',
 }
 
+async function showFollowUps(actor: Actor, live: ToolContext['live']) {
+  const list = await openFollowUps(actor.email, 20)
+  live?.emit({
+    kind: 'followups',
+    id: 'followups',
+    rows: list.map((n) => ({
+      id: n.id,
+      title: n.recordLabel,
+      subtitle: n.followUpOn ?? '',
+      fields: { Note: n.body.slice(0, 500) },
+      admin_link: recordHref(n.recordType, n.recordId, actor.sections),
+    })),
+  })
+  if (!list.length) return 'No open follow-ups.'
+  return JSON.stringify(
+    list.map((n) => ({ note_id: n.id, follow_up_on: n.followUpOn, about: `${n.recordType}: ${n.recordLabel}`, note: n.body.slice(0, 300), admin_link: recordHref(n.recordType, n.recordId, actor.sections) })),
+  )
+}
+
 const followUps: AgentTool<Record<string, never>> = {
   name: 'follow_ups',
   description: 'Their open follow-ups (from what they logged): overdue and today first.',
@@ -753,12 +740,8 @@ const followUps: AgentTool<Record<string, never>> = {
   parameters: { type: 'object', properties: {} },
   parse: () => ({}),
   allowed: (actor) => actor.kind === 'staff',
-  run: async (actor) => {
-    const list = await openFollowUps(actor.email, 20)
-    if (!list.length) return 'No open follow-ups.'
-    return JSON.stringify(
-      list.map((n) => ({ note_id: n.id, follow_up_on: n.followUpOn, about: `${n.recordType}: ${n.recordLabel}`, note: n.body.slice(0, 300), admin_link: recordHref(n.recordType, n.recordId) })),
-    )
+  run: async (actor, _input, ctx) => {
+    return showFollowUps(actor, ctx.live)
   },
   label: 'Checking your follow-ups…',
 }
@@ -779,22 +762,102 @@ const finishFollowUpTool: AgentTool<{ note_id: string }> = {
     action: `Mark follow-up ${note_id} done`,
     input: { note_id },
   }),
-  execute: async (actor, input) => ((await finishFollowUp(String(input.note_id), actor.email)) ? { ok: true, message: 'Marked done.' } : { ok: false, error: 'That follow-up wasn’t found, or was done already.' }),
+  execute: async (actor, input, ctx) => {
+    if (!(await finishFollowUp(String(input.note_id), actor.email))) return { ok: false, error: 'That follow-up wasn’t found, or was done already.' }
+    if (ctx.live?.work.some((w) => w.kind === 'followups' && !w.closed)) await showFollowUps(actor, ctx.live)
+    return { ok: true, message: 'Marked done.' }
+  },
   label: 'Marking it done…',
 }
 
-/** The support Curtis's lookups Curtis Live keeps. */
-const LOOKUPS = ['backoffice_help', 'search_knowledge', 'find_orders', 'get_order', 'find_customers', 'find_quotes', 'find_leads', 'find_warranties', 'find_contractors']
+// Navigation can select a page in this admin only. Never take a URL from the model.
+const destinations = [...ADMIN_SECTIONS, { key: 'live', label: 'Curtis Live', href: '/portal/admin/live/' } as const]
+const openPage: AgentTool<{ section: AdminSection | 'live' }> = {
+  name: 'open_page',
+  description: 'Navigate to an admin page only when asked to go there. today is Dashboard, live returns to Curtis. For showing records use find_* instead.',
+  family: 'lookup',
+  risk: 'read',
+  allowed: inSections('help'),
+  parameters: { type: 'object', properties: { section: { type: 'string', enum: destinations.map((d) => d.key) } }, required: ['section'] },
+  parse: (raw) => {
+    const target = destinations.find((d) => d.key === raw.section)
+    return target ? { section: target.key } : 'Choose an admin page.'
+  },
+  scope: async (actor, { section }) => section === 'live' || actor.sections.includes(section) || 'This role cannot open that page.',
+  run: async (_actor, { section }, ctx) => {
+    const target = destinations.find((d) => d.key === section)!
+    liveOf(ctx).panel({ panel: 'navigate', href: target.href })
+    return `Opening ${target.label}.`
+  },
+  label: 'Opening page…',
+}
 
-export const LIVE_TOOLS: AgentTool[] = [
+const PANELS = ['sidebar', 'activity', 'work', 'last', ...LOOKUP_KINDS, 'quote', 'lead', 'log'] as const
+
+const setPanel: AgentTool<{ panel: (typeof PANELS)[number]; open: boolean; panel_id?: string }> = {
+  name: 'set_panel',
+  description: 'Open, close or bring back an existing panel. sidebar = admin menu, activity = right rail, work = all work items, last = most recently shown or closed item. Use panel_id from the board to target one specific item. Never deletes anything.',
+  family: 'lookup',
+  risk: 'read',
+  allowed: (actor) => actor.kind === 'staff',
+  parameters: {
+    type: 'object',
+    properties: { panel: { type: 'string', enum: PANELS }, open: { type: 'boolean' }, panel_id: { type: 'string' } },
+    required: ['panel', 'open'],
+  },
+  parse: (raw) => {
+    const panel = PANELS.find((p) => p === raw.panel)
+    if (!panel || typeof raw.open !== 'boolean') return 'Choose an existing panel and whether to open it.'
+    if (raw.panel_id == null) return { panel, open: raw.open }
+    if (panel === 'sidebar' || panel === 'activity' || typeof raw.panel_id !== 'string' || !/^[\w-]{1,64}$/.test(raw.panel_id)) return 'Use a panel_id from the board for a work item only.'
+    return { panel, open: raw.open, panel_id: raw.panel_id }
+  },
+  run: async (actor, { panel, open, panel_id }, ctx) => {
+    const live = liveOf(ctx)
+    if (panel === 'sidebar' || panel === 'activity') {
+      if (panel === 'activity' && !inSections('orders', 'applications', 'leads')(actor)) return 'Activity isn’t available for this role.'
+      live.panel({ panel, open })
+    } else {
+      const candidates = [...live.work].reverse().filter((w) =>
+        (!panel_id || w.id === panel_id) && (panel === 'work' || panel === 'last' || w.kind === panel))
+      const selected = candidates.find((w) => Boolean(w.closed) === open) ?? candidates[0]
+      if (!selected && open && !panel_id && Object.hasOwn(RECORD_SECTIONS, panel)) {
+        const section = RECORD_SECTIONS[panel as keyof typeof RECORD_SECTIONS]
+        const tool = RECORD_TOOLS.find((t) => t.name === `find_${section}`)!
+        if (!tool.allowed(actor)) return 'This role cannot open that panel.'
+        // No user-supplied filters or contractor id. The section's own row scope still applies.
+        return tool.run!(actor, { mode: 'list', page: 1 }, ctx)
+      }
+      if (!selected) return 'No such panel here. Look the record up if they want to see it.'
+      const all = panel === 'work' && !panel_id
+      const targets = all ? candidates : [selected]
+      if (open && targets.some((w) => !canViewWork(w, actor.sections))) return 'This role cannot open that panel.'
+      live.panel({ panel: 'work', open, ...(all ? {} : { id: selected.id }) })
+    }
+    return open ? 'Panel opened.' : 'Panel closed. The work is still available.'
+  },
+  label: 'Updating panels…',
+}
+
+const liveTools: AgentTool[] = [
   findBuyer,
   quoteTool,
   saveQuote,
   sendQuote,
-  confirmSend,
+  confirmation('quote'),
+  confirmation('ticket'),
   logTool,
   addLead,
   followUps,
   finishFollowUpTool,
-  ...STAFF_TOOLS.filter((t) => LOOKUPS.includes(t.name)),
+  setPanel,
+  openPage,
+  ...RECORD_TOOLS,
+  ...ADMIN_TOOLS,
+  ...ORDER_TOOLS,
 ] as AgentTool[]
+
+// Share staff capabilities by default, including their allowed/scope checks. Live's
+// board-aware lookups take precedence when both agents have a tool of the same name.
+const liveNames = new Set(liveTools.map((t) => t.name))
+export const LIVE_TOOLS = [...liveTools, ...STAFF_TOOLS.filter((t) => !liveNames.has(t.name))]

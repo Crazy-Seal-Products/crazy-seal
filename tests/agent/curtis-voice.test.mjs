@@ -92,6 +92,8 @@ test('a signed-in rep gets a single-use GPT-Live pass and what to send first; th
   assert.match(data.start.instructions, /talking out loud with Amber \(Sales rep\)/)
   assert.match(data.start.instructions, /Quote q-1 \(not saved yet\)/)
   assert.match(data.start.instructions, /delegate it to your background work right away/)
+  assert.match(data.start.instructions, /Delegate “file a support ticket” or “report what just happened” immediately/)
+  assert.match(data.start.instructions, /Only after success, say the ticket number/)
   assert.match(data.start.instructions, /Never make up a price/)
   assert.match(data.start.instructions, /Be a partner, not a yes-man/)
   assert.match(data.start.instructions, /about 20 minutes/)
@@ -221,9 +223,23 @@ test('minutes: only the owner’s signed ticket counts, each second once, held t
   await report({ session: signed, seconds: 45, final: true, reason: 'idle' })
   const row = db.tables.agent_audit.at(-1)
   assert.equal(row.tool, 'voice')
-  assert.match(row.detail, /^ended v-1: idle, 45 s$/)
+  assert.match(row.detail, /^ended v-1: idle, 45 s, used 45 s$/)
   assert.equal(Number(row.cost_usd), 0.0375)
   assert.equal((await usageToday('curtis-live', 'amber@crazyseal.com')).costUsd, 0, 'voice minutes never lock the back office out')
+})
+
+test('a short conversation counts its first minute against the limits, but costs only the seconds it ran', async () => {
+  const { db } = world()
+  // As the start route makes it: the first minute already counted.
+  const ticket = await session.openVoiceTicket({ id: 'v-short', email: 'amber@crazyseal.com', startedAt: Date.now() - 12_000, maxSeconds: 1200 })
+  assert.equal(ticket.charged, 60)
+  const data = await (await report({ session: session.signVoiceTicket(ticket), seconds: 10, final: true, reason: 'ended' })).json()
+  assert.equal(data.seconds, 60, 'the limits still count the whole first minute')
+  assert.equal((await session.voiceSecondsToday('amber@crazyseal.com')).person, 60)
+  const row = db.tables.agent_audit.at(-1)
+  assert.match(row.detail, /^ended v-short: ended, 60 s, used 10 s$/)
+  assert.equal(Number(row.cost_usd), session.voiceCostUsd(10))
+  assert.ok(Number(row.cost_usd) < 0.01)
 })
 
 test('a ticket is good only while its conversation could still be running (plus ten minutes)', () => {

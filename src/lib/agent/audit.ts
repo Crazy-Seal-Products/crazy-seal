@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isMissingTable } from '@/lib/portal/admin/permissions'
-import type { Actor, Risk } from './types'
+import type { AnyActor, Risk } from './types'
 
 /**
  * The agents' audit log (agent_audit, migration 059): one row per tool call
@@ -24,7 +24,7 @@ export type AuditOutcome =
 export interface AuditEntry {
   agent: string
   conversationId: string | null
-  actor: Actor | { email: string | null; role: string | null; viewAs?: null }
+  actor: AnyActor | { email: string | null; role: string | null; viewAs?: null }
   tool: string
   risk: Risk | 'decision' | null
   outcome: AuditOutcome

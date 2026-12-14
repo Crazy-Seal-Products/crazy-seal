@@ -1,4 +1,5 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { OPEN_STATUSES, statusLabel } from './lead-stages'
 import { memo } from './cache'
 import { allOrders, isOpenOrder, orderSales } from './sales'
 import { countNewApplications } from './dealers'
@@ -13,8 +14,33 @@ import { ago, money } from './format'
 export interface Activity {
   toShip: { count: number; oldest: string | null }
   latest: { key: string; legacyId: string | null; name: string; customer: string; total: string; when: string }[]
+  leads?: { mine: boolean; count: number | null; latest: { id: string; label: string; status: string; when: string }[] }
   applications: { count: number; latest: { id: string; label: string; when: string }[] }
   sync: { lastSyncedAt: string | null; when: string; error: string | null; ordersInHistory: number }
+}
+
+/** Never share a rep's result through the team cache, or fall back to the whole team. */
+export async function getActivityLeads(mine: boolean, staffId: string | null): Promise<NonNullable<Activity['leads']>> {
+  const unavailable = { mine, count: null, latest: [] }
+  if (mine && !staffId) return unavailable
+  let query = createAdminClient().from('leads')
+    .select('id, name, business_name, email, status, created_at', { count: 'exact' })
+    .or(`status.is.null,status.in.(${OPEN_STATUSES.join(',')})`)
+    .order('created_at', { ascending: false })
+    .limit(3)
+  if (mine && staffId) query = query.eq('owner_staff_id', staffId)
+  const { data, error, count } = await query
+  if (error) return unavailable
+  const now = Date.now()
+  return {
+    mine, count,
+    latest: (data ?? []).map((lead) => ({
+      id: lead.id,
+      label: lead.name || lead.business_name || lead.email || 'Unnamed lead',
+      status: statusLabel(lead.status),
+      when: ago(lead.created_at, now),
+    })),
+  }
 }
 
 function latestApplications(): Promise<{ id: string; created_at: string; name: string | null; business_name: string | null }[]> {

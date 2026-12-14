@@ -23,7 +23,8 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
   return NextResponse.json({
     chat: { id, title: found.conversation.title },
     messages: messages
-      .filter((m) => m.content || m.error)
+      // Not Crazy Curtis's own notes on what happened to a card (the chat a request came from can be one of his).
+      .filter((m) => m.model !== 'agent-action' && (m.content || m.error))
       .map((m) => ({ role: m.role, content: m.content, failed: Boolean(m.error) && !m.content, at: m.created_at })),
   })
 }

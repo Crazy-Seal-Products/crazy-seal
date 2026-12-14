@@ -1,3 +1,4 @@
+import type { AdminSection } from '@/lib/portal/admin/sections'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isMissingTable } from '@/lib/portal/admin/permissions'
 import type { LiveLogType, LiveRecordType } from '@/lib/agent/live/work'
@@ -60,9 +61,21 @@ function toNote(r: Row): StaffNote {
   }
 }
 
+export const NOTE_SECTIONS: Record<LiveRecordType, AdminSection | null> = {
+  lead: 'leads',
+  quote: 'quotes',
+  customer: 'customers',
+  contractor: 'contractors',
+  order: 'orders',
+  warranty: 'warranties',
+  project: 'projects',
+  other: null,
+}
+
 /** The admin page a note's record is on, or null (an "other" note, or a record with no page). */
-export function recordHref(type: LiveRecordType, id: string | null): string | null {
-  if (!id) return null
+export function recordHref(type: LiveRecordType, id: string | null, sections?: readonly AdminSection[]): string | null {
+  const section = NOTE_SECTIONS[type]
+  if (!id || (section && sections && !sections.includes(section))) return null
   const safe = encodeURIComponent(id)
   switch (type) {
     case 'lead':
@@ -121,8 +134,18 @@ export async function logStaffNote(input: {
   return { ok: true, note: toNote(data) }
 }
 
+/** Dashboard badge, independent of the number of notes shown in one list. */
+export async function countOpenFollowUps(email: string): Promise<number> {
+  const { count } = await createAdminClient().from('staff_notes')
+    .select('id', { count: 'exact', head: true })
+    .eq('author_email', email.toLowerCase())
+    .not('follow_up_on', 'is', null)
+    .is('follow_up_done_at', null)
+  return count ?? 0
+}
+
 /** A person's open follow-ups: overdue and today first, then the coming days. Empty before 068. */
-export async function openFollowUps(email: string, limit = 20): Promise<StaffNote[]> {
+export async function openFollowUps(email: string, limit = 20, offset = 0): Promise<StaffNote[]> {
   const { data, error } = await createAdminClient()
     .from('staff_notes')
     .select(COLUMNS)
@@ -130,7 +153,8 @@ export async function openFollowUps(email: string, limit = 20): Promise<StaffNot
     .not('follow_up_on', 'is', null)
     .is('follow_up_done_at', null)
     .order('follow_up_on', { ascending: true })
-    .limit(limit)
+    .order('id')
+    .range(offset, offset + limit - 1)
   if (error) {
     if (!isMissingTable(error)) console.error('[staff notes] follow-ups not read', error.message)
     return []

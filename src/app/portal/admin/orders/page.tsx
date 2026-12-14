@@ -1,34 +1,50 @@
 import type { Metadata } from 'next'
+import { ShoppingBag } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { channelLabel, getOrdersPage, ORDER_TABS } from '@/lib/portal/admin/sales'
-import { parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
+import { channelLabel, getOrdersPage, ORDER_TABS, type OrderTab } from '@/lib/portal/admin/sales'
+import { datesLabel, parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { addressLine, dateShort, dayKey, legacyId, money, money0, num, timeOfDay } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelBreakdown, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
 import {
   CellLink,
   Empty,
   FinancialBadge,
   FulfillmentBadge,
   hrefWith,
-  InfoTip,
   PageHeader,
   Pagination,
-  Panel,
   SearchBox,
-  Segmented,
   Table,
   TBody,
   Td,
   Th,
   THead,
-  Toolbar,
   Tr,
 } from '@/components/portal/admin/ui'
 
 export const metadata: Metadata = { title: 'Orders' }
 
 const BASE = '/portal/admin/orders/'
+/** The title bar's words for each tab. */
+const TAB_TITLE: Record<OrderTab, string> = {
+  all: 'All orders',
+  open: 'Unfulfilled orders',
+  unpaid: 'Unpaid orders',
+  refunded: 'Refunded orders',
+  draft: 'Draft orders',
+  web: 'Online store orders',
+}
+/** What each tab holds: the points of the tabs' "?" and of the panel's By kind. */
+const TAB_HELP: Record<Exclude<OrderTab, 'all'>, string> = {
+  open: 'Unfulfilled: not shipped yet, or only partly shipped.',
+  unpaid: 'Unpaid: we have not collected all the money yet.',
+  refunded: 'Refunded: we gave back some or all of the money.',
+  draft: 'Draft orders: made by our staff for a customer, for example on the phone.',
+  web: 'Online store: placed by the customer on our website.',
+}
 
 export default async function AdminOrdersPage({ searchParams }: { searchParams: SearchParams }) {
   await requirePortalAdmin('orders')
@@ -51,7 +67,9 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
       Search every date
     </CellLink>
   )
-
+  const rangeLabel = periodLabel(period.key, data.window, today)
+  const when = period.key === 'custom' ? rangeLabel : `${rangeLabel} · ${datesLabel(data.window.from, data.window.to, today)}`
+  const tabHref = (key: OrderTab) => hrefWith(BASE, params, { tab: key === 'all' ? undefined : key, page: undefined })
   return (
     <>
       <PageHeader
@@ -61,43 +79,64 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
           points: [
             'Use the tabs to see one kind of order. The numbers on the tabs count the orders in the dates picked; the number beside Orders in the menu counts every order still to ship.',
             'The list starts on Month to date: the orders since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
-            'Searching looks in the dates picked. “Search every date” next to the count looks through every order.',
-            'The sales amount at the top adds up the orders shown. It counts tax and shipping, and takes off refunds.',
+            'Searching looks in the dates picked. “Search every date” beside the search box looks through every order.',
+            'The Sales number in the panel on the right adds up the orders shown. It counts tax and shipping, and takes off refunds.',
             'Cancelled orders count as $0. Test orders are left out.',
             'Click an order number to see everything about it, or a name to open that customer.',
           ],
         }}
-        description={
+        actions={<RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />}
+      />
+
+      <PagePanel
+        title="Orders"
+        help={{
+          what: 'What the orders in the dates picked at the top add up to.',
+          points: [
+            'Sales adds up the orders in the list: the tab, the dates and the search picked.',
+            'By kind counts the orders in the dates picked (and the search). Press one to list those orders.',
+          ],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Sales"
+          value={money0(data.sum)}
+          sub={`${num(data.total)} order${data.total === 1 ? '' : 's'} · ${when}`}
+          help="What the orders in the list add up to: the tab, the dates and the search picked. It counts tax and shipping, and takes off refunds. Cancelled orders count as $0."
+        />
+        <PanelBreakdown
+          title="By kind"
+          help={{
+            what: 'How many orders of each kind are in the dates picked, and match the search. One order can be in more than one kind (an unfulfilled draft order, say). Press one to list those orders.',
+            points: Object.values(TAB_HELP),
+          }}
+          rows={ORDER_TABS.map((t) => ({ label: t.label, value: data.counts[t.key], href: tabHref(t.key) }))}
+        />
+        <PanelNote>
+          {q ? `Orders matching “${q}” in these dates. ` : ''}Cancelled orders count as $0. Test orders are left out.
+        </PanelNote>
+      </PagePanel>
+
+      <PageBox
+        icon={<ShoppingBag />}
+        title={TAB_TITLE[tab]}
+        help={{
+          what: 'Each tab shows one group of orders. The number is how many orders are in it.',
+          points: Object.values(TAB_HELP),
+        }}
+        helpLabel="the order tabs"
+        meta={`${rangeLabel} · ${num(data.total)} order${data.total === 1 ? '' : 's'} · ${money0(data.sum)} in sales${q ? ` matching “${q}”` : ''}`}
+        tabsLabel="Order tabs"
+        tabs={ORDER_TABS.map((t) => ({ key: t.key, label: t.label, count: data.counts[t.key], href: tabHref(t.key) }))}
+        value={tab}
+        toolbar={
           <>
-            {`${periodLabel(period.key, data.window, today)} · ${num(data.total)} order${data.total === 1 ? '' : 's'} · ${money0(data.sum)} in sales${q ? ` matching “${q}”` : ''}`}
-            {searchEvery && <> · {searchEvery}</>}
+            <SearchBox base={BASE} params={params} value={q} placeholder="Order #, customer, email, product…" />
+            {searchEvery && <span className="text-[12px]">{searchEvery}</span>}
           </>
         }
       >
-        <Toolbar>
-          <span className="flex min-w-0 max-w-full items-center gap-0.5">
-            <Segmented options={ORDER_TABS.map((t) => ({ ...t, count: data.counts[t.key] }))} value={tab} param="tab" base={BASE} params={params} className="min-w-0" />
-            <InfoTip
-              label="the order tabs"
-              className="shrink-0"
-              help={{
-                what: 'Each tab shows one group of orders. The number is how many orders are in it.',
-                points: [
-                  'Unfulfilled: not shipped yet, or only partly shipped.',
-                  'Unpaid: we have not collected all the money yet.',
-                  'Refunded: we gave back some or all of the money.',
-                  'Draft orders: made by our staff for a customer, for example on the phone.',
-                  'Online store: placed by the customer on our website.',
-                ],
-              }}
-            />
-          </span>
-          <RangeControl value={period.key} window={data.window} today={today} min={data.firstDay} base={BASE} params={params} />
-          <SearchBox base={BASE} params={params} value={q} placeholder="Order #, customer, email, product…" />
-        </Toolbar>
-      </PageHeader>
-
-      <Panel>
         {data.rows.length ? (
           <Table>
             <THead>
@@ -172,7 +211,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
           </Empty>
         )}
         <Pagination page={data.page} pages={data.pages} total={data.total} base={BASE} params={params} noun="orders" />
-      </Panel>
+      </PageBox>
     </>
   )
 }

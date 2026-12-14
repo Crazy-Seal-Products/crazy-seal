@@ -1,13 +1,15 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { Plus } from 'lucide-react'
+import { Images, Plus } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getAllProjects } from '@/lib/portal/admin/projects'
 import { setProjectPublished } from '@/lib/portal/admin/project-actions'
 import { categoryLabel, PROJECT_CATEGORIES } from '@/lib/projects'
 import { dateShort, num } from '@/lib/portal/admin/format'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
-import { Badge, CellLink, Empty, PageHeader, Panel, SearchBox, Segmented, Stat, StatGrid, Table, TBody, Td, Th, THead, Toolbar, Tr } from '@/components/portal/admin/ui'
+import { Badge, CellLink, Empty, hrefWith, PageHeader, SearchBox, Segmented, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelGrid, PanelStat } from '@/components/portal/admin/PagePanel'
 import { ActionButton } from '@/components/portal/admin/controls'
 import { BUTTON } from '@/components/portal/admin/styles'
 
@@ -35,13 +37,16 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
   const params = { category: category === 'all' ? undefined : category, show: visibility === 'all' ? undefined : visibility, q: one(sp.q) }
   const latest = all.reduce<string | null>((m, p) => (!m || p.created_at > m ? p.created_at : m), null)
 
+  const published = all.filter((p) => p.published).length
+  const show = (v: string) => hrefWith(BASE, params, { show: v === 'all' ? undefined : v })
+  const categoryName = CATEGORY_FILTERS.find((c) => c.key === category)?.label
+
   return (
     <>
       <PageHeader
         title="Projects"
-        description="Project spotlights on crazyseal.com/projects. Changes go live within a few seconds."
         help={{
-          what: 'Stories of finished jobs, with photos, for the Projects page on our website. Click a title to change one.',
+          what: 'Stories of finished jobs, with photos, for the Projects page on our website (crazyseal.com/projects). Click a title to change one.',
           points: [
             '“Published” projects show on the website. “Hidden” ones don’t, but we keep them here.',
             'Published projects can also show on product pages on our website.',
@@ -54,32 +59,62 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
             <Plus className="h-3.5 w-3.5" /> New project
           </Link>
         }
-      >
-        <StatGrid count={4}>
-          <Stat
-            hero
-            label="Published"
-            value={num(all.filter((p) => p.published).length)}
-            sub={`of ${num(all.length)} projects`}
-            help="Projects people can see on our website now. The small line counts all projects, hidden ones too."
-          />
-          <Stat label="Hidden" value={num(all.filter((p) => !p.published).length)} tone="info" help="Projects we keep here but don’t show on the website." />
-          <Stat
-            label="Most common category"
-            value={<span className="text-[15px]">{categoryLabel(mostCommon(all.map((p) => p.category)))}</span>}
-            tone="info"
-            help="The category with the most projects. Hidden projects count too."
-          />
-          <Stat label="Latest added" value={<span className="text-[15px]">{dateShort(latest)}</span>} tone="info" help="The day the newest project was added here." />
-        </StatGrid>
-        <Toolbar>
-          <Segmented options={CATEGORY_FILTERS.map((c) => ({ ...c, count: searched.filter(byCategory(c.key)).filter(byVisibility(visibility)).length }))} value={category} param="category" base={BASE} params={params} />
-          <Segmented options={VISIBILITY} value={visibility} param="show" base={BASE} params={params} />
-          <SearchBox base={BASE} params={params} value={one(sp.q)} placeholder="Title, number, location, product…" />
-        </Toolbar>
-      </PageHeader>
+      />
 
-      <Panel>
+      <PagePanel
+        title="Projects"
+        help={{
+          what: 'How many projects are on our website and how many are hidden, at a glance.',
+          points: ['Press Published or Hidden to list only those projects.', 'These count every project. They don’t change with the tabs or the search.'],
+        }}
+      >
+        <PanelStat
+          hero
+          label="Published"
+          value={num(published)}
+          sub={`of ${num(all.length)} projects`}
+          href={show('published')}
+          active={visibility === 'published'}
+          help="Projects people can see on our website now. The small line counts all projects, hidden ones too."
+        />
+        <PanelGrid>
+          <PanelStat
+            compact
+            label="Hidden"
+            value={num(all.length - published)}
+            href={show('hidden')}
+            active={visibility === 'hidden'}
+            help="Projects we keep here but don’t show on the website."
+          />
+          <PanelStat compact label="Latest added" value={dateShort(latest)} help="The day the newest project was added here." />
+        </PanelGrid>
+        <PanelStat label="Most common category" value={categoryLabel(mostCommon(all.map((p) => p.category)))} help="The category with the most projects. Hidden projects count too." />
+      </PagePanel>
+
+      <PageBox
+        icon={<Images />}
+        title={category === 'all' ? 'Every project' : `${categoryName} projects`}
+        help={{
+          what: 'Which projects the list shows, by category. The number on each tab counts its projects.',
+          points: ['The numbers follow the Any / Published / Hidden choice and the search.'],
+        }}
+        helpLabel="these projects"
+        meta={`${num(rows.length)} ${rows.length === 1 ? 'project' : 'projects'}${visibility === 'all' ? '' : ` · ${visibility}`}${one(sp.q) ? ` matching “${one(sp.q)}”` : ''}`}
+        tabsLabel="Project categories"
+        tabs={CATEGORY_FILTERS.map((c) => ({
+          key: c.key,
+          label: c.label,
+          count: searched.filter(byCategory(c.key)).filter(byVisibility(visibility)).length,
+          href: hrefWith(BASE, params, { category: c.key === 'all' ? undefined : c.key }),
+        }))}
+        value={category}
+        toolbar={
+          <>
+            <Segmented options={VISIBILITY} value={visibility} param="show" base={BASE} params={params} />
+            <SearchBox base={BASE} params={params} value={one(sp.q)} placeholder="Title, number, location, product…" />
+          </>
+        }
+      >
         {rows.length ? (
           <Table>
             <THead>
@@ -145,7 +180,7 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
         ) : (
           <Empty>No projects match.</Empty>
         )}
-      </Panel>
+      </PageBox>
     </>
   )
 }

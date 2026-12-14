@@ -45,7 +45,6 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
     <>
       <PageHeader
         title="Assistant"
-        description={`Ask about customers, orders, warranties and the products. Read-only. ${settings.model} · ${settings.effort} effort.`}
         help={{
           what: 'An AI helper for staff. Ask it about customers, orders, warranties and our products, in your own words.',
           points: [
@@ -53,6 +52,7 @@ export default async function AdminAssistantPage({ searchParams }: { searchParam
             'AI can make mistakes. Check anything important before you tell a customer.',
             'Your past chats are on the left. Staff who review the AI can read them too.',
             'Use “Send feedback” on the right to report a wrong answer or ask for something new.',
+            `It runs on ${settings.model}, at ${settings.effort} effort.`,
           ],
         }}
       />

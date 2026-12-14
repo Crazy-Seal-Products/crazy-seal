@@ -22,7 +22,7 @@ export function adminTourSteps({
   sales: boolean
   /** Can open Overview, the admin's home page with the numbers and charts. */
   overview: boolean
-  /** Has the Activity column (orders to ship, dealer applications). */
+  /** Has the Activity column (orders to ship, open leads, dealer applications). */
   activity: boolean
 }): TourStep[] {
   const steps: TourStep[] = [
@@ -51,7 +51,7 @@ export function adminTourSteps({
       target: ['[data-tour="admin-fold"]'],
       optional: true,
       title: 'Fold up the menu',
-      body: `Click a group’s name, like ${groups[0].label}, to fold its pages away, and click it again to open it. Keep open only what you use: the admin remembers it in this browser. A gold dot beside a folded group means the page you’re on is inside.`,
+      body: `Click a group’s arrow to fold its pages away, and click it again to open it. ${overview && groups[0].label === 'Sales' ? 'The name of the first group, Overview / Sales, opens the Overview page and its list together.' : 'Clicking a group’s name does the same.'} Keep open only what you use: the admin remembers it in this browser. A gold dot beside a folded group means the page you’re on is inside.`,
     })
   }
 
@@ -105,7 +105,7 @@ export function adminTourSteps({
       id: 'activity',
       target: ['[data-tour="admin-activity"]', '[data-tour="admin-activity-toggle"]'],
       title: 'The Activity column',
-      body: 'What’s happening right now: orders waiting to ship, the newest orders and new dealer applications. It updates every time you open a page. On a smaller screen, this button opens it.',
+      body: 'Check recent orders, open leads and dealer applications here, depending on your access. On a smaller screen, this button opens it.',
     })
   }
 

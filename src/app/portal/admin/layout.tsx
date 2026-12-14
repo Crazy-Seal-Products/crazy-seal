@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { after } from 'next/server'
 import { getAdminSections, getStaffView, requirePortalAdmin } from '@/lib/portal/admin/auth'
-import { getActivity, type Activity } from '@/lib/portal/admin/activity'
+import { getActivity, getActivityLeads, type Activity } from '@/lib/portal/admin/activity'
 import { countLeadNotices } from '@/lib/portal/admin/leads'
 import { getMyStaffId } from '@/lib/portal/admin/lead-owners'
 import { deliverDue } from '@/lib/outbox'
@@ -11,6 +11,8 @@ import { roleLabel, type AdminSection } from '@/lib/portal/admin/sections'
 import { hasEndedStaffView } from '@/lib/portal/admin/staff-view'
 import { countNewTickets } from '@/lib/support/admin'
 import { countMyUnread } from '@/lib/support/staff'
+import { LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
+import { isConfigured } from '@/lib/ai/config'
 import { curtisStatus } from '@/lib/agent/limits'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE } from '@/components/portal/admin/prefs'
@@ -38,10 +40,15 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const admin = await requirePortalAdmin()
   const [sections, activity, jar, view, ended] = await Promise.all([getAdminSections(), getActivity(), cookies(), getStaffView(), hasEndedStaffView()])
   const shown = visibleActivity(activity, sections)
-  const [newTickets, myTickets, curtis] = await Promise.all([sections.includes('support') ? countNewTickets() : 0, countMyUnread(admin.email), curtisStatus()])
-  // Leads an admin gave this person that they haven't opened yet (only Sales reps own leads).
-  const myStaffId = admin.role === 'sales_rep' && sections.includes('leads') ? await getMyStaffId().catch(() => null) : null
-  const myLeads = myStaffId ? await countLeadNotices(myStaffId) : 0
+  const mine = admin.role === 'sales_rep'
+  const myStaffId = mine && sections.includes('leads') ? await getMyStaffId().catch(() => null) : null
+  const [newTickets, myTickets, curtis, myLeads, leads] = await Promise.all([
+    sections.includes('support') ? countNewTickets() : 0,
+    countMyUnread(admin.email),
+    curtisStatus(),
+    myStaffId ? countLeadNotices(myStaffId) : 0,
+    sections.includes('leads') ? getActivityLeads(mine, myStaffId) : undefined,
+  ])
 
   // Top up the Shopify copy after the response is sent (skips if fresh).
   after(() => refreshIfStale().catch((err) => console.error('[portal/admin] refresh', err)))
@@ -51,11 +58,17 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   return (
     <AdminShell
+      key={JSON.stringify([admin.email, admin.role, sections, view?.admin.email])}
       admin={admin}
+      liveUnavailable={!curtis.available
+        ? `${LIVE_NAME} is switched off for now. You can still file a support ticket here.`
+        : !isConfigured(liveSettings().model)
+          ? `${LIVE_NAME} can’t answer right now. You can still file a support ticket here.`
+          : null}
       sections={sections}
       badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets, myTickets, myLeads }}
       sync={{ lastSyncedAt: shown.sync.lastSyncedAt, error: shown.sync.error }}
-      activity={shown}
+      activity={{ ...shown, leads }}
       railOpen={jar.get(RAIL_COOKIE)?.value !== '0'}
       // null until this browser picks: icons from 1024 to 1279px wide, the full sidebar above.
       navCollapsed={jar.has(NAV_COOKIE) ? jar.get(NAV_COOKIE)?.value === '1' : null}

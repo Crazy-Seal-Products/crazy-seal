@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isMissingTable } from '@/lib/portal/admin/permissions'
 import { isCurtisChat } from './staff/prompt'
+import { isDealerCurtisChat } from './dealer/prompt'
 
 /**
  * Crazy Curtis's usage for the developers' usage page: today per person (UTC
@@ -34,20 +35,35 @@ export interface ToolUsage {
 
 const startOfUtcDay = (d = new Date()) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString()
 
-export async function curtisUsage() {
+/**
+ * `audience` 'contractor' reads the contractor portal's Crazy Curtis instead ('curtis-dealer'):
+ * his chats are kept under the Pro Hub account, so each person is shown by that account's email.
+ */
+export async function curtisUsage(audience: 'staff' | 'contractor' = 'staff') {
   const db = createAdminClient()
   const week = new Date(Date.now() - 7 * 86_400_000).toISOString()
   const today = startOfUtcDay()
+  const agent = audience === 'contractor' ? 'curtis-dealer' : 'curtis-staff'
 
-  const { data: convs } = await db.from('ai_conversations').select('id, staff_email, prompt_version').eq('assistant', 'staff').gte('last_message_at', week).limit(5000)
-  const curtis = (convs ?? []).filter((c) => isCurtisChat(c))
-  const owner = new Map(curtis.map((c) => [c.id as string, (c.staff_email as string | null) ?? 'unknown']))
+  let owner: Map<string, string>
+  if (audience === 'contractor') {
+    const { data: convs } = await db.from('ai_conversations').select('id, pro_user_id, prompt_version').eq('assistant', 'dealer').gte('last_message_at', week).limit(5000)
+    const curtis = (convs ?? []).filter((c) => isDealerCurtisChat(c))
+    const accountIds = [...new Set(curtis.map((c) => c.pro_user_id as string | null).filter((id): id is string => Boolean(id)))]
+    const { data: accounts } = accountIds.length ? await db.from('pro_users').select('id, email').in('id', accountIds) : { data: [] }
+    const emails = new Map(((accounts ?? []) as { id: string; email: string }[]).map((a) => [a.id, a.email.toLowerCase()]))
+    owner = new Map(curtis.map((c) => [c.id as string, emails.get(c.pro_user_id as string) ?? 'unknown']))
+  } else {
+    const { data: convs } = await db.from('ai_conversations').select('id, staff_email, prompt_version').eq('assistant', 'staff').gte('last_message_at', week).limit(5000)
+    const curtis = (convs ?? []).filter((c) => isCurtisChat(c))
+    owner = new Map(curtis.map((c) => [c.id as string, (c.staff_email as string | null) ?? 'unknown']))
+  }
   const ids = [...owner.keys()]
   const messages = ids.length
     ? ((await db.from('ai_messages').select('conversation_id, role, input_tokens, output_tokens, cost_usd, model, created_at').in('conversation_id', ids).gte('created_at', week).limit(50_000)).data ?? [])
     : []
 
-  const audit = await db.from('agent_audit').select('tool, outcome, ms, actor_email, cost_usd, detail, created_at').eq('agent', 'curtis-staff').gte('created_at', week).limit(50_000)
+  const audit = await db.from('agent_audit').select('tool, outcome, ms, actor_email, cost_usd, detail, created_at').eq('agent', agent).gte('created_at', week).limit(50_000)
   const auditRows = (audit.data ?? []) as { tool: string; outcome: string; ms: number | null; actor_email: string | null; cost_usd: number | null; detail: string | null; created_at: string }[]
 
   // Today, per person.
@@ -100,7 +116,7 @@ export async function curtisUsage() {
     if (a.ms != null) t.ms.push(a.ms)
   }
 
-  const { data: actions } = await db.from('agent_actions').select('id, actor_email, tool, status, summary, created_at').eq('agent', 'curtis-staff').order('created_at', { ascending: false }).limit(20)
+  const { data: actions } = await db.from('agent_actions').select('id, actor_email, tool, status, summary, created_at').eq('agent', agent).order('created_at', { ascending: false }).limit(20)
 
   return {
     today: [...people.values()].sort((a, b) => b.costUsd + b.decisionsCostUsd - (a.costUsd + a.decisionsCostUsd)),

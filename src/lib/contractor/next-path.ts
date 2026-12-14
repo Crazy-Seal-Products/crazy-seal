@@ -17,7 +17,18 @@ export function safePortalNext(value: unknown): string | null {
   const path = value.trim()
   if (!SAFE.test(path)) return null
   if (path.includes('//') || path.includes('..') || path.includes('\\')) return null
+  // Encoded dots and slashes in the path ("%2e%2e") would resolve the same way once the URL is read.
+  if (/%(2e|2f|5c)/i.test(path.split('?')[0])) return null
   if (path.startsWith('/portal/admin')) return null
+  // Whatever is left must read the same once a browser resolves it: no "/./" or other segment that
+  // would land somewhere else (such as "/portal/./admin/").
+  let resolved: string
+  try {
+    resolved = new URL(path, 'https://crazyseal.com').pathname
+  } catch {
+    return null
+  }
+  if (resolved !== path.split('?')[0] || resolved.startsWith('/portal/admin')) return null
   return path
 }
 

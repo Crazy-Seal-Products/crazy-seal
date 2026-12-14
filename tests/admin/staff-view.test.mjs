@@ -79,7 +79,7 @@ test('the same server action works as the Developer once the view ends', async (
   // "Back to my view" is a plain form post (no Next-Action header), so it works without JavaScript too.
   const res = await exitView(request('/api/admin/staff-view/exit/', { method: 'POST', body: '' }))
   assert.equal(res.status, 303)
-  assert.equal(new URL(res.headers.get('location')).pathname + new URL(res.headers.get('location')).search, `/portal/admin/users/?u=${encodeURIComponent(`staff:${rep.id}`)}`)
+  assert.equal(new URL(res.headers.get('location')).pathname, '/portal/admin/staff-view/', 'back to View as staff, to pick the next person')
   assert.equal(globalThis.__cs.cookies.has(STAFF_VIEW_COOKIE), false)
   assert.equal(db.tables.admin_access_log.at(-1).action, 'staff_view_end')
   assert.equal(db.tables.admin_access_log.at(-1).actor_email, dev.email)
@@ -199,4 +199,34 @@ test('the Dashboard (once Your day) is on for every role out of the box, Staff t
   assert.ok(DEFAULT_PERMISSIONS.admin.includes('today'))
   assert.ok(DEFAULT_PERMISSIONS.sales_rep.includes('today'))
   assert.ok(DEFAULT_PERMISSIONS.staff.includes('today'))
+})
+
+test('View as staff is for Developers only: no other role has it, a saved permission can’t give it, and a view shuts it', async () => {
+  const { db, dev, rep, admin } = world()
+  for (const role of ['admin', 'staff', 'sales_rep']) assert.ok(!DEFAULT_PERMISSIONS[role].includes('staff_view'), role)
+  db.tables.admin_role_permissions.push({ role: 'admin', section: 'staff_view', allowed: true })
+  signIn(admin)
+  assert.equal(await redirected(() => auth.requirePortalAdmin('staff_view')), '/portal/admin/no-access/?section=staff_view')
+  clearAdminCache()
+  signIn(dev)
+  assert.equal((await auth.requirePortalAdmin('staff_view')).email, dev.email)
+  // While a Developer looks as someone, the page is shut (it's the viewed person's sections); "Back to my view" comes first.
+  clearAdminCache()
+  viewing(rep)
+  assert.equal(await redirected(() => auth.requirePortalAdmin('staff_view')), '/portal/admin/no-access/?section=staff_view')
+})
+
+test('the list on View as staff: active staff below Developer with a login, never yourself or a backup login', async () => {
+  const { canViewAsStaff } = await import('@/lib/portal/admin/users')
+  const me = { email: 'dana@crazyseal.com', role: 'developer' }
+  const row = (extra) => ({ key: 'staff:x', type: 'staff', name: 'Sam', email: 'sam@crazyseal.com', role: 'sales_rep', status: 'active', staffId: randomUUID(), backup: false, ...extra })
+  assert.equal(canViewAsStaff(me, row()), true)
+  assert.equal(canViewAsStaff(me, row({ role: 'admin', status: 'never' })), true, 'never signed in, but has a login')
+  assert.equal(canViewAsStaff(me, row({ status: 'off' })), false, 'access off or no login')
+  assert.equal(canViewAsStaff(me, row({ role: 'developer' })), false)
+  assert.equal(canViewAsStaff(me, row({ email: me.email })), false, 'yourself')
+  assert.equal(canViewAsStaff(me, row({ backup: true })), false, 'a backup login signs in as a Developer')
+  assert.equal(canViewAsStaff(me, row({ type: 'dealer' })), false)
+  assert.equal(canViewAsStaff({ ...me, role: 'admin' }, row()), false, 'only Developers')
+  assert.equal(canViewAsStaff({ ...me, viewedBy: { email: 'x', name: 'X' } }, row()), false, 'not while already looking as someone')
 })

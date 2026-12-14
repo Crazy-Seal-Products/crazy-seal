@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { Loader2, Mic, MicOff, PhoneOff } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { clock, VOICE_IDLE_SECONDS } from '@/lib/agent/live/voice'
+import { clock, VOICE_IDLE_WORDS } from '@/lib/agent/live/voice'
 import { MASCOT_HEAD } from '@/components/onboarding/mascot'
 import { InfoTip } from '@/components/portal/admin/InfoTip'
 import type { CurtisVoice } from './useCurtisVoice'
@@ -12,12 +12,12 @@ import type { CurtisVoice } from './useCurtisVoice'
  * The bar above the box while talking with Curtis out loud: his face (it pulses with his voice, or
  * yours), what he's doing, the time, Mute and End.
  */
-export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean }) {
+export function VoiceBar({ voice, busy, docked = false }: { voice: CurtisVoice; busy: boolean; docked?: boolean }) {
   const { snap } = voice
   const ring = useRef<HTMLSpanElement>(null)
   const endButton = useRef<HTMLButtonElement>(null)
   // Talk is replaced by this bar: keyboard focus moves to End rather than falling to the page.
-  useEffect(() => endButton.current?.focus(), [])
+  useEffect(() => { if (!docked) endButton.current?.focus({ preventScroll: true }) }, [docked])
   const levels = useRef(voice.levels)
   useEffect(() => {
     levels.current = voice.levels
@@ -52,7 +52,7 @@ export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean })
               : 'Listening'
 
   return (
-    <div className="mb-2 flex min-w-0 items-center gap-2.5 rounded-2xl border border-adm-gold/40 bg-adm-gold/10 px-2.5 py-2 sm:gap-3 sm:px-3" role="group" aria-label="Talking with Curtis">
+    <div className={twMerge('flex min-w-0 items-center gap-2.5 px-2.5 py-2 sm:gap-3 sm:px-3', !docked && 'mb-2 rounded-2xl border border-adm-gold/40 bg-adm-gold/10')} role="group" aria-label="Talking with Curtis">
       <span className="relative grid h-10 w-10 shrink-0 place-items-center">
         <span
           ref={ring}
@@ -82,10 +82,10 @@ export function VoiceBar({ voice, busy }: { voice: CurtisVoice; busy: boolean })
           points: [
             'Talk over him any time: he stops and listens.',
             'He tells you if something sounds off (a size, a missing email) and asks before anything goes to a customer.',
-            `Mute keeps him from hearing you. End hangs up. Muted or not, he hangs up after ${Math.round(VOICE_IDLE_SECONDS / 60)} quiet minutes (the line costs while it’s open).`,
+            `Mute keeps him from hearing you. End hangs up. Muted or not, he hangs up after ${VOICE_IDLE_WORDS} of quiet (the line costs while it’s open). Tap Talk to pick up where you left off.`,
             `One conversation runs up to ${snap.maxSeconds ? Math.round(snap.maxSeconds / 60) : 20} minutes.`,
             'Before he sends anything to a customer he tells you what and to whom; say yes after the card is on your screen (or press its button).',
-            'You can still type, or add a photo or PDF, while you talk.',
+            'On a phone, work takes the place of captions. Use the paperclip to attach a photo or PDF. End the call to type again.',
           ],
         }}
       />

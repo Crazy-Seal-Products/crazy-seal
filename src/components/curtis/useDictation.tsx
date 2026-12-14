@@ -66,7 +66,18 @@ function release(s: Session | null) {
   s.stream?.getTracks().forEach((t) => t.stop())
 }
 
-export function useDictation({ value, onChange, max = Infinity }: { value: string; onChange: (text: string) => void; max?: number }): Dictation {
+export function useDictation({
+  value,
+  onChange,
+  max = Infinity,
+  endpoint = '/api/admin/curtis/transcribe/',
+}: {
+  value: string
+  onChange: (text: string) => void
+  max?: number
+  /** Where the recording is written down: the admin's route, or the contractor portal's (/api/portal/curtis/transcribe/). */
+  endpoint?: string
+}): Dictation {
   const supported = useSyncExternalStore(noSubscription, () => canRecordAudio(window), () => false)
   const [state, setState] = useState<DictationState>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -76,9 +87,9 @@ export function useDictation({ value, onChange, max = Infinity }: { value: strin
   // Each start gets a number; anything that arrives for an older one (after cancel) is dropped.
   const generation = useRef(0)
   // The box's text and setter as of the last render: the words go after what is there when they arrive.
-  const latest = useRef({ value, onChange, max })
+  const latest = useRef({ value, onChange, max, endpoint })
   useEffect(() => {
-    latest.current = { value, onChange, max }
+    latest.current = { value, onChange, max, endpoint }
   })
 
   useEffect(() => {
@@ -116,7 +127,7 @@ export function useDictation({ value, onChange, max = Infinity }: { value: strin
       // As recorded when the browser can't convert it: the server's fallback model reads WebM and Ogg.
       const upload = await toWav(blob).catch(() => blob)
       if (gen !== generation.current) return
-      const res = await fetch('/api/admin/curtis/transcribe/', { method: 'POST', headers: { 'Content-Type': upload.type || 'audio/webm' }, body: upload })
+      const res = await fetch(latest.current.endpoint, { method: 'POST', headers: { 'Content-Type': upload.type || 'audio/webm' }, body: upload })
       const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string }
       if (gen !== generation.current) return
       if (!res.ok) return setError(data.error ?? 'Your words couldn’t be written down this time. Try again, or type it.')

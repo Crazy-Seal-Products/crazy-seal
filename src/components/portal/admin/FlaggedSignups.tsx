@@ -1,26 +1,27 @@
-import { getFlaggedSignups } from '@/lib/portal/admin/flagged-signups'
+import type { FlaggedSignup } from '@/lib/portal/admin/flagged-signups'
 import { keepFlaggedSignup, removeFlaggedSignup } from '@/lib/portal/admin/flagged-signup-actions'
 import type { PortalAccountRow } from '@/lib/portal/admin/dealers'
 import { ago, dateShort, num } from '@/lib/portal/admin/format'
 import { signupFlagLabel } from '@/lib/pro/signup-flags'
 import { ActionButton } from './controls'
-import { CellLink, Panel, Table, TBody, Td, Th, THead, Tr } from './ui'
+import { BoxSection } from './PageBox'
+import { CellLink, Table, TBody, Td, Th, THead, Tr } from './ui'
 
 /**
- * Pro Hub sign-ups flagged as possible bots (lib/pro/signup-flags), for staff to keep or remove.
- * Shown on Portal accounts only while something is waiting. `accounts` supplies what each one
- * can see in the Pro Hub (orders and warranties under its email).
+ * Pro Hub sign-ups flagged as possible bots (lib/pro/signup-flags), for staff to keep or remove:
+ * a part of Portal accounts' box, shown only while something is waiting (`flagged` is
+ * getFlaggedSignups()). `accounts` supplies what each one can see in the Pro Hub (orders and
+ * warranties under its email).
  */
-export async function FlaggedSignups({ accounts }: { accounts: PortalAccountRow[] }) {
-  const flagged = await getFlaggedSignups()
+export function FlaggedSignups({ flagged, accounts }: { flagged: FlaggedSignup[]; accounts: PortalAccountRow[] }) {
   if (!flagged.length) return null
   const byId = new Map(accounts.map((a) => [a.id, a]))
 
   return (
-    <Panel
+    <BoxSection
       title="Flagged sign-ups"
       meta={`${num(flagged.length)} to review · a flag changes nothing for the account until you act`}
-      tone="info"
+      flush
       help={{
         what: 'New sign-ups that look like a robot (a “bot”) made them. A flag changes nothing for the account until you choose.',
         points: [
@@ -104,6 +105,6 @@ export async function FlaggedSignups({ accounts }: { accounts: PortalAccountRow[
           })}
         </TBody>
       </Table>
-    </Panel>
+    </BoxSection>
   )
 }

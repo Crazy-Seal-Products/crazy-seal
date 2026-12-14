@@ -18,7 +18,6 @@ import {
   PageHeader,
   Panel,
   Stat,
-  StatGrid,
   Table,
   TBody,
   Td,
@@ -43,7 +42,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
   const period = parsePeriod(sp, { today })
   const [o, contractors, portal, newApps] = await Promise.all([
     getSalesOverview(period),
-    getContractorList(),
+    getContractorList(period),
     getPortalAccounts(),
     countNewApplications(),
   ])
@@ -74,30 +73,33 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
     detail: `${s.orders} order${s.orders === 1 ? '' : 's'}`,
   }))
 
+  // Keep the comparison dates and history available in the Overview help.
+  const showing = [
+    daily
+      ? `${dayName ? `${dayName} · ` : ''}${dateLong(`${o.window.from}T12:00:00Z`)} · by hour`
+      : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${o.window.from}T12:00:00Z`)} – ${dateLong(`${o.window.to}T12:00:00Z`)}`,
+    versus,
+    noLastYear ? 'last year isn’t in the saved order history yet' : null,
+    o.coverage.first ? `order history since ${dateLong(o.coverage.first)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
   return (
     <>
       <PageHeader
         title="Overview"
+        big
         help={{
           what: 'A quick look at how sales are going. Pick the dates with the buttons at the top.',
           points: [
-            '“Today” shows today so far, hour by hour. “Month to date” starts on the 1st of this month, and “Year to date” on January 1.',
-            '“Custom” shows any dates you like: click the first and last day on the calendar (or type them), then press Apply.',
-            'The small % numbers compare with the same days before: yesterday for Today, the same days last month for Month to date, and the same days last year. The dates compared are named under the title. Red means it got worse.',
-            'The numbers come from our saved copy of the orders in Shopify (the system that runs our online store). That copy starts on the date shown under the title, so there’s no comparison with days before it.',
-            'Cancelled orders and test orders are left out of every number.',
+            showing,
+            'Today shows sales by hour. Month to date starts on the 1st of this month and Year to date starts on January 1.',
+            'For a custom range, choose the first and last day on the calendar or type the dates, then press Apply.',
+            'The percentages compare the selected dates with earlier periods. Red means the result got worse.',
+            'We exclude cancelled and test orders. Comparisons are available only for dates in our saved Shopify order history.',
           ],
         }}
-        description={
-          <>
-            {daily
-              ? `${dayName ? `${dayName} · ` : ''}${dateLong(`${o.window.from}T12:00:00Z`)} · by hour`
-              : `${custom ? 'Custom' : rangeLabel} · ${dateLong(`${o.window.from}T12:00:00Z`)} – ${dateLong(`${o.window.to}T12:00:00Z`)}`}
-            {versus && ` · ${versus}`}
-            {noLastYear && <span className="text-adm-faint"> · last year isn’t in the saved order history yet</span>}
-            {o.coverage.first && <span className="text-adm-faint"> · order history since {dateLong(o.coverage.first)}</span>}
-          </>
-        }
         actions={
           // data-tour: the welcome tour's stops on this page (src/components/onboarding/admin-tour.ts).
           <div data-tour="admin-range" className="contents">
@@ -106,56 +108,64 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         }
       />
 
-      <div data-tour="admin-stats" className="contents">
-      <StatGrid>
-        <Stat
-          hero
-          label="Sales"
-          value={money0(t.sales)}
-          compare={vs('sales')}
-          sub={`${num(t.orders)} orders`}
-          help="All the money from orders placed in the dates picked, with tax and shipping. Refunds are already taken off."
-        />
-        <Stat
-          label="Orders"
-          value={num(t.orders)}
-          compare={vs('orders')}
-          sub={`${num(t.buyers)} customers`}
-          help="How many orders were placed in the dates picked. The small number counts the different customers who bought."
-        />
-        <Stat
-          label="Average order"
-          value={money0(t.aov)}
-          compare={vs('aov')}
-          help="Sales divided by the number of orders. It is what one order brings in, on average."
-        />
-        <Stat
-          label="Units sold"
-          value={num(t.units)}
-          compare={vs('units')}
-          help="How many items were bought on those orders, counting each piece. Items that were refunded or taken off an order are not counted."
-        />
-        <Stat
-          label="Discounts given"
-          value={money0(t.discounts)}
-          compare={vs('discounts')}
-          upIsGood={false}
-          tone="info"
-          help="Money taken off the price of those orders by discounts and discount codes. Here, a rise shows in red."
-        />
-        <Stat
-          label="Refunded"
-          value={money0(t.refunds)}
-          compare={vs('refunds')}
-          upIsGood={false}
-          tone="info"
-          help="Money we gave back on orders placed in the dates picked. It counts on the day of the order, not the day of the refund."
-        />
-      </StatGrid>
+      {/* The sidebar and Activity rail can take up to 504px. Size the tiles to the space left. */}
+      <div data-tour="admin-stats" className="@container">
+        <div className="grid grid-cols-2 gap-2 @min-[36rem]:grid-cols-3 @min-[72rem]:grid-cols-6">
+          <Stat
+            big
+            hero
+            label="Sales"
+            value={money0(t.sales)}
+            compare={vs('sales')}
+            sub={`${num(t.orders)} orders`}
+            help="All the money from orders placed in the dates picked, with tax and shipping. Refunds are already taken off."
+          />
+          <Stat
+            big
+            label="Orders"
+            value={num(t.orders)}
+            compare={vs('orders')}
+            sub={`${num(t.buyers)} customers`}
+            help="How many orders were placed in the dates picked. The small number counts the different customers who bought."
+          />
+          <Stat
+            big
+            label="Average order"
+            value={money0(t.aov)}
+            compare={vs('aov')}
+            help="Sales divided by the number of orders. It is what one order brings in, on average."
+          />
+          <Stat
+            big
+            label="Units sold"
+            value={num(t.units)}
+            compare={vs('units')}
+            help="How many items were bought on those orders, counting each piece. Items that were refunded or taken off an order are not counted."
+          />
+          <Stat
+            big
+            label="Discounts given"
+            value={money0(t.discounts)}
+            compare={vs('discounts')}
+            upIsGood={false}
+            tone="info"
+            help="Money taken off the price of those orders by discounts and discount codes. Here, a rise shows in red."
+          />
+          <Stat
+            big
+            label="Refunded"
+            value={money0(t.refunds)}
+            compare={vs('refunds')}
+            upIsGood={false}
+            tone="info"
+            help="Money we gave back on orders placed in the dates picked. It counts on the day of the order, not the day of the refund."
+          />
+        </div>
       </div>
 
       <div data-tour="admin-charts" className="mt-2 grid gap-2 xl:grid-cols-3">
         <Panel
+          big
           title="Sales"
           meta={`${{ hour: 'By hour', day: 'Daily', week: 'Weekly', month: 'Monthly' }[o.bucket]} · totals after refunds, incl. tax & shipping`}
           tone="sales"
@@ -174,6 +184,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
 
         <div className="grid gap-2">
           <Panel
+            big
             title="Sales by channel"
             meta={rangeLabel}
             help={{
@@ -191,6 +202,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             />
           </Panel>
           <Panel
+            big
             title="Needs fulfillment"
             meta={`${o.openCount} open`}
             tone="dealers"
@@ -227,6 +239,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
 
       <div className="mt-2 grid gap-2 xl:grid-cols-2">
         <Panel
+          big
           title="Top products"
           meta={rangeLabel}
           help="The products that brought in the most money in the dates picked. The money is for the items only, without shipping or tax. Refunded items are taken off."
@@ -244,6 +257,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
         </Panel>
 
         <Panel
+          big
           title={listed ? `Orders · ${rangeLabel}` : 'Recent orders'}
           meta={listed ? `${num(o.recentCount)} placed` : undefined}
           helpLabel={timesOnly ? 'Orders on this day' : custom ? 'Orders in these dates' : undefined}
@@ -298,6 +312,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
 
       <div className="mt-2 grid items-start gap-2 lg:grid-cols-2 xl:grid-cols-3">
         <Panel
+          big
           title="Top states"
           meta={`${rangeLabel} · ship-to`}
           help="Sales in the dates picked, by the state the order was shipped to. “—” means the order had no shipping address."
@@ -305,6 +320,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           <BarList rows={o.states.map((s) => ({ key: s.key, label: s.label, value: s.sales, meta: `${s.orders} order${s.orders === 1 ? '' : 's'}` }))} limit={6} />
         </Panel>
         <Panel
+          big
           title="Discount codes used"
           meta={rangeLabel}
           help={{
@@ -322,11 +338,12 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
           />
         </Panel>
         <Panel
+          big
           title="Contractors"
           tone="dealers"
           className="lg:col-span-2 xl:col-span-1"
           help={{
-            what: 'Our contractors and dealers at a glance. These numbers do not follow the dates picked at the top.',
+            what: 'Our contractors and dealers at a glance. “Contractor sales” follows the dates picked at the top; the other numbers don’t.',
             points: [
               'Each % shows that amount as a share of all our sales over the same time.',
               '“Orders tagged Dealer” are orders our sales reps marked “Dealer”. Top rep is the rep with the most sales on those orders.',
@@ -334,7 +351,10 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
             ],
           }}
           actions={
-            <Link href="/portal/admin/dealers/contractors/" className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-muted hover:text-adm-ink">
+            <Link
+              href={hrefWith('/portal/admin/dealers/contractors/', period.key === 'mtd' ? {} : periodParams(period, o.window), {})}
+              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-adm-muted hover:text-adm-ink"
+            >
               Contractors <ArrowRight className="h-3 w-3" />
             </Link>
           }
@@ -351,7 +371,7 @@ export default async function AdminOverviewPage({ searchParams }: { searchParams
                 'Top rep',
                 contractors.reps[0] ? `${contractors.reps[0].label} · ${num(contractors.reps[0].orders)} order${contractors.reps[0].orders === 1 ? '' : 's'} · ${money0(contractors.reps[0].sales)}` : '—',
               ],
-              [`Contractor sales, last ${contractors.recentDays} days`, `${money0(contractors.summary.recentSales)} (${pct(contractors.summary.recentShare)})`],
+              [`Contractor sales, ${rangeLabel}`, `${money0(contractors.summary.rangeSales)} (${pct(contractors.summary.rangeShare)})`],
               ['Pro Hub accounts', `${num(portal.summary.total)} · ${portal.summary.active30} active in 30 days`],
               [
                 'New dealer applications',

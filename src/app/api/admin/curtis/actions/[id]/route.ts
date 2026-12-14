@@ -9,6 +9,9 @@ import { getAction } from '@/lib/agent/actions'
 import { clearAdminCache } from '@/lib/portal/admin/cache'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
+/** The contractors' Curtis (src/lib/agent/dealer/agent.ts), named here without importing the portal's agent into the admin route. */
+const CURTIS_DEALER_ID = 'curtis-dealer'
+
 /**
  * Confirm or Cancel on one of Crazy Curtis's (or Curtis Live's) cards. The
  * only way a carded write runs: the person who was asked, from this site, with
@@ -34,8 +37,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (Array.isArray(body?.removedAttachments)) edits.removedAttachments = body.removedAttachments
 
   const audits: AuditEntry[] = []
-  // The card's own agent's tools (the support Curtis's or Curtis Live's).
-  const agent = agentById((await getAction(id))?.agent ?? '')
+  // The card's own agent's tools (the support Curtis's or Curtis Live's). A contractor's card is
+  // confirmed only in the portal (/api/portal/curtis/actions).
+  const row = await getAction(id)
+  if (row?.agent === CURTIS_DEALER_ID) return NextResponse.json({ ok: false, error: 'That action wasn’t found.' }, { status: 404 })
+  const agent = agentById(row?.agent ?? '')
   const result = await decideAction({ tools: agent.tools, actor, actionId: id, decision, edits, onAudit: (e) => audits.push(e) })
   await writeAudit(audits)
   if (result.ok && result.row.conversation_id) {

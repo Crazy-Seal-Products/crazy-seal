@@ -43,7 +43,7 @@ export default async function ViewingAsPage({ searchParams }: { searchParams: Se
       <PageHeader
         title="You’re not viewing as anyone"
         description="You see the admin as yourself."
-        help="Developers can look at the admin as another staff member sees it, from Users & roles. Right now you aren’t, so everything works as usual."
+        help="Developers can look at the admin as another staff member sees it, from View as staff under Access. Right now you aren’t, so everything works as usual."
       />
       <Link href="/portal/admin/" className={BUTTON.default}>
         <ArrowLeft className="h-3.5 w-3.5" />

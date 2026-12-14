@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { canTalkLive, CurtisVoiceClient, type VoiceClientOptions, type VoiceSnapshot } from './voice-client'
 
 /**
- * A voice conversation with Curtis Live for a page (./voice-client.ts). Each Talk makes a new
- * conversation; the latest options are used without restarting it. Leaving the page hangs up and
+ * A voice conversation with Curtis Live for the admin (./voice-client.ts). Each Talk makes a new
+ * conversation; the latest options are used without restarting it. Leaving the admin hangs up and
  * lets go of the microphone.
  */
 
@@ -47,7 +47,7 @@ export function useCurtisVoice(opts: VoiceClientOptions): CurtisVoice {
   const subscribe = useCallback((cb: () => void) => (client ? client.subscribe(cb) : () => {}), [client])
   const snap = useSyncExternalStore(subscribe, () => client?.getSnapshot() ?? IDLE, () => IDLE)
 
-  // Leaving the page hangs up (the client is made on a tap, so a development double mount never meets one).
+  // Leaving the admin hangs up (the client is made on a tap, so a development double mount never meets one).
   useEffect(() => () => clientRef.current?.dispose(), [])
 
   const start = useCallback(() => {
@@ -58,6 +58,7 @@ export function useCurtisVoice(opts: VoiceClientOptions): CurtisVoice {
       onHandOff: (h) => latest.current.onHandOff(h),
       onTurn: (t) => latest.current.onTurn?.(t),
       board: () => latest.current.board(),
+      recent: () => latest.current.recent?.() ?? [],
     })
     clientRef.current = c
     setClient(c)

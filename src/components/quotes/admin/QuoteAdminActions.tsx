@@ -1,9 +1,11 @@
 'use client'
 
 import React, { useActionState, useState, useTransition } from 'react'
-import { Loader2 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Loader2, Trash2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { ActionButton, type ActionResult } from '@/components/portal/admin/controls'
+import { Modal } from '@/components/portal/admin/modal'
 import { BUTTON, inputCls, labelCls, textareaCls } from '@/components/portal/admin/styles'
 import { InfoTip, type Help } from '@/components/portal/admin/ui'
 import {
@@ -12,6 +14,7 @@ import {
   clearQuoteOverride,
   closeOldCheckout,
   createQuoteCheckout,
+  deleteQuoteAsStaff,
   linkQuoteOrder,
   markQuoteLost,
   overrideQuotePrice,
@@ -220,5 +223,98 @@ export function QuoteNoteForm({ id }: { id: string }) {
         <Result r={state} />
       </div>
     </form>
+  )
+}
+
+/**
+ * The bin next to "Buyer's page" (Admins and Developers): deletes the quote for good, after a
+ * dialog that names it and says what goes with it. Then back to the Quotes list. The server
+ * refuses an ordered quote too, and says why in the dialog.
+ */
+export function DeleteQuoteButton({ id, number, who, total, ordered }: { id: string; number: string; who: string; total: string; ordered: boolean }) {
+  const router = useRouter()
+  const [open, setOpen] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [pending, start] = useTransition()
+
+  const close = () => {
+    if (pending) return
+    setOpen(false)
+    setError(null)
+  }
+
+  function confirm() {
+    setError(null)
+    start(async () => {
+      const r = await deleteQuoteAsStaff(id)
+      if (!r.ok) {
+        setError(r.error)
+        router.refresh()
+        return
+      }
+      router.push('/portal/admin/quotes/')
+    })
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`Delete quote ${number}`}
+        title="Delete quote"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-adm-line bg-adm-input text-adm-muted transition hover:border-red-400/50 hover:bg-red-500/10 hover:text-adm-red focus-visible:border-red-400/50 focus-visible:text-adm-red"
+      >
+        <Trash2 className="h-4 w-4" />
+      </button>
+      {open && (
+        <Modal title={`Delete ${number}?`} icon={<Trash2 className="h-4 w-4 text-adm-red" />} onClose={close}>
+          <div className="space-y-3 px-4 py-3.5 text-[13px] leading-relaxed text-adm-text">
+            <div className="rounded-lg border border-adm-line bg-adm-ink/[0.03] px-3 py-2">
+              <p className="font-semibold text-adm-ink">
+                {number} · {who}
+              </p>
+              <p className="text-[12px] text-adm-muted">{total}</p>
+            </div>
+            {ordered ? (
+              <p className="text-adm-red">An ordered quote stays on record with its order, so it can’t be deleted.</p>
+            ) : (
+              <>
+                <p>
+                  This deletes the quote for good, with its history. It’s for test quotes and mistakes. To keep a record of a real one, mark it lost or
+                  cancel it under Checkout instead.
+                </p>
+                <ul className="list-disc space-y-1 pl-4 text-[12.5px] text-adm-muted">
+                  <li>The buyer’s link to it stops working.</li>
+                  <li>An open checkout link is closed in Shopify first, so it can’t be paid.</li>
+                  <li>A contractor’s quote also goes from their portal, and their Activity says who deleted it.</li>
+                </ul>
+              </>
+            )}
+            {error && (
+              <p role="alert" className="rounded-md bg-red-500/10 px-3 py-2 text-[12.5px] text-adm-red">
+                {error}
+              </p>
+            )}
+          </div>
+          <footer className="flex justify-end gap-2 border-t border-adm-line px-4 py-3">
+            <button type="button" onClick={close} disabled={pending} className={BUTTON.default}>
+              {ordered ? 'Close' : 'Cancel'}
+            </button>
+            {!ordered && (
+              <button
+                type="button"
+                onClick={confirm}
+                disabled={pending}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-red-600 px-3 text-[12px] font-semibold text-white shadow-sm transition hover:bg-red-500 disabled:opacity-60"
+              >
+                {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                Delete quote
+              </button>
+            )}
+          </footer>
+        </Modal>
+      )}
+    </>
   )
 }

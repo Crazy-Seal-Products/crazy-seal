@@ -1,3 +1,5 @@
+import { shiftDay } from './ranges'
+
 /**
  * Formatting for the Crazy Seal Admin. Safe on server and client.
  * Dates render in the store's time zone so day buckets match Shopify.
@@ -103,6 +105,13 @@ export function monthLabel(key: string): string {
 }
 
 const weekdayFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
+
+/** The same store day on the Dashboard and Curtis Live's work board. */
+export function followUpLabel(day: string, today = dayKey(new Date())): string {
+  if (day === today) return 'today'
+  if (day === shiftDay(today, 1)) return 'tomorrow'
+  return weekdayFmt.format(new Date(`${day}T12:00:00Z`))
+}
 
 /** "Thu, Nov 12" from a YYYY-MM-DD key, with the year when it isn't this year. */
 export function weekdayLabel(key: string): string {

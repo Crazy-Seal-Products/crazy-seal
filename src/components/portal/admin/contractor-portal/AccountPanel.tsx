@@ -3,8 +3,8 @@
 import { useState, useTransition } from 'react'
 import { saveContractorAccount } from '@/lib/portal/admin/contractor-portal-actions'
 import { SaveState } from '../controls'
+import { BoxSection } from '../PageBox'
 import { BUTTON, inputCls, labelCls } from '../styles'
-import { Panel } from '../ui'
 
 export interface TierOption {
   id: string
@@ -19,7 +19,7 @@ export interface RepOption {
   active: boolean
 }
 
-/** Pricing tier, Crazy Seal sales rep and payment terms for the contractor's account. */
+/** Pricing tier, Crazy Seal sales rep and payment terms for the contractor's account (a part of the contractor page's box). */
 export function AccountPanel({
   contractorId,
   initial,
@@ -44,11 +44,10 @@ export function AccountPanel({
   }
 
   return (
-    <Panel
+    <BoxSection
       title="Pricing & account"
       meta="what their quotes and checkout use"
-      tone="dealers"
-      className="mb-2"
+      flush
       help={{
         what: 'What this contractor pays, and who looks after them. Their quotes and checkout use these settings.',
         points: [
@@ -67,7 +66,7 @@ export function AccountPanel({
             else setError(r.error)
           })
         }}
-        className="grid gap-3 p-3 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-end"
+        className="grid gap-3 px-4 pb-4 pt-2 @lg:px-6 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-end"
       >
         <label className={labelCls}>
           <span>Pricing tier</span>
@@ -107,6 +106,6 @@ export function AccountPanel({
         </span>
         {!tiers.length && <p className="text-[11px] text-adm-muted @2xl:col-span-4">No contractor pricing tiers yet. Add them on the Pricing page.</p>}
       </form>
-    </Panel>
+    </BoxSection>
   )
 }

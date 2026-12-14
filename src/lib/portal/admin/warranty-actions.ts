@@ -7,7 +7,7 @@ import { sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { isSendableCustomerEmail } from '@/lib/warranty/legacy'
-import { IMAGE_TYPES, REVIEWS_FOR_MARKETING } from '@/lib/warranty/classification'
+import { logStaffNote } from '@/lib/notes/staff-notes'
 import type { ActionResult } from '@/components/portal/admin/controls'
 import { requirePortalAdmin } from './auth'
 import { clearAdminCache } from './cache'
@@ -27,34 +27,56 @@ async function updateRegistration(id: string, patch: Partial<Registration>): Pro
   return error ? { ok: false, error: 'Could not save' } : done()
 }
 
-export async function setRegistrationStatus(id: string, status: string): Promise<ActionResult> {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * A registration's review: Approve, or Doesn't qualify ("flagged"), or back
+ * to To review. Doesn't qualify needs the reason, whatever the way in (the
+ * photo viewer, the registration's page, Curtis Live): it's saved first, as a
+ * staff note on the registration, and the status changes only once the note
+ * is saved (the note is taken back if the status can't be). Staff notes never
+ * show to the customer or a contractor, and nothing is emailed.
+ */
+export async function setRegistrationStatus(id: string, status: string, reason?: string | null, via: 'admin' | 'curtis_live' = 'admin'): Promise<ActionResult> {
   if (!REGISTRATION_STATUSES.some((s) => s.key === status)) return { ok: false, error: 'Unknown status' }
-  return updateRegistration(id, { status })
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return { ok: false, error: 'Registration not found' }
+  const why = typeof reason === 'string' ? reason.trim() : ''
+  if (status !== 'flagged') return updateRegistration(id, { status })
+  if (!why) return { ok: false, error: 'Say why it doesn’t qualify.' }
+  if (why.length > 1000) return { ok: false, error: 'Keep the reason under 1,000 characters.' }
+
+  const admin = await requirePortalAdmin('warranties')
+  const db = createAdminClient()
+  const { data: reg } = await db.from('warranty_registrations').select('name, email').eq('id', id).maybeSingle<{ name: string | null; email: string | null }>()
+  if (!reg) return { ok: false, error: 'Registration not found' }
+  const note = await logStaffNote({
+    recordType: 'warranty',
+    recordId: id,
+    recordLabel: reg.name || reg.email || 'Warranty registration',
+    kind: 'note',
+    body: `Doesn’t qualify: ${why}`,
+    followUpOn: null,
+    author: { email: admin.email, name: admin.name },
+    source: via === 'curtis_live' ? 'curtis_live' : 'admin',
+  })
+  if (!note.ok) return { ok: false, error: note.error }
+  const { error } = await db.from('warranty_registrations').update({ status }).eq('id', id)
+  if (error) {
+    await db.from('staff_notes').delete().eq('id', note.note.id)
+    return { ok: false, error: 'Could not save' }
+  }
+  return done()
 }
 
-/** Image type, marketing classification, status and Lucid link (the review lightbox and the detail page). */
-export async function classifyRegistration(
-  id: string,
-  patch: { image_type: string | null; reviews_for_marketing: string | null; status: string; lucid_link: string | null },
-): Promise<ActionResult> {
-  if (patch.image_type && !(IMAGE_TYPES as readonly string[]).includes(patch.image_type)) return { ok: false, error: 'Unknown image type' }
-  if (patch.reviews_for_marketing && !(REVIEWS_FOR_MARKETING as readonly string[]).includes(patch.reviews_for_marketing)) return { ok: false, error: 'Unknown classification' }
-  if (!REGISTRATION_STATUSES.some((s) => s.key === patch.status)) return { ok: false, error: 'Unknown status' }
-  const lucid = patch.lucid_link?.trim() || null
-  if (lucid && !/^https?:\/\//i.test(lucid)) return { ok: false, error: 'Lucid link must start with http' }
-  return updateRegistration(id, { ...patch, lucid_link: lucid })
-}
-
-/** Photo order / before-after split / favorites, from the review lightbox. */
+/** Which photos are Before and which After, from the photo viewer (for photos the form didn't label). */
 export async function updateRegistrationPhotos(
   id: string,
-  patch: { before_photo_urls?: string[] | null; after_photo_urls?: string[] | null; favorite_photo_urls?: string[] | null },
+  patch: { before_photo_urls?: string[] | null; after_photo_urls?: string[] | null },
 ): Promise<ActionResult> {
   const clean = (v: string[] | null | undefined) => (v == null ? v : v.filter((u) => typeof u === 'string' && /^https?:\/\//.test(u)))
   return updateRegistration(id, {
     ...('before_photo_urls' in patch ? { before_photo_urls: clean(patch.before_photo_urls) ?? null } : {}),
     ...('after_photo_urls' in patch ? { after_photo_urls: clean(patch.after_photo_urls) ?? null } : {}),
-    ...('favorite_photo_urls' in patch ? { favorite_photo_urls: clean(patch.favorite_photo_urls) ?? null } : {}),
   })
 }
 
@@ -71,12 +93,6 @@ export async function saveInstaller(id: string, _prev: ActionResult | null, form
     installer_email: email,
   })
   return r.ok ? { ok: true, message: 'Saved' } : r
-}
-
-/** The designer's finished photos for a registration (uploaded from the detail page). */
-export async function updateEditedPhotos(id: string, urls: string[]): Promise<ActionResult> {
-  const clean = urls.filter((u) => typeof u === 'string' && /^https?:\/\//.test(u))
-  return updateRegistration(id, { edited_photo_urls: clean.length ? clean : null })
 }
 
 // ─── Contact / order corrections (the old site admin's "Edit" form) ───

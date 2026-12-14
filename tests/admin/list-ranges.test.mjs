@@ -86,30 +86,28 @@ test('Leads board: every open lead whatever day it came in; Won, Lost and Spam s
   assert.deepEqual(list.rows.map((x) => x.id).sort(), ['dec1', 'dec5'])
 })
 
-const reg = (id, created_at, extra = {}) => ({ id, created_at, name: id, email: `${id}@example.com`, reviews_for_marketing: null, rating: null, install_type: 'diy', status: 'submitted', ...extra })
+const reg = (id, created_at, extra = {}) => ({ id, created_at, name: id, email: `${id}@example.com`, rating: null, install_type: 'diy', status: 'submitted', ...extra })
 const REGISTRATIONS = [
-  // Marked for marketing in October, with no edited photos yet.
-  reg('oct', '2026-10-01T15:00:00Z', { reviews_for_marketing: 'Use For Marketing/Website', status: 'approved' }),
+  reg('oct', '2026-10-01T15:00:00Z', { status: 'approved' }),
   reg('nov30', '2026-11-30T15:00:00Z', { rating: 5, install_type: 'contractor' }),
-  reg('dec2', '2026-12-02T15:00:00Z', { rating: 3, reviews_for_marketing: 'Use For Marketing/Website', status: 'approved' }),
+  reg('dec2', '2026-12-02T15:00:00Z', { rating: 3, status: 'flagged' }),
   reg('tonight', '2026-12-09T03:00:00Z'),
 ]
 
 test('Warranties: registrations in the dates are listed; the ones to review count every date', async () => {
   world({ warranty_registrations: REGISTRATIONS })
-  const r = await getRegistrations({ review: 'needs_review', status: 'all', install: 'all', page: 1, period: mtd() })
+  const r = await getRegistrations({ status: 'submitted', install: 'all', page: 1, period: mtd() })
   assert.deepEqual(
     r.rows.map((x) => x.id),
     ['tonight'],
   )
-  assert.equal(r.reviewCounts.all, 2)
+  // The status filter's counts follow the dates: Dec 2 (doesn't qualify) and tonight's.
+  assert.deepEqual(r.statusCounts, { submitted: 1, approved: 0, flagged: 1, all: 2 })
   assert.equal(r.firstDay, '2026-10-01')
   // The one to review from Nov 30 matches the same filters on another date.
   assert.equal(r.elsewhere, 1)
   const s = r.summary
-  assert.deepEqual([s.received, s.total, s.needsReview, s.needsReviewElsewhere, s.marketing], [2, 4, 2, 1, 2])
-  // October's and Dec 2's need edited photos; October's is from another date.
-  assert.deepEqual([s.needsEdits, s.needsEditsElsewhere], [2, 1])
+  assert.deepEqual([s.received, s.total, s.toReview, s.toReviewElsewhere, s.approved, s.notQualified], [2, 4, 2, 1, 1, 1])
   // The quality tiles stay all-time.
   assert.equal(s.avgRating, 4)
   assert.equal(s.contractorShare, 1 / 4)

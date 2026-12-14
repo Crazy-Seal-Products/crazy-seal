@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, DEALER_CHAT_LIMIT } from '@/lib/ai/config'
 import { isAssistantConfigured } from '@/lib/ai/chat'
 import { createTicket } from '@/lib/support/tickets'
+import { linkAttachments, readAttachments } from '@/lib/support/attachments'
 
 /** The dealer's Support tab: their recent chats and their requests. */
 export async function GET() {
@@ -17,6 +18,8 @@ export async function GET() {
       .select('id, title, message_count, created_at, last_message_at')
       .eq('assistant', 'dealer')
       .eq('pro_user_id', user.id)
+      // Not Crazy Curtis's chats (the corner button's, src/lib/agent/dealer): they reopen there, with their cards.
+      .or('prompt_version.is.null,prompt_version.not.ilike.curtis-dealer*')
       .order('last_message_at', { ascending: false })
       .limit(DEALER_CHAT_LIMIT),
     supabase
@@ -39,7 +42,7 @@ export async function POST(request: NextRequest) {
   const user = await getProUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await request.json().catch(() => null)) as { kind?: string; subject?: string; body?: string } | null
+  const body = (await request.json().catch(() => null)) as { kind?: string; subject?: string; body?: string; attachments?: unknown } | null
   const kind = body?.kind === 'feature_request' || body?.kind === 'dealer_support' ? body.kind : 'general_feedback'
   const text = body?.body?.trim().slice(0, 4000) ?? ''
   const subject = body?.subject?.trim().slice(0, 150) || text.split('\n')[0].slice(0, 100)
@@ -55,5 +58,9 @@ export async function POST(request: NextRequest) {
     contact: { name: user.business_name || user.display_name, email: user.email, phone: user.phone },
   })
   if (!ticket) return NextResponse.json({ error: 'Could not send. Please try again.' }, { status: 500 })
+  // Photos from Crazy Curtis's message box (when the plain form stands in for him): only uploads
+  // signed for this account (/api/portal/curtis/uploads) are taken.
+  const photos = readAttachments(body?.attachments, user.email)
+  if (photos.length) await linkAttachments({ ticketId: ticket.id, attachments: photos }).catch((err) => console.error('[pro/support] photos not linked', err))
   return NextResponse.json({ ok: true, id: ticket.id, number: ticket.number })
 }

@@ -3,19 +3,19 @@
 import React, { useActionState, useState, useTransition } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from 'next/navigation'
-import { Images, Loader2, Pencil, X } from 'lucide-react'
+import { Ban, Check, Images, Loader2, Pencil, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { WarrantyReviewLightbox, type ReviewRegistration } from '@/components/admin/WarrantyReviewLightbox'
-import { IMAGE_TYPES, REVIEWS_FOR_MARKETING } from '@/lib/warranty/classification'
-import { classifyRegistration, updateRegistrationPhotos } from '@/lib/portal/admin/warranty-actions'
-import { SaveState, type ActionResult } from './controls'
+import { WarrantyReviewLightbox, type ReviewDecision, type ReviewRegistration } from '@/components/admin/WarrantyReviewLightbox'
+import { REGISTRATION_STATUSES } from '@/lib/warranty/classification'
+import { setRegistrationStatus, updateRegistrationPhotos } from '@/lib/portal/admin/warranty-actions'
+import type { ActionResult } from './controls'
 import { BUTTON, inputCls, labelCls, textareaCls } from './styles'
-import { HelpLabel, InfoTip } from './ui'
+import { InfoTip } from './ui'
 
 /**
- * Opens the site admin's full-screen photo review (keyboard shortcuts 1–6
- * classify, favorites, before/after) on the registrations listed on the
- * page, saving through the new admin's server actions.
+ * Opens the full-screen photo review on the registrations listed on the
+ * page: Approve, or Doesn't qualify with the reason (keys A and D), saving
+ * through the Warranties page's own server actions.
  */
 export function ReviewLauncher({
   registrations,
@@ -37,6 +37,10 @@ export function ReviewLauncher({
       throw new Error(r.error)
     }
   }
+  const decide: ReviewDecision = async (id, decision, reason) => {
+    const r = await setRegistrationStatus(id, decision === 'approve' ? 'approved' : 'flagged', reason ?? null)
+    return r.ok ? null : r.error
+  }
   return (
     <>
       <button type="button" onClick={() => setOpen(true)} className={twMerge(BUTTON.gold, className)}>
@@ -53,7 +57,7 @@ export function ReviewLauncher({
             setOpen(false)
             router.refresh()
           }}
-          onSave={async (id, patch) => raise(await classifyRegistration(id, patch))}
+          onDecide={decide}
           onUpdatePhotos={async (id, patch) => raise(await updateRegistrationPhotos(id, patch))}
         />,
           document.body,
@@ -62,89 +66,96 @@ export function ReviewLauncher({
   )
 }
 
-/** Classification controls on a registration's own page. */
-export function ClassifyForm({
-  id,
-  initial,
-  statuses,
-}: {
-  id: string
-  initial: { image_type: string | null; reviews_for_marketing: string | null; status: string; lucid_link: string | null }
-  statuses: readonly { key: string; label: string }[]
-}) {
-  const [v, setV] = useState(initial)
+/**
+ * A registration's review on its own page: Approve, or Doesn't qualify, which
+ * asks why and to confirm. The reason is saved as a staff note (in Notes, at
+ * the bottom of the box). Nothing is emailed.
+ */
+export function ReviewDecisionForm({ id, status }: { id: string; status: string }) {
+  const router = useRouter()
   const [pending, start] = useTransition()
-  const [saved, setSaved] = useState(false)
+  const [denying, setDenying] = useState(false)
+  const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const set = (patch: Partial<typeof v>) => {
-    setV((x) => ({ ...x, ...patch }))
-    setSaved(false)
-  }
+  const label = REGISTRATION_STATUSES.find((s) => s.key === status)?.label ?? status
+  const save = (next: 'approved' | 'flagged') =>
+    start(async () => {
+      setError(null)
+      const r = await setRegistrationStatus(id, next, next === 'flagged' ? reason : null)
+      if (!r.ok) return setError(r.error)
+      setDenying(false)
+      setReason('')
+      router.refresh()
+    })
   return (
-    <form
-      className="grid gap-2 p-3"
-      onSubmit={(e) => {
-        e.preventDefault()
-        setError(null)
-        start(async () => {
-          const r = await classifyRegistration(id, v)
-          if (r.ok) setSaved(true)
-          else setError(r.error)
-        })
-      }}
-    >
-      <label className={labelCls}>
-        <HelpLabel help="The kind of job in the photos, like RV, Commercial or Residential.">Image type</HelpLabel>
-        <select className={inputCls} value={v.image_type ?? ''} onChange={(e) => set({ image_type: e.target.value || null })}>
-          <option value="">Not set</option>
-          {IMAGE_TYPES.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label className={labelCls}>
-        <HelpLabel
-          help={{
-            what: 'What we can use from this registration.',
-            points: [
-              'Use For Marketing/Website: great. Use it on our website, in ads and on social media.',
-              'Good Photos & Review, Good Photos, Good Review: keep the good parts.',
-              'Reviewed: we checked it, but won’t use it.',
-              'Repairs/Non Warranty: a repair, or not a warranty job. It doesn’t qualify.',
-            ],
+    <div className="grid gap-2.5 p-3">
+      <p className="flex items-center justify-between gap-2 text-[12.5px] text-adm-muted">
+        Status
+        <span
+          className={twMerge(
+            'rounded-full px-2 py-0.5 text-[11.5px] font-semibold',
+            status === 'approved' ? 'bg-adm-green/15 text-adm-green' : status === 'flagged' ? 'bg-adm-red/15 text-adm-red' : 'bg-adm-gold/15 text-adm-gold-text',
+          )}
+        >
+          {label}
+        </span>
+      </p>
+      {denying ? (
+        <form
+          className="grid gap-2 rounded-lg border border-adm-red/30 bg-adm-red/[0.05] p-2.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!reason.trim()) return setError('Say why it doesn’t qualify.')
+            save('flagged')
           }}
         >
-          Reviews for marketing
-        </HelpLabel>
-        <select className={inputCls} value={v.reviews_for_marketing ?? ''} onChange={(e) => set({ reviews_for_marketing: e.target.value || null })}>
-          <option value="">Not reviewed</option>
-          {REVIEWS_FOR_MARKETING.map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label className={labelCls}>
-        <HelpLabel help="Submitted means it’s new. Approved means we checked it and it’s OK. Flagged means something is wrong with it.">Status</HelpLabel>
-        <select className={inputCls} value={v.status} onChange={(e) => set({ status: e.target.value })}>
-          {statuses.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className={labelCls}>
-        <span>Lucid link (edited photos folder)</span>
-        <input className={inputCls} type="url" placeholder="https://…" value={v.lucid_link ?? ''} onChange={(e) => set({ lucid_link: e.target.value || null })} />
-      </label>
-      <div className="flex items-center gap-2 pt-1">
-        <button type="submit" disabled={pending} className={BUTTON.gold}>
-          {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Save review
-        </button>
-        <SaveState pending={false} saved={saved} error={error} />
-      </div>
-    </form>
+          <label className={labelCls}>
+            <span className="font-semibold text-adm-ink">Why doesn’t it qualify?</span>
+            <textarea
+              autoFocus
+              required
+              rows={3}
+              maxLength={1000}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="For example: it was a repair, not a full coating."
+              className={textareaCls}
+            />
+          </label>
+          <p className="text-[11.5px] text-adm-muted">Saved as a staff note below. Nothing is emailed.</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => (setDenying(false), setError(null))} disabled={pending} className={BUTTON.default}>
+              Cancel
+            </button>
+            <button type="submit" disabled={pending} className={twMerge(BUTTON.danger, 'border-red-500 bg-red-600 font-semibold text-white hover:bg-red-500')}>
+              {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Ban className="h-3.5 w-3.5" />}
+              Confirm: doesn’t qualify
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" onClick={() => save('approved')} disabled={pending || status === 'approved'} className={twMerge(BUTTON.gold, 'justify-center')}>
+            {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+            {status === 'approved' ? 'Approved' : 'Approve'}
+          </button>
+          <button
+            type="button"
+            onClick={() => (setDenying(true), setError(null))}
+            disabled={pending}
+            className={twMerge(BUTTON.danger, 'justify-center')}
+          >
+            <Ban className="h-3.5 w-3.5" />
+            Doesn’t qualify
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-[12px] text-adm-red">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
 

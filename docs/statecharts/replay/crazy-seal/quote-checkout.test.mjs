@@ -577,6 +577,93 @@ test('holds: deleting a quote that was with staff tells staff', async () => {
   assert.match(globalThis.__cs.mail.at(-1).subject, /^A contractor deleted a quote that was with staff/)
 })
 
+// ---------------------------------------------------------------- staff Delete quote
+// Admin > Quotes > a quote, the bin (deleteQuoteAsStaff), added 2026-12-13 for test quotes: the
+// same guarded delete as the portal's (ContractorDeletes), by Admins and Developers only.
+
+test('DeletedQuotesCantBePaid holds for staff: Delete quote closes the buyer’s open checkout first', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  assert.equal(opened.status, 200)
+  assert.deepEqual(await admin.deleteQuoteAsStaff(q.id), { ok: true, message: `${q.number} deleted` })
+  assert.equal(await getQuote(q.id), null)
+  assert.equal(liveDrafts().length, 0, 'the invoice is deleted in Shopify')
+  assert.throws(() => pay(draftOf(opened.body.url).id), /no longer exists/)
+  assert.equal((await onLink('checkout', q.token)).status, 404, 'the buyer’s link no longer finds it')
+})
+
+test('holds: only Admins and Developers can delete a quote', async () => {
+  setup()
+  const q = await publicQuote()
+  for (const role of ['staff', 'sales_rep']) {
+    globalThis.__cs.admin = { ...STAFF_A, role }
+    const res = await admin.deleteQuoteAsStaff(q.id)
+    assert.equal(res.ok, false, role)
+    assert.match(res.error, /Only Admins and Developers/)
+  }
+  assert.ok(await getQuote(q.id), 'not deleted')
+  globalThis.__cs.admin = { ...STAFF_A, role: 'admin' }
+  assert.equal((await admin.deleteQuoteAsStaff(q.id)).ok, true)
+  assert.equal(await getQuote(q.id), null)
+})
+
+test('holds: staff can’t delete an ordered quote, or one whose invoice was just paid', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  pay(draftOf(opened.body.url).id)
+  const res = await admin.deleteQuoteAsStaff(q.id)
+  assert.equal(res.ok, false)
+  assert.match(res.error, /just paid in Shopify .* It stays on record with its order\./)
+  assert.equal((await getQuote(q.id)).status, 'ordered')
+  assert.match((await admin.deleteQuoteAsStaff(q.id)).error, /An ordered quote stays on record/)
+})
+
+test('still: while Shopify can’t close the checkout, staff Delete quote deletes nothing and says to try again', async () => {
+  setup()
+  const q = await publicQuote()
+  const opened = await onLink('checkout', q.token)
+  globalThis.__cs.shop.deleteFails = true
+  const res = await admin.deleteQuoteAsStaff(q.id)
+  assert.equal(res.ok, false)
+  assert.match(res.error, /couldn’t be closed, so nothing was changed/)
+  assert.equal((await getQuote(q.id)).shopify_draft_order_id, draftOf(opened.body.url).id, 'still pointing at its draft')
+  globalThis.__cs.shop.deleteFails = false
+  assert.equal((await admin.deleteQuoteAsStaff(q.id)).ok, true)
+  assert.equal(liveDrafts().length, 0)
+})
+
+test('holds: staff Delete quote waits while another request is opening the quote’s checkout', async () => {
+  setup()
+  const q = await publicQuote()
+  let during
+  beforeDraftSaved(async () => {
+    during = await admin.deleteQuoteAsStaff(q.id)
+  })
+  const opened = await onLink('checkout', q.token)
+  assert.equal(during.ok, false)
+  assert.match(during.error, /checkout is opening/)
+  assert.equal(opened.status, 200, 'the checkout opens')
+  assert.ok(await getQuote(q.id), 'not deleted')
+})
+
+test('holds: staff can delete a contractor’s quote they were asked to invoice, and the contractor’s Activity says so', async () => {
+  setup()
+  contractor('terms')
+  const q = await contractorQuote()
+  assert.equal((await portal.placePortalOrder(q.id)).ok, true)
+  assert.match((await portal.deletePortalQuote(q.id)).error, /asked Crazy Seal to invoice this order/)
+  const mailBefore = globalThis.__cs.mail.length
+  assert.equal((await admin.deleteQuoteAsStaff(q.id)).ok, true)
+  assert.equal(await getQuote(q.id), null)
+  assert.equal(globalThis.__cs.mail.length, mailBefore, 'nobody is emailed')
+  const line = db().tables.contractor_activity.at(-1)
+  assert.equal(line.action, 'delete')
+  assert.equal(line.actor_role, 'crazy_seal')
+  assert.match(line.summary, new RegExp(`^Ann \\(Crazy Seal\\) deleted quote ${q.number} `))
+})
+
 // ---------------------------------------------------------------- faults (faults.cfg)
 
 test('HandedOffQuotesAreListed holds when the claim’s release fails: a quote left at checkout with no_access is in Needs staff', async () => {

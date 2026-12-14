@@ -5,9 +5,10 @@ import { writeAudit } from '@/lib/agent/audit'
 import { curtisStatus } from '@/lib/agent/limits'
 import { staffActor } from '@/lib/agent/staff/agent'
 import { LIVE_AGENT_ID, LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
-import { cleanWork, describeWork } from '@/lib/agent/live/work'
-import { VOICE_MIN_SECONDS, VOICE_SAMPLE_RATE, VOICE_SOCKET_URL } from '@/lib/agent/live/voice'
+import { cleanWork, describeWork, RECORD_SECTIONS } from '@/lib/agent/live/work'
+import { cleanRecent, VOICE_MIN_SECONDS, VOICE_SAMPLE_RATE, VOICE_SOCKET_URL } from '@/lib/agent/live/voice'
 import { buildVoiceInstructions } from '@/lib/agent/live/voice-prompt'
+import { adminCapabilities } from '@/lib/agent/live/admin-tools'
 import { gatewayCredential, mintVoicePass, openVoiceTicket, signVoiceTicket, voiceConfig, voiceSecondsToday } from '@/lib/agent/live/voice-session'
 import { roleLabel } from '@/lib/portal/admin/sections'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
@@ -64,10 +65,14 @@ export async function POST(request: NextRequest) {
     firstName: actor.name.split(/\s+/)[0] ?? '',
     role: roleLabel(actor.role),
     today: now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/New_York' }),
-    board: describeWork(cleanWork(body?.work)),
+    board: describeWork(cleanWork(body?.work, actor.sections)),
     maxMinutes: Math.max(1, Math.round(maxSeconds / 60)),
+    lookups: Object.values(RECORD_SECTIONS).filter((s) => actor.sections.includes(s)),
+    activity: actor.sections.includes('orders') || actor.sections.includes('applications') || actor.sections.includes('leads'),
     canQuotes: actor.sections.includes('quotes'),
     canLeads: actor.sections.includes('leads'),
+    recent: cleanRecent(body?.recent),
+    more: adminCapabilities(actor),
   })
 
   let pass: { token: string; expiresAt: number | null }

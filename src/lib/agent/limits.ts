@@ -154,17 +154,37 @@ export const UNAVAILABLE_MESSAGE: Record<Unavailable, string> = {
   not_configured: 'Crazy Curtis can’t reach his AI right now. File a ticket below and it goes straight to the developers.',
 }
 
-/** Whether staff get Curtis, or the plain form, and why not. */
-export async function curtisStatus(): Promise<{ available: true; reason: null; message: null } | { available: false; reason: Unavailable; message: string }> {
+/**
+ * Who the plain form's tickets reach: staff file for the developers; contractors (Crazy Curtis in
+ * the contractor portal) send theirs to the Crazy Seal team.
+ */
+export type Audience = 'staff' | 'contractor'
+
+const TICKETS_GO_TO: Record<Audience, string> = { staff: 'the developers', contractor: 'the Crazy Seal team' }
+
+/** A message written for staff, for this audience. */
+function forAudience(message: string, audience: Audience): string {
+  if (audience === 'staff') return message
+  // Their panel's form is the "Send a ticket" tab, not a form below the chat.
+  return message.replaceAll('the developers', TICKETS_GO_TO[audience]).replaceAll('File a ticket below', 'Use “Send a ticket”').replaceAll('file a ticket', 'send a ticket')
+}
+
+/**
+ * Whether staff (or, with audience 'contractor', contractors in their portal) get Curtis, or the
+ * plain form, and why not. CURTIS=off and the usage page's switch turn off both; CURTIS_PORTAL=off
+ * turns off only the contractors' chat (their "Send a ticket" form keeps working).
+ */
+export async function curtisStatus(audience: Audience = 'staff'): Promise<{ available: true; reason: null; message: null } | { available: false; reason: Unavailable; message: string }> {
+  const off = (name: string) => (process.env[name] ?? '').trim().toLowerCase() === 'off'
   const reason: Unavailable | null =
-    (process.env.CURTIS ?? '').trim().toLowerCase() === 'off'
+    off('CURTIS') || (audience === 'contractor' && off('CURTIS_PORTAL'))
       ? 'env_off'
       : !(await agentSettings()).switchOn
         ? 'off'
-        : !isConfigured(assistantSettings('staff').model)
+        : !isConfigured(assistantSettings(audience === 'contractor' ? 'dealer' : 'staff').model)
           ? 'not_configured'
           : null
-  return reason ? { available: false, reason, message: UNAVAILABLE_MESSAGE[reason] } : { available: true, reason: null, message: null }
+  return reason ? { available: false, reason, message: forAudience(UNAVAILABLE_MESSAGE[reason], audience) } : { available: true, reason: null, message: null }
 }
 
 // ─── Counting ───
@@ -184,16 +204,18 @@ export type LimitHit =
       status: 429 | 503
     }
 
-const FORM = 'You can still file a ticket: it goes straight to the developers.'
+const STAFF_FORM = 'You can still file a ticket: it goes straight to the developers.'
 
 /**
  * Before a message goes to the model: the switch, the chat's length, the
  * person's and everyone's message rates (this message counts), and what's
  * left of today's tokens and cost.
  */
-export async function checkBeforeTurn(input: { agent: string; who: string; turnsSoFar: number; floors?: Partial<AgentLimits> }): Promise<LimitHit> {
-  const status = await curtisStatus()
+export async function checkBeforeTurn(input: { agent: string; who: string; turnsSoFar: number; floors?: Partial<AgentLimits>; audience?: Audience }): Promise<LimitHit> {
+  const audience = input.audience ?? 'staff'
+  const status = await curtisStatus(audience)
   if (!status.available) return { ok: false, limit: 'off', message: status.message, fallback: true, status: 503 }
+  const FORM = forAudience(STAFF_FORM, audience)
   const limits = limitsWithFloors(await agentSettings(), input.floors)
   if (input.turnsSoFar >= limits.turnsPerChat) {
     return { ok: false, limit: 'turns', message: 'This chat is getting long. Start a new chat so I can keep up.', fallback: false, status: 429 }

@@ -5,7 +5,7 @@ import { Check, Loader2 } from 'lucide-react'
 import { finishFollowUpAction } from '@/lib/notes/actions'
 import { BUTTON } from '@/components/portal/admin/styles'
 
-/** The Done button on a Dashboard follow-up. */
+/** The Done button in My follow-ups. */
 export function FollowUpDone({ id }: { id: string }) {
   const [pending, start] = useTransition()
   const [error, setError] = useState<string | null>(null)

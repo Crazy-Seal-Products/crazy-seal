@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { sweepEndedCheckoutsSoon } from '@/lib/quotes/checkout'
 import { confirmOrdersSoon } from '@/lib/quotes/confirmation'
 import Link from 'next/link'
-import { Plus } from 'lucide-react'
+import { FileText, Plus } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { dateShort, dateTime, money, num } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
@@ -12,30 +12,30 @@ import { HANDOFF_LABEL } from '@/lib/pricing/types'
 import { ADMIN_AUDIENCE_FILTERS, ADMIN_STATUS_FILTERS, listAdminQuotes } from '@/lib/quotes/data'
 import { isExpired, QUOTE_STATUS_LABEL, type QuoteStatus } from '@/lib/quotes/types'
 import { BUTTON } from '@/components/portal/admin/styles'
-import {
-  Badge,
-  CellLink,
-  Empty,
-  InfoTip,
-  PageHeader,
-  Pagination,
-  Panel,
-  SearchBox,
-  Segmented,
-  Stat,
-  StatGrid,
-  Table,
-  TBody,
-  Td,
-  Th,
-  THead,
-  Toolbar,
-  Tr,
-} from '@/components/portal/admin/ui'
+import { Badge, CellLink, Empty, hrefWith, InfoTip, PageHeader, Pagination, SearchBox, Segmented, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
+import { PageBox } from '@/components/portal/admin/PageBox'
+import { PagePanel, PanelGrid, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
 
 export const metadata: Metadata = { title: 'Quotes' }
 
 const BASE = '/portal/admin/quotes/'
+/** The title bar's words for each tab. */
+const STATUS_TITLE: Record<(typeof ADMIN_STATUS_FILTERS)[number]['key'], string> = {
+  active: 'Open quotes',
+  needs_staff: 'Quotes that need staff',
+  ordered: 'Ordered quotes',
+  lost: 'Lost quotes',
+  cancelled: 'Cancelled quotes',
+  all: 'Every quote',
+}
+const STATUS_HELP = {
+  what: 'Which quotes the list shows. The tabs switch it; the numbers on them count each one.',
+  points: [
+    'Open: the buyer can still order. This includes quotes at checkout.',
+    'Needs staff: open quotes waiting for one of us to act.',
+    'Ordered: paid. Lost and Cancelled: closed, but staff can reopen them.',
+  ],
+}
 const STATUS_TONE: Record<QuoteStatus, 'good' | 'warn' | 'bad' | 'neutral' | 'info' | 'gold'> = { open: 'info', checkout: 'gold', ordered: 'good', lost: 'bad', cancelled: 'neutral' }
 
 /**
@@ -62,6 +62,9 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
   const reps = new Map(roster.reps.filter((r) => r.id).map((r) => [r.id as string, r.name]))
   const params = { status: status === 'active' ? undefined : status, audience: audience === 'all' ? undefined : audience, q }
 
+  const tab = (key: string) => hrefWith(BASE, params, { status: key === 'active' ? undefined : key, page: undefined })
+  const rep = admin.role === 'sales_rep'
+
   return (
     <>
       <PageHeader
@@ -71,64 +74,91 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
           points: [
             'Quotes come from the quote builder on our website, from contractors in their portal, and from staff (New quote).',
             'Each price is a “live offer” that holds for a set time. After that, it must be priced again at today’s prices.',
+            'Prices come from the Price list, Price book and tiers in Pricing.',
             'The buyer pays through a checkout link from Shopify (the system that runs our online store). When that order is paid, the quote turns Ordered by itself.',
-            admin.role === 'sales_rep'
+            rep
               ? 'You see the quotes where you are the sales rep, plus quotes from our website that no rep has yet.'
-              : 'The numbers at the top change with the Everyone / Public builder / Contractors choice and the search box.',
+              : 'The counts in the panel on the right change with the Everyone / Public builder / Contractors choice and the search box.',
           ],
         }}
-        description={
-          admin.role === 'sales_rep'
-            ? 'Quotes on your accounts, and quotes from our website that no rep has yet. Prices come from the price book and tiers in Pricing.'
-            : 'Material quotes from the public builder, contractors’ portals and staff. Prices come from the price book and tiers in Pricing.'
-        }
         actions={
           <Link href={`${BASE}new/`} className={BUTTON.gold}>
             <Plus className="h-3.5 w-3.5" /> New quote
           </Link>
         }
+      />
+
+      <PagePanel
+        title="Quotes"
+        help={{
+          what: 'How many quotes are in each state, for the choices under the title bar.',
+          points: ['Press a number to list those quotes.', 'They follow Everyone / Public builder / Contractors and the search.'],
+        }}
       >
-        <StatGrid>
-          <Stat
-            hero
-            label="Needs staff"
-            value={num(data.counts.needs_staff)}
-            sub="open, handed to staff"
-            help="Quotes waiting for one of us to act, usually before the buyer can pay. Reasons: freight shipping, a contractor we bill later, a failed checkout, missing details, a buyer who asked for a specialist, or an old checkout link we couldn’t close."
+        <PanelStat
+          hero
+          label="Needs staff"
+          value={num(data.counts.needs_staff)}
+          sub="Open, handed to staff"
+          href={tab('needs_staff')}
+          active={status === 'needs_staff'}
+          help="Quotes waiting for one of us to act, usually before the buyer can pay. Reasons: freight shipping, a contractor we bill later, a failed checkout, missing details, a buyer who asked for a specialist, or an old checkout link we couldn’t close."
+        />
+        <PanelGrid>
+          <PanelStat
+            compact
+            label="Open"
+            value={num(data.counts.active)}
+            href={tab('active')}
+            active={status === 'active'}
+            help="Quotes the buyer can still order: “Open” and “At checkout”. Some of them may have an offer time that has ended."
           />
-          <Stat label="Open" value={num(data.counts.active)} help="Quotes the buyer can still order: “Open” and “At checkout”. Some of them may have an offer time that has ended." />
-          <Stat
+          <PanelStat
+            compact
             label="Ordered"
             value={num(data.counts.ordered)}
-            tone="info"
+            href={tab('ordered')}
+            active={status === 'ordered'}
             help="Quotes that became a paid order. This happens by itself when Shopify shows the order paid, or when staff link an order by hand."
           />
-          <Stat label="Lost" value={num(data.counts.lost)} tone="info" help="Quotes staff closed as a lost sale, with a reason." />
-          <Stat label="All" value={num(data.counts.all)} tone="info" help="Every quote, including cancelled ones." />
-          <Stat label="Showing" value={num(data.total)} sub="with these filters" tone="info" help="How many quotes match the filters and search you picked. These are the quotes in the list below." />
-        </StatGrid>
-        <Toolbar>
-          <Segmented options={ADMIN_STATUS_FILTERS.map((s) => ({ ...s, count: data.counts[s.key] }))} value={status} param="status" base={BASE} params={params} />
-          <span className="flex min-w-0 max-w-full items-center gap-1">
-            <Segmented options={ADMIN_AUDIENCE_FILTERS} value={audience} param="audience" base={BASE} params={params} className="min-w-0" />
-            <InfoTip
-              label="these filters"
-              className="shrink-0"
-              help={{
-                what: 'Pick which quotes to show.',
-                points: [
-                  'Open: the buyer can still order. This includes quotes at checkout.',
-                  'Needs staff: quotes waiting for one of us to act.',
-                  'Public builder: quotes at our public prices, including ones staff made for a customer. Contractors: quotes at a contractor’s prices.',
-                ],
-              }}
-            />
-          </span>
-          <SearchBox base={BASE} params={params} value={q} placeholder="Q-1001, name, email, company, phone…" />
-        </Toolbar>
-      </PageHeader>
+          <PanelStat compact label="Lost" value={num(data.counts.lost)} href={tab('lost')} active={status === 'lost'} help="Quotes staff closed as a lost sale, with a reason." />
+          <PanelStat compact label="All" value={num(data.counts.all)} href={tab('all')} active={status === 'all'} help="Every quote, including cancelled ones." />
+        </PanelGrid>
+        <PanelStat
+          label="Showing"
+          value={num(data.total)}
+          sub="With these filters and search"
+          help="How many quotes match the tab, the Everyone / Public builder / Contractors choice and the search. These are the quotes in the list."
+        />
+        <PanelNote>{rep ? 'Your quotes, and website quotes no rep has yet.' : 'Every quote: the public builder’s, contractors’ and staff’s.'}</PanelNote>
+      </PagePanel>
 
-      <Panel>
+      <PageBox
+        icon={<FileText />}
+        title={STATUS_TITLE[status]}
+        help={STATUS_HELP}
+        helpLabel="these quotes"
+        meta={`${num(data.total)} ${data.total === 1 ? 'quote' : 'quotes'}${audience === 'all' ? '' : ` · ${ADMIN_AUDIENCE_FILTERS.find((a) => a.key === audience)?.label}`}${q ? ` matching “${q}”` : ''}`}
+        tabsLabel="Quote filters"
+        tabs={ADMIN_STATUS_FILTERS.map((f) => ({ key: f.key, label: f.label, count: data.counts[f.key], href: tab(f.key) }))}
+        value={status}
+        toolbar={
+          <>
+            <span className="flex min-w-0 max-w-full items-center gap-1">
+              <Segmented options={ADMIN_AUDIENCE_FILTERS} value={audience} param="audience" base={BASE} params={params} className="min-w-0" />
+              <InfoTip
+                label="who the quotes are for"
+                className="shrink-0"
+                help={{
+                  what: 'Whose prices the quotes are at.',
+                  points: ['Public builder: quotes at our public prices, including ones staff made for a customer.', 'Contractors: quotes at a contractor’s prices.'],
+                }}
+              />
+            </span>
+            <SearchBox base={BASE} params={params} value={q} placeholder="Q-1001, name, email, company, phone…" />
+          </>
+        }
+      >
         {data.rows.length ? (
           <Table>
             <THead>
@@ -208,7 +238,7 @@ export default async function AdminQuotesPage({ searchParams }: { searchParams: 
           <Empty>{admin.role === 'sales_rep' && repId === null ? 'Your login isn’t linked to a sales rep yet, so no quotes are yours.' : 'No quotes match.'}</Empty>
         )}
         <Pagination page={page} pages={data.pages} total={data.total} base={BASE} params={params} noun="quotes" />
-      </Panel>
+      </PageBox>
     </>
   )
 }

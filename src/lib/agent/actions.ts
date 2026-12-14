@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isMissingTable } from '@/lib/portal/admin/permissions'
-import type { Actor, Proposal, ProposalField, Risk } from './types'
+import type { AnyActor, Proposal, ProposalField, Risk } from './types'
 
 /**
  * What an agent asked a person to confirm (agent_actions, migration 059).
@@ -55,6 +55,8 @@ export interface ProposalView {
 /** Confirm's route stops after 60 seconds; a card still "running" well after that was cut off. */
 const STUCK_MS = 5 * 60_000
 const CUT_OFF = 'This was cut off before it finished, so it may or may not have happened. Check (a ticket would be under Support › My tickets) before asking Curtis again.'
+/** The same for a contractor's card (agent 'curtis-dealer'): Curtis can list their requests. */
+const CUT_OFF_PORTAL = 'This was cut off before it finished, so it may or may not have been sent. Ask Curtis to show your requests before sending it again.'
 
 export function toView(row: ActionRow): ProposalView {
   const expired = row.status === 'proposed' && Date.parse(row.expires_at) < Date.now()
@@ -71,7 +73,7 @@ export function toView(row: ActionRow): ProposalView {
     fields: (row.summary.fields ?? []).map((f) => (row.status !== 'proposed' && typeof row.input?.[f.name] === 'string' ? { ...f, value: row.input[f.name] as string } : f)),
     note: row.summary.note ?? null,
     status: expired ? 'expired' : stuck ? 'failed' : row.status,
-    message: stuck ? CUT_OFF : (row.result?.message ?? row.error ?? null),
+    message: stuck ? (row.agent === 'curtis-dealer' ? CUT_OFF_PORTAL : CUT_OFF) : (row.result?.message ?? row.error ?? null),
     link: row.result?.link ?? null,
     direct: row.result?.direct === true || (row.summary as { direct?: boolean }).direct === true,
     expiresAt: row.expires_at,
@@ -84,7 +86,7 @@ export type SaveResult = { ok: true; row: ActionRow } | { ok: false; missing: bo
 export async function saveProposal(input: {
   agent: string
   conversationId: string | null
-  actor: Actor
+  actor: AnyActor
   tool: string
   risk: Exclude<Risk, 'read'>
   proposal: Proposal
@@ -162,7 +164,7 @@ export async function cancelAction(id: string): Promise<boolean> {
 }
 
 /** A blocked proposal is kept for the audit, never shown as a card. */
-export async function recordBlocked(input: { agent: string; conversationId: string | null; actor: Actor; tool: string; risk: Exclude<Risk, 'read'>; proposal: Proposal; why: string }): Promise<void> {
+export async function recordBlocked(input: { agent: string; conversationId: string | null; actor: AnyActor; tool: string; risk: Exclude<Risk, 'read'>; proposal: Proposal; why: string }): Promise<void> {
   const { input: args, ...summary } = input.proposal
   const { error } = await createAdminClient()
     .from('agent_actions')
@@ -197,23 +199,18 @@ export async function conversationActions(conversationId: string): Promise<Propo
   return ((data ?? []) as ActionRow[]).map(toView)
 }
 
-/**
- * The newest card in a chat still waiting for this person's answer, from one of `tools`
- * (Curtis Live's spoken "yes": confirm_send). Null when none is waiting or it has expired.
- */
-export async function latestWaiting(conversationId: string, email: string, tools: string[]): Promise<ActionRow | null> {
+/** A spoken yes needs one unambiguous target. Check across all card types, including button-only ones. */
+export async function waitingActions(conversationId: string, email: string): Promise<ActionRow[]> {
   const { data, error } = await createAdminClient()
     .from('agent_actions')
     .select('*')
     .eq('conversation_id', conversationId)
     .eq('actor_email', email.toLowerCase())
     .eq('status', 'proposed')
-    .in('tool', tools)
     .gt('expires_at', new Date().toISOString())
-    .order('created_at', { ascending: false })
-    .limit(1)
+    .limit(2)
   if (error && !isMissingTable(error)) console.error('[agent] waiting action not read', error.message)
-  return ((data ?? []) as ActionRow[])[0] ?? null
+  return (data ?? []) as ActionRow[]
 }
 
 /**

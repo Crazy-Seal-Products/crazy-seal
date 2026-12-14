@@ -71,16 +71,28 @@ function splitTop(s) {
   return out
 }
 const unquote = (v) => (v.startsWith('"') && v.endsWith('"') ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v)
+function ilikePattern(v) {
+  const literal = (c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const source = [...String(v).matchAll(/\\(.)|([%*])|(_)|(.)/gs)]
+    .map(([, escaped, many, one, plain]) => (escaped != null ? literal(escaped) : many ? '.*' : one ? '.' : literal(plain)))
+    .join('')
+  return new RegExp(`^${source}$`, 'is')
+}
 export function logicTerm(term) {
   const nested = term.match(/^(and|or)\((.*)\)$/s)
   if (nested) {
     const parts = splitTop(nested[2]).map(logicTerm)
     return nested[1] === 'and' ? (r) => parts.every((f) => f(r)) : (r) => parts.some((f) => f(r))
   }
-  const m = term.match(/^([a-z_]+)\.(not\.)?(eq|neq|is|lt|gt|lte|gte|in)\.(.*)$/s)
+  const m = term.match(/^([a-z_]+(?:->>\w+)?)\.(not\.)?(eq|neq|is|lt|gt|lte|gte|in|ilike|match)\.(.*)$/s)
   if (!m) throw new Error(`fake db: unsupported or() term ${term}`)
   const [, col, not, op, raw] = m
   const v = unquote(raw)
+  if (op === 'ilike' || op === 'match') {
+    const pattern = op === 'ilike' ? ilikePattern(v) : new RegExp(v)
+    const keys = col.split('->>')
+    return (r) => Boolean(not) !== pattern.test(String(keys.reduce((value, key) => value?.[key], r) ?? ''))
+  }
   const has = (r) => r[col] !== undefined && r[col] !== null
   let f
   if (op === 'eq') f = (r) => has(r) && String(r[col]) === v
@@ -125,11 +137,7 @@ class Query {
   // Postgres ILIKE through PostgREST: % (or *) matches any run of characters and _ any one
   // character, ignoring case; a backslash makes the next character literal.
   ilike(k, v) {
-    const literal = (c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const source = [...String(v).matchAll(/\\(.)|([%*])|(_)|(.)/gs)]
-      .map(([, escaped, many, one, plain]) => (escaped != null ? literal(escaped) : many ? '.*' : one ? '.' : literal(plain)))
-      .join('')
-    const pattern = new RegExp(`^${source}$`, 'is')
+    const pattern = ilikePattern(v)
     this.filters.push((r) => pattern.test(String(r[k] ?? '')))
     return this
   }

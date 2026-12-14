@@ -1,6 +1,6 @@
 import { cache } from 'react'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { needsClassification } from '@/lib/warranty/classification'
+import { REGISTRATION_STATUSES } from '@/lib/warranty/classification'
 import { fetchAllRows, memo } from './cache'
 import { dayKey } from './format'
 import { windowFor, type Period } from './ranges'
@@ -8,15 +8,12 @@ import { allCustomers, allOrders, inWindow } from './sales'
 
 /**
  * Warranty registrations, claims and transfers (the same tables the site
- * admin's warranty page edits). Registrations are reviewed for marketing:
- * each gets an image type and a "reviews for marketing" classification.
+ * admin's warranty page edits). A registration is reviewed once: approved,
+ * or it doesn't qualify (stored as "flagged", with the reason in a staff
+ * note). Its job type is worked out from the form (jobTypeOf).
  */
 
-export const REGISTRATION_STATUSES = [
-  { key: 'submitted', label: 'Submitted' },
-  { key: 'approved', label: 'Approved' },
-  { key: 'flagged', label: 'Flagged' },
-] as const
+export { REGISTRATION_STATUSES }
 export const CLAIM_STATUSES = [
   { key: 'submitted', label: 'Submitted' },
   { key: 'in_review', label: 'In review' },
@@ -28,9 +25,6 @@ export const TRANSFER_STATUSES = [
   { key: 'processed', label: 'Processed' },
   { key: 'denied', label: 'Denied' },
 ] as const
-
-/** Classifications that should end up with edited (retouched) photos. */
-const EDIT_CLASSIFICATIONS = new Set(['Use For Marketing/Website', 'Good Photos & Review', 'Good Photos'])
 
 export interface Registration {
   id: string
@@ -47,23 +41,20 @@ export interface Registration {
   photo_urls: string[] | null
   before_photo_urls: string[] | null
   after_photo_urls: string[] | null
-  favorite_photo_urls: string[] | null
-  edited_photo_urls: string[] | null
   rating: number | null
   experience_notes: string | null
   contractor_notes: string | null
   photo_display_consent: boolean | null
   status: string
+  /** The old Zoho CRM image type, when there is one; jobTypeOf reads it. */
   image_type: string | null
-  reviews_for_marketing: string | null
-  lucid_link: string | null
   gf_entry_id: number | null
   source: string | null
   filed_by_pro_user_id: string | null
 }
 
 const REG_COLS =
-  'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, favorite_photo_urls, edited_photo_urls, rating, experience_notes, contractor_notes, photo_display_consent, status, image_type, reviews_for_marketing, lucid_link, gf_entry_id, source, filed_by_pro_user_id'
+  'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, rating, experience_notes, contractor_notes, photo_display_consent, status, image_type, gf_entry_id, source, filed_by_pro_user_id'
 
 export interface Claim {
   id: string
@@ -90,34 +81,19 @@ export interface Transfer {
   status: string
 }
 
-export const REVIEW_FILTERS = [
-  { key: 'needs_review', label: 'Needs review' },
-  { key: 'classified', label: 'Classified' },
-  { key: 'needs_edits', label: 'Needs edited photos' },
-  { key: 'marketing', label: 'Marketing-ready' },
-  { key: 'all', label: 'All' },
-] as const
-export type ReviewFilter = (typeof REVIEW_FILTERS)[number]['key']
+/** The list's status filter: the ones to review first. */
+export const STATUS_FILTERS = [...REGISTRATION_STATUSES, { key: 'all', label: 'All' }] as const
+export type StatusFilter = (typeof STATUS_FILTERS)[number]['key']
 
 export function photosOf(r: Pick<Registration, 'before_photo_urls' | 'after_photo_urls' | 'photo_urls'>): string[] {
   return [...(r.before_photo_urls ?? []), ...(r.after_photo_urls ?? []), ...(r.photo_urls ?? [])].filter((u, i, all) => u && all.indexOf(u) === i)
 }
 
-export function needsEditedPhotos(r: Registration): boolean {
-  return !!r.reviews_for_marketing && EDIT_CLASSIFICATIONS.has(r.reviews_for_marketing) && !(r.edited_photo_urls?.length)
-}
-
-function matchesReview(r: Registration, f: ReviewFilter): boolean {
-  if (f === 'needs_review') return needsClassification(r)
-  if (f === 'classified') return !needsClassification(r)
-  if (f === 'needs_edits') return needsEditedPhotos(r)
-  if (f === 'marketing') return r.reviews_for_marketing === 'Use For Marketing/Website'
-  return true
-}
+const hasStatus = (r: Registration, f: StatusFilter) => f === 'all' || r.status === f
 
 /** Columns the list filters and table need; long text is loaded only for the rows on screen. */
 const LIST_COLS =
-  'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_email, photo_urls, before_photo_urls, after_photo_urls, edited_photo_urls, rating, status, image_type, reviews_for_marketing, gf_entry_id, source'
+  'id, created_at, name, email, phone, customer_details, order_number, install_type, installer_name, installer_email, photo_urls, before_photo_urls, after_photo_urls, rating, status, image_type, gf_entry_id, source'
 
 export function allRegistrations(): Promise<Registration[]> {
   return memo('warranty-registrations', 60_000, () => {
@@ -139,13 +115,13 @@ const PAGE_SIZE = 50
 
 /**
  * One page of registrations. `period` picks the days they were sent (store
- * time; no period: every day): the list, its review counts and
+ * time; no period: every day): the list, its status counts and
  * `summary.received` follow it. The rest of the summary counts every
- * registration, and `needsReviewElsewhere` and `needsEditsElsewhere` count
- * those to-dos from outside the dates. `elsewhere` counts the registrations
- * that match the same filters and search on other dates.
+ * registration, and `toReviewElsewhere` counts the ones to review from
+ * outside the dates. `elsewhere` counts the registrations that match the
+ * same filters and search on other dates.
  */
-export async function getRegistrations(opts: { review: ReviewFilter; status: string; install: string; q?: string; page: number; period?: Period }) {
+export async function getRegistrations(opts: { status: StatusFilter; install: string; q?: string; page: number; period?: Period }) {
   const every = await allRegistrations()
   const today = dayKey(new Date())
   const oldest = every.reduce<string | null>((min, r) => (!min || r.created_at < min ? r.created_at : min), null)
@@ -163,11 +139,10 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
       (v) => !!v && (v.toLowerCase().includes(q) || (!!qs && squash(v).includes(qs))),
     )
   const searched = rows.filter(matches)
-  const byStatus = (r: Registration) => opts.status === 'all' || r.status === opts.status
   const byInstall = (r: Registration) => opts.install === 'all' || (opts.install === 'contractor' ? r.install_type === 'contractor' : r.install_type !== 'contractor')
-  const base = searched.filter((r) => byStatus(r) && byInstall(r))
-  const filtered = base.filter((r) => matchesReview(r, opts.review))
-  const elsewhere = every.filter((r) => !inDates(r) && matches(r) && byStatus(r) && byInstall(r) && matchesReview(r, opts.review)).length
+  const base = searched.filter(byInstall)
+  const filtered = base.filter((r) => hasStatus(r, opts.status))
+  const elsewhere = every.filter((r) => !inDates(r) && matches(r) && byInstall(r) && hasStatus(r, opts.status)).length
   const rated = every.filter((r) => r.rating != null)
 
   return {
@@ -175,18 +150,16 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
     total: filtered.length,
     elsewhere,
     pages: Math.max(1, Math.ceil(filtered.length / PAGE_SIZE)),
-    reviewCounts: Object.fromEntries(REVIEW_FILTERS.map((f) => [f.key, base.filter((r) => matchesReview(r, f.key)).length])) as Record<ReviewFilter, number>,
+    statusCounts: Object.fromEntries(STATUS_FILTERS.map((f) => [f.key, base.filter((r) => hasStatus(r, f.key)).length])) as Record<StatusFilter, number>,
     summary: {
       total: every.length,
       received: rows.length,
-      needsReview: every.filter((r) => needsClassification(r)).length,
-      needsReviewElsewhere: every.filter((r) => needsClassification(r) && !inDates(r)).length,
-      marketing: every.filter((r) => r.reviews_for_marketing === 'Use For Marketing/Website').length,
-      needsEdits: every.filter(needsEditedPhotos).length,
-      needsEditsElsewhere: every.filter((r) => needsEditedPhotos(r) && !inDates(r)).length,
+      toReview: every.filter((r) => r.status === 'submitted').length,
+      toReviewElsewhere: every.filter((r) => r.status === 'submitted' && !inDates(r)).length,
+      approved: every.filter((r) => r.status === 'approved').length,
+      notQualified: every.filter((r) => r.status === 'flagged').length,
       avgRating: rated.length ? rated.reduce((n, r) => n + (r.rating ?? 0), 0) / rated.length : null,
       contractorShare: every.length ? every.filter((r) => r.install_type === 'contractor').length / every.length : 0,
-      submitted: every.filter((r) => r.status === 'submitted').length,
     },
     window,
     firstDay,
@@ -194,21 +167,27 @@ export async function getRegistrations(opts: { review: ReviewFilter; status: str
 }
 
 export async function getClaims(): Promise<Claim[]> {
-  const { data } = await createAdminClient()
+  const db = createAdminClient()
+  return fetchAllRows<Claim>((from, to) => db
     .from('warranty_claims')
     .select('id, created_at, name, email, phone, order_number, failure_description, photo_urls, status, resolution_notes')
     .order('created_at', { ascending: false })
-    .limit(500)
-  return (data ?? []) as Claim[]
+    .order('id')
+    .range(from, to)
+    .returns<Claim[]>(),
+  )
 }
 
 export async function getTransfers(): Promise<Transfer[]> {
-  const { data } = await createAdminClient()
+  const db = createAdminClient()
+  return fetchAllRows<Transfer>((from, to) => db
     .from('warranty_transfers')
     .select('id, created_at, new_owner_name, new_owner_email, new_owner_phone, original_owner_email, order_number, transfer_notes, status')
     .order('created_at', { ascending: false })
-    .limit(500)
-  return (data ?? []) as Transfer[]
+    .order('id')
+    .range(from, to)
+    .returns<Transfer[]>(),
+  )
 }
 
 /** Order (in the order history kept here) whose name matches a warranty's order number. */

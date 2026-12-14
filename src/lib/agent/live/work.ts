@@ -1,3 +1,4 @@
+import type { AdminSection } from '@/lib/portal/admin/sections'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type Application, type InstallMethod, type RoofColor } from '@/lib/pricing/types'
 
 /**
@@ -125,9 +126,88 @@ export interface LiveLeadItem {
   at: string
 }
 
-export type WorkItem = LiveQuoteItem | LiveLogItem | LiveLeadItem
+export const RECORD_SECTIONS = {
+  customer: 'customers', warranty: 'warranties', project: 'projects', order: 'orders', contractor: 'contractors',
+  saved_quote: 'quotes', lead_record: 'leads', application: 'applications', product: 'products',
+} as const satisfies Record<string, AdminSection>
+export type RecordKind = keyof typeof RECORD_SECTIONS
+export const LOOKUP_KINDS = [...Object.keys(RECORD_SECTIONS) as RecordKind[], 'followups'] as const
+export const PAGE_SIZE = 10
+export const WARRANTY_TYPES = ['registration', 'claim', 'transfer'] as const
+export type WarrantyType = (typeof WARRANTY_TYPES)[number]
+export type RecordPage = {
+  page: number
+  total: number
+  query?: string
+  type?: WarrantyType
+  status?: string
+  from?: string
+  to?: string
+  oldest?: boolean
+}
+export type LookupKind = (typeof LOOKUP_KINDS)[number]
+
+/** Only the server supplies fields and links. On the next turn Curtis gets brief references
+ * so "the second one" works without trusting a browser's copy of the record. */
+export interface LiveRecord {
+  id: string
+  title: string
+  subtitle: string
+  type?: WarrantyType
+  fields?: Record<string, string>
+  admin_link?: string | null
+}
+
+export interface LiveLookupItem {
+  kind: LookupKind
+  id: string
+  rows: LiveRecord[]
+  browse?: RecordPage
+  /** Only for roof jobs in the contractor quote builder. */
+  contractorId?: string
+}
+
+export type WorkItem = (LiveQuoteItem | LiveLogItem | LiveLeadItem | LiveLookupItem) & { closed?: boolean }
+export type PanelChange = { panel: 'navigate'; href: string } | { panel: 'sidebar' | 'activity'; open: boolean } | { panel: 'work'; open: boolean; id?: string }
 
 export const MAX_WORK_ITEMS = 20
+
+const WORK_SECTIONS = { quote: 'quotes', lead: 'leads', ...RECORD_SECTIONS } as const
+
+/** Recheck prior panels when a role changes between visits or turns. */
+export function canViewWork(w: WorkItem, sections: readonly AdminSection[]): boolean {
+  if (w.kind === 'project' && w.contractorId && !sections.includes('quotes')) return false
+  return w.kind === 'log' || w.kind === 'followups' || sections.includes(WORK_SECTIONS[w.kind])
+}
+
+/** A change or an explicit reopen brings a panel to the front. Never evict a draft for a lookup. */
+export function putOnBoard(work: WorkItem[], item: WorkItem): WorkItem[] {
+  const next = work.filter((w) => w.id !== item.id)
+  // A spoken or tapped choice replaces the matching list. Reopen still offers the list.
+  if ('rows' in item && item.kind !== 'followups' && !item.browse && item.rows.length === 1) {
+    const list = next.findIndex((w) => 'rows' in w && w.kind === item.kind && (w.browse || w.rows.length > 1) && w.rows.some((row) => row.id === item.rows[0].id))
+    if (list >= 0 && !next[list].closed) next.push({ ...next.splice(list, 1)[0], closed: true })
+  }
+  if (next.length >= MAX_WORK_ITEMS) {
+    const lookup = next.findIndex((w) => 'rows' in w)
+    const oldest = lookup >= 0 ? lookup : next.findIndex((w) => w.kind !== 'quote' || w.status !== 'draft')
+    if (oldest >= 0) next.splice(oldest, 1)
+  }
+  return [...next, { ...item, closed: false }]
+}
+
+export function changePanels(work: WorkItem[], change: Extract<PanelChange, { panel: 'work' }>): WorkItem[] {
+  const { id, open } = change
+  const item = id && work.find((w) => w.id === id)
+  if (!id) return work.map((w) => ({ ...w, closed: !open }))
+  if (!item) return work
+  // Keep closed panels in dismissal order so "bring that back" is unambiguous.
+  return [...work.filter((w) => w.id !== id), { ...item, closed: !open }]
+}
+
+export function boardContext(work: WorkItem[]): WorkItem[] {
+  return work.map((w) => 'rows' in w ? { ...w, rows: w.rows.map(({ id, title, subtitle, type }) => ({ id, title, subtitle, type })) } : w)
+}
 
 export function emptyDraft(): QuoteDraft {
   return {
@@ -193,13 +273,14 @@ export function cleanDraft(raw: unknown): QuoteDraft {
 }
 
 /** The work list the browser sent, cleaned: unknown kinds and bad fields are dropped. Saved and sent details are kept only as labels. */
-export function cleanWork(raw: unknown): WorkItem[] {
+export function cleanWork(raw: unknown, sections?: readonly AdminSection[]): WorkItem[] {
   if (!Array.isArray(raw)) return []
   const out: WorkItem[] = []
   for (const item of raw.slice(-MAX_WORK_ITEMS)) {
     const r = obj(item)
     const id = typeof r.id === 'string' && ID_RE.test(r.id) ? r.id : null
     if (!id) continue
+    const visibility = r.closed === true ? { closed: true } : {}
     if (r.kind === 'quote') {
       const saved = obj(r.saved)
       const sent = obj(r.sent)
@@ -207,6 +288,7 @@ export function cleanWork(raw: unknown): WorkItem[] {
       out.push({
         kind: 'quote',
         id,
+        ...visibility,
         status: quoteId ? (r.status === 'sent' ? 'sent' : 'saved') : 'draft',
         draft: cleanDraft(r.draft),
         // Worked out again on the server whenever it matters; the browser's copy is only for showing.
@@ -231,6 +313,7 @@ export function cleanWork(raw: unknown): WorkItem[] {
       out.push({
         kind: 'log',
         id,
+        ...visibility,
         noteId: str(r.noteId, 64) ?? '',
         about: { type: pick(about.type, LIVE_RECORD_TYPES.map((t) => t.key)) ?? 'other', id: str(about.id, 64), label: str(about.label, 200) ?? '', href: null },
         type: pick(r.type, LIVE_LOG_TYPES.map((t) => t.key)) ?? 'note',
@@ -244,6 +327,7 @@ export function cleanWork(raw: unknown): WorkItem[] {
       out.push({
         kind: 'lead',
         id,
+        ...visibility,
         leadId,
         name: str(r.name, 120) ?? 'Lead',
         company: str(r.company, 160),
@@ -253,9 +337,29 @@ export function cleanWork(raw: unknown): WorkItem[] {
         href: `/portal/admin/leads/${leadId}/`,
         at: str(r.at, 40) ?? '',
       })
+    } else {
+      const kind = pick(r.kind, LOOKUP_KINDS)
+      if (!kind || !Array.isArray(r.rows)) continue
+      const rows = r.rows.slice(0, kind === 'followups' ? 20 : PAGE_SIZE).flatMap((raw) => {
+        const row = obj(raw)
+        if (typeof row.id !== 'string' || !(['customer', 'order', 'product'].includes(kind) ? /^\d{1,24}$/ : UUID_RE).test(row.id)) return []
+        const type = kind === 'warranty' ? pick(row.type, WARRANTY_TYPES) : null
+        return [{ id: row.id, title: str(row.title, 100) ?? kind, subtitle: str(row.subtitle, 120) ?? '', ...(type ? { type } : {}) }]
+      })
+      const contractor = kind === 'project' && typeof r.contractorId === 'string' && UUID_RE.test(r.contractorId) ? { contractorId: r.contractorId } : {}
+      const b = obj(r.browse)
+      const page = num(b.page, 1, 1_000_000)
+      const total = num(b.total, 1, 10_000_000)
+      const browse = kind !== 'followups' && page && total ? {
+        page: Math.floor(page), total: Math.floor(total), query: str(b.query, 100) ?? undefined,
+        type: kind === 'warranty' ? pick(b.type, WARRANTY_TYPES) ?? undefined : undefined,
+        status: str(b.status, 40) ?? undefined, from: str(b.from, 10) ?? undefined, to: str(b.to, 10) ?? undefined,
+        oldest: b.oldest === true,
+      } : undefined
+      if (rows.length || kind === 'followups') out.push({ kind, id, rows, ...contractor, ...(browse ? { browse } : {}), ...visibility })
     }
   }
-  return out
+  return sections ? out.filter((w) => canViewWork(w, sections)) : out
 }
 
 /** The work as the model is told it each turn: short, one line per item, the quote being built in full. */
@@ -270,9 +374,12 @@ export function describeWork(work: WorkItem[]): string[] {
       lines.push(`- Quote ${w.id} (${status}) for ${who}: ${JSON.stringify({ buyer: d.buyer, roof: d.roof, notes: d.notes })}`)
     } else if (w.kind === 'log') {
       lines.push(`- Logged ${w.type} about ${w.about.type} "${w.about.label}"${w.followUpOn ? `, follow up ${w.followUpOn}` : ''}`)
-    } else {
+    } else if (w.kind === 'lead') {
       lines.push(`- New lead ${w.name}${w.company ? ` (${w.company})` : ''}`)
+    } else {
+      lines.push(`- ${w.kind}${w.contractorId ? ` contractor_id=${w.contractorId}` : ''} ${w.browse ? `list ${JSON.stringify(w.browse)} ` : ''}references (recheck facts with lookup): ${JSON.stringify(w.rows)}`)
     }
+    lines[lines.length - 1] += ` [panel_id=${w.id} ${w.closed ? 'closed' : 'open'}]`
   }
   return lines
 }

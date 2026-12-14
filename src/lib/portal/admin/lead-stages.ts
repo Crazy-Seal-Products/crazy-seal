@@ -76,6 +76,7 @@ export const LEAD_SOURCES = [
   { key: 'all', label: 'Any source' },
   { key: 'builder', label: 'Website quote builder' },
   { key: 'staff', label: 'Staff quote (phone)' },
+  { key: 'manual', label: 'Added by staff' },
   { key: 'dealer', label: 'Contractor’s page' },
   { key: 'form', label: 'Website form' },
 ] as const
@@ -89,6 +90,7 @@ export function leadSource(r: { source_page: string | null; contractor_id: strin
   if (r.contractor_id) return 'dealer'
   const page = (r.source_page ?? '').replace(/\/?$/, '/')
   if (page === STAFF_QUOTE_PAGE) return 'staff'
+  if (page === '/portal/admin/leads/new/' || page === '/portal/admin/live/') return 'manual'
   if (page === '/quote/') return 'builder'
   return 'form'
 }
@@ -96,6 +98,7 @@ export function leadSource(r: { source_page: string | null; contractor_id: strin
 export const SOURCE_LABEL: Record<LeadSource, string> = {
   builder: 'Quote builder',
   staff: 'Staff quote',
+  manual: 'Added by staff',
   dealer: 'Contractor page',
   form: 'Website form',
 }

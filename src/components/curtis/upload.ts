@@ -2,7 +2,8 @@ import type { AttachmentKind, AttachmentSource } from '@/lib/support/attachment-
 
 /**
  * Sends one screenshot or video straight to S3: a link from
- * /api/admin/curtis/uploads (signed for this exact type and size), then a PUT
+ * /api/admin/curtis/uploads (or, in the contractor portal, /api/portal/curtis/uploads:
+ * `endpoint`), signed for this exact type and size, then a PUT
  * with progress. Phones drop connections mid-upload often enough that each
  * file gets three tries, with a fresh link each time (links last minutes).
  * A file the server refuses (wrong type, too big) isn't tried again.
@@ -14,6 +15,8 @@ export interface UploadMeta {
   durationMs?: number | null
   fileName?: string
   pagePath?: string
+  /** Where to ask for the upload link (the admin's by default). */
+  endpoint?: string
 }
 
 export interface Uploaded {
@@ -32,7 +35,7 @@ export class UploadRefused extends Error {
 const MAX_ATTEMPTS = 3
 
 async function presign(blob: Blob, meta: UploadMeta): Promise<{ handle: string; uploadUrl: string; contentType: string; url: string }> {
-  const res = await fetch('/api/admin/curtis/uploads/', {
+  const res = await fetch(meta.endpoint ?? '/api/admin/curtis/uploads/', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({

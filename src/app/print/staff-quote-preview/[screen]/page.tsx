@@ -5,7 +5,6 @@ import { loadPricing } from '@/lib/pricing/load'
 import type { RoofInputs } from '@/lib/pricing/types'
 import { adminClientPricing, type AdminQuoteContractorContext } from '@/lib/quotes/admin-builder'
 import type { QuoteCustomerHit } from '@/lib/quotes/customer-search'
-import type { MyDay } from '@/lib/quotes/my-day'
 import { quoteSendState } from '@/lib/quotes/send-state'
 import type { QuoteEventRow, QuoteRow } from '@/lib/quotes/types'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
@@ -31,7 +30,7 @@ export const metadata: Metadata = { title: 'Staff quote preview', robots: { inde
  *   /print/staff-quote-preview/new/       the builder (?contractor=1 opens on a contractor)
  *   /print/staff-quote-preview/edit/      the builder on a saved quote (Edit)
  *   /print/staff-quote-preview/quote/     a quote page's "With the customer" card, in its states
- *   /print/staff-quote-preview/today/     Your day
+ *   /print/staff-quote-preview/today/     Dashboard
  *   /print/staff-quote-preview/viewing-as/  the page a Developer viewing as a rep lands on after pressing Save
  * Add ?theme=dark for the admin's dark theme, ?viewing=1 for the bar a Developer sees while viewing as Amber
  * (?viewing=ended: the bar for a view that has ended but is still in the browser).
@@ -174,25 +173,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
   } else if (screen === 'viewing-as') {
     body = <StaffViewNotice name="Amber Zep" role="Sales rep" refused home="/print/staff-quote-preview/today/?viewing=1" />
   } else {
-    const expiring = [quote('d', { name: 'Ruth Carter', company: 'Carter Camping LLC', expires_at: iso(5), viewed_at: iso(-20) })]
-    const open = [quote('ee', { name: 'Pat Camper', total: 612 }), quote('fff', { name: 'Hank Hill', status: 'open', total: 3420.5 })]
-    const orderedList = [quote('gggg', { status: 'ordered', name: 'Dana Lopez', company: 'Lopez Storage', ordered_at: iso(-26) })]
-    const day: MyDay = {
-      expiring,
-      open,
-      ordered: orderedList,
-      openTotal: [...expiring, ...open].reduce((n, q) => n + q.total, 0),
-      orderedTotal: 1499.4,
-      leads: [
-        { id: 'l1', created_at: iso(-3), name: 'Sam Rivera', email: 'sam@example.com', phone: '813-555-0144', status: 'new', project_type: 'RV', message: null },
-        { id: 'l2', created_at: iso(-50), name: 'Lee Owner', email: 'lee.owner@example.com', phone: null, status: 'contacted', project_type: 'Commercial', message: null },
-      ],
-      leadsBy: 'owner',
-    }
-    const states = Object.fromEntries(
-      [...expiring, ...open, ...orderedList].map((q, i) => [q.id, quoteSendState(q, i === 2 ? [] : [sentEvent(q, -20)], now)]),
-    )
-    body = <YourDayView greeting="Good morning" first="Amber" today="Tuesday, December 8" now={now} day={day} states={states} canLeads unlinkedRep={false} />
+    body = <YourDayView greeting="Good morning" first="Amber" today="Tuesday, December 8" canLeads canQuotes followUpCount={3} />
   }
 
   return (
@@ -201,7 +182,7 @@ export default async function StaffQuotePreviewPage({ params, searchParams }: { 
       sections={[...SECTIONS]}
       badges={{ openOrders: 4, newApplications: 0, newTickets: 0, myTickets: 0 }}
       sync={{ lastSyncedAt: iso(-0.2), error: null }}
-      activity={{ toShip: { count: 0, oldest: null }, latest: [], applications: { count: 0, latest: [] }, sync: { lastSyncedAt: iso(-0.2), when: 'just now', error: null, ordersInHistory: 0 } }}
+      activity={{ toShip: { count: 0, oldest: null }, latest: [], leads: { mine: true, count: 1, latest: [{ id: 'example', label: 'Sample lead', status: 'New', when: '5m ago' }] }, applications: { count: 0, latest: [] }, sync: { lastSyncedAt: iso(-0.2), when: 'just now', error: null, ordersInHistory: 0 } }}
       railOpen={false}
       navCollapsed={null}
       theme={sp.theme === 'dark' ? 'dark' : 'light'}

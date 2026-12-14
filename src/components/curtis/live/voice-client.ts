@@ -5,10 +5,12 @@ import {
   spokenSince,
   VOICE_HEARTBEAT_MS,
   VOICE_IDLE_SECONDS,
+  VOICE_IDLE_WORDS,
   VOICE_SAMPLE_RATE,
   VOICE_START_PATH,
   VOICE_USAGE_PATH,
   VOICE_WRAP_UP_SECONDS,
+  type RecentLine,
   type VoiceTurn,
 } from '@/lib/agent/live/voice'
 import { VOICE_HANDOFF_FAILED, VOICE_WRAP_UP } from '@/lib/agent/live/voice-prompt'
@@ -86,6 +88,8 @@ export interface VoiceClientOptions {
   onTurn?: (turn: VoiceTurn) => void
   /** The work board as it is now (for his instructions at the start). */
   board: () => WorkItem[]
+  /** The conversation's last lines, so a new call picks up where the last one left off. */
+  recent?: () => RecentLine[]
 }
 
 interface StartAnswer {
@@ -297,7 +301,7 @@ export class CurtisVoiceClient {
       await resumed
       this.stopIfDisposed()
 
-      const res = await fetch(VOICE_START_PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: this.opts.board() }) })
+      const res = await fetch(VOICE_START_PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ work: this.opts.board(), recent: this.opts.recent?.() ?? [] }) })
       const data = (await res.json().catch(() => ({}))) as StartAnswer
       if (!res.ok || !data.token || !data.session || !data.socketUrl || !data.start) {
         throw Object.assign(new Error(data.error || 'Curtis couldn’t pick up just now. Try again in a moment.'), { blocked: BLOCKING.has(data.code ?? '') })
@@ -436,7 +440,7 @@ export class CurtisVoiceClient {
     const busy = this.snap.working > 0 || speaking
     if (busy || now - this.lastRepVoiceAt < 1000) this.lastActivityAt = now
     if (now - this.lastActivityAt > VOICE_IDLE_SECONDS * 1000) {
-      void this.finish('idle', `Ended after ${Math.round(VOICE_IDLE_SECONDS / 60)} quiet minutes. Tap Talk to pick up again.`)
+      void this.finish('idle', `Hung up after ${VOICE_IDLE_WORDS} of quiet. Tap Talk to pick up where you left off.`)
       return
     }
     const max = this.snap.maxSeconds
