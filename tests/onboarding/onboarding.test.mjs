@@ -186,6 +186,9 @@ test('a welcome video is a secure video file (the portal counts what was played)
   // Played ranges add up; skipped parts don't count.
   const ranges = (...pairs) => ({ length: pairs.length, start: (i) => pairs[i][0], end: (i) => pairs[i][1] })
   assert.equal(content.playedSeconds(ranges([0, 20], [80, 100])), 40)
+  // Ranges from before a reload (Try again) join today's without counting a part twice.
+  assert.equal(content.playedSeconds([[0, 30], [10, 40], [35, 50], [90, 100]]), 60)
+  assert.deepEqual(content.rangesOf(ranges([0, 5])), [[0, 5]])
   assert.equal(content.playedSeconds(null), 0)
 })
 
@@ -288,16 +291,16 @@ test('each person watches half the welcome video once, before the portal; it fin
   assert.match((await actions.confirmOnboardingStep('page')).error, /watch the welcome video/i)
   assert.match((await actions.confirmOnboardingStep('video')).error, /isn’t done this way/, 'no tapping past it')
 
-  assert.match((await actions.finishIntroVideo({ watched: 30, duration: 100 })).error, /half/, 'less than half')
+  assert.match((await actions.finishIntroVideo({ watched: 30 })).error, /half/, 'less than half')
   assert.match((await actions.finishIntroVideo({ watched: 6, duration: 10 })).error, /half/, 'the length saved with the video counts, not the player’s')
   assert.equal((await actions.startIntroVideo()).ok, true)
-  const soon = await actions.finishIntroVideo({ watched: 50, duration: 100 })
+  const soon = await actions.finishIntroVideo({ watched: 50 })
   assert.equal(soon.ok, false, 'half of a 100 s video can’t be played a second after starting it')
   assert.ok(soon.retryIn > 0)
   assert.equal(db.tables.contractor_intro_views[0].done_at ?? null, null)
 
   db.tables.contractor_intro_views[0].started_at = ago(60)
-  const r = await actions.finishIntroVideo({ watched: 51.24, duration: 100 })
+  const r = await actions.finishIntroVideo({ watched: 51.24 })
   assert.equal(r.ok, true, r.error)
   const row = db.tables.contractor_intro_views.find((v) => v.pro_user_id === 'pro-owner')
   assert.equal(row.outcome, 'watched')
@@ -314,7 +317,7 @@ test('each person watches half the welcome video once, before the portal; it fin
   globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-ops'))
   assert.equal(await intro.needsWelcome(await signedIn()), true, 'everyone on the team, once each')
   db.tables.contractor_intro_views.push({ pro_user_id: 'pro-ops', contractor_id: US, started_at: ago(60), done_at: null, outcome: null })
-  assert.equal((await actions.finishIntroVideo({ watched: 60, duration: 100 })).ok, true)
+  assert.equal((await actions.finishIntroVideo({ watched: 60 })).ok, true)
   assert.equal(await intro.needsWelcome(await signedIn()), false)
   assert.equal(db.tables.contractor_onboarding_steps.filter((s) => s.step === 'video').length, 1)
   assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video').completed_by_name, 'Chase Stiver')
@@ -332,7 +335,7 @@ test('a phone that can’t play the video lets them carry on, and watching it la
   assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'but the company’s step waits for a real watch')
 
   row.started_at = ago(120)
-  assert.equal((await actions.finishIntroVideo({ watched: 55, duration: 100 })).ok, true)
+  assert.equal((await actions.finishIntroVideo({ watched: 55 })).ok, true)
   assert.equal(db.tables.contractor_intro_views[0].outcome, 'watched')
   assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video')?.completed_by_name, 'Chase Stiver')
 })
@@ -349,7 +352,7 @@ test('nobody is sent to the welcome page in View as, without a video, before 070
   assert.ok(await startViewAs(await getPortalAdmin(), { contractorId: US }))
   assert.equal(await intro.needsWelcome(await signedIn()), false)
   assert.equal((await actions.startIntroVideo()).ok, true)
-  assert.match((await actions.finishIntroVideo({ watched: 90, duration: 100 })).error, /viewing as/i)
+  assert.match((await actions.finishIntroVideo({ watched: 90 })).error, /viewing as/i)
   assert.equal(db.tables.contractor_intro_views.length, 0)
   assert.equal(db.tables.contractor_onboarding_steps.length, 0)
 
@@ -359,7 +362,7 @@ test('nobody is sent to the welcome page in View as, without a video, before 070
     if (table === 'contractor_intro_views') query.failWith = { code: 'PGRST205', message: "Could not find the table 'public.contractor_intro_views' in the schema cache" }
   })
   assert.equal(await intro.needsWelcome(await signedIn()), false)
-  assert.equal((await actions.finishIntroVideo({ watched: 50, duration: 100 })).ok, true)
+  assert.equal((await actions.finishIntroVideo({ watched: 50 })).ok, true)
   assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video')?.completed_by_name, 'Chase Stiver')
 
   // A read that fails lets them in rather than locking them out.
@@ -368,7 +371,7 @@ test('nobody is sent to the welcome page in View as, without a video, before 070
     if (table === 'contractor_intro_views') query.failWith = { code: '08006', message: 'fake: lost the connection' }
   })
   assert.equal(await intro.needsWelcome(await signedIn()), false)
-  assert.match((await actions.finishIntroVideo({ watched: 50, duration: 100 })).error, /Try again/)
+  assert.match((await actions.finishIntroVideo({ watched: 50 })).error, /Try again/)
 })
 
 test('the welcome save keeps when they started, never goes from watched back to couldn’t play, and refuses a swapped video', async () => {

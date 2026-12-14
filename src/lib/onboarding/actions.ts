@@ -158,12 +158,12 @@ const SLACK = 3
 
 export type IntroResult = { ok: true; message: string; qualified?: boolean } | { ok: false; error: string; retryIn?: number }
 
-/** Notes when this person started the welcome video (the first time counts). Never in View as. */
+/** Notes when this person started the welcome video (the first time counts). Never in View as. Not ok: try again. */
 export async function startIntroVideo(): Promise<{ ok: boolean }> {
   const state = await getViewerState()
-  if (state.status !== 'ok') return { ok: false }
-  await noteIntroStarted(state.viewer)
-  return { ok: true }
+  // Nothing to note for anyone else: done, not to be tried again.
+  if (state.status !== 'ok') return { ok: true }
+  return { ok: await noteIntroStarted(state.viewer) }
 }
 
 /**

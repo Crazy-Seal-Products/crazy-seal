@@ -83,7 +83,8 @@ export function WelcomeIntro({
 
   async function signOut() {
     setLeaving(true)
-    await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
+    // A request that hangs gives up after 8 s, so the buttons always come back.
+    await fetch('/api/pro/auth/logout/', { method: 'POST', signal: AbortSignal.timeout(8000) }).catch(() => null)
     leave(() => router.replace(CONTRACTOR_SIGN_IN))
   }
 
@@ -163,7 +164,7 @@ export function WelcomeIntro({
                 <div className="flex items-center justify-between gap-3 text-xs font-semibold text-[var(--p-muted)]">
                   <span aria-live="polite">
                     {problem === 'network' && !open ? (
-                      <span className="text-amber-200">The video stopped loading. Check your connection, then tap play again.</span>
+                      <span className="text-amber-200">The video stopped loading. Check your connection, then tap Try again on the video.</span>
                     ) : saved || done ? (
                       <span className="inline-flex items-center gap-1 text-emerald-300">
                         <Check className="h-3.5 w-3.5" /> {save.state.status === 'saved' && save.state.qualified ? 'Watched. Your company is Qualified!' : watched || saved ? 'Watched. Your portal is open.' : 'Your portal is open.'}

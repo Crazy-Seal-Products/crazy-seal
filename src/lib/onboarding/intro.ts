@@ -109,11 +109,17 @@ export async function afterWelcome(viewer: ContractorViewer, asked: unknown): Pr
   }
 }
 
-/** Notes when they first started the video (once; the first time stays). */
-export async function noteIntroStarted(viewer: ContractorViewer): Promise<void> {
-  if (!introApplies(viewer)) return
+/**
+ * Notes when they first started the video (once; the first time stays). False
+ * only when the write failed, so the caller can try again; nothing to note
+ * (View as, before 070) is true.
+ */
+export async function noteIntroStarted(viewer: ContractorViewer): Promise<boolean> {
+  if (!introApplies(viewer)) return true
   const { error } = await createAdminClient()
     .from('contractor_intro_views')
     .upsert({ pro_user_id: viewer.proUserId, contractor_id: viewer.contractor.id, started_at: new Date().toISOString() }, { onConflict: 'pro_user_id', ignoreDuplicates: true })
-  if (error && !introMissing(error)) console.error('[intro] start', error.message)
+  if (!error || introMissing(error)) return true
+  console.error('[intro] start', error.message)
+  return false
 }

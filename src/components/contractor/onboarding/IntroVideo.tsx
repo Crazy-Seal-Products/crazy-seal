@@ -128,7 +128,7 @@ function Player({ video, step, className }: { video: Video; step: { done: boolea
           ) : failed ? (
             <p>This video won’t play here. Watch it on a computer to finish this step; anyone on your team who watches half of it finishes it for everyone.</p>
           ) : problem === 'network' ? (
-            <p>The video stopped loading. Check your connection, then tap play again.</p>
+            <p>The video stopped loading. Check your connection, then tap Try again on the video.</p>
           ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
             <p className="flex items-center gap-1.5">
               <Loader2 className="h-4 w-4 animate-spin" /> {save.state.status === 'waiting' ? 'Keep watching a little longer…' : 'Saving…'}

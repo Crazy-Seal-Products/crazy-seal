@@ -80,13 +80,29 @@ export function normalizeIntroVideo(raw: unknown): IntroVideo | null {
   }
 }
 
+type Ranges = { length: number; start(i: number): number; end(i: number): number }
+
+/** A video element's played ranges, as [start, end] pairs in seconds. */
+export function rangesOf(played: Ranges | null | undefined): [number, number][] {
+  const out: [number, number][] = []
+  for (let i = 0; played && i < played.length; i++) out.push([played.start(i), played.end(i)])
+  return out
+}
+
 /**
- * Seconds of a video element actually played: its played ranges added up, so
- * skipping ahead doesn't count, and watching a part twice counts it once.
+ * Seconds of the video actually played: the played ranges joined up, so
+ * skipping ahead doesn't count and a part watched twice counts once. It takes
+ * ranges from before a reload of the video too (a reload clears the player's
+ * own), joined with today's so nothing is counted twice.
  */
-export function playedSeconds(played: { length: number; start(i: number): number; end(i: number): number } | null | undefined): number {
-  if (!played) return 0
+export function playedSeconds(played: Ranges | [number, number][] | null | undefined): number {
+  const ranges = (Array.isArray(played) ? [...played] : rangesOf(played)).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])
   let total = 0
-  for (let i = 0; i < played.length; i++) total += Math.max(0, played.end(i) - played.start(i))
+  let end = -Infinity
+  for (const [a, b] of ranges) {
+    if (b <= end) continue
+    total += b - Math.max(a, end)
+    end = b
+  }
   return total
 }
