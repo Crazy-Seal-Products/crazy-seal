@@ -27,6 +27,16 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "What your customers see from you: your page on the Crazy Seal website, and the proposal (your written price for a job) you give them. • The top shows your live page, as it looks on a computer or a phone. • Your page isn’t public yet, so the top shows a preview of how it will look. • The sample proposal shows your price with a markup, never what you pay Crazy Seal. • Change your logo, colors and tagline in Brand studio. • Your company’s owner or an admin changes the logo, colors and tagline in Brand studio. • This page is only for looking: nothing here can be changed."
  },
  {
+  "where": "/portal/get-started/order/",
+  "on": "Order your practice kit",
+  "note": "Your practice kit as a quote, ready to order. It’s practice: nothing is charged, shipped or sent to your customer. • Change it: back to the quote builder with your answers. • Place practice order: finishes this step."
+ },
+ {
+  "where": "/portal/get-started/warranty/",
+  "on": "Register a practice warranty",
+  "note": "The real warranty form, for your practice order. It’s practice: nothing is filed, and no one gets an email. • Fill in each numbered step. The ones with a * are needed. • Add at least one before photo and one after photo. Any pictures will do: they stay on your phone or computer and aren’t uploaded. • Tap Register this warranty at the end."
+ },
+ {
   "where": "/portal/projects/new/",
   "on": "New project",
   "note": "Add a roof job by hand. Fill in what you know now; you can change it later. • It starts in Lead, the first step of your pipeline. • Pick a customer you have, or add a new one right here. • Pick a customer you have, or leave it for later. • Quote requests from your Crazy Seal page don’t need this. They’re added for you. • Nothing is sent to your customer."
@@ -104,7 +114,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/systems/",
   "on": "Roof systems",
-  "note": "Each way to put Crazy Seal on a roof, with the products it needs and what a job costs you. • “Over existing” goes over the old roof; “Direct to deck” goes onto bare wood boards. • Products are listed in the order they go on, with how far each one goes. • Sample job shows what the materials cost you for a roof size you type in."
+  "note": "Each way to put Crazy Seal on a roof, with the products it needs and what a job costs you. • “Over existing” goes over the old roof; “Direct to deck” goes onto bare wood boards. A repair that’s part of each is a “Hybrid” in the quote builder. • Products are listed in the order they go on, with how far each one goes. • Sample job shows what the materials cost you for a roof size you type in."
  },
  {
   "where": "/portal/account/",
@@ -497,6 +507,76 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "Show only one crew’s jobs. You set a job’s crew on the job’s own page."
  },
  {
+  "where": "shared: GetStartedView",
+  "on": "Get started",
+  "note": "A few short steps that show you how to use this portal: the welcome video, your customer page, then a quote, an order and a warranty. • Take the steps in order. Each button opens the real screen in practice mode. • Practice is pretend: no real quote, order, warranty, email or charge. Nothing goes to your customers. • Anyone on your team can do a step their role allows, and it counts for the whole company. • When every step is done, your company is a Qualified Crazy Seal contractor."
+ },
+ {
+  "where": "shared: GetStartedView",
+  "on": "Your discounts",
+  "note": "Your company keeps its contractor discounts while you get started. • Your quotes get your discounts as before. • The steps are still for you: they show you how everything in the portal works, and finishing them makes your company Qualified."
+ },
+ {
+  "where": "shared: GetStartedView",
+  "on": "Locked discounts",
+  "note": "Some of your contractor discounts wait until your company is Qualified. • Your quotes leave them out until then. The sale that everyone gets still applies. • They switch on by themselves the moment you finish the last step."
+ },
+ {
+  "where": "shared: GetStartedView",
+  "on": "The steps",
+  "note": "Every step, in order. A tick means it’s done, with who did it and when. • The next step has a Start button. • You can practice a finished step again any time; it stays done."
+ },
+ {
+  "where": "shared: GetStartedView",
+  "on": "InfoTip",
+  "note": "• Done when: … • About … minute."
+ },
+ {
+  "where": "shared: IntroVideo",
+  "on": "Intro video",
+  "note": "Crazy Seal is making a short welcome video for this spot. • Until it’s ready you don’t need to do anything here: carry on with the steps below. • When it’s added, it plays right here and on the Training page."
+ },
+ {
+  "where": "shared: IntroVideo",
+  "on": "Welcome video",
+  "note": "A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it. • Everyone on your team watches at least half of it once, when they first open the portal. • In getting started, watching half of it finishes the first step. Skipping ahead doesn’t count. • Watch it on a phone or a computer. Tap the picture to play it."
+ },
+ {
+  "where": "shared: OnboardingCard",
+  "on": "Get started",
+  "note": "A few short steps that show you how to use this portal. Finish them and your company is a Qualified Crazy Seal contractor. • One step at a time: the button opens the screen you use for real, in practice mode. • Practice is pretend: no real quote, order, warranty or email is made, and nothing is charged. • Anyone on your team can do a step their role allows. Your company’s progress is saved. • It takes about 15 minutes in all."
+ },
+ {
+  "where": "shared: PracticeBanner",
+  "on": "Practice mode",
+  "note": "This is the real screen, in practice mode, so you learn it by using it. • Nothing here is real: no quote is added to your saved quotes, nothing is ordered or charged, no warranty is filed, and no one gets an email. • Photos you pick stay on your phone or computer. They aren’t uploaded. • When you finish, it counts as this getting-started step for your whole company."
+ },
+ {
+  "where": "shared: PracticeBar",
+  "on": "Get started · step :",
+  "note": "• Done when: … • This is the real page. Looking around changes nothing."
+ },
+ {
+  "where": "shared: PracticeOrderView",
+  "on": "After you order",
+  "note": "What happens after you pay for a real order. • The quote shows Ordered, and the order is in Orders with its status. • When it ships, its tracking numbers show in Orders. Tap one to follow it. • A big order can arrive in more than one box, on different days. That’s normal. • When the job is done, register its warranty for that order."
+ },
+ {
+  "where": "shared: PracticeOrderView",
+  "on": "Order the materials",
+  "note": "On a real quote, Place order opens Crazy Seal’s secure payment page for it, at the prices shown. Nothing is bought until you pay there. • Here it’s practice: nothing opens, nothing is charged and nothing ships. • On a real quote you can change it first: open it from your saved quotes (Quote builder in the menu), change it, save, then order."
+ },
+ {
+  "where": "shared: PracticeOrderView",
+  "on": "Place practice order",
+  "note": "On a real quote, Place order opens Crazy Seal’s secure payment page for it, at the prices shown. Nothing is bought until you pay there. • Here it’s practice: nothing opens, nothing is charged and nothing ships. • On a real quote you can change it first: open it from your saved quotes (Quote builder in the menu), change it, save, then order."
+ },
+ {
+  "where": "shared: WelcomeIntro",
+  "on": "Welcome video",
+  "note": "A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it. • Watch at least half of it to open your portal. You only do this once. • Skipping ahead doesn’t count: the bar counts the parts you’ve played. • You can keep watching to the end after your portal opens, or watch it again any time on Training. • If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer."
+ },
+ {
   "where": "/portal/orders/",
   "on": "Orders / … order… in progress / Everything has shipped",
   "note": "What your company bought from the Crazy Seal store, newest first, and whether it’s paid and shipped. • It shows orders from your company’s store accounts, your team’s, and your own. • Quotes that went to checkout but aren’t paid yet are listed on their own, above the orders. • Don’t see an order? It may be under another email. Call Crazy Seal."
@@ -539,12 +619,12 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/orders/",
   "on": "Status",
-  "note": "Where the order is. • The bar has four steps: placed, paid, packing and shipped. • The pill says if it has shipped: Not shipped yet, Partly shipped or Shipped. Cancelled orders are faded. • The line under it is the payment. A green dot is paid, yellow is not finished, and grey is refunded or dropped."
+  "note": "Where the order is. • The bar has four steps: placed, paid, packing and shipped. • The pill says if it has shipped: Not shipped yet, Partly shipped or Shipped. An old order with nothing on file says No shipping details. Cancelled orders are faded. • The line under it is the payment. A green dot is paid, yellow is not finished, and grey is refunded or dropped. • Under that, each box’s tracking number and where it is. Tap a number to follow it on FedEx (or the carrier shown). • Big orders often ship as several boxes, and they can arrive on different days."
  },
  {
   "where": "/portal/orders/",
   "on": "Buttons",
-  "note": "What you can do with each order. • Register warranty opens the warranty form with this order filled in. • Certificate opens the order’s warranty certificate, once it’s registered. • Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay."
+  "note": "What you can do with each order. • Register warranty opens the warranty form with this order filled in. • Certificate opens the order’s warranty certificate, once it’s registered. • Track opens the order’s own page: every box, where it is, and when it should arrive. It also shows what you paid, so keep it to yourself. • Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay."
  },
  {
   "where": "shared: PipelineView",
@@ -559,7 +639,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: PipelineView",
   "on": "Leads",
-  "note": "People who asked for a price that you haven’t priced yet. The amount adds up the job value typed on each one."
+  "note": "People who asked for a price that you haven’t priced yet. The amount adds up the job value typed on each one. / People who asked for a price that you haven’t priced yet."
  },
  {
   "where": "shared: PipelineView",
@@ -1642,6 +1722,11 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "How much of the form is filled in. A step gets a tick when it’s done. Optional steps don’t count."
  },
  {
+  "where": "/portal/warranties/",
+  "on": "Owner’s email",
+  "note": "On a real one, we email the warranty certificate here. In practice nothing is sent, so any email will do."
+ },
+ {
   "where": "/portal/quotes/",
   "on": "Refresh my price",
   "note": "The time Crazy Seal held this price is over. This prices the same materials again at today’s prices. • The new price may be higher or lower. • The new price is held for a set time again. • Nothing is ordered until you place the order."
@@ -1663,6 +1748,11 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/quotes/",
+  "on": "Refresh my price",
+  "note": "This quote was priced while one of your contractor discounts was waiting for Qualified. That discount applies now. • Refresh prices the same materials again at today’s prices, with your discount, and holds the new price again. • You only see this when the new price is lower than the one held now. • Nothing is ordered until you place the order."
+ },
+ {
+  "where": "/portal/quotes/",
   "on": "Change this quote / Price a roof in minutes",
   "note": "Change this saved quote: its project, roof, color, ship-to or notes. The price on the right changes as you go. • Save changes prices it again at today’s prices, as the next revision, held for … hours. • If checkout is open for this quote, saving closes it and its payment link stops working. • Your customer proposal keeps its saved prices until you save the proposal again. / Price the Crazy Seal materials for one roof. Answer the questions on the left; the price on the right changes as you go. • It’s your price from Crazy Seal, with your discount. It’s not your customer’s price. • Save the quote to keep it. The price is then held for … hours. • Then open the quote to order the materials, or to build a proposal for your customer."
  },
@@ -1674,12 +1764,12 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/quotes/",
   "on": "The roof",
-  "note": "What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price."
+  "note": "What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price. • Hybrid: part of the roof comes off down to the wood for a repair, and the rest gets coated over the existing roof. You say how much goes direct to deck in the next step."
  },
  {
   "where": "/portal/quotes/",
   "on": "Size / Size and seams",
-  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Drag the slider, or type the exact number in the box."
+  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • Direct to deck: the feet of the RV’s length / the square feet where the old roof comes off down to the wood. The rest is coated over the existing roof. • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft, counting only the direct-to-deck part). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Drag the slider, or type the exact number in the box."
  },
  {
   "where": "/portal/quotes/",
@@ -1784,6 +1874,6 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/quotes/",
   "on": "Not saved yet / Unsaved changes / Saved",
-  "note": "Save quote keeps this quote in All quotes and holds this price for … hours. • Saving doesn’t order anything or contact your customer. • Then open the quote to order the materials or make your customer’s proposal. / Save changes prices the quote again at today’s prices, as revision …, held for … hours. • Discard changes puts back what was saved. • Its open checkout closes, so the old payment link stops working. / This quote is saved and its price is held. • Open quote to order the materials or make your customer’s proposal. • Change anything here and save again for a new revision at today’s prices."
+  "note": "Practice: Save quote keeps this kit as your practice and takes you to the practice order. • It isn’t a real quote: it doesn’t go into All quotes, and nothing is ordered or sent. • On a real quote, Save quote keeps it in All quotes and holds the price. / Save quote keeps this quote in All quotes and holds this price for … hours. • Saving doesn’t order anything or contact your customer. • Then open the quote to order the materials or make your customer’s proposal."
  }
 ]

@@ -669,7 +669,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/customers/:id/",
   "on": "Orders (tab)",
-  "note": "Their orders in our order history, newest first. Older orders are only in Shopify. • This also finds orders placed with the same email address. • Totals are after refunds, with tax and shipping. A cancelled order shows $0 and “Cancelled”."
+  "note": "Their orders in our order history, newest first. Older orders are only in Shopify. • This also finds orders placed with the same email address. • Totals are after refunds, with tax and shipping. A cancelled order shows $0 and “Cancelled”. • Under Fulfillment, each box’s tracking number (on a phone, how many boxes). Click a number to open FedEx (or the carrier). A blue dot means delivered, yellow a delivery problem. Open the order to see every box."
  },
  {
   "where": "/portal/admin/customers/:id/",
@@ -835,6 +835,11 @@ export const HELP_NOTES: HelpNote[] = [
   "where": "/portal/admin/dealers/accelerator/",
   "on": "Program details (tab)",
   "note": "The name, headline and short intro that contractors see at the top of the Training page in their portal."
+ },
+ {
+  "where": "/portal/admin/dealers/accelerator/",
+  "on": "Welcome video (tab)",
+  "note": "The “Welcome to the Crazy Seal dealer portal” video. Everyone on a contractor’s team watches at least half of it, once, on a welcome page before their portal opens. • Upload the video file (MP4 or WebM), then press Save. It shows at once. YouTube and Vimeo links can’t be used: the portal counts how much of it each person played. • Skipping ahead doesn’t count. If someone’s phone can’t play it, they can carry on and watch it later. • Watching half of it also finishes the first getting-started step for their company. It’s at the top of Training too. • Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, get no welcome page, and watching it isn’t one of their steps. • Staff in View as can open the welcome page; nothing they watch counts."
  },
  {
   "where": "/portal/admin/dealers/applications/",
@@ -1108,6 +1113,11 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/admin/dealers/contractors/",
+  "on": "Qualified",
+  "note": "Contractors who finished the getting-started steps in their portal, or whom staff marked Qualified on their page. Discounts that need Qualified (set on the Pricing page) apply to them."
+ },
+ {
+  "where": "/portal/admin/dealers/contractors/",
   "on": "Open leads or quotes",
   "note": "Contractors with leads nobody has priced, or Crazy Seal quotes that aren’t ordered yet. Below: what all those open quotes add up to."
  },
@@ -1119,7 +1129,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/dealers/contractors/",
   "on": "Filter tabs",
-  "note": "Tabs that narrow the list. The number on each tab is how many contractors it has. • “On the Pro Hub”: they have a login to our website. “No account”: they don’t. • “Open leads or quotes”: they have leads nobody has priced, or quotes that aren’t ordered yet. • “Gone quiet”: they have open leads or quotes, but nobody on their team has done anything in their portal, or ordered, for … days or more. The count starts from their oldest open lead or quote if that came in later. • The list starts with active contractors (they have signed in to the Pro Hub at least once and have spent money with us), biggest spenders first, then everyone else by lifetime spend. “Open leads or quotes” puts the biggest open quotes first, and “Gone quiet” the longest quiet. • Open a contractor for the rest: where they came from, their Shopify links, whether they’re listed and on the map, and all their orders."
+  "note": "Tabs that narrow the list. The number on each tab is how many contractors it has. • “On the Pro Hub”: they have a login to our website. “No account”: they don’t. • “Open leads or quotes”: they have leads nobody has priced, or quotes that aren’t ordered yet. • “Gone quiet”: they have open leads or quotes, but nobody on their team has done anything in their portal, or ordered, for … days or more. The count starts from their oldest open lead or quote if that came in later. • The list starts with active contractors (they have signed in to the Pro Hub at least once and have spent money with us), biggest spenders first, then everyone else by lifetime spend. “Open leads or quotes” puts the biggest open quotes first, and “Gone quiet” the longest quiet. • “Qualified”: they finished getting started in their portal, or someone marked them Qualified. “Not qualified”: everyone else. Under a name, “Getting started” means they have done some of the steps. • Open a contractor for the rest: where they came from, their Shopify links, whether they’re listed and on the map, and all their orders."
  },
  {
   "where": "/portal/admin/dealers/contractors/",
@@ -2023,8 +2033,8 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/admin/orders/:id/",
-  "on": "Shipments",
-  "note": "How many shipments were sent for this order (“fulfillments”)."
+  "on": "Boxes",
+  "note": "How many boxes have shipped for this order. Big orders often ship as several boxes."
  },
  {
   "where": "/portal/admin/orders/:id/",
@@ -2058,8 +2068,8 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/admin/orders/:id/",
-  "on": "Fulfillment (tab)",
-  "note": "Each shipment sent for this order (“fulfillment” means shipping). Click a tracking number to follow the package."
+  "on": "Shipments (tab)",
+  "note": "Every box sent for this order. Thermo ships big orders as several boxes, and FedEx often delivers them on different days. • Click a tracking number to open the carrier’s tracking page (FedEx for almost every order). • The coloured label is where the box is now: Shipped, In transit, Out for delivery or Delivered. Yellow means a delivery problem. • Expected is the carrier’s guess. It can change. • Latest scan is the last thing the carrier reported. Click it to see the most recent scans (up to 10). • Copy customer link copies the customer’s own order page. Text or email it to them. It needs no login, so only send it to this order’s customer."
  },
  {
   "where": "/portal/admin/orders/:id/",
@@ -2248,13 +2258,18 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/admin/pricing/",
+  "on": "Qualified (tab)",
+  "note": "Contractor discounts that a contractor gets only once they’re Qualified: they finished the short getting-started steps in their portal, or staff marked them Qualified on their page. • Nothing ticked: no discount waits for Qualified. This is how it starts. • Ticked: a new contractor doesn’t get that discount on quotes until they’re Qualified. Quotes already priced keep their price. • Contractors who already get it when you tick it keep their discounts: all of them, including any you tick later. They still go through getting started like everyone. • To give someone their discounts now, use Keep their discounts (or Mark Qualified) on their page. • The sale everyone gets, public tiers and a staff price still apply as usual."
+ },
+ {
+  "where": "/portal/admin/pricing/",
   "on": "Change log (tab)",
-  "note": "Every change to prices, costs, tiers and settings, newest first, with who made it and when. Only Developers see it. • cost: a product size in the Price book. tier: a tier. settings: the settings or the Price list. • contractor: one contractor’s tier, payment terms or sales rep."
+  "note": "Every change to prices, costs, tiers and settings, newest first, with who made it and when. Only Developers see it. • cost: a product size in the Price book. tier: a tier. settings: the settings or the Price list. • contractor: one contractor’s tier, payment terms, sales rep or Qualified."
  },
  {
   "where": "/portal/admin/pricing/",
   "on": "Pricing",
-  "note": "Where quote prices come from. Change prices, discounts and rules here. • Each quote starts from the Price list. RV roofs and roofs under … sq ft pay retail prices. Bigger roofs pay lower “project” prices, by size. • Then the quote gets the single best discount it can. Discounts never add together. • Changes count for new quotes and quotes priced again. A saved quote keeps its price until it is repriced. • The tabs switch between the price list, margins, price book, settings and tiers. The summary is in the panel on the right (the Summary button on smaller screens). • Every change is saved in the Change log, with who made it. / Every change is logged, with who made it."
+  "note": "Where quote prices come from. Change prices, discounts and rules here. • Each quote starts from the Price list. RV roofs and roofs under … sq ft pay retail prices. Bigger roofs pay lower “project” prices, by size. • Then the quote gets the single best discount it can. Discounts never add together. • Changes count for new quotes and quotes priced again. A saved quote keeps its price until it is repriced. • The tabs switch between the price list, margins, price book, settings, tiers and the discounts that need Qualified. The summary is in the panel on the right (the Summary button on smaller screens). • Every change is saved in the Change log, with who made it. / Every change is logged, with who made it."
  },
  {
   "where": "/portal/admin/pricing/",
@@ -2290,6 +2305,11 @@ export const HELP_NOTES: HelpNote[] = [
   "where": "/portal/admin/pricing/",
   "on": "Price book overrides",
   "note": "Product sizes in the Price book with their own cost, a fixed markup, or switched off. Most sizes have none and use the Price list."
+ },
+ {
+  "where": "/portal/admin/pricing/",
+  "on": "Needs Qualified",
+  "note": "Contractor discounts a contractor gets only once they’re Qualified (they finished getting started in their portal, or staff marked them). See Needs Qualified."
  },
  {
   "where": "/portal/admin/products/:id/",
@@ -2919,7 +2939,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/quotes/",
   "on": "Roof",
-  "note": "The roof size, what the coating goes over (the old roof or the bare deck), the colour, and feet of seams to patch."
+  "note": "The roof size, what the coating goes over (the old roof, the bare deck, or a hybrid: part of each, with how much is bare deck), the colour, and feet of seams to patch."
  },
  {
   "where": "/portal/admin/quotes/",
@@ -4082,6 +4102,16 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "Orders and warranties under this email, which this account can see on our website."
  },
  {
+  "where": "shared: OrderShipments",
+  "on": "HelpLabel",
+  "note": "The carrier’s own estimate. It can change as the box moves."
+ },
+ {
+  "where": "shared: OrderShipments",
+  "on": "HelpLabel",
+  "note": "This box hasn’t had a tracking update in over a month, so it shows as Shipped. In brackets is what Shopify last said about it."
+ },
+ {
   "where": "shared: ProInviteButton",
   "on": "Status on the Pro Hub",
   "note": "Leave “From their Shopify tags” to work it out from their Shopify record. Pick another to give them that status as well."
@@ -4337,6 +4367,31 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "How the board makes its columns. • Stage: a column for each step, from New to Won. Drag a card to move the lead to another step. • Owner: a column for Unclaimed and one for each sales rep. Reps drag a card from Unclaimed to their own column to claim it; admins drag cards to assign them."
  },
  {
+  "where": "shared: IntroVideoForm",
+  "on": "Video file link",
+  "note": "Upload the video file below, and its link fills in here (or paste a link that ends in .mp4 or .webm). YouTube and Vimeo links can’t be used: the portal has to see how much of it each person watched. Everyone on a contractor’s team watches at least half of it once, on a welcome page, before their portal opens. Leave it empty and save to go back to “coming soon” (and no welcome page)."
+ },
+ {
+  "where": "shared: IntroVideoForm",
+  "on": "Title",
+  "note": "The name contractors see above the video. Leave it empty for “…”."
+ },
+ {
+  "where": "shared: IntroVideoForm",
+  "on": "Picture before it plays",
+  "note": "Optional: a link to a picture that shows before the video plays. Without one, contractors see a plain blue box with a play button."
+ },
+ {
+  "where": "shared: KeptDiscountsControl",
+  "on": "Keep their discounts",
+  "note": "Whether this contractor’s discounts that need Qualified apply before they finish getting started. • Contractors who already got a discount when Pricing ticked it in Needs Qualified keep it automatically. • Keep their discounts: their discounts apply on their next quote. They still see the getting-started steps. • Stop keeping them: undoes Keep their discounts. Those discounts wait until they finish getting started (or you mark them Qualified). • A contractor who already had their discount when Pricing ticked it always keeps it."
+ },
+ {
+  "where": "shared: QualifiedControls",
+  "on": "Why",
+  "note": "An optional note for Crazy Seal staff about why you changed Qualified. • It shows here as the last note and in the Pricing change log. • The contractor never sees it. Their Activity only says Qualified was marked or taken away."
+ },
+ {
   "where": "shared: PriceBookEditor",
   "on": "Shopify",
   "note": "The price in our online store (Shopify, the system that runs it). Quotes don’t use this price."
@@ -4394,7 +4449,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: SettingsForm",
   "on": "Coverage",
-  "note": "How much roof one unit of each product covers. We use these numbers to work out how many gallons and tubes a roof needs. • Example: 1,000 sq ft over an existing roof, at 100 sq ft per gallon per coat and 2 coats, needs 20 gallons of Crazy Seal."
+  "note": "How much roof one unit of each product covers. We use these numbers to work out how many gallons and tubes a roof needs. • Example: 1,000 sq ft over an existing roof, at 100 sq ft per gallon per coat and 2 coats, needs 20 gallons of Crazy Seal. • A hybrid job (part direct to deck, part over the existing roof) uses both Crazy Seal rates: each part at its own rate. It has no rate of its own."
  },
  {
   "where": "shared: SettingsForm",
@@ -4557,6 +4612,11 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "Checkout is already open for this quote. This takes you back to its payment page to finish paying. • Once it’s paid, this quote shows Ordered and the order is in Orders. / Takes you to Crazy Seal’s secure payment page for this quote, at the prices shown. Nothing is bought until you pay there. • Once it’s paid, this quote shows Ordered and the order is in Orders. • If the quote is on a project, the order goes on that project too. • If the quote is changed or priced again before you pay, this payment link stops working."
  },
  {
+  "where": "shared: PortalQuoteActions",
+  "on": "Refresh my price",
+  "note": "This quote was priced while one of your contractor discounts was waiting for Qualified. That discount applies now. • Refresh prices the same materials again at today’s prices, with your discount, and holds the new price again. • You only see this when the new price is lower than the one held now. • Nothing is ordered until you place the order."
+ },
+ {
   "where": "shared: PortalQuoteBuilder",
   "on": "Change this quote / Price a roof in minutes",
   "note": "Change this saved quote: its project, roof, color, ship-to or notes. The price on the right changes as you go. • Save changes prices it again at today’s prices, as the next revision, held for … hours. • If checkout is open for this quote, saving closes it and its payment link stops working. • Your customer proposal keeps its saved prices until you save the proposal again. / Price the Crazy Seal materials for one roof. Answer the questions on the left; the price on the right changes as you go. • It’s your price from Crazy Seal, with your discount. It’s not your customer’s price. • Save the quote to keep it. The price is then held for … hours. • Then open the quote to order the materials, or to build a proposal for your customer."
@@ -4569,12 +4629,12 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: PortalQuoteBuilder",
   "on": "The roof",
-  "note": "What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price."
+  "note": "What kind of roof it is, and what the coating goes over. This changes how much Crazy Seal you need, and an RV roof is always at the small-roof price. • Hybrid: part of the roof comes off down to the wood for a repair, and the rest gets coated over the existing roof. You say how much goes direct to deck in the next step."
  },
  {
   "where": "shared: PortalQuoteBuilder",
   "on": "Size / Size and seams",
-  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Drag the slider, or type the exact number in the box."
+  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • Direct to deck: the feet of the RV’s length / the square feet where the old roof comes off down to the wood. The rest is coated over the existing roof. • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft, counting only the direct-to-deck part). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Drag the slider, or type the exact number in the box."
  },
  {
   "where": "shared: PortalQuoteBuilder",
@@ -4679,7 +4739,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: QuoteSavePanel",
   "on": "Not saved yet / Unsaved changes / Saved",
-  "note": "Save quote keeps this quote in All quotes and holds this price for … hours. • Saving doesn’t order anything or contact your customer. • Then open the quote to order the materials or make your customer’s proposal. / Save changes prices the quote again at today’s prices, as revision …, held for … hours. • Discard changes puts back what was saved. • Its open checkout closes, so the old payment link stops working. / This quote is saved and its price is held. • Open quote to order the materials or make your customer’s proposal. • Change anything here and save again for a new revision at today’s prices."
+  "note": "Practice: Save quote keeps this kit as your practice and takes you to the practice order. • It isn’t a real quote: it doesn’t go into All quotes, and nothing is ordered or sent. • On a real quote, Save quote keeps it in All quotes and holds the price. / Save quote keeps this quote in All quotes and holds this price for … hours. • Saving doesn’t order anything or contact your customer. • Then open the quote to order the materials or make your customer’s proposal."
  },
  {
   "where": "shared: PriceRail",
