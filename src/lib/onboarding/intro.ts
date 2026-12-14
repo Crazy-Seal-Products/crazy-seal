@@ -1,0 +1,118 @@
+import { createAdminClient } from '@/lib/supabase/admin'
+import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
+import type { ContractorViewer } from '@/lib/contractor/viewer'
+import { safePortalNext } from '@/lib/contractor/next-path'
+import { getOnboardingContent } from './content'
+import { readOnboarding } from './data'
+import { GET_STARTED } from './steps'
+
+/**
+ * The portal's welcome page (/portal/welcome/): before the rest of the
+ * portal opens, each person on a contractor's team plays at least half the
+ * welcome video, once. The user, 2026-12-14: an introductory page "that
+ * forces the watcher to at least watch half the video before they can move
+ * on", saved so they aren't asked again, and the only introduction the
+ * simple portal gives (the menu tour is for View all).
+ *
+ * Saved per person (contractor_intro_views, 069), so it stays with them when
+ * their account moves company. Watching it also finishes the company's
+ * "watch the welcome video" step of getting started.
+ *
+ * Nobody is held back by something going wrong: no video yet, the table not
+ * there yet (before 069), or a read that fails all let them straight in; a
+ * phone that can't play the file lets them carry on. Staff in View as are
+ * never sent here (they can open it to see it; nothing is saved). Server only.
+ */
+
+export const WELCOME = '/portal/welcome/'
+
+export type IntroOutcome = 'watched' | 'could_not_play'
+
+export interface IntroView {
+  /** False before 069. */
+  available: boolean
+  startedAt: string | null
+  doneAt: string | null
+  outcome: IntroOutcome | null
+  /** The read failed (not "missing"): let them in, don't guess. */
+  failed?: boolean
+}
+
+const NOTHING = { startedAt: null, doneAt: null, outcome: null } as const
+
+/** PostgREST / Postgres saying the table or a column isn't there. */
+export const introMissing = (error: { code?: string } | null) => ['42P01', 'PGRST205', '42703', 'PGRST204'].includes(error?.code ?? '')
+
+let warned = false
+function warnMissing() {
+  if (warned) return
+  warned = true
+  console.warn('[intro] contractor_intro_views is not there yet (migration 069): nobody is sent to the welcome page')
+}
+
+export async function readIntroView(proUserId: string): Promise<IntroView> {
+  const { data, error } = await createAdminClient()
+    .from('contractor_intro_views')
+    .select('started_at, done_at, outcome')
+    .eq('pro_user_id', proUserId)
+    .maybeSingle<{ started_at: string | null; done_at: string | null; outcome: string | null }>()
+  if (introMissing(error)) {
+    warnMissing()
+    return { available: false, ...NOTHING }
+  }
+  if (error) {
+    console.error('[intro] read', error.message)
+    return { available: true, ...NOTHING, failed: true }
+  }
+  const outcome = data?.outcome === 'watched' || data?.outcome === 'could_not_play' ? data.outcome : null
+  return { available: true, startedAt: data?.started_at ?? null, doneAt: data?.done_at ?? null, outcome }
+}
+
+/** Whom the welcome page is for: someone on a contractor's team, signed in as themselves (not staff in View as). */
+export function introApplies(viewer: ContractorViewer): boolean {
+  return !viewer.viewAs && viewer.hasAccount && viewer.contractor.id !== PREVIEW_COMPANY_ID
+}
+
+/** Whether to send this person to the welcome page before the rest of the portal. Anything unknown lets them in. */
+export async function needsWelcome(viewer: ContractorViewer): Promise<boolean> {
+  if (!introApplies(viewer)) return false
+  try {
+    const content = await getOnboardingContent()
+    if (!content.video) return false
+    const view = await readIntroView(viewer.proUserId)
+    return view.available && !view.failed && !view.doneAt
+  } catch (err) {
+    console.error('[intro] check', err)
+    return false
+  }
+}
+
+/** The welcome page's address, keeping the page they asked for (a link from an email) to go on to afterwards. */
+export function welcomeFor(asked: string | null): string {
+  const next = safePortalNext(asked)
+  return next && next !== '/portal/' && !next.startsWith(WELCOME) ? `${WELCOME}?next=${encodeURIComponent(next)}` : WELCOME
+}
+
+/**
+ * Where Continue goes: the page they asked for, else getting started while
+ * the company isn't Qualified (it starts with this video), else the home page.
+ */
+export async function afterWelcome(viewer: ContractorViewer, asked: unknown): Promise<string> {
+  const next = safePortalNext(asked)
+  if (next && next !== '/portal/' && !next.startsWith(WELCOME)) return next
+  try {
+    const record = await readOnboarding(viewer.contractor.id)
+    return record.available && !record.qualifiedAt ? GET_STARTED : '/portal/'
+  } catch {
+    return '/portal/'
+  }
+}
+
+/** Notes when they first started the video (once; the first time stays). */
+export async function noteIntroStarted(viewer: ContractorViewer): Promise<void> {
+  if (!introApplies(viewer)) return
+  const { error } = await createAdminClient()
+    .from('contractor_intro_views')
+    .upsert({ pro_user_id: viewer.proUserId, contractor_id: viewer.contractor.id, started_at: new Date().toISOString() }, { onConflict: 'pro_user_id', ignoreDuplicates: true })
+  if (error && !introMissing(error)) console.error('[intro] start', error.message)
+}

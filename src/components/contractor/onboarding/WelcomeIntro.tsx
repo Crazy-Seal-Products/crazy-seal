@@ -1,0 +1,206 @@
+'use client'
+
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { motion } from 'framer-motion'
+import { ArrowRight, Check, Loader2, LogOut, Play, RotateCcw, Undo2 } from 'lucide-react'
+import { EASE_OUT_EXPO } from '@/components/motion'
+import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
+import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
+import { InfoTip, type Help } from '@/components/portal/ui'
+import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
+import { INTRO_VIDEO_TITLE, INTRO_WATCH_SHARE, type PortalIntroVideo } from '@/lib/onboarding/content-shared'
+import { TrackedVideo, useIntroSave, type WatchProgress } from './TrackedVideo'
+
+const HELP: Help = {
+  what: 'A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it.',
+  points: [
+    'Watch at least half of it to open your portal. You only do this once.',
+    'Skipping ahead doesn’t count: the bar counts the parts you’ve played.',
+    'You can keep watching to the end after your portal opens, or watch it again any time on Training.',
+    'If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer.',
+  ],
+}
+
+/** " It's about 2 minutes long." from the video's length, or nothing when it isn't known. */
+function length(seconds: number | null): string {
+  if (!seconds) return ''
+  if (seconds < 45) return ' It’s under a minute long.'
+  const minutes = Math.round(seconds / 60)
+  return ` It’s about ${minutes} minute${minutes === 1 ? '' : 's'} long.`
+}
+
+/**
+ * The welcome page (/portal/welcome/): the welcome video, before the rest of
+ * the portal. Continue opens once half of it has been played and saved
+ * (finishIntroVideo); a phone that can't play it can carry on. Staff in View
+ * as see it as the contractor would, but nothing is saved and Continue is
+ * open for them.
+ */
+export function WelcomeIntro({
+  video,
+  firstName,
+  contractorName,
+  next,
+  done,
+  watched,
+  viewAs,
+}: {
+  video: PortalIntroVideo
+  firstName: string
+  contractorName: string
+  /** Where Continue goes. */
+  next: string
+  /** They got through it before (watching it again): Continue is open. */
+  done: boolean
+  /** They watched half before (nothing more to save; someone let through because it couldn't play still saves it). */
+  watched: boolean
+  /** Staff in View as: where "Back to admin" goes. */
+  viewAs: { back: string } | null
+}) {
+  const router = useRouter()
+  const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration ?? 0 })
+  const [failed, setFailed] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const save = useIntroSave({ skip: Boolean(viewAs) || watched })
+  const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
+  const half = Math.round(INTRO_WATCH_SHARE * 100)
+  const saved = save.state.status === 'saved'
+  const open = done || Boolean(viewAs) || saved
+
+  function go() {
+    setLeaving(true)
+    router.push(next)
+  }
+
+  async function signOut() {
+    setLeaving(true)
+    await fetch('/api/pro/auth/logout/', { method: 'POST' }).catch(() => null)
+    router.replace(CONTRACTOR_SIGN_IN)
+  }
+
+  return (
+    <div className="relative flex min-h-screen flex-col overflow-hidden">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-40 -top-40 h-[32rem] w-[32rem] rounded-full bg-[var(--p-primary)] opacity-[0.16] blur-[120px]" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-48 -right-40 h-[30rem] w-[30rem] rounded-full bg-[var(--p-accent)] opacity-[0.10] blur-[120px]" />
+
+      <header className="relative z-10 flex items-center justify-between gap-3 px-4 py-4 sm:px-8">
+        <p className="min-w-0 truncate text-sm font-semibold text-[var(--p-ink)]">
+          {contractorName} <span className="hidden font-normal text-[var(--p-muted)] sm:inline">· Crazy Seal dealer portal</span>
+        </p>
+        {viewAs ? (
+          <a href={viewAs.back} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
+            <Undo2 className="h-4 w-4" /> Back to admin
+          </a>
+        ) : (
+          <button type="button" onClick={signOut} disabled={leaving} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
+            <LogOut className="h-4 w-4" /> Sign out
+          </button>
+        )}
+      </header>
+
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 sm:px-8">
+        {viewAs && (
+          <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
+            You’re viewing as {contractorName}. Each person on their team sees this page before their portal opens, until they’ve watched half the video. Nothing you watch here is saved.
+          </p>
+        )}
+        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE_OUT_EXPO }} className="flex items-end gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={MASCOT_POSES.wave} alt={`${MASCOT_NAME}, Crazy Seal’s mascot`} className="hidden h-24 w-24 shrink-0 object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.35)] sm:block" />
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--p-kicker)]">Welcome{firstName ? `, ${firstName}` : ''}</p>
+            <h1 className="mt-1 flex flex-wrap items-center gap-x-1 text-2xl font-bold text-[var(--p-ink)] md:text-3xl">
+              {video.title || INTRO_VIDEO_TITLE}
+              <InfoTip label="Welcome video" help={HELP} className="-my-1" />
+            </h1>
+            <p className="mt-1.5 text-sm text-[var(--p-muted)]">
+              {done ? 'You’ve watched it. Keep watching, or carry on to your portal.' : `Watch at least half of this short video to open your portal.${length(video.duration)}`}
+            </p>
+          </div>
+        </motion.div>
+
+        <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.1, ease: EASE_OUT_EXPO }} className="mt-6">
+          <TrackedVideo
+            video={video}
+            onStart={save.start}
+            onProgress={(next) => {
+              setP(next)
+              save.progress(next)
+            }}
+            onHalf={save.half}
+            onFail={() => setFailed(true)}
+          />
+        </motion.div>
+
+        <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 flex-1">
+            {failed && !open ? (
+              <>
+                <p className="text-sm text-[var(--p-muted)]">This video won’t play on this phone or browser. Carry on for now; you can watch it later on Training, on a computer.</p>
+                {save.state.status === 'failed' && (
+                  <p role="alert" className="mt-2 text-sm text-red-300">
+                    {save.state.error}
+                  </p>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-3 text-xs font-semibold text-[var(--p-muted)]">
+                  <span aria-live="polite">
+                    {saved || done ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-300">
+                        <Check className="h-3.5 w-3.5" /> {save.state.status === 'saved' && save.state.qualified ? 'Watched. Your company is Qualified!' : 'Watched. Your portal is open.'}
+                      </span>
+                    ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> {save.state.status === 'waiting' ? 'Keep watching a little longer…' : 'Saving…'}
+                      </span>
+                    ) : pct > 0 ? (
+                      `${pct}% watched · ${half}% opens your portal`
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Play className="h-3.5 w-3.5 text-[var(--p-accent)]" /> Tap the video to play it
+                      </span>
+                    )}
+                  </span>
+                  {!done && !viewAs && <span className="shrink-0 tabular-nums">{pct}%</span>}
+                </div>
+                <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="How much of the video you’ve watched" aria-valuemin={0} aria-valuemax={100} aria-valuenow={done ? 100 : pct}>
+                  <div className="h-full rounded-full bg-[image:var(--p-primary-grad)] transition-[width] duration-500" style={{ width: `${done ? 100 : pct}%` }} />
+                  <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white/60" style={{ left: `${half}%` }} />
+                </div>
+                {save.state.status === 'failed' && (
+                  <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-red-300">
+                    {save.state.error}
+                    <button type="button" onClick={save.retry} className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
+                      <RotateCcw className="h-3.5 w-3.5" /> Try again
+                    </button>
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+          {failed && !open ? (
+            <button
+              type="button"
+              disabled={leaving || save.state.status === 'saving'}
+              onClick={async () => {
+                // Let through, not held back: saved as "couldn't play", then on.
+                if (await save.couldNotPlay()) go()
+              }}
+              className={portalButton}
+            >
+              Continue anyway <ArrowRight className="h-4 w-4" />
+            </button>
+          ) : (
+            <button type="button" disabled={!open || leaving} onClick={go} className={`${portalButton} sm:min-w-56`}>
+              {leaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {open ? 'Continue to your portal' : `Watch ${half}% to continue`} {open && !leaving && <ArrowRight className="h-4 w-4" />}
+            </button>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}

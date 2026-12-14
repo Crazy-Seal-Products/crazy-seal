@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { Check, Clapperboard, Loader2, Play } from 'lucide-react'
@@ -8,15 +8,14 @@ import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
 import { InfoTip, Panel, type Help } from '@/components/portal/ui'
-import { portalButton } from '@/components/portal/portal-styles'
-import { VideoFrame } from '@/components/contractor/training/VideoFrame'
-import { INTRO_VIDEO_TITLE, parseVideo, type PortalIntroVideo as Video } from '@/lib/onboarding/content-shared'
-import { confirmOnboardingStep } from '@/lib/onboarding/actions'
+import { INTRO_VIDEO_TITLE, type PortalIntroVideo as Video } from '@/lib/onboarding/content-shared'
+import { TrackedVideo, useIntroSave, type WatchProgress } from './TrackedVideo'
 
 const HELP: Help = {
   what: 'A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it.',
   points: [
-    'It goes with the Tour button (Crazy Curtis shows you around the menu) and the getting-started steps.',
+    'Everyone on your team watches at least half of it once, when they first open the portal.',
+    'In getting started, watching half of it finishes the first step. Skipping ahead doesn’t count.',
     'Watch it on a phone or a computer. Tap the picture to play it.',
   ],
 }
@@ -31,10 +30,11 @@ const SOON_HELP: Help = {
 
 /**
  * The welcome video's spot ("Welcome to the Crazy Seal dealer portal"), at
- * the top of getting started and Training. Plays the video staff added in
- * admin Training (YouTube, Vimeo or an uploaded file); until there is one, a
- * "coming soon" card with Crazy Curtis. In getting started (`step`), "I
- * watched it" shows once the video has been played and finishes that step.
+ * the top of getting started and Training. Plays the video file staff added
+ * in admin Training; until there is one, a "coming soon" card with Crazy
+ * Curtis. In getting started (`step`), playing half of it (skipping ahead
+ * doesn't count) finishes that step (finishIntroVideo), as the welcome page
+ * does (/portal/welcome/).
  */
 export function IntroVideo({
   video,
@@ -46,9 +46,8 @@ export function IntroVideo({
   step?: { done: boolean; canMark: boolean; viewAs: boolean } | null
   className?: string
 }) {
-  const source = parseVideo(video?.url)
-  if (!video || !source) return <ComingSoon className={className} />
-  return <Player video={video} source={source} step={step} className={className} />
+  if (!video) return <ComingSoon className={className} />
+  return <Player video={video} step={step} className={className} />
 }
 
 function ComingSoon({ className }: { className?: string }) {
@@ -82,25 +81,16 @@ function ComingSoon({ className }: { className?: string }) {
   )
 }
 
-function Player({ video, source, step, className }: { video: Video; source: NonNullable<ReturnType<typeof parseVideo>>; step: { done: boolean; canMark: boolean; viewAs: boolean } | null; className?: string }) {
+function Player({ video, step, className }: { video: Video; step: { done: boolean; canMark: boolean; viewAs: boolean } | null; className?: string }) {
   const router = useRouter()
-  const [played, setPlayed] = useState(false)
+  const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration ?? 0 })
   // A file this phone or browser can't play never starts: they can still carry on.
   const [failed, setFailed] = useState(false)
-  const [pending, start] = useTransition()
-  const [error, setError] = useState<string | null>(null)
-  const [marked, setMarked] = useState(false)
-  const done = Boolean(step?.done) || marked
-
-  function watched() {
-    setError(null)
-    start(async () => {
-      const r = await confirmOnboardingStep('video')
-      if (!r.ok) return setError(r.error)
-      setMarked(true)
-      router.refresh()
-    })
-  }
+  // Only getting started's step saves (Training just plays it); never in View as, never once it's done.
+  const saving = Boolean(step && !step.done && !step.viewAs)
+  const save = useIntroSave({ skip: !saving, onSaved: () => router.refresh() })
+  const done = Boolean(step?.done) || save.state.status === 'saved'
+  const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
 
   return (
     <Panel className={className}>
@@ -112,62 +102,45 @@ function Player({ video, source, step, className }: { video: Video; source: NonN
             <InfoTip label="Welcome video" help={HELP} className="-my-1.5" />
           </h2>
         </div>
-        {done && (
+        {step && done && (
           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 px-2.5 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-300/25">
             <Check className="h-3.5 w-3.5" /> Watched
           </span>
         )}
       </div>
-      {source.kind === 'file' ? (
-        <div className="portal-own-colors relative aspect-video overflow-hidden rounded-2xl bg-black ring-1 ring-white/10" onClickCapture={() => setPlayed(true)}>
-          <video
-            src={source.src}
-            poster={video.poster ?? undefined}
-            controls
-            playsInline
-            preload="metadata"
-            onPlay={() => setPlayed(true)}
-            onError={() => setFailed(true)}
-            className="absolute inset-0 h-full w-full"
-          >
-            <track kind="captions" />
-          </video>
-        </div>
-      ) : (
-        <div onClickCapture={() => setPlayed(true)}>
-          <VideoFrame
-            title={video.title || INTRO_VIDEO_TITLE}
-            youtubeId={source.kind === 'youtube' ? source.id : undefined}
-            vimeoId={source.kind === 'vimeo' ? source.id : undefined}
-            poster={video.poster ?? undefined}
-          />
-        </div>
-      )}
+      <TrackedVideo
+        video={video}
+        onStart={save.start}
+        onProgress={(next) => {
+          setP(next)
+          save.progress(next)
+        }}
+        onHalf={saving ? save.half : undefined}
+        onFail={() => setFailed(true)}
+      />
       {step && !done && (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-[var(--p-muted)]">
           {step.viewAs ? (
-            <p className="text-sm text-[var(--p-muted)]">You’re viewing as this contractor: they tick this themselves after watching.</p>
+            <p>You’re viewing as this contractor: this step is done when they watch half of the video.</p>
           ) : !step.canMark ? (
-            <p className="text-sm text-[var(--p-muted)]">Your role can’t tick this step. Ask your company’s owner or an admin to do it; it counts for everyone.</p>
+            <p>Your role can’t do this step. When your company’s owner or an admin watches half of it, it counts for everyone.</p>
           ) : failed ? (
-            <span className="flex flex-wrap items-center gap-3">
-              <span className="text-sm text-[var(--p-muted)]">This video won’t play on this phone or browser. Carry on for now; you can watch it later on a computer.</span>
-              <button type="button" onClick={watched} disabled={pending} className={portalButton}>
-                {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Carry on
-              </button>
-            </span>
-          ) : played ? (
-            <button type="button" onClick={watched} disabled={pending} className={portalButton}>
-              {pending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} I watched it
-            </button>
-          ) : (
-            <p className="flex items-center gap-1.5 text-sm text-[var(--p-muted)]">
-              <Play className="h-4 w-4 text-[var(--p-accent)]" /> Play the video. When it’s done, tap “I watched it” here.
+            <p>This video won’t play on this phone or browser. Watch it on a computer to finish this step.</p>
+          ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
+            <p className="flex items-center gap-1.5">
+              <Loader2 className="h-4 w-4 animate-spin" /> {save.state.status === 'waiting' ? 'Keep watching a little longer…' : 'Saving…'}
             </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-red-300">
-              {error}
+          ) : save.state.status === 'failed' ? (
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-red-300">
+              {save.state.error}
+              <button type="button" onClick={save.retry} className="font-semibold underline underline-offset-2">
+                Try again
+              </button>
+            </p>
+          ) : (
+            <p className="flex items-center gap-1.5">
+              <Play className="h-4 w-4 text-[var(--p-accent)]" />
+              {pct > 0 ? `${pct}% watched. Half of it finishes this step.` : 'Play the video. Watching half of it finishes this step.'}
             </p>
           )}
         </div>

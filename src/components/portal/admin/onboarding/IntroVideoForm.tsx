@@ -4,16 +4,18 @@ import { useRef, useState, useTransition } from 'react'
 import { Loader2, Upload } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { saveIntroVideo } from '@/lib/portal/admin/onboarding-actions'
-import { INTRO_VIDEO_TITLE, parseVideo, type IntroVideo } from '@/lib/onboarding/content-shared'
+import { INTRO_VIDEO_TITLE, introDuration, introVideoFile, type IntroVideo } from '@/lib/onboarding/content-shared'
 import type { ActionResult } from '../controls'
 import { HelpLabel } from '../ui'
 import { BUTTON, inputCls, labelCls } from '../styles'
 
 /**
- * The contractor portal's welcome video (Contractors > Training): paste a
- * YouTube or Vimeo link, or upload a video file, then Save. It shows at the
- * start of getting started and on the portal's Training page at once; until
- * there's one, contractors see "Intro video coming soon".
+ * The contractor portal's welcome video (Contractors > Training): upload a
+ * video file (or paste a video file's link), then Save. Only a file: the
+ * portal counts how much of it each person played, and half of it opens
+ * their portal (the welcome page). It shows there, at the start of getting
+ * started and on the portal's Training page at once; until there's one,
+ * contractors see "Intro video coming soon" and no welcome page.
  */
 export function IntroVideoForm({ initial, available }: { initial: IntroVideo | null; available: boolean }) {
   const [url, setUrl] = useState(initial?.url ?? '')
@@ -23,8 +25,11 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
   const [pending, start] = useTransition()
   const [upload, setUpload] = useState<{ name: string; pct: number } | null>(null)
   const file = useRef<HTMLInputElement>(null)
-  const source = parseVideo(url)
-  const dirty = url !== (initial?.url ?? '') || title !== (initial?.title ?? INTRO_VIDEO_TITLE) || poster !== (initial?.poster ?? '')
+  const source = introVideoFile(url)
+  // The file's length, read here (the browser loads only its header): the server checks half of it was played.
+  const [length, setLength] = useState<{ url: string; seconds: number | null } | null>(initial ? { url: initial.url, seconds: initial.duration } : null)
+  const seconds = length?.url === url ? length.seconds : null
+  const dirty = url !== (initial?.url ?? '') || title !== (initial?.title ?? INTRO_VIDEO_TITLE) || poster !== (initial?.poster ?? '') || (Boolean(source) && seconds !== (initial?.duration ?? null))
 
   async function uploadFile(f: File) {
     setResult(null)
@@ -67,20 +72,40 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
       onSubmit={(e) => {
         e.preventDefault()
         setResult(null)
-        start(async () => setResult(await saveIntroVideo({ url, title, poster })))
+        start(async () => setResult(await saveIntroVideo({ url, title, poster, duration: seconds })))
       }}
     >
       <label className={labelCls}>
-        <HelpLabel help="Paste the video’s link from YouTube or Vimeo (the address in your browser, or its Share link). Or upload a video file below. Leave it empty and save to go back to “coming soon”.">
-          Video link
+        <HelpLabel help="Upload the video file below, and its link fills in here (or paste a link that ends in .mp4 or .webm). YouTube and Vimeo links can’t be used: the portal has to see how much of it each person watched. Everyone on a contractor’s team watches at least half of it once, on a welcome page, before their portal opens. Leave it empty and save to go back to “coming soon” (and no welcome page).">
+          Video file link
         </HelpLabel>
         <input className={inputCls} value={url} onChange={(e) => {
           setUrl(e.target.value)
           setResult(null)
-        }} placeholder="https://www.youtube.com/watch?v=…" maxLength={600} />
+        }} placeholder="https://….mp4" maxLength={600} />
       </label>
-      {url && !source && <p className="text-[11.5px] text-adm-red">That link isn’t a YouTube or Vimeo video, or a video file.</p>}
-      {source && <p className="text-[11.5px] text-adm-muted">{source.kind === 'file' ? 'A video file.' : source.kind === 'youtube' ? 'A YouTube video.' : 'A Vimeo video.'}</p>}
+      {url && !source && <p className="text-[11.5px] text-adm-red">That isn’t a video file’s link. Upload the video below (MP4 or WebM).</p>}
+      {source && (
+        <p className="text-[11.5px] text-adm-muted">
+          {seconds
+            ? `A video file, ${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s long. Contractors watch at least half of it.`
+            : length?.url === url
+              ? 'A video file. Its length couldn’t be read here; each person’s player reads it as they watch.'
+              : 'A video file. Reading its length…'}
+          {/* Reads only the file's header, for its length. */}
+          {length?.url !== url && (
+            <video
+              key={url}
+              src={source}
+              preload="metadata"
+              muted
+              className="hidden"
+              onLoadedMetadata={(e) => setLength({ url, seconds: introDuration(e.currentTarget.duration) })}
+              onError={() => setLength({ url, seconds: null })}
+            />
+          )}
+        </p>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <label className={twMerge(BUTTON.default, 'relative cursor-pointer', upload && 'pointer-events-none opacity-60')}>
           {upload ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}

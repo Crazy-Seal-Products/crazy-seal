@@ -9,7 +9,7 @@ import { getPricingSettings } from '@/lib/pricing/settings'
 import { KEPT_ALREADY_HAD, missingTable, readOnboarding } from '@/lib/onboarding/data'
 import { keepExistingDiscounts } from '@/lib/onboarding/keep'
 import { listTiers } from '@/lib/pricing/tiers'
-import { INTRO_VIDEO_TITLE, parseVideo } from '@/lib/onboarding/content-shared'
+import { INTRO_VIDEO_TITLE, introDuration, introVideoFile } from '@/lib/onboarding/content-shared'
 import { GATED_DISCOUNT_INFO, normalizeGated } from '@/lib/onboarding/gate'
 import { getAcceleratorAdmin } from './accelerator'
 import { requirePortalAdmin, type PortalAdmin } from './auth'
@@ -219,19 +219,23 @@ async function trainingEditor() {
 }
 
 /**
- * The portal's welcome video: a YouTube or Vimeo link, or a video file's
- * link (an upload). Saving it puts it at the start of getting started and on
- * Training at once; an empty link takes it away ("coming soon" again).
+ * The portal's welcome video: an uploaded video file (its link), never a
+ * YouTube or Vimeo link, because the portal has to see how much each person
+ * played: half of it opens their portal (src/lib/onboarding/intro.ts). Saving
+ * it puts it on the welcome page, at the start of getting started and on
+ * Training at once; an empty link takes it away ("coming soon" again, and
+ * nobody is sent to the welcome page). `duration` is the file's length in
+ * seconds, read in the browser.
  */
-export async function saveIntroVideo(input: { url?: unknown; title?: unknown; poster?: unknown } | null): Promise<ActionResult> {
+export async function saveIntroVideo(input: { url?: unknown; title?: unknown; poster?: unknown; duration?: unknown } | null): Promise<ActionResult> {
   const { by, at } = await trainingEditor()
   const url = typeof input?.url === 'string' ? input.url.trim().slice(0, 600) : ''
   const posterRaw = typeof input?.poster === 'string' ? input.poster.trim().slice(0, 600) : ''
-  if (url && !parseVideo(url)) return { ok: false, error: 'Use a YouTube or Vimeo link, or upload a video file (MP4 or WebM).' }
+  if (url && !introVideoFile(url)) return { ok: false, error: 'Upload a video file (MP4 or WebM). YouTube and Vimeo links can’t be used here: the portal has to see how much of it each person watched.' }
   if (posterRaw && !/^https:\/\/\S+$/.test(posterRaw)) return { ok: false, error: 'The picture needs a link that starts with https://, or leave it empty.' }
   const title = typeof input?.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : INTRO_VIDEO_TITLE
   await getAcceleratorAdmin()
-  const value = url ? { url, title, poster: posterRaw || null, updated_at: at, updated_by: by } : null
+  const value = url ? { url, title, poster: posterRaw || null, duration: introDuration(input?.duration), updated_at: at, updated_by: by } : null
   // The video keeps its own saved-by line, so Program details' "Saved" stays about the program's text.
   const { data, error } = await createAdminClient().from('accelerator_program').update({ intro_video: value }).eq('id', 1).select('id')
   if (error) {

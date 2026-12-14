@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from '@/lib/contractor/activity'
 import { portalAction } from '@/lib/contractor/guard'
-import type { ContractorViewer } from '@/lib/contractor/viewer'
+import { getViewerState, type ContractorViewer } from '@/lib/contractor/viewer'
 import { emailAddress } from '@/lib/forms/input'
 import { parseRoofInputs, priceQuote, roofSummary } from '@/lib/pricing/engine'
 import { loadPricing } from '@/lib/pricing/load'
@@ -12,8 +12,10 @@ import { contractorOrderCount } from '@/lib/pricing/order-count'
 import type { ShipTo } from '@/lib/pricing/types'
 import { cleanShipTo } from '@/lib/quotes/public'
 import { readOnboardingContent, type OnboardingContent } from './content'
+import { INTRO_WATCH_SHARE, introDuration } from './content-shared'
 import { discountsUnlocked, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts } from './gate'
+import { introApplies, noteIntroStarted, readIntroView } from './intro'
 import { PRACTICE_ORDER_NUMBER, readPracticeKit, readPracticeOrder, type PracticeKit, type PracticeOrder, type PracticeWarranty } from './practice'
 import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type OnboardingStep } from './steps'
 
@@ -137,15 +139,103 @@ const done = (r: { ok: true; qualified: boolean }, message: string, next: string
   next: r.qualified ? GET_STARTED : next,
 })
 
-/** The steps that are done by tapping a button: the video and the customer page. */
+/** The step done by tapping a button: the customer page. (The video is finished by watching half of it: finishIntroVideo.) */
 export async function confirmOnboardingStep(step: unknown): Promise<OnboardingResult> {
-  if (step !== 'video' && step !== 'page') return { ok: false, error: 'That step isn’t done this way.' }
+  if (step !== 'page') return { ok: false, error: 'That step isn’t done this way.' }
   const b = await begin(step)
   if (!b.ok) return b
-  if (step === 'video' && !b.hasVideo) return { ok: false, error: 'The welcome video isn’t ready yet, so there’s nothing to watch. Carry on with the next step.' }
   const r = await finish(b, step, {})
   if (!r.ok) return r
   return done(r, 'Done', GET_STARTED)
+}
+
+// ─── The welcome video (src/lib/onboarding/intro.ts) ───
+
+/** The fastest a player plays: half the video can't be played in less real time than this allows. */
+const FASTEST = 2
+/** Slack for clocks and the network, in seconds. */
+const SLACK = 3
+
+export type IntroResult = { ok: true; message: string; qualified?: boolean } | { ok: false; error: string; retryIn?: number }
+
+/** Notes when this person started the welcome video (the first time counts). Never in View as. */
+export async function startIntroVideo(): Promise<{ ok: boolean }> {
+  const state = await getViewerState()
+  if (state.status !== 'ok') return { ok: false }
+  await noteIntroStarted(state.viewer)
+  return { ok: true }
+}
+
+/**
+ * Saves that this person got through the welcome video: they played at
+ * least half of it (`watched` seconds, counted by the player from what was
+ * actually played, so skipping ahead doesn't count), or their phone couldn't
+ * play it (`couldNotPlay`: let through, not held back). Watching it also
+ * finishes the company's video step, when their role can do it. The server
+ * checks the half against the length saved with the video, and that enough
+ * real time has passed since they started it.
+ */
+export async function finishIntroVideo(input: { watched?: unknown; duration?: unknown; couldNotPlay?: unknown } | null): Promise<IntroResult> {
+  const state = await getViewerState()
+  if (state.status === 'signed_out') return { ok: false, error: 'Your session ended. Sign in again.' }
+  if (state.status !== 'ok') return { ok: true, message: 'Nothing to save' }
+  const viewer = state.viewer
+  if (viewer.viewAs) return { ok: false, error: 'You’re viewing as this contractor, so this wasn’t saved: they watch it themselves.' }
+  if (!introApplies(viewer)) return { ok: true, message: 'Nothing to save' }
+  const content = await readOnboardingContent()
+  if (content.failed) return { ok: false, error: TRY_AGAIN }
+  const video = content.video
+  if (!video) return { ok: true, message: 'There’s no welcome video yet' }
+
+  const couldNotPlay = input?.couldNotPlay === true
+  const duration = video.duration ?? introDuration(input?.duration)
+  const watched = typeof input?.watched === 'number' && Number.isFinite(input.watched) ? Math.max(0, input.watched) : 0
+  if (!couldNotPlay) {
+    if (!duration) return { ok: false, error: TRY_AGAIN }
+    if (watched < duration * INTRO_WATCH_SHARE - 0.5) return { ok: false, error: 'Watch at least half of the video first.' }
+  }
+
+  const view = await readIntroView(viewer.proUserId)
+  if (view.failed) return { ok: false, error: TRY_AGAIN }
+  // Before 069 there's nowhere to keep it per person (and nobody is sent to the welcome page): only the company's step.
+  // Saved once; someone let through because their phone couldn't play it is saved again when they do watch it.
+  if (view.available && (!view.doneAt || (view.outcome === 'could_not_play' && !couldNotPlay))) {
+    if (!couldNotPlay && duration) {
+      const least = (duration * INTRO_WATCH_SHARE) / FASTEST - SLACK
+      if (!view.startedAt) {
+        await noteIntroStarted(viewer)
+        return { ok: false, error: 'Keep watching a little longer.', retryIn: Math.max(1, Math.ceil(least)) }
+      }
+      const elapsed = (Date.now() - Date.parse(view.startedAt)) / 1000
+      if (elapsed < least) return { ok: false, error: 'Keep watching a little longer.', retryIn: Math.max(1, Math.ceil(least - elapsed)) }
+    }
+    // Only the columns it sets: an existing row keeps when they started.
+    const { error } = await createAdminClient()
+      .from('contractor_intro_views')
+      .upsert(
+        {
+          pro_user_id: viewer.proUserId,
+          contractor_id: viewer.contractor.id,
+          done_at: new Date().toISOString(),
+          outcome: couldNotPlay ? 'could_not_play' : 'watched',
+          watched_seconds: couldNotPlay ? null : Math.round(watched * 10) / 10,
+          video_url: video.url,
+        },
+        { onConflict: 'pro_user_id' },
+      )
+    if (error) {
+      console.error('[intro] save', error.message)
+      return { ok: false, error: TRY_AGAIN }
+    }
+  }
+  revalidate()
+  if (couldNotPlay) return { ok: true, message: 'Carry on. You can watch it later on Training.' }
+
+  // The company's step: when their role can do it, and it isn't done yet (finish() records it once).
+  const b = await begin('video')
+  if (!b.ok) return { ok: true, message: 'Saved' }
+  const r = await finish(b, 'video', {})
+  return r.ok ? { ok: true, message: r.qualified ? 'You’re Qualified!' : 'Saved', qualified: r.qualified } : { ok: true, message: 'Saved' }
 }
 
 /** The engine's price for the practice kit: the contractor's own price, through the onboarding gate, as a real quote is priced. */
