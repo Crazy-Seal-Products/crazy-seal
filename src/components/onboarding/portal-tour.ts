@@ -9,11 +9,12 @@ export function navTourId(label: string | null): string {
 }
 
 /**
- * The contractor portal's welcome tour: what the portal is for, then the menu
- * (in the simple portal, its few big buttons and the View all switch; in View
- * all, each group of the side menu this person's access shows), then where to
- * get help. Written for a roofer on a phone who doesn't use computers much:
- * roofing words, not computer words.
+ * The contractor portal's welcome tour, for View all: what the portal is for,
+ * then the menu (each group of the side menu this person's access shows), the
+ * Simple switch, then where to get help. Written for a roofer on a phone who
+ * doesn't use computers much: roofing words, not computer words. The simple
+ * portal has no tour: its only introduction is the welcome video (the owner's
+ * word, 2026-12-14), so PortalFrame plays this in View all only.
  */
 export function portalTourSteps({
   firstName,
@@ -23,7 +24,6 @@ export function portalTourSteps({
   iconFor,
   hasPage,
   supportPhone,
-  simple = false,
 }: {
   firstName: string
   contractorName: string
@@ -34,12 +34,9 @@ export function portalTourSteps({
   /** The company has a public page on crazyseal.com (the "Your page" button). */
   hasPage: boolean
   supportPhone: string
-  /** The simple portal: one short menu, and the View all switch at the top. */
-  simple?: boolean
 }): TourStep[] {
   const hrefs = new Set(nav.flatMap((g) => g.items.map((i) => i.href)))
-  const groups = simple ? [] : nav.filter((g) => g.label && g.items.length)
-  const simpleItems = simple ? nav.flatMap((g) => g.items) : []
+  const groups = nav.filter((g) => g.label && g.items.length)
 
   const steps: TourStep[] = [
     {
@@ -53,28 +50,18 @@ export function portalTourSteps({
       duration: groups.length > 3 ? 'About 2 minutes' : 'About a minute',
       pose: 'wave',
     },
-    simple
-      ? {
-          id: 'menu',
-          target: ['[data-tour="portal-sidebar"]', '[data-tour="portal-nav-mobile"]'],
-          title: 'Your menu',
-          body: 'Just the things you do most. On a phone it’s the row of buttons at the top.',
-          items: simpleItems.map((i) => ({ label: i.label, text: i.help, icon: iconFor(i.icon) })),
-        }
-      : {
-          id: 'menu',
-          target: ['[data-tour="portal-sidebar"]', '[data-tour="portal-nav-mobile"]'],
-          title: 'Your menu',
-          body: 'This menu takes you to every part of your portal. On a phone it’s the row of buttons at the top: slide it sideways to see more. Let’s look at each group.',
-        },
+    {
+      id: 'menu',
+      target: ['[data-tour="portal-sidebar"]', '[data-tour="portal-nav-mobile"]'],
+      title: 'Your menu',
+      body: 'This menu takes you to every part of your portal. On a phone it’s the row of buttons at the top: slide it sideways to see more. Let’s look at each group.',
+    },
     {
       id: 'view-switch',
       target: ['[data-tour="portal-view-switch"]'],
       optional: true,
-      title: simple ? 'Want more? View all' : 'Back to simple',
-      body: simple
-        ? 'Your portal starts simple. Tap View all to see every page: jobs, customers, resources and more. Tap Simple to come back. Your portal remembers which one you picked.'
-        : 'You’re seeing every page. Tap Simple for just the main things: build a kit, order it, and warranties. Tap View all to come back. Your portal remembers which one you picked.',
+      title: 'Back to simple',
+      body: 'You’re seeing every page. Tap Simple for just the main things: build a kit, order it, and warranties. Tap View all to come back. Your portal remembers which one you picked.',
     },
     // Big screens only: the sidebar's group names fold (a phone's row of buttons doesn't).
     ...(groups[0]?.label
@@ -100,23 +87,13 @@ export function portalTourSteps({
   ]
 
   if (hrefs.has('/portal/')) {
-    steps.push(
-      simple
-        ? {
-            id: 'dashboard',
-            target: ['[data-tour="portal-dashboard"]'],
-            optional: true,
-            title: 'Your Home page',
-            body: 'Big buttons for the things you do most. Tap Home in the menu to come back here any time.',
-          }
-        : {
-            id: 'dashboard',
-            target: ['[data-tour="portal-dashboard"]'],
-            optional: true,
-            title: 'Your Dashboard',
-            body: 'Your home page. It shows what needs doing and how your business is going. Tap Dashboard in the menu to come back here any time.',
-          },
-    )
+    steps.push({
+      id: 'dashboard',
+      target: ['[data-tour="portal-dashboard"]'],
+      optional: true,
+      title: 'Your Dashboard',
+      body: 'Your home page. It shows what needs doing and how your business is going. Tap Dashboard in the menu to come back here any time.',
+    })
   }
 
   if (hasPage) {

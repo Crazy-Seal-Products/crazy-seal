@@ -323,8 +323,11 @@ export function PortalFrame({
     pillRowMoved.current = true
   }, [current])
 
-  // The welcome tour: opens by itself after the intro on a first visit to the Dashboard, in View as too
-  // (remembered per portal viewed, so staff see it once for each); the Tour button in the top bar replays it.
+  // The welcome tour is View all's alone (the owner's word, 2026-12-14): the simple portal's only
+  // introduction is the welcome video (wave2/10), so there it never opens by itself and there's no Tour
+  // button. In View all it opens by itself the first time this person is on the Dashboard after the intro
+  // (so the first switch to View all, from Home, starts it; from another page, it waits for Home), in View
+  // as too (remembered per portal viewed, so staff see it once for each); the Tour button replays it.
   const tourSteps = useMemo(
     () =>
       portalTourSteps({
@@ -335,9 +338,8 @@ export function PortalFrame({
         iconFor: (icon) => ICONS[icon],
         hasPage: Boolean(viewer.slug),
         supportPhone: SUPPORT_PHONE,
-        simple: view === 'simple',
       }),
-    [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav, view],
+    [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav],
   )
   const { busy: signingOut, signOut } = useSignOut()
 
@@ -347,7 +349,7 @@ export function PortalFrame({
       userKey={viewer.introKey}
       steps={tourSteps}
       home={flatNav.some((i) => i.href === '/portal/') ? '/portal/' : null}
-      autoStart={phase === 'ready'}
+      autoStart={phase === 'ready' && view === 'full'}
     >
     <div className="min-h-screen font-sans antialiased" style={themeStyle(t)}>
       <LayoutGroup id="portal">
@@ -489,10 +491,12 @@ export function PortalFrame({
                 </a>
                 {/* Simple portal or View all: remembered for this person (src/lib/contractor/portal-view.ts). */}
                 <ViewSwitch view={view} line={m.line} color={m.ink} />
-                <TourButton
-                  className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
-                  style={{ borderColor: m.line, color: m.ink }}
-                />
+                {view === 'full' && (
+                  <TourButton
+                    className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
+                    style={{ borderColor: m.line, color: m.ink }}
+                  />
+                )}
                 <LightToggle light={Boolean(t.content)} line={m.line} color={m.muted} />
                 {/* The profile menu: their account, simple or View all, and Sign out (on a phone the
                     sidebar's Sign out is hidden, so this is where it is). Other parts of the portal add
@@ -557,7 +561,7 @@ export function PortalFrame({
         <PortalFeedbackButton firstName={viewer.firstName} />
       </div>
       {/* Add to home screen: the steps the account menu or a ?home-screen=1 link asks for, and the pop-up now and then (src/lib/home-screen/settings.ts). */}
-      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
+      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} afterTour={view === 'full'} />
     </div>
     </TourProvider>
   )
@@ -730,7 +734,7 @@ function portalHelp(viewer: FrameViewer, view: PortalView): Help {
       ...(view === 'full' ? ['On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.'] : []),
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
-      'The Tour button, with the seal, walks you through the portal again.',
+      ...(view === 'full' ? ['The Tour button, with the seal, walks you through the portal again.'] : []),
       viewer.viewAs
         ? 'The round button with the initials opens a menu: the account, and the simple portal or View all.'
         : 'The round button with your initials opens a menu: your account, the simple portal or View all, putting the portal on your phone’s home screen like an app, and Sign out.',

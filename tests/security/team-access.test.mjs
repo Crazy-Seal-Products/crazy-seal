@@ -297,6 +297,22 @@ test('each menu item needs exactly what its page\'s guard needs (the menu never 
   // open that no menu offers them is fine (every page stays reachable by its address).
 })
 
+test('the welcome tour is View all\'s alone: the simple portal has no tour and no Tour button (the owner\'s word, 2026-12-14)', () => {
+  // Its only introduction is the welcome video (wave2/10). In View all the tour opens by itself the
+  // first time, and the Tour button replays it.
+  const frame = readFileSync(path.join(SRC, 'components/contractor/PortalFrame.tsx'), 'utf8')
+  assert.match(frame, /autoStart=\{phase === 'ready' && view === 'full'\}/)
+  assert.match(frame, /\{view === 'full' && \(\s*<TourButton/)
+  assert.equal((frame.match(/<TourButton/g) ?? []).length, 1, 'no other Tour button')
+  // Add to home screen waits for the tour only where one plays, or the simple portal would never offer it.
+  assert.match(frame, /<PortalHomeScreen [^>]*afterTour=\{view === 'full'\}/)
+  const popup = readFileSync(path.join(SRC, 'components/home-screen/core.tsx'), 'utf8')
+  assert.match(popup, /\(afterTour && !tourSeen\(app, userKey\)\)/)
+  // One tour, View all's: no simple version left.
+  const tour = readFileSync(path.join(SRC, 'components/onboarding/portal-tour.ts'), 'utf8')
+  assert.doesNotMatch(tour, /simple\s*[?:=]/)
+})
+
 // ---------------------------------------------------------------------------------------------
 // See prices: every dollar amount (the owner's word, 2026-12-09)
 

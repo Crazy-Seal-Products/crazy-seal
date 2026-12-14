@@ -402,7 +402,16 @@ export interface PopupState {
  * opening a page with ?home-screen=1 (the code a computer's pop-up shows, scanned with a phone),
  * once the intro and the welcome tour are out of the way.
  */
-export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused = false, off = false }: { paused?: boolean; off?: boolean } = {}) {
+/**
+ * `afterTour`: wait until this person has closed the app's welcome tour, so a first visit is the tour's
+ * alone. False where no tour plays by itself (the contractor portal's simple view, whose only
+ * introduction is the welcome video): the pop-up then follows its own timing.
+ */
+export function useHomeScreenPopup(
+  app: HomeScreenApp,
+  userKey: string,
+  { paused = false, off = false, afterTour = true }: { paused?: boolean; off?: boolean; afterTour?: boolean } = {},
+) {
   const info = useHomeScreen(app, { remember: !off })
   const tour = useTour()
   const tourOpen = Boolean(tour?.open)
@@ -443,7 +452,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
     const stored = readStored(key)
     if (finishedHere(app) || (stored && (stored.done || stored.times >= s.maxTimes))) return
     const check = () => {
-      if (!tourSeen(app, userKey) || finishedHere(app)) return
+      if ((afterTour && !tourSeen(app, userKey)) || finishedHere(app)) return
       if (document.visibilityState !== 'visible' || isQuietPage(window.location.pathname, window.location.search) || screenBusy()) return
       const rec = readStored(key)
       const due = rec ? popupDueAt(rec) : null
@@ -465,7 +474,7 @@ export function useHomeScreenPopup(app: HomeScreenApp, userKey: string, { paused
       window.clearTimeout(first)
       window.clearInterval(t)
     }
-  }, [eligible, open, paused, tourOpen, app, userKey, key, pathname, s.maxTimes])
+  }, [eligible, open, paused, tourOpen, afterTour, app, userKey, key, pathname, s.maxTimes])
 
   // Opened from the computer's code (?home-screen=1), or signed in after a sign-in page noted it
   // (wanted.ts): the steps for this device once the screen is clear (the welcome tour opens a second
