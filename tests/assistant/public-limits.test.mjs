@@ -56,7 +56,7 @@ test('one visitor: 20 messages in five minutes, then "slow down"; 150 in a day, 
     at(DAY_START + 12 * 60 * 60_000)
     const refused = await limits.chatMessageRefused(fromIp('198.51.100.1'))
     assert.equal(refused.status, 429)
-    assert.match(refused.error, /track your order or talk to a person below, or call us at \(800\) 963-0131/)
+    assert.match(refused.error, /tap Track my order or Talk to a person, or call us at \(800\) 963-0131/)
     // The next day it starts again.
     at(DAY_START + 24 * 60 * 60_000)
     assert.equal(await limits.chatMessageRefused(fromIp('198.51.100.1')), null)
@@ -222,28 +222,54 @@ test('Talk to a person: forms that never get sent (bad input) don’t use up the
 })
 
 test('a chat at its message limit is refused before the site ceiling is counted', async () => {
-  const db = world()
-  process.env.AI_CUSTOMER_DAILY_MESSAGES = '1'
-  const id = '11111111-1111-4111-8111-111111111111'
-  db.tables.ai_conversations.push({ id, assistant: 'customer', title: 'Long chat', created_at: new Date().toISOString() })
-  for (let i = 0; i < 30; i++) db.tables.ai_messages.push({ id: `m${i}`, conversation_id: id, role: 'user', content: `q${i}`, created_at: new Date(Date.now() + i).toISOString() })
-  const res = await post(chat, '/api/assistant/chat/', { conversationId: id, token: chatToken(id), message: 'one more' }, { ip: '198.51.101.30' })
-  assert.equal(res.status, 409)
-  assert.match((await res.json()).error, /start a new one/)
-  // The one AI answer the site allows today is still there for someone else.
-  assert.equal((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: '198.51.101.31' })).status, 200)
-})
-
-test('0 turns a ceiling off, and the support team is emailed once the first time a ceiling is reached in a day', async () => {
   world()
-  process.env.AI_CUSTOMER_DAILY_MESSAGES = '0'
+  process.env.AI_CUSTOMER_DAILY_MESSAGES = '31'
+  // A chat of 30 messages (its first starts it), each from its own address so no visitor limit applies.
+  const first = await post(chat, '/api/assistant/chat/', { message: 'q0', turnstileToken: 'ok' }, { ip: '198.51.102.0' })
+  assert.equal(first.status, 200)
+  const id = (await firstMeta(first)).conversationId
+  for (let i = 1; i < 30; i++) assert.equal((await post(chat, '/api/assistant/chat/', { conversationId: id, token: chatToken(id), message: `q${i}` }, { ip: `198.51.102.${i}` })).status, 200, `message ${i + 1}`)
+  const full = await post(chat, '/api/assistant/chat/', { conversationId: id, token: chatToken(id), message: 'one more' }, { ip: '198.51.102.200' })
+  assert.equal(full.status, 409)
+  assert.match((await full.json()).error, /start a new one/)
+  // 30 answers used, so the 31st the site allows today is still there for someone else, then no more.
+  assert.equal((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: '198.51.102.201' })).status, 200)
   const original = console.error
   console.error = () => {}
   try {
+    assert.equal((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: '198.51.102.202' })).status, 503)
+  } finally {
+    console.error = original
+  }
+})
+
+test('messages sent to one chat at the same moment can’t squeeze past its limit', async () => {
+  world()
+  const first = await post(chat, '/api/assistant/chat/', { message: 'q0', turnstileToken: 'ok' }, { ip: '198.51.103.0' })
+  const id = (await firstMeta(first)).conversationId
+  for (let i = 1; i < 25; i++) await post(chat, '/api/assistant/chat/', { conversationId: id, token: chatToken(id), message: `q${i}` }, { ip: `198.51.103.${i}` })
+  // Ten at once from ten addresses, with 25 used: five get through.
+  const burst = await Promise.all(Array.from({ length: 10 }, (_, i) => post(chat, '/api/assistant/chat/', { conversationId: id, token: chatToken(id), message: `x${i}` }, { ip: `198.51.103.${100 + i}` })))
+  assert.equal(burst.filter((r) => r.status === 200).length, 5)
+  assert.equal(burst.filter((r) => r.status === 409).length, 5)
+})
+
+test('0 switches a ceiling off (no alert); a ceiling reached emails the support team once a day', async () => {
+  world()
+  const original = console.error
+  console.error = () => {}
+  try {
+    process.env.AI_CUSTOMER_DAILY_MESSAGES = '0'
+    const off = await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: '198.51.101.39' })
+    assert.equal(off.status, 503)
+    assert.match((await off.json()).error, /isn’t answering questions right now/)
+    assert.equal(mail().filter((m) => /reached today’s limit/.test(m.subject)).length, 0, 'switched off is not an alert')
+
+    process.env.AI_CUSTOMER_DAILY_MESSAGES = '1'
     const before = mail().length
     const statuses = []
-    for (let i = 0; i < 3; i++) statuses.push((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: `198.51.101.${40 + i}` })).status)
-    assert.deepEqual(statuses, [503, 503, 503])
+    for (let i = 0; i < 4; i++) statuses.push((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: `198.51.101.${40 + i}` })).status)
+    assert.deepEqual(statuses, [200, 503, 503, 503])
     const alerts = mail().slice(before).filter((m) => /reached today’s limit/.test(m.subject))
     assert.equal(alerts.length, 1, 'one email, not one per refusal')
     assert.deepEqual([alerts[0].to].flat(), ['sam@crazyseal.com'])
@@ -252,3 +278,20 @@ test('0 turns a ceiling off, and the support team is emailed once the first time
     console.error = original
   }
 })
+
+test('visitors are counted by IPv4 address, or by IPv6 /64 (one home gets a whole /64)', () => {
+  assert.equal(limits.visitorKey('203.0.113.9'), 'ip:203.0.113.9')
+  assert.equal(limits.visitorKey('2001:db8:aa:bb:1:2:3:4'), 'ip6:2001:db8:aa:bb::/64')
+  assert.equal(limits.visitorKey('2001:DB8:AA:BB:ffff::1'), 'ip6:2001:db8:aa:bb::/64', 'another address in the same /64')
+  assert.equal(limits.visitorKey('2001:db8::1'), 'ip6:2001:db8:0:0::/64')
+  assert.equal(limits.visitorKey('::1'), 'ip6:0:0:0:0::/64')
+  assert.equal(limits.visitorKey(null), 'ip:unknown')
+})
+
+/** The chat id the stream's first line carries. */
+async function firstMeta(res) {
+  const reader = res.body.getReader()
+  const { value } = await reader.read()
+  reader.releaseLock()
+  return JSON.parse(new TextDecoder().decode(value).split('\n')[0])
+}

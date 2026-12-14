@@ -1,10 +1,10 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { assistantOpen, assistantSettings, MAX_TURNS, MAX_USER_CHARS } from '@/lib/ai/config'
+import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
 import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
 import { clientIp } from '@/lib/security/rate-limit'
-import { chatMessageRefused, chatReadRefused, newChatRefused, refusalHeaders, siteChatCeilingRefused } from '@/lib/ai/public-limits'
+import { chatMessageRefused, chatReadRefused, chatTurnRefused, newChatRefused, refusalHeaders, siteChatCeilingRefused } from '@/lib/ai/public-limits'
 import { customerTools } from '@/lib/ai/tools'
 import { screenCustomerConversation } from '@/lib/ai/screen'
 import { createConversation, getConversation, getMessages, pruneCustomerChats } from '@/lib/ai/store'
@@ -37,9 +37,9 @@ export async function POST(request: NextRequest) {
     conversation = await getConversation(body.conversationId)
     if (!conversation || conversation.assistant !== 'customer') return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 404 })
     // A chat at its message limit gets no answer, so it doesn't use up the site's ceiling either.
-    if ((await getMessages(conversation.id)).filter((m) => m.role === 'user').length >= MAX_TURNS.customer) {
-      return NextResponse.json({ error: 'This chat is getting long. Please start a new one so I can keep up.' }, { status: 409 })
-    }
+    // Counted atomically, so messages sent at once can't all squeeze in under the limit.
+    const full = await chatTurnRefused(conversation.id)
+    if (full) return NextResponse.json({ error: full.error }, { status: full.status })
   } else {
     if (!(await passesHumanCheck(body?.turnstileToken, request))) {
       return NextResponse.json({ error: 'Please complete the verification and try again.', verify: true }, { status: 403 })
@@ -62,6 +62,8 @@ export async function POST(request: NextRequest) {
       pageUrl: typeof body?.pageUrl === 'string' ? body.pageUrl.slice(0, 2000) : null,
     })
     token = chatToken(conversation.id)
+    // The new chat's first message counts toward its limit too.
+    await chatTurnRefused(conversation.id)
   }
 
   const id = conversation.id
@@ -79,7 +81,7 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   // The widget keeps its saved chat on a 429 and tries again later (only 403/404 mean the chat is gone).
-  if (await chatReadRefused(request)) return NextResponse.json({ error: 'Too many tries. Please wait a minute.' }, { status: 429, headers: { 'Retry-After': '60' } })
+  if (await chatReadRefused(request)) return NextResponse.json({ error: 'Too many tries. Please wait a few minutes.' }, { status: 429, headers: { 'Retry-After': '300' } })
   const id = request.nextUrl.searchParams.get('conversationId') ?? ''
   const token = request.nextUrl.searchParams.get('token')
   if (!verifyChatToken(id, token)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
