@@ -839,7 +839,7 @@ function LinksTab({ data, perms, onEdit }: { data: RoofRecordData; perms: RoofPe
               rows={[
                 [
                   'Status',
-                  <Pill key="s" tone={warranty.status === 'approved' ? 'good' : warranty.status === 'flagged' ? 'bad' : 'warn'}>{registrationStatusLabel(warranty.status)}</Pill>,
+                  <Pill key="s" tone={warranty.status === 'approved' ? 'good' : warranty.status === 'flagged' ? 'bad' : warranty.status === 'not_approved' ? 'neutral' : 'warn'}>{registrationStatusLabel(warranty.status)}</Pill>,
                   REGISTRATION_STATUS_HELP,
                 ],
                 ['Registered', dateShort(warranty.created_at)],

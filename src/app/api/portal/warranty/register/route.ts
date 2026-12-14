@@ -7,12 +7,13 @@ import { emailAddress, tooManyPhotos } from '@/lib/forms/input'
 import { flush, saveWithJobs } from '@/lib/outbox'
 import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
-import { receivedJobs } from '@/lib/warranty/notify'
+import { receivedJobs, reviewReceivedJobs } from '@/lib/warranty/notify'
 import { loadPortalOrders } from '@/lib/contractor/orders'
 import { viewerProject, orderNumberSet, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
 import { normalizeOrderNumber } from '@/lib/pro/status'
-import { certificateUrl } from '@/lib/warranty/certificate'
 import { demoRefusal } from '@/lib/contractor/demo'
+import { adminReviewUrl, certificateUrl } from '@/lib/warranty/certificate'
+import { logSubmitted, MISSING_COLUMN, reviewIsOn } from '@/lib/warranty/review'
 
 /**
  * Contractor portal: register the 50 year warranty for a job, on behalf of
@@ -88,69 +89,90 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // The registration and the staff copy and owner's confirmation are saved together (one
-    // transaction), before the response; the emails go through the outbox, so a failed one is retried.
-    const result = await saveWithJobs(
-      'warranty_registrations',
-      {
+    // The registration and the staff copy and owner's email are saved together (one transaction),
+    // before the response; the emails go through the outbox, so a failed one is retried.
+    const row = {
+      name,
+      email,
+      phone: phone || null,
+      customer_details:
+        [customerDetails, projectType ? `Project type: ${projectType}` : null, squareFootage ? `Square footage: ${squareFootage}` : null]
+          .filter(Boolean)
+          .join('\n') || null,
+      order_number: orderNumber,
+      install_type: 'contractor',
+      installer_name: installerName || null,
+      installer_phone: installerPhone || null,
+      installer_email: installerEmail || null,
+      photo_urls: [...beforeUrls, ...afterUrls],
+      before_photo_urls: beforeUrls,
+      after_photo_urls: afterUrls,
+      rating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
+      experience_notes: experienceNotes || null,
+      contractor_notes: contractorNotes || null,
+      warranty_consent: true,
+      photo_display_consent: body?.photo_display_consent !== false,
+      project_id: project?.id ?? null,
+      contractor_id: viewer?.contractor.id ?? null,
+      filed_by_pro_user_id: account.hasAccount ? account.proUserId : null,
+      source: 'portal',
+    }
+    const staffCopy = (last: Record<string, string>) => ({
+      kind: 'registration' as const,
+      name,
+      email,
+      fields: {
+        'Filed via': viewer ? 'Contractor portal' : 'Pro portal',
+        Contractor: viewer?.contractorName,
+        'Filed by': account.email || account.name,
+        Project: project?.name,
+        Phone: phone,
+        'Order Number': orderNumber,
+        'Project Type': projectType,
+        'RV Length': rvLength ? `${rvLength} ft` : undefined,
+        'Square Footage': squareFootage,
+        'Customer Details': customerDetails,
+        "Installer's Name": installerName,
+        "Installer's Phone": installerPhone,
+        "Installer's Email": installerEmail,
+        'Experience Rating': Number.isInteger(rating) && rating >= 1 ? `${rating} / 5` : undefined,
+        'Experience Notes': experienceNotes,
+        ...last,
+      },
+      photo_urls: [...beforeUrls, ...afterUrls],
+      before_photo_urls: beforeUrls,
+      after_photo_urls: afterUrls,
+    })
+    // Under review: the staff copy (linking to the review) and the owner's "we received it".
+    const reviewJobsFor = (id: string) =>
+      reviewReceivedJobs(id, staffCopy({ 'Review it': adminReviewUrl(id) }), {
         name,
         email,
         phone: phone || null,
-        customer_details:
-          [customerDetails, projectType ? `Project type: ${projectType}` : null, squareFootage ? `Square footage: ${squareFootage}` : null]
-            .filter(Boolean)
-            .join('\n') || null,
         order_number: orderNumber,
+        project_type: projectType || null,
+        rv_length: rvLength ? `${rvLength} ft` : null,
+        square_footage: squareFootage || null,
+        customer_details: customerDetails || null,
         install_type: 'contractor',
         installer_name: installerName || null,
         installer_phone: installerPhone || null,
         installer_email: installerEmail || null,
-        photo_urls: [...beforeUrls, ...afterUrls],
-        before_photo_urls: beforeUrls,
-        after_photo_urls: afterUrls,
         rating: Number.isInteger(rating) && rating >= 1 && rating <= 5 ? rating : null,
         experience_notes: experienceNotes || null,
         contractor_notes: contractorNotes || null,
-        warranty_consent: true,
-        photo_display_consent: body?.photo_display_consent !== false,
-        project_id: project?.id ?? null,
-        contractor_id: viewer?.contractor.id ?? null,
-        filed_by_pro_user_id: account.hasAccount ? account.proUserId : null,
-        source: 'portal',
-      },
-      (id) =>
-        receivedJobs(
-          'warranty_registrations',
-          id,
-          {
-            kind: 'registration',
-            name,
-            email,
-            fields: {
-              'Filed via': viewer ? 'Contractor portal' : 'Pro portal',
-              Contractor: viewer?.contractorName,
-              'Filed by': account.email || account.name,
-              Project: project?.name,
-              Phone: phone,
-              'Order Number': orderNumber,
-              'Project Type': projectType,
-              'RV Length': rvLength ? `${rvLength} ft` : undefined,
-              'Square Footage': squareFootage,
-              'Customer Details': customerDetails,
-              "Installer's Name": installerName,
-              "Installer's Phone": installerPhone,
-              "Installer's Email": installerEmail,
-              'Experience Rating': Number.isInteger(rating) && rating >= 1 ? `${rating} / 5` : undefined,
-              'Experience Notes': experienceNotes,
-              Certificate: certificateUrl(id),
-            },
-            photo_urls: [...beforeUrls, ...afterUrls],
-            before_photo_urls: beforeUrls,
-            after_photo_urls: afterUrls,
-          },
-          certificateUrl(id),
-        ),
-    )
+        photo_urls: [...beforeUrls, ...afterUrls],
+      })
+    // Before the review (migration 060): the owner's confirmation with the certificate, as before.
+    const jobsFor = (id: string) => receivedJobs('warranty_registrations', id, staffCopy({ Certificate: certificateUrl(id) }), certificateUrl(id))
+
+    let review = await reviewIsOn()
+    let result = await saveWithJobs('warranty_registrations', review ? { ...row, status: 'submitted', review_required: true } : row, review ? reviewJobsFor : jobsFor)
+    if (review && result.error && MISSING_COLUMN.has(result.error.code ?? '') && /review_required/.test(result.error.message)) {
+      console.error('[portal/warranty/register] review columns missing (apply 060_warranty_review.sql); saved without the review, certificate sent at once as before')
+      review = false
+      result = await saveWithJobs('warranty_registrations', row, jobsFor)
+    }
     if (result.error) {
       if (result.error.code === '23505') return NextResponse.json({ error: ALREADY }, { status: 409 })
       console.error('[portal/warranty/register] insert', result.error)
@@ -158,7 +180,6 @@ export async function POST(request: NextRequest) {
     }
     const { saved: registration, queued } = result
 
-    const certificate_url = certificateUrl(registration.id)
     // The project's gallery photos that went with it now belong to this registration.
     if (project && viewer) await linkWarrantyMedia({ contractorId: viewer.contractor.id, projectId: project.id, urls: [...beforeUrls, ...afterUrls], registrationId: registration.id })
     if (viewer) await logActivity(viewer, {
@@ -171,8 +192,12 @@ export async function POST(request: NextRequest) {
     if (project) revalidatePath(`/portal/projects/${project.id}/`)
 
     after(() => flush(queued))
+    // The registration's timeline in the admin starts here: who filed it, and the emails it queued.
+    if (review) after(() => logSubmitted(registration.id, 'portal', reviewJobsFor(registration.id), queued, { email: account.email || null, name: account.name || null }))
 
-    return NextResponse.json({ success: true, id: registration.id, certificate_url })
+    // Under review there is no certificate to link to yet: the portal says it's being reviewed.
+    if (review) return NextResponse.json({ success: true, id: registration.id, pending_review: true })
+    return NextResponse.json({ success: true, id: registration.id, certificate_url: certificateUrl(registration.id) })
   } catch (err) {
     console.error('[portal/warranty/register]', err)
     return NextResponse.json({ error: 'Something went wrong. Try again.' }, { status: 500 })

@@ -52,6 +52,7 @@ export function WarrantyRegistrationForm() {
   const [submitting, setSubmitting] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [certificateUrl, setCertificateUrl] = useState<string | null>(null)
+  const [pendingReview, setPendingReview] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [beforeFiles, setBeforeFiles] = useState<File[]>([])
   const [afterFiles, setAfterFiles] = useState<File[]>([])
@@ -199,6 +200,8 @@ export function WarrantyRegistrationForm() {
 
       const data = await res.json().catch(() => null)
       if (data?.certificate_url) setCertificateUrl(data.certificate_url)
+      // Under the warranty review the certificate comes by email once it's approved.
+      setPendingReview(data?.pending_review === true)
 
       await clearDraft(DRAFT_KEY)
       await trackEvent('warranty_registered', { order_number: body.order_number })
@@ -210,6 +213,17 @@ export function WarrantyRegistrationForm() {
     } finally {
       setSubmitting(false)
     }
+  }
+
+  if (submitted && pendingReview) {
+    return (
+      <FormSuccess title="Thank you! We received it.">
+        <p>
+          We received your warranty registration and photos. Our warranty team is reviewing it. Once the team has reviewed it,
+          we’ll email you your warranty certificate. If we need anything else, like more photos, we’ll email you.
+        </p>
+      </FormSuccess>
+    )
   }
 
   if (submitted) {

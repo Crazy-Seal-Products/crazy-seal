@@ -4,17 +4,23 @@ import { flush, saveWithJobs } from '@/lib/outbox'
 import { ipOverLimit } from '@/lib/security/rate-limit'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { verifyTurnstile } from '@/lib/turnstile'
-import { certificateUrl } from '@/lib/warranty/certificate'
-import { registrationJobs } from '@/lib/warranty/notify'
+import { adminReviewUrl, certificateUrl } from '@/lib/warranty/certificate'
+import { registrationJobs, reviewReceivedJobs } from '@/lib/warranty/notify'
 import { checkWarrantyOrder } from '@/lib/warranty/order-check'
+import { logSubmitted, MISSING_COLUMN, reviewIsOn } from '@/lib/warranty/review'
 
 /**
  * The public 50-year warranty registration form.
  *
  * The registration is saved with what the order-number check found
- * (src/lib/warranty/order-check.ts), then the staff copy, the customer's
- * confirmation and the installer's copy are queued in the outbox and
- * delivered after the response, with retries (src/lib/outbox).
+ * (src/lib/warranty/order-check.ts), and its emails are queued in the outbox
+ * and delivered after the response, with retries (src/lib/outbox).
+ *
+ * With the warranty review on (migration 060, src/lib/warranty/review.ts) it
+ * is saved as To review, and the customer gets only "we received it, our
+ * team is reviewing it": the certificate is emailed when a reviewer approves
+ * it, from the admin. Until 060 is applied, as before: the staff copy, the
+ * customer's confirmation with the certificate and the installer's copy.
  */
 export const maxDuration = 60
 
@@ -136,6 +142,39 @@ export async function POST(request: NextRequest) {
     }
 
     // The registration and its emails are saved together (one transaction), before the response.
+    // Under review: the staff copy (linking to the review) and the customer's "we received it".
+    const reviewJobsFor = (id: string) =>
+      reviewReceivedJobs(
+        id,
+        {
+          kind: 'registration',
+          name,
+          email,
+          fields: { ...emailFields, 'Review it': adminReviewUrl(id) },
+          photo_urls: combinedUrls,
+          before_photo_urls: beforeUrls,
+          after_photo_urls: afterUrls,
+        },
+        {
+          name,
+          email,
+          phone: optionalText(phone, 40),
+          order_number,
+          project_type,
+          rv_length: rv_length ? `${rv_length} ft` : null,
+          square_footage,
+          customer_details,
+          install_type,
+          installer_name,
+          installer_phone,
+          installer_email,
+          rating,
+          experience_notes,
+          contractor_notes,
+          photo_urls: combinedUrls,
+        },
+      )
+    // Before the review (migration 060): the certificate goes with the confirmation, as it always did.
     const jobsFor = (id: string) => {
       const certificate_url = certificateUrl(id)
       return registrationJobs(
@@ -170,13 +209,27 @@ export async function POST(request: NextRequest) {
         },
       )
     }
-    let result = await saveWithJobs('warranty_registrations', { ...row, ...orderCheck }, jobsFor)
-
-    // The order-check columns arrive with migration 040. Until it is applied, save the
-    // registration without them rather than turn a customer away.
-    if (result.error && (result.error.code === 'PGRST204' || result.error.code === '42703')) {
-      console.error('[warranty] order-check columns missing (apply 040_warranty_order_check.sql); saved without them')
-      result = await saveWithJobs('warranty_registrations', row, jobsFor)
+    // Saved as To review when the review is on. The order-check columns arrive with migration 040
+    // and the review's with 060: until one is applied, the registration is saved without it rather
+    // than turn a customer away (without the review's, it goes the old way, certificate and all).
+    let review = await reviewIsOn()
+    let checked = true
+    const attempt = () =>
+      saveWithJobs(
+        'warranty_registrations',
+        { ...row, ...(checked ? orderCheck : {}), ...(review ? { status: 'submitted', review_required: true } : {}) },
+        review ? reviewJobsFor : jobsFor,
+      )
+    let result = await attempt()
+    for (let tries = 0; tries < 2 && result.error && MISSING_COLUMN.has(result.error.code ?? ''); tries++) {
+      if (review && /review_required/.test(result.error.message)) {
+        console.error('[warranty] review columns missing (apply 060_warranty_review.sql); saved without the review, certificate sent at once as before')
+        review = false
+      } else if (checked) {
+        console.error('[warranty] order-check columns missing (apply 040_warranty_order_check.sql); saved without them')
+        checked = false
+      } else break
+      result = await attempt()
     }
 
     if (result.error) {
@@ -184,10 +237,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to save registration.' }, { status: 500 })
     }
     const { saved: registration, queued } = result
-    const certificate_url = certificateUrl(registration.id)
     after(() => flush(queued))
+    // The registration's timeline in the admin starts here: who sent it, and the emails it queued.
+    if (review) after(() => logSubmitted(registration.id, 'website', reviewJobsFor(registration.id), queued))
 
-    return NextResponse.json({ success: true, id: registration.id, certificate_url })
+    // Under review there is no certificate to link to yet: the page says it's being reviewed.
+    if (review) return NextResponse.json({ success: true, id: registration.id, pending_review: true })
+    return NextResponse.json({ success: true, id: registration.id, certificate_url: certificateUrl(registration.id) })
   } catch (err) {
     console.error('Warranty registration API error:', err)
     return NextResponse.json({ error: 'Internal server error.' }, { status: 500 })

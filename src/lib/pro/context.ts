@@ -5,6 +5,7 @@ import { loadCustomerAndOrders } from '@/lib/shopify/commerce'
 import type { ShopifyCustomerSummary, ShopifyOrder } from './shopify'
 import { deriveStatuses, orderNumberVariants } from './status'
 import { isViewingAs, NO_ACCOUNT_ID } from './view-as'
+import { reviewIsOn } from '@/lib/warranty/review'
 
 export interface ProContext {
   user: ProUser
@@ -74,6 +75,8 @@ export interface WarrantyRow {
   created_at: string
   before_photo_urls: string[] | null
   after_photo_urls: string[] | null
+  /** Filed under the warranty review (migration 060; absent before it). */
+  review_required?: boolean | null
 }
 
 export interface ClaimRow {
@@ -105,6 +108,9 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
   const uniqueVariants = [...new Set(orderVariants)]
 
   const registrationsById = new Map<string, WarrantyRow>()
+  // review_required arrives with migration 060: one filed before the review keeps its certificate.
+  type RegRow = WarrantyRow & { contractor_id: string | null }
+  const regCols = `id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id${(await reviewIsOn()) ? ', review_required' : ''}`
 
   // A registration filed for a company belongs to that company. The account sees one it filed, or
   // was the installer on, only while it works for that company (or when it is the customer
@@ -122,10 +128,11 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
 
   const { data: filed } = await supabase
     .from('warranty_registrations')
-    .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id')
+    .select(regCols)
     .eq('filed_by_pro_user_id', ctx.user.id)
     .order('created_at', { ascending: false })
     .limit(200)
+    .returns<RegRow[]>()
 
   for (const row of filed ?? []) if (visible(row)) registrationsById.set(row.id, row as WarrantyRow)
 
@@ -133,10 +140,11 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
   for (const column of ['email', 'installer_email']) {
     const { data: byEmail } = await supabase
       .from('warranty_registrations')
-      .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id')
+      .select(regCols)
       .eq(column, ctx.user.email)
       .order('created_at', { ascending: false })
       .limit(200)
+      .returns<RegRow[]>()
     for (const row of byEmail ?? []) if (visible(row)) registrationsById.set(row.id, row as WarrantyRow)
   }
 
@@ -145,11 +153,12 @@ export async function loadJobsForPro(ctx: ProContext): Promise<{
   if (uniqueVariants.length) {
     const { data: byOrder } = await supabase
       .from('warranty_registrations')
-      .select('id, name, email, phone, customer_details, order_number, install_type, status, created_at, before_photo_urls, after_photo_urls, contractor_id')
+      .select(regCols)
       .in('order_number', uniqueVariants)
       .is('contractor_id', null)
       .order('created_at', { ascending: false })
       .limit(200)
+      .returns<RegRow[]>()
     for (const row of byOrder ?? []) registrationsById.set(row.id, row as WarrantyRow)
   }
 

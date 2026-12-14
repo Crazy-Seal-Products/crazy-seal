@@ -3,6 +3,7 @@ import { getProUser } from '@/lib/pro/auth'
 import { accountAction } from '@/lib/contractor/guard'
 import { can } from '@/lib/contractor/roles'
 import { certificatePath } from '@/lib/warranty/certificate'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 import { loadJobsForPro, loadProContext, orderHasWarranty } from '@/lib/pro/context'
 import { shopifyErrorMessage } from '@/lib/pro/shopify'
 
@@ -20,8 +21,10 @@ export async function GET() {
   const jobs = await loadJobsForPro(ctx)
   const warrantyNumbers = jobs.registrations.map((r) => r.order_number).filter(Boolean) as string[]
   const certByOrder = new Map<string, string>()
+  // Under the warranty review (migration 060) a certificate is linked once it's approved.
+  const reviewOn = await reviewIsOn()
   for (const r of jobs.registrations) {
-    if (r.order_number) certByOrder.set(r.order_number.replace(/^#/, '').toLowerCase(), certificatePath(r.id))
+    if (r.order_number && certificateOpens(r.status, reviewOn, r.review_required)) certByOrder.set(r.order_number.replace(/^#/, '').toLowerCase(), certificatePath(r.id))
   }
 
   return NextResponse.json({

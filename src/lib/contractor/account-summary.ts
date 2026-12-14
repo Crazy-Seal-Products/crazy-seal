@@ -3,6 +3,7 @@ import { loadJobsForPro, loadProContext, nextRebate, orderHasWarranty } from '@/
 import type { ProStatus } from '@/lib/pro/config'
 import { shopifyErrorMessage } from '@/lib/pro/shopify'
 import { certificateUrl } from '@/lib/warranty/certificate'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 
 /**
  * What Pro Hub's home showed an account, for the portal: their status pills,
@@ -58,6 +59,10 @@ export async function loadAccountSummary(user: ProUser): Promise<AccountSummary>
   const orders = ctx.orders.map(toOrder)
   const missing = orders.filter((o) => !o.hasWarranty)
 
+  // The newest certificate that opens: under the warranty review (migration 060), the newest approved one.
+  const reviewOn = await reviewIsOn()
+  const latestApproved = jobs.registrations.find((r) => certificateOpens(r.status, reviewOn, r.review_required)) ?? null
+
   return {
     statuses: ctx.statuses,
     businessName: user.business_name,
@@ -70,7 +75,7 @@ export async function loadAccountSummary(user: ProUser): Promise<AccountSummary>
     rebate: nextRebate(ctx.customer?.numberOfOrders ?? ctx.orders.length),
     recentOrders: orders.slice(0, 5),
     missingOrders: missing.slice(0, 5),
-    latestCertificateUrl: jobs.registrations[0] ? certificateUrl(jobs.registrations[0].id) : null,
+    latestCertificateUrl: latestApproved ? certificateUrl(latestApproved.id) : null,
     shopifyError: ctx.shopifyError ? shopifyErrorMessage(ctx.shopifyError) : null,
     memberOnly: ctx.statuses.length === 1 && ctx.statuses[0] === 'member',
   }

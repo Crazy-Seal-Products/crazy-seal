@@ -624,7 +624,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/orders/",
   "on": "Buttons",
-  "note": "What you can do with each order. • Register warranty opens the warranty form with this order filled in. • Certificate opens the order’s warranty certificate, once it’s registered. • Track opens the order’s own page: every box, where it is, and when it should arrive. It also shows what you paid, so keep it to yourself. • Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay."
+  "note": "What you can do with each order. • Register warranty opens the warranty form with this order filled in. • Track opens the order’s own page: every box, where it is, and when it should arrive. It also shows what you paid, so keep it to yourself. • Certificate opens the order’s warranty certificate, once Crazy Seal has approved it. • Pending review means the warranty is registered and Crazy Seal’s team is reviewing it. Add photos means the team asked for more: tap it to send them. • Doesn’t qualify means Crazy Seal’s team found the warranty doesn’t qualify. Ask Crazy Seal through Crazy Curtis, in the menu, to find out more. • Reorder opens the store checkout with the same products and amounts. The store sets the prices, and nothing is bought until you pay."
  },
  {
   "where": "shared: PipelineView",
@@ -1664,7 +1664,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/warranties/",
   "on": "the Warranties page",
-  "note": "The 50 year warranties filed for your company, by your team, or on your Crazy Seal orders, and any claims. • Register each finished roof. Your customer gets an email with their warranty certificate. • If something goes wrong with a Crazy Seal roof, file a claim. • Crazy Seal’s warranty team checks each one. The Status column shows where it is. • The title counts approved warranties and the ones waiting for Crazy Seal to review them. If Crazy Seal found a problem with any, it counts those too, as “need attention”."
+  "note": "The 50 year warranties filed for your company, by your team, or on your Crazy Seal orders, and any claims. • Register each finished roof. Your customer gets an email that we received it. • Crazy Seal’s warranty team reviews each one. When it’s approved, your customer gets their certificate by email. The Status column shows where each one is. • If the team needs more photos or details, the status says “Needs more info”. Tap “Add photos” to send them. • If something goes wrong with a Crazy Seal roof, file a claim. • The title counts approved warranties and the ones pending review, plus any that need more info from you."
  },
  {
   "where": "/portal/warranties/",
@@ -1674,7 +1674,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/warranties/",
   "on": "The owner (tab)",
-  "note": "The roof or RV owner: your customer. Their name goes on the certificate, and we email it to them."
+  "note": "The roof or RV owner: your customer. Their name goes on the certificate, and we email it to them once Crazy Seal approves the warranty."
  },
  {
   "where": "/portal/warranties/",
@@ -1689,7 +1689,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/warranties/",
   "on": "Photos (tab)",
-  "note": "The roof before you started, and after you finished. You need at least one of each. Crazy Seal looks at them before approving the warranty, and they show on the certificate."
+  "note": "The roof before you started, and after you finished. You need at least one of each. Crazy Seal’s warranty team reviews them before approving the warranty, so send clear photos of the whole roof, and close-ups of the edges and seams. They show on the certificate."
  },
  {
   "where": "/portal/warranties/",

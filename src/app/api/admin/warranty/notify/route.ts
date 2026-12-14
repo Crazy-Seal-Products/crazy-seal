@@ -5,6 +5,7 @@ import { requireStaff } from '@/lib/admin/require-staff'
 import { certificateUrl } from '@/lib/warranty/certificate'
 import { sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
 import { isSendableCustomerEmail, isWarrantyRegistrationForm, mapLegacyWarrantyEntry, WARRANTY_REGISTRATION_FORM_IDS } from '@/lib/warranty/legacy'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 
 export const maxDuration = 60
 
@@ -116,6 +117,18 @@ export async function POST(request: NextRequest) {
     }
 
     const data = resolved.data!
+    // Under the warranty review (migration 060) the certificate goes out when a reviewer approves the
+    // warranty, from the Warranties section, and not before.
+    if (await reviewIsOn()) {
+      const { data: gate } = await createAdminClient()
+        .from('warranty_registrations')
+        .select('status, review_required')
+        .eq('id', data.id)
+        .maybeSingle<{ status: string | null; review_required: boolean | null }>()
+      if (!gate || !certificateOpens(gate.status, true, gate.review_required)) {
+        return NextResponse.json({ error: 'This warranty isn’t approved yet. Approve it in Warranties: that emails the certificate.' }, { status: 400 })
+      }
+    }
     if (!isSendableCustomerEmail(data.email)) {
       return NextResponse.json({ error: 'This entry has no customer email to send to.' }, { status: 400 })
     }

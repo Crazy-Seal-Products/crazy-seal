@@ -47,9 +47,11 @@ const STEPS = [
     link: { label: 'Warranty Form', href: '#warranty-form' },
   },
   {
-    title: "You're Covered",
+    // Since the 2026-12-08 meeting a registration is reviewed before the certificate goes out. No
+    // time is promised: "once the team reviews it".
+    title: 'We Review It',
     icon: ShieldCheck,
-    desc: 'Congratulations! Your application is covered for 50 years.',
+    desc: 'Our team reviews your photos. Once it’s approved, we email your 50 year warranty certificate.',
     link: { label: 'Warranty PDF', href: `${MEDIA}/2021/04/Warranty-Certificate-2021.pdf` },
   },
 ]
@@ -82,7 +84,7 @@ const WARRANTY_FORMS = [
     icon: ClipboardCheck,
     eyebrow: '50 years of coverage',
     title: 'Register Your Warranty',
-    desc: 'Submit your registration with before & after photos and your application is covered.',
+    desc: 'Submit your registration with before & after photos. Once our team reviews and approves it, we email your 50 year warranty certificate.',
     cta: 'Register Now',
     featured: true,
   },

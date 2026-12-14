@@ -3,7 +3,8 @@ import { uploadUrls } from '@/lib/forms/input'
 import type { ProUser } from '@/lib/pro/auth'
 import { loadJobsForPro } from '@/lib/pro/context'
 import { orderNumberVariants } from '@/lib/pro/status'
-import { certificateUrl } from '@/lib/warranty/certificate'
+import { certificateUrl, moreInfoUrl } from '@/lib/warranty/certificate'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 import { projectPhotos } from './media'
 import type { ProjectPhotos } from './media-shared'
 import { loadPortalOrders, toShopifyOrder, type OrderContractor, type PortalOrder } from './orders'
@@ -31,7 +32,19 @@ export interface PortalRegistration {
   source: string | null
   project: { id: string; name: string } | null
   filedBy: string | null
-  certificateUrl: string
+  /** The owner's certificate, once Crazy Seal approved the warranty (migration 060's review); null before. */
+  certificateUrl: string | null
+  /** Where to add the photos or details Crazy Seal asked for, while it's waiting on them; null otherwise. */
+  moreInfoUrl: string | null
+}
+
+/** A registration's certificate and add-photos links, by where it is in the review. */
+function reviewLinks(id: string, status: string | null, reviewOn: boolean, reviewRequired?: boolean | null): Pick<PortalRegistration, 'certificateUrl' | 'moreInfoUrl'> {
+  const opens = certificateOpens(status, reviewOn, reviewRequired)
+  return {
+    certificateUrl: opens ? certificateUrl(id) : null,
+    moreInfoUrl: !opens && status === 'flagged' ? moreInfoUrl(id) : null,
+  }
 }
 
 export interface PortalTransfer {
@@ -72,6 +85,8 @@ interface RegRow {
   project_id: string | null
   filed_by_pro_user_id: string | null
   contractor_id: string | null
+  /** Migration 060's; read only once it is applied. */
+  review_required?: boolean | null
 }
 
 interface ClaimRow {
@@ -135,6 +150,7 @@ export async function listContractorWarranties(
   orderNames: string[],
 ): Promise<{ registrations: PortalRegistration[]; claims: PortalClaim[] }> {
   const db = createAdminClient()
+  const reviewOn = await reviewIsOn()
   // What active members filed is the company's; invited and disabled members don't bring theirs in.
   const teamIds = team.filter((m) => m.status === 'active').map((m) => m.pro_user_id)
   const numbers = orderNumberSet(orderNames)
@@ -145,13 +161,14 @@ export async function listContractorWarranties(
   // were typed to match) would see each other's customers and certificate links.
   const ours = <T extends { contractor_id: string | null }>(rows: T[]) => rows.filter((r) => !r.contractor_id || r.contractor_id === contractorId)
 
+  const regCols = reviewOn ? `${REG_COLS}, review_required` : REG_COLS
   const [regsByContractor, regsByTeam, regsByOrder] = await Promise.all([
-    db.from('warranty_registrations').select(REG_COLS).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
-    rowsWhere<RegRow>('warranty_registrations', REG_COLS, 'filed_by_pro_user_id', teamIds),
-    rowsWhere<RegRow>('warranty_registrations', REG_COLS, 'order_number', numbers),
+    db.from('warranty_registrations').select(regCols).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
+    rowsWhere<RegRow>('warranty_registrations', regCols, 'filed_by_pro_user_id', teamIds),
+    rowsWhere<RegRow>('warranty_registrations', regCols, 'order_number', numbers),
   ])
   if (regsByContractor.error) throw new Error(`warranty_registrations: ${regsByContractor.error.message}`)
-  const regs = merge((regsByContractor.data ?? []) as RegRow[], ours(regsByTeam), ours(regsByOrder))
+  const regs = merge((regsByContractor.data ?? []) as unknown as RegRow[], ours(regsByTeam), ours(regsByOrder))
 
   const [claimsByContractor, claimsByTeam, claimsByOrder, claimsByReg] = await Promise.all([
     db.from('warranty_claims').select(CLAIM_COLS).eq('contractor_id', contractorId).order('created_at', { ascending: false }).limit(LIMIT),
@@ -189,7 +206,7 @@ export async function listContractorWarranties(
       source: r.source,
       project: project(r.project_id),
       filedBy: filedBy(r.filed_by_pro_user_id),
-      certificateUrl: certificateUrl(r.id),
+      ...reviewLinks(r.id, r.status, reviewOn, r.review_required),
     })),
     claims: claims.map((c) => ({
       id: c.id,
@@ -357,6 +374,7 @@ export async function loadPortalWarranties(
   ])
 
   const registrations = new Map(company.registrations.map((r) => [r.id, r]))
+  const reviewOn = jobs.registrations.length ? await reviewIsOn() : false
   for (const r of jobs.registrations) {
     if (registrations.has(r.id)) continue
     registrations.set(r.id, {
@@ -369,7 +387,7 @@ export async function loadPortalWarranties(
       source: null,
       project: null,
       filedBy: null,
-      certificateUrl: certificateUrl(r.id),
+      ...reviewLinks(r.id, r.status ?? null, reviewOn),
     })
   }
   const claims = new Map(company.claims.map((c) => [c.id, c]))
@@ -404,8 +422,19 @@ export async function loadPortalWarranties(
   }
 }
 
-/** Has this order a warranty registration among these? And its certificate. */
+/**
+ * Has this order a warranty registration among these? And its certificate. With more than one (a
+ * duplicate filing, say), the one whose certificate opens wins, then one still in review, and one
+ * marked Not approved last, so a duplicate turned down never hides the approved certificate. Newest
+ * first within each.
+ */
 export function registrationForOrder(orderName: string, registrations: PortalRegistration[]): PortalRegistration | null {
   const variants = new Set(orderNumberVariants(orderName).map((v) => v.toLowerCase()))
-  return registrations.find((r) => r.orderNumber && variants.has(r.orderNumber.trim().toLowerCase())) ?? null
+  const rank = (r: PortalRegistration) => (r.certificateUrl ? 0 : r.status === 'not_approved' ? 2 : 1)
+  let best: PortalRegistration | null = null
+  for (const r of registrations) {
+    if (!r.orderNumber || !variants.has(r.orderNumber.trim().toLowerCase())) continue
+    if (!best || rank(r) < rank(best)) best = r
+  }
+  return best
 }

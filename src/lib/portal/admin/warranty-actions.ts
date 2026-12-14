@@ -1,24 +1,45 @@
 'use server'
 
+import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
+import { after } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendEmail } from '@/lib/email/gmail'
-import { sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
+import { customerConfirmationEmail, installerConfirmationEmail, sendWarrantyRegistrationConfirmations } from '@/lib/email/warranty'
+import { flush, type OutboxJob } from '@/lib/outbox'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
-import { certificateUrl } from '@/lib/warranty/certificate'
+import { certificateUrl, moreInfoUrl } from '@/lib/warranty/certificate'
 import { isSendableCustomerEmail } from '@/lib/warranty/legacy'
 import { logStaffNote } from '@/lib/notes/staff-notes'
+import { DEMO_REFUSAL, demoCompanyRefusal, isDemoEmail } from '@/lib/contractor/demo'
+import { approvedJobs, infoRequestJobs } from '@/lib/warranty/notify'
+import {
+  certificateOpens,
+  emailsOf,
+  latestApproval,
+  mailInputOf,
+  outboxIdsOf,
+  readInfoRequest,
+  registrationEmails,
+  requestAsks,
+  reviewEvents,
+  reviewIsOn,
+  reviewStep,
+  undoBlocker,
+  type StepResult,
+} from '@/lib/warranty/review'
+import { IN_REVIEW, INFO_NOTE_MAX, isInfoItem, isReviewStatus, NOT_QUALIFY_MAX, REVIEW_STATUS_LABEL, REVIEWABLE, type InfoItem, type ReviewStatus } from '@/lib/warranty/review-shared'
 import type { ActionResult } from '@/components/portal/admin/controls'
-import { requirePortalAdmin } from './auth'
+import { requirePortalAdmin, type PortalAdmin } from './auth'
 import { clearAdminCache } from './cache'
-import { CLAIM_STATUSES, photosOf, REGISTRATION_STATUSES, TRANSFER_STATUSES, type Registration } from './warranty'
+import { CLAIM_STATUSES, getRegistration, photosOf, REGISTRATION_STATUSES, TRANSFER_STATUSES, type Registration } from './warranty'
 
 const EMAIL_RE = /^[^\s@",()]+@[^\s@",()]+\.[^\s@",()]+$/
 
-function done(): ActionResult {
+function done(message?: string): ActionResult {
   clearAdminCache()
   revalidatePath('/portal/admin/warranties', 'layout')
-  return { ok: true }
+  return message ? { ok: true, message } : { ok: true }
 }
 
 async function updateRegistration(id: string, patch: Partial<Registration>): Promise<ActionResult> {
@@ -29,26 +50,179 @@ async function updateRegistration(id: string, patch: Partial<Registration>): Pro
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-/**
- * A registration's review: Approve, or Doesn't qualify ("flagged"), or back
- * to To review. Doesn't qualify needs the reason, whatever the way in (the
- * photo viewer, the registration's page, Curtis Live): it's saved first, as a
- * staff note on the registration, and the status changes only once the note
- * is saved (the note is taken back if the status can't be). Staff notes never
- * show to the customer or a contractor, and nothing is emailed.
- */
-export async function setRegistrationStatus(id: string, status: string, reason?: string | null, via: 'admin' | 'curtis_live' = 'admin'): Promise<ActionResult> {
-  if (!REGISTRATION_STATUSES.some((s) => s.key === status)) return { ok: false, error: 'Unknown status' }
-  if (typeof id !== 'string' || !UUID_RE.test(id)) return { ok: false, error: 'Registration not found' }
-  const why = typeof reason === 'string' ? reason.trim() : ''
-  if (status !== 'flagged') return updateRegistration(id, { status })
-  if (!why) return { ok: false, error: 'Say why it doesn’t qualify.' }
-  if (why.length > 1000) return { ok: false, error: 'Keep the reason under 1,000 characters.' }
+// ─── The warranty review (migration 060; the owner's decisions of 2026-12-13 and 2026-12-14) ───
+//
+// A reviewer approves a registration (the certificate is emailed then), asks for more (the customer
+// and installer add it on a signed page), or marks it Doesn't qualify with a typed reason (saved as a
+// staff note first; no email). A registration filed before the review began (review_required false)
+// already had its certificate emailed: approving it, or marking it Doesn't qualify, changes only its
+// status, and nobody is asked for more. Before 060 is applied every registration is like that.
 
+const OFF = 'Warranty review isn’t switched on yet: migration 060 has to be applied first.'
+const MOVED = 'Someone else just changed this registration. The page has been refreshed: check it and try again.'
+const BEFORE_REVIEW = 'This registration came in before the review began. Its certificate was emailed then, so there’s nothing to ask for here: call or email the customer instead.'
+
+/** Who did it, for the timeline and the registration's "reviewed by". */
+function actor(admin: PortalAdmin) {
+  return { actor_type: 'staff' as const, actor_email: admin.email, actor_name: admin.name }
+}
+
+function stepError(r: Exclude<StepResult, { ok: true }>): ActionResult {
+  if (r.reason === 'off') return { ok: false, error: OFF }
+  if (r.reason === 'status') {
+    clearAdminCache()
+    revalidatePath('/portal/admin/warranties', 'layout')
+    return { ok: false, error: MOVED }
+  }
+  if (r.reason === 'not_found') return { ok: false, error: 'Registration not found' }
+  if (r.reason === 'sent') return { ok: false, error: 'The certificate email has already gone to the customer, so this approval can’t be undone.' }
+  return { ok: false, error: 'Could not save. Try again.' }
+}
+
+/** Delivers what a step queued after the response, as the forms do (src/lib/outbox). */
+function deliver(ids: string[]) {
+  if (ids.length) after(() => flush({ queued: true, ids }))
+}
+
+/**
+ * The registration to review, and whether it's under the review (filed since it began, with the
+ * review on): only those are emailed their certificate on approval, or asked for more.
+ */
+async function forReview(id: string): Promise<{ reg: Registration; reviewOn: boolean; underReview: boolean } | { error: string }> {
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return { error: 'Registration not found' }
+  const [found, reviewOn] = await Promise.all([getRegistration(id), reviewIsOn()])
+  if (!found) return { error: 'Registration not found' }
+  return { reg: found.reg, reviewOn, underReview: reviewOn && found.reg.review_required === true }
+}
+
+/**
+ * A registration a View as demo company filed (src/lib/contractor/demo.ts: the portal refuses to
+ * file one, so this is only a guard) emails nobody: no certificate, no request for more.
+ */
+async function demoBlock(reg: Registration): Promise<string | null> {
+  return (await demoCompanyRefusal(reg.contractor_id)) ?? (isDemoEmail(reg.email) ? DEMO_REFUSAL : null)
+}
+
+/** Statuses a registration from before the review can be approved, or marked Doesn't qualify, from. */
+const BEFORE_REVIEW_FROM: ReviewStatus[] = ['submitted', 'flagged', 'resubmitted', 'not_approved']
+
+/**
+ * A plain status change for a registration from before the review (or any, before 060): nobody is
+ * emailed. With the review on it's still one step (locked, from the status it was in), on the timeline.
+ */
+async function quietStep(reg: Registration, reviewOn: boolean, from: ReviewStatus[], patch: Record<string, unknown>, event: Parameters<typeof reviewStep>[0]['event']): Promise<ActionResult | null> {
+  if (reviewOn) {
+    const step = await reviewStep({ id: reg.id, from, patch, event })
+    return step.ok ? null : stepError(step)
+  }
+  const { data, error } = await createAdminClient()
+    .from('warranty_registrations')
+    .update({ status: patch.status })
+    .eq('id', reg.id)
+    .in('status', from)
+    .select('id')
+  if (error) return { ok: false, error: 'Could not save' }
+  if (!data?.length) return stepError({ ok: false, reason: 'status' })
+  return null
+}
+
+/**
+ * Approve. Under the review: the customer gets the official "your warranty is approved" email with
+ * the certificate, and the installer a copy (a contractor who filed it in the portal too: decided
+ * 2026-12-10). Only from To review, Resubmitted, Needs more info or Doesn't qualify, so two reviewers
+ * approving at once send one certificate. From before the review: only the status changes (its
+ * certificate went out when it came in).
+ */
+export async function approveRegistration(id: string): Promise<ActionResult> {
   const admin = await requirePortalAdmin('warranties')
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, reviewOn, underReview } = found
+  if (reg.status === 'approved') return { ok: false, error: 'This warranty is already approved.' }
+  const now = new Date().toISOString()
+
+  if (!underReview) {
+    const failed = await quietStep(reg, reviewOn, BEFORE_REVIEW_FROM, { status: 'approved', approved_at: now, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name }, {
+      kind: 'approved',
+      ...actor(admin),
+      detail: { before_review: true, emails: [] },
+    })
+    return failed ?? done('Approved. Its certificate was emailed when it came in, so nothing was sent.')
+  }
+
+  const demo = await demoBlock(reg)
+  if (demo) return { ok: false, error: demo }
+  const jobs = approvedJobs(id, { ...mailInputOf(reg), certificate_url: certificateUrl(id) }, randomUUID().slice(0, 8), { portal: reg.source === 'portal' })
+  const step = await reviewStep({
+    id,
+    from: REVIEWABLE,
+    patch: { status: 'approved', approved_at: now, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name },
+    jobs,
+    event: { kind: 'approved', ...actor(admin), detail: { emails: emailsOf(jobs) } },
+  })
+  if (!step.ok) return stepError(step)
+  deliver(step.outboxIds)
+  return done(`Approved. The certificate is on its way to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}.`)
+}
+
+/**
+ * Ask for more: what's missing (ticked) and an optional note go to the customer and the installer,
+ * with a signed link to add photos and details from their phone. The registration waits in Needs
+ * more info until they do. Asking again (while it waits) sends a new request. Only for a
+ * registration under the review: one from before it already has its certificate.
+ */
+export async function requestMoreInfo(id: string, input: { items: string[]; note?: string | null }): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const items = [...new Set((input?.items ?? []).filter(isInfoItem))] as InfoItem[]
+  const note = String(input?.note ?? '').trim().slice(0, INFO_NOTE_MAX) || null
+  if (!items.length && !note) return { ok: false, error: 'Tick what’s missing, or write a note.' }
+  if (items.includes('other') && !note) return { ok: false, error: 'You ticked Other: add a note that says what else you need.' }
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, reviewOn, underReview } = found
+  if (!reviewOn) return { ok: false, error: OFF }
+  if (!underReview) return { ok: false, error: BEFORE_REVIEW }
+  if (reg.status === 'approved') return { ok: false, error: 'This warranty is already approved, and its certificate has gone out.' }
+  if (!isSendableCustomerEmail(reg.email)) return { ok: false, error: 'This registration has no email address we can send to. Call the customer instead.' }
+  const demo = await demoBlock(reg)
+  if (demo) return { ok: false, error: demo }
+
+  const now = new Date().toISOString()
+  const request = { items, note }
+  const jobs = infoRequestJobs(id, mailInputOf(reg), { asks: requestAsks(request), note, link: moreInfoUrl(id) }, randomUUID().slice(0, 8))
+  const step = await reviewStep({
+    id,
+    from: REVIEWABLE,
+    patch: { status: 'flagged', info_requested_at: now, info_request: request, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name },
+    jobs,
+    event: { kind: 'info_requested', ...actor(admin), note, detail: { items, emails: emailsOf(jobs) } },
+  })
+  if (!step.ok) return stepError(step)
+  deliver(step.outboxIds)
+  return done(`Sent to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}. It waits in Needs more info until they add it.`)
+}
+
+/**
+ * Doesn't qualify: the team won't approve it (a repair, a duplicate, junk). The reviewer says why,
+ * whatever the way in (the registration's page, the photo viewer, Curtis Live): the reason is saved
+ * first, as a staff note on the registration, and the status changes only once the note is saved
+ * (the note is taken back if the status can't be). The reason also goes in not_approved_reason.
+ * Staff notes never show to the customer or a contractor, and nothing is emailed: the sales rep
+ * tells the customer. It can still be approved, or asked for more, later.
+ */
+export async function markNotApproved(id: string, reason: string, via: 'admin' | 'curtis_live' = 'admin'): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const why = typeof reason === 'string' ? reason.trim() : ''
+  if (!why) return { ok: false, error: 'Say why it doesn’t qualify.' }
+  if (why.length > NOT_QUALIFY_MAX) return { ok: false, error: 'Keep the reason under 1,000 characters.' }
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, reviewOn, underReview } = found
+  if (reg.status === 'not_approved') return { ok: false, error: 'This registration is already marked Doesn’t qualify.' }
+  // Under the review, once approved the customer has their certificate: that stands.
+  if (underReview && reg.status === 'approved') return { ok: false, error: 'This warranty is already approved, and its certificate has gone out.' }
+
   const db = createAdminClient()
-  const { data: reg } = await db.from('warranty_registrations').select('name, email').eq('id', id).maybeSingle<{ name: string | null; email: string | null }>()
-  if (!reg) return { ok: false, error: 'Registration not found' }
   const note = await logStaffNote({
     recordType: 'warranty',
     recordId: id,
@@ -60,12 +234,161 @@ export async function setRegistrationStatus(id: string, status: string, reason?:
     source: via === 'curtis_live' ? 'curtis_live' : 'admin',
   })
   if (!note.ok) return { ok: false, error: note.error }
-  const { error } = await db.from('warranty_registrations').update({ status }).eq('id', id)
-  if (error) {
+
+  const now = new Date().toISOString()
+  const failed = await quietStep(
+    reg,
+    reviewOn,
+    underReview ? IN_REVIEW : ['submitted', 'flagged', 'resubmitted', 'approved'],
+    { status: 'not_approved', not_approved_at: now, not_approved_reason: { note: why }, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name },
+    { kind: 'not_approved', ...actor(admin), note: why, detail: { via, staff_note_id: note.note.id } },
+  )
+  if (failed) {
     await db.from('staff_notes').delete().eq('id', note.note.id)
-    return { ok: false, error: 'Could not save' }
+    return failed
   }
-  return done()
+  if (underReview) {
+    // A request for more that hasn't gone yet (waiting for a retry, say) would ask them for photos the
+    // add-photos page no longer takes: take it back. One being sent right now still goes.
+    const { error: takeBack } = await db
+      .from('outbox')
+      .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: marked Doesn’t qualify', dismissed_at: now } })
+      .eq('subject_table', 'warranty_registrations')
+      .eq('subject_id', id)
+      .in('topic', ['warranty.info_request', 'warranty.info_request_installer'])
+      .in('status', ['pending', 'dead'])
+    if (takeBack) console.error('[warranty] could not take back a waiting request for more', id, takeBack.message)
+  }
+  return done('Marked Doesn’t qualify. Your reason is saved as a staff note. No email went out: let the customer know.')
+}
+
+/**
+ * Takes a Doesn't qualify back: the registration returns to where it was before (To review, Needs
+ * more info or Resubmitted; one from before the review, To review). Nothing is emailed. The staff
+ * note with the reason stays, as the record of what was decided.
+ */
+export async function reopenRegistration(id: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, reviewOn, underReview } = found
+  if (reg.status !== 'not_approved') return { ok: false, error: 'This registration isn’t marked Doesn’t qualify.' }
+  let back: (typeof IN_REVIEW)[number] = 'submitted'
+  if (underReview) {
+    const events = await reviewEvents(id)
+    const from = [...(events ?? [])].reverse().find((e) => e.kind === 'not_approved')?.detail?.from
+    if (typeof from === 'string' && (IN_REVIEW as string[]).includes(from)) back = from as (typeof IN_REVIEW)[number]
+  }
+  const failed = await quietStep(reg, reviewOn, ['not_approved'], { status: back }, { kind: 'reopened', ...actor(admin), detail: { back_to: back } })
+  return failed ?? done(`Back in ${REVIEW_STATUS_LABEL[back]}.`)
+}
+
+/** Sends the last request for more again, unchanged (they lost the email, say). */
+export async function resendInfoRequest(id: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, underReview } = found
+  if (!underReview) return { ok: false, error: found.reviewOn ? BEFORE_REVIEW : OFF }
+  const request = readInfoRequest(reg.info_request)
+  if (reg.status !== 'flagged' || !request) return { ok: false, error: 'This registration isn’t waiting on the customer.' }
+  const demo = await demoBlock(reg)
+  if (demo) return { ok: false, error: demo }
+  const jobs = infoRequestJobs(id, mailInputOf(reg), { asks: requestAsks(request), note: request.note, link: moreInfoUrl(id) }, randomUUID().slice(0, 8))
+  const step = await reviewStep({ id, from: ['flagged'], jobs, event: { kind: 'request_resent', ...actor(admin), detail: { emails: emailsOf(jobs) } } })
+  if (!step.ok) return stepError(step)
+  deliver(step.outboxIds)
+  return done(`Sent the request to ${reg.email} again.`)
+}
+
+/**
+ * Undo an approval. Under the review: only while its certificate email hasn't gone (it failed, or is
+ * still waiting for its next try). The waiting emails are taken back in the same step and the
+ * registration goes back to where it was. Once the customer has the certificate it stands: taking it
+ * back would leave them a link that no longer opens. From before the review: back to To review
+ * (nothing was emailed when it was approved, and its certificate keeps opening).
+ */
+export async function undoApproval(id: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, reviewOn, underReview } = found
+  if (reg.status !== 'approved') return { ok: false, error: 'This warranty isn’t approved.' }
+  if (!underReview) {
+    const failed = await quietStep(reg, reviewOn, ['approved'], { status: 'submitted', approved_at: null }, { kind: 'approval_undone', ...actor(admin), detail: { back_to: 'submitted', before_review: true } })
+    return failed ?? done('Back in To review. Nobody was emailed.')
+  }
+  const events = await reviewEvents(id)
+  const approval = events ? latestApproval(events) : null
+  const blocked = await undoBlocker(reg, events, await registrationEmails(id))
+  if (blocked || !approval) return { ok: false, error: blocked ?? 'There’s no approval here that can be undone.' }
+  const from = approval.detail?.from
+  const back = isReviewStatus(from) && from !== 'approved' ? from : 'submitted'
+  const step = await reviewStep({
+    id,
+    from: ['approved'],
+    patch: { status: back, approved_at: null },
+    cancel: outboxIdsOf(approval),
+    event: { kind: 'approval_undone', ...actor(admin), detail: { back_to: back, cancelled: outboxIdsOf(approval) } },
+  })
+  if (!step.ok) return stepError(step)
+  return done('Approval undone. The certificate email won’t go out.')
+}
+
+/**
+ * The review's one way in for the photo viewer and Curtis Live: Approve ("approved"), Doesn't
+ * qualify ("not_approved", which needs the reason), or back to To review ("submitted": takes back a
+ * Doesn't qualify, or an approval while that can be undone). Asking for more is on the
+ * registration's page, where the reviewer ticks what's missing.
+ */
+export async function setRegistrationStatus(id: string, status: string, reason?: string | null, via: 'admin' | 'curtis_live' = 'admin'): Promise<ActionResult> {
+  if (!['approved', 'not_approved', 'submitted'].includes(status) || !REGISTRATION_STATUSES.some((s) => s.key === status)) return { ok: false, error: 'Unknown status' }
+  if (typeof id !== 'string' || !UUID_RE.test(id)) return { ok: false, error: 'Registration not found' }
+  if (status === 'approved') return approveRegistration(id)
+  if (status === 'not_approved') return markNotApproved(id, typeof reason === 'string' ? reason : '', via)
+  await requirePortalAdmin('warranties')
+  const found = await getRegistration(id)
+  if (!found) return { ok: false, error: 'Registration not found' }
+  if (found.reg.status === 'not_approved') return reopenRegistration(id)
+  if (found.reg.status === 'approved') return undoApproval(id)
+  return { ok: false, error: `It’s in ${REVIEW_STATUS_LABEL[isReviewStatus(found.reg.status) ? found.reg.status : 'submitted']}, so there’s nothing to put back.` }
+}
+
+/**
+ * Sends the certificate again, to the customer and (as when it was approved) the installer, once its
+ * certificate opens (certificateOpens): approved, or filed before the review and not marked Doesn't
+ * qualify. A
+ * registration from before the review gets the confirmation it got then. Before migration 060, as
+ * before: straight away, not through the outbox.
+ */
+export async function resendCertificate(id: string): Promise<ActionResult> {
+  const admin = await requirePortalAdmin('warranties')
+  const found = await forReview(id)
+  if ('error' in found) return { ok: false, error: found.error }
+  const { reg, reviewOn, underReview } = found
+  if (!certificateOpens(reg.status, reviewOn, reg.review_required)) return { ok: false, error: 'This warranty isn’t approved yet. Approve it to send the certificate.' }
+  if (reg.status === 'not_approved') return { ok: false, error: 'This registration is marked Doesn’t qualify, so its certificate isn’t sent again.' }
+  const demo = await demoBlock(reg)
+  if (demo) return { ok: false, error: demo }
+  if (!reviewOn) return resendWarrantyEmails(id)
+  if (!isSendableCustomerEmail(reg.email)) return { ok: false, error: 'No customer email to send to' }
+  const mail = { ...mailInputOf(reg), certificate_url: certificateUrl(id) }
+  const tag = randomUUID().slice(0, 8)
+  let jobs: OutboxJob[]
+  if (underReview) {
+    jobs = approvedJobs(id, mail, tag, { portal: reg.source === 'portal' })
+  } else {
+    const subject = { table: 'warranty_registrations' as const, id }
+    const installer = installerConfirmationEmail(mail)
+    jobs = [
+      { kind: 'email', topic: 'warranty.confirmation', dedupeKey: `warranty_registrations:${id}:warranty.confirmation:${tag}`, subject, payload: customerConfirmationEmail(mail) },
+      ...(installer ? [{ kind: 'email' as const, topic: 'warranty.installer_copy', dedupeKey: `warranty_registrations:${id}:warranty.installer_copy:${tag}`, subject, payload: installer }] : []),
+    ]
+  }
+  const step = await reviewStep({ id, from: [reg.status as ReviewStatus], jobs, event: { kind: 'certificate_resent', ...actor(admin), detail: { emails: emailsOf(jobs) } } })
+  if (!step.ok) return stepError(step)
+  deliver(step.outboxIds)
+  return done(`Sent to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}.`)
 }
 
 /** Which photos are Before and which After, from the photo viewer (for photos the form didn't label). */
@@ -163,7 +486,12 @@ export async function saveTransferDetails(id: string, _prev: ActionResult | null
   return { ok: true, message: 'Saved' }
 }
 
-export async function resendWarrantyEmails(id: string): Promise<ActionResult> {
+/**
+ * Before migration 060 (no review): the confirmation with the certificate, sent straight away, as
+ * the admin always did. Not a server action of its own: only resendCertificate calls it, and only
+ * while the review is off, so it can never email an unapproved certificate.
+ */
+async function resendWarrantyEmails(id: string): Promise<ActionResult> {
   await requirePortalAdmin('warranties')
   const { data } = await createAdminClient().from('warranty_registrations').select('*').eq('id', id).maybeSingle<Registration>()
   if (!data) return { ok: false, error: 'Registration not found' }

@@ -11,6 +11,7 @@ import {
   photosOf,
   REGISTRATION_STATUSES,
   STATUS_FILTERS,
+  statusOf,
   TRANSFER_STATUSES,
 } from '@/lib/portal/admin/warranty'
 import { saveClaim, saveClaimDetails, saveTransfer, saveTransferDetails } from '@/lib/portal/admin/warranty-actions'
@@ -45,7 +46,7 @@ const TAB_ICON: Record<Tab, React.ReactNode> = { registrations: <ShieldCheck />,
 const REGISTRATIONS_HELP = {
   what: 'The registrations that match your filters, newest first. Click a name to open one.',
   points: [
-    'To review a registration, open it, or press “Review photos on this page” to go through them one by one: Approve, or Doesn’t qualify with the reason.',
+    'To review a registration, open it: Approve (the customer gets their certificate by email), Ask for more (they get an email with a link to add it), or Doesn’t qualify with the reason. Or press “Review photos on this page” to go through them one by one.',
     'Job type (RV, Commercial, Non-RV) is worked out from the form, so nobody has to pick it.',
   ],
 }
@@ -66,11 +67,12 @@ const TRANSFERS_HELP = {
 }
 
 type Tone = React.ComponentProps<typeof Badge>['tone']
-const REGISTRATION_TONE: Record<string, Tone> = { submitted: 'warn', approved: 'good', flagged: 'bad' }
+const REGISTRATION_TONE: Record<string, Tone> = { submitted: 'warn', resubmitted: 'gold', flagged: 'info', approved: 'good', not_approved: 'bad' }
 const CLAIM_TONE: Record<string, Tone> = { submitted: 'warn', in_review: 'gold', resolved: 'good', denied: 'bad' }
 const TRANSFER_TONE: Record<string, Tone> = { submitted: 'warn', processed: 'good', denied: 'bad' }
 
-const STATUS_HELP = 'To review: nobody has checked it yet. Approved: it qualifies for the warranty. Doesn’t qualify: it doesn’t, and the registration’s staff notes say why.'
+const STATUS_HELP =
+  'To review: nobody has checked it yet. Needs more info: we asked the customer for more, and are waiting for it. Resubmitted: they sent it, so it’s ready to check again. Approved: it qualifies, and the customer has their certificate. Doesn’t qualify: it doesn’t, and the registration’s staff notes say why.'
 
 /** A link in the right-hand panel's small lines. */
 const PANEL_LINK = 'font-medium text-adm-blue-bright underline-offset-2 hover:underline'
@@ -238,7 +240,8 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
         help={{
           what: 'Warranty forms people send us after a roof job. Here you check them: does each job qualify for the warranty?',
           points: [
-            '“Registrations” are warranty sign-ups, from crazyseal.com and the Pro Hub, with the customer’s before and after photos, a star rating and a short review. Look at each one’s photos, then Approve it, or mark it Doesn’t qualify and say why.',
+            '“Registrations” are warranty sign-ups, from crazyseal.com and the contractor portal, with the customer’s before and after photos, a star rating and a short review. Look at each one’s photos, then Approve it (the customer gets their certificate by email), Ask for more (better photos, the order number…), or mark it Doesn’t qualify and say why.',
+            'A registration sent since the review began gets its certificate only once it’s approved. Older ones got theirs when they came in.',
             '“Claims” come from people who say the product failed. They ask us to fix it under the warranty.',
             '“Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name.',
             'The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates with the date bar at the top right. Claims and Transfers always list every date, so the bar shows only on Registrations.',
@@ -253,7 +256,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
       <PagePanel
         title="Warranties"
         help={{
-          what: 'The registrations still to review, how many were approved or didn’t qualify, ratings, and the claims and transfers still waiting.',
+          what: 'The registrations still to review, the ones waiting on the customer, how many were approved or didn’t qualify, ratings, and the claims and transfers still waiting.',
           points: ['“Came in” follows the dates picked. The rest count every registration, whatever the filters, dates or search.', '“Show all” under a number lists those registrations from every date.'],
         }}
       >
@@ -262,7 +265,21 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
           label="Registrations to review"
           value={num(s.toReview)}
           sub={reviewAll ? <>{num(s.toReviewElsewhere)} from other dates · {reviewAll}</> : `of ${num(s.total)} registrations`}
-          help="Registrations nobody has approved or turned down yet, from every date. “Show all” lists them all; otherwise the small line shows how many registrations there are in all."
+          help="Registrations waiting on us, from every date: To review (nobody has decided yet) and Resubmitted (the customer sent what we asked for). “Show all” lists those from other dates; otherwise the small line shows how many registrations there are in all."
+        />
+        <PanelStat
+          label="Needs more info"
+          value={num(s.needsInfo)}
+          sub={
+            s.needsInfo > 0 ? (
+              <Link href={hrefWith(BASE, {}, { status: 'flagged', range: 'all' })} className={PANEL_LINK}>
+                Show all
+              </Link>
+            ) : (
+              'waiting on the customer'
+            )
+          }
+          help="Registrations we asked the customer for more (better photos, the order number…), from every date. They come back as Resubmitted once the customer sends it."
         />
         <PanelStat label="Came in" value={num(s.received)} sub={periodLabel(period.key, data.window, today)} help="Registrations sent to us on the dates picked." />
         <PanelStat
@@ -319,9 +336,10 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 help={{
                   what: 'Opens a big photo viewer for the registrations on this page, one at a time.',
                   points: [
-                    'Approve (or press A) saves and moves to the next one.',
-                    'Doesn’t qualify (or press D) asks why, then Confirm saves it and moves on. The reason is saved as a staff note on the registration.',
-                    'Skip moves on without saving. Nothing in the viewer emails anyone.',
+                    'Approve (or press A) saves and moves to the next one. It emails the customer their certificate, unless the registration came in before the review began (its certificate went out then).',
+                    'Doesn’t qualify (or press D) asks why, then Confirm saves it and moves on. The reason is saved as a staff note on the registration. Nobody is emailed.',
+                    '“Ask for more on its page” opens the registration, where you tick what’s missing and send the request.',
+                    'Skip moves on without saving.',
                   ],
                 }}
               />
@@ -338,7 +356,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                 help={{
                   what: 'Pick what to show. At first you see only “To review”. A search looks through every status in the dates picked unless you pick one.',
                   points: [
-                    '“To review”: nobody has approved or turned it down yet. “Approved”: it qualifies. “Doesn’t qualify”: it doesn’t.',
+                    '“To review”: nobody has decided yet. “Needs more info”: we asked the customer for more. “Resubmitted”: they sent it. “Approved”: it qualifies. “Doesn’t qualify”: it doesn’t.',
                     '“DIY” (do it yourself) also shows forms that don’t say who did the job.',
                   ],
                 }}
@@ -428,7 +446,7 @@ export default async function AdminWarrantiesPage({ searchParams }: { searchPara
                         )}
                       </Td>
                       <Td>
-                        <Badge tone={REGISTRATION_TONE[r.status] ?? 'neutral'}>{REGISTRATION_STATUSES.find((x) => x.key === r.status)?.label ?? r.status}</Badge>
+                        <Badge tone={REGISTRATION_TONE[statusOf(r, data.reviewOn)] ?? 'neutral'}>{REGISTRATION_STATUSES.find((x) => x.key === statusOf(r, data.reviewOn))?.label ?? r.status}</Badge>
                       </Td>
                     </Tr>
                   ))}

@@ -12,7 +12,7 @@ process.env.SHOPIFY_CLIENT_ID = 'id'
 process.env.SHOPIFY_CLIENT_SECRET = 'secret'
 
 const { getLeads } = await import('@/lib/portal/admin/leads')
-const { getRegistrations } = await import('@/lib/portal/admin/warranty')
+const { getRegistrations, nextToReview } = await import('@/lib/portal/admin/warranty')
 const { getAbandonedCheckouts, ABANDONED_PAGES } = await import('@/lib/portal/admin/catalog')
 const { getCustomersPage } = await import('@/lib/portal/admin/sales')
 const { parsePeriod, windowFor } = await import('@/lib/portal/admin/ranges')
@@ -23,7 +23,7 @@ const mtd = () => parsePeriod({}, { today })
 
 function world(tables, fetch) {
   clearAdminCache()
-  setup({ tables, fetch })
+  return setup({ tables, fetch })
 }
 
 const lead = (id, created_at, extra = {}) => ({ id, created_at, name: id, email: `${id}@example.com`, lead_type: 'contact', status: null, zoho_lead_id: null, ...extra })
@@ -90,27 +90,52 @@ const reg = (id, created_at, extra = {}) => ({ id, created_at, name: id, email: 
 const REGISTRATIONS = [
   reg('oct', '2026-10-01T15:00:00Z', { status: 'approved' }),
   reg('nov30', '2026-11-30T15:00:00Z', { rating: 5, install_type: 'contractor' }),
-  reg('dec2', '2026-12-02T15:00:00Z', { rating: 3, status: 'flagged' }),
+  reg('dec2', '2026-12-02T15:00:00Z', { rating: 3, status: 'not_approved' }),
   reg('tonight', '2026-12-09T03:00:00Z'),
 ]
 
-test('Warranties: registrations in the dates are listed; the ones to review count every date', async () => {
-  world({ warranty_registrations: REGISTRATIONS })
+test('Warranties: registrations in the dates are listed; the ones waiting on us count every date', async () => {
+  world({
+    warranty_registrations: [
+      ...REGISTRATIONS,
+      reg('asked', '2026-12-04T15:00:00Z', { status: 'flagged', review_required: true }),
+      reg('back', '2026-11-20T15:00:00Z', { status: 'resubmitted', review_required: true }),
+    ],
+  })
   const r = await getRegistrations({ status: 'submitted', install: 'all', page: 1, period: mtd() })
+  assert.equal(r.reviewOn, true)
   assert.deepEqual(
     r.rows.map((x) => x.id),
     ['tonight'],
   )
-  // The status filter's counts follow the dates: Dec 2 (doesn't qualify) and tonight's.
-  assert.deepEqual(r.statusCounts, { submitted: 1, approved: 0, flagged: 1, all: 2 })
+  // The status filter's counts follow the dates: Dec 2 (doesn't qualify), Dec 4 (asked for more) and tonight's.
+  assert.deepEqual(r.statusCounts, { submitted: 1, flagged: 1, resubmitted: 0, approved: 0, not_approved: 1, all: 3 })
   assert.equal(r.firstDay, '2026-10-01')
   // The one to review from Nov 30 matches the same filters on another date.
   assert.equal(r.elsewhere, 1)
   const s = r.summary
-  assert.deepEqual([s.received, s.total, s.toReview, s.toReviewElsewhere, s.approved, s.notQualified], [2, 4, 2, 1, 1, 1])
+  // Waiting on us: To review (Nov 30, tonight) and Resubmitted (Nov 20), from every date; two of them from other dates.
+  assert.deepEqual([s.received, s.total, s.toReview, s.toReviewElsewhere, s.needsInfo, s.approved, s.notQualified], [3, 6, 3, 2, 1, 1, 1])
   // The quality tiles stay all-time.
   assert.equal(s.avgRating, 4)
-  assert.equal(s.contractorShare, 1 / 4)
+  assert.equal(s.contractorShare, 1 / 6)
+  // Next to review: the oldest waiting one after this one, Resubmitted included.
+  assert.equal(await nextToReview('back'), 'nov30')
+  assert.equal(await nextToReview('tonight'), 'back')
+  assert.equal(await nextToReview('oct'), 'back')
+})
+
+test('Warranties, before migration 060: a “flagged” is one marked Doesn’t qualify before 2026-12-14', async () => {
+  const db = world({ warranty_registrations: [...REGISTRATIONS.slice(0, 2), reg('dec2', '2026-12-02T15:00:00Z', { rating: 3, status: 'flagged' }), REGISTRATIONS[3]] })
+  delete db.functions.warranty_review_on
+  const r = await getRegistrations({ status: 'not_approved', install: 'all', page: 1, period: mtd() })
+  assert.equal(r.reviewOn, false)
+  assert.deepEqual(
+    r.rows.map((x) => x.id),
+    ['dec2'],
+  )
+  assert.deepEqual(r.statusCounts, { submitted: 1, flagged: 0, resubmitted: 0, approved: 0, not_approved: 1, all: 2 })
+  assert.deepEqual([r.summary.toReview, r.summary.needsInfo, r.summary.notQualified], [2, 0, 1])
 })
 
 /** A stand-in Shopify answering each abandoned-checkouts request with the next of `pages`. */

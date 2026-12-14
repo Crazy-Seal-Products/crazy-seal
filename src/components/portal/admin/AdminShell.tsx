@@ -88,7 +88,7 @@ interface Item {
   label: string
   icon: LucideIcon
   section: AdminSection
-  badge?: 'openOrders' | 'newApplications' | 'newTickets' | 'myTickets' | 'myLeads'
+  badge?: 'openOrders' | 'newApplications' | 'newTickets' | 'myTickets' | 'myLeads' | 'warrantiesToReview'
   /** One plain line on what the page is for, listed under its category's "?". */
   help: string
 }
@@ -115,6 +115,7 @@ const BADGE_WORDS: Record<NonNullable<Item['badge']>, string> = {
   newTickets: 'new tickets',
   myTickets: 'tickets with news',
   myLeads: 'leads assigned to you',
+  warrantiesToReview: 'warranties to review',
 }
 
 const OVERVIEW: Item = {
@@ -205,7 +206,7 @@ const GROUPS: Group[] = [
     label: 'Warranties & projects',
     help: 'Warranties on finished jobs, and job stories for our website.',
     items: [
-      { href: '/portal/admin/warranties/', label: 'Warranties', icon: ShieldCheck, section: 'warranties', help: 'Warranty sign-ups to check and approve, plus claims and transfers.' },
+      { href: '/portal/admin/warranties/', label: 'Warranties', icon: ShieldCheck, section: 'warranties', badge: 'warrantiesToReview', help: 'Warranty sign-ups to review and approve, plus claims and transfers. The number counts ones waiting for review.' },
       { href: '/portal/admin/projects/', label: 'Projects', icon: Images, section: 'projects', help: 'Stories of finished jobs, with photos, for our website’s Projects page.' },
     ],
   },
@@ -302,7 +303,7 @@ export interface AdminShellProps {
   admin: { name: string; email: string; role: string }
   /** Sections the admin's role can open; the sidebar only lists these. */
   sections: AdminSection[]
-  badges: { openOrders: number; newApplications: number; newTickets: number; myTickets: number; myLeads?: number }
+  badges: { openOrders: number; newApplications: number; newTickets: number; myTickets: number; myLeads?: number; warrantiesToReview?: number }
   sync: { lastSyncedAt: string | null; error: string | null }
   activity: Activity
   /** Activity rail shown on wide screens (remembered in a cookie). Its own button hides it; the top bar's shows it again. */

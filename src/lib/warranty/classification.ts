@@ -6,14 +6,22 @@
  * (Contacts' Image_Type and Reviews_for_Marketing), still stored on each
  * registration and still read by the Zoho sync. Staff no longer sort
  * registrations for marketing (the user's call, 2026-12-13): a registration
- * is approved or doesn't qualify, and its job type is worked out (jobTypeOf).
+ * is approved, asked for more, or doesn't qualify (2026-12-14), and its job
+ * type is worked out (jobTypeOf).
  */
 
-/** A registration's review status. "flagged" is the stored word for Doesn't qualify. */
+/**
+ * A registration's review status (migration 060; src/lib/warranty/review-shared.ts says what each
+ * means), with what staff call it, in the order a reviewer works them. "flagged" is the stored word
+ * for Needs more info (the reviewer asked the customer for more); Doesn't qualify is "not_approved",
+ * with its reason in a staff note.
+ */
 export const REGISTRATION_STATUSES = [
   { key: 'submitted', label: 'To review' },
+  { key: 'flagged', label: 'Needs more info' },
+  { key: 'resubmitted', label: 'Resubmitted' },
   { key: 'approved', label: 'Approved' },
-  { key: 'flagged', label: 'Doesn’t qualify' },
+  { key: 'not_approved', label: 'Doesn’t qualify' },
 ] as const
 
 export const IMAGE_TYPES = [

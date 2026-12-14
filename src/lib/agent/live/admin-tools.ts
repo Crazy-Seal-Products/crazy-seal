@@ -5,6 +5,7 @@ import { isNotMigrated } from '@/lib/portal/admin/lead-settings'
 import { parsePeriod, periodLabel, windowFor, type Period } from '@/lib/portal/admin/ranges'
 import type { Breakdown } from '@/lib/portal/admin/sales'
 import { REGISTRATION_STATUSES } from '@/lib/portal/admin/warranty'
+import { reviewIsOn } from '@/lib/warranty/review'
 import { recordHref } from '@/lib/notes/staff-notes'
 import { inSections, type Actor, type AgentTool, type ExecuteResult } from '../types'
 
@@ -297,9 +298,16 @@ const updateLead: AgentTool<LeadInput> = {
 
 type WarrantyInput = { registration_id: string; status: string; reason?: string }
 
+/**
+ * What Curtis can set a registration to: Approve, Doesn't qualify (with the reason), or back to To
+ * review (takes back a Doesn't qualify, or an approval while it can be undone). Asking the customer
+ * for more is on the registration's page, where the reviewer ticks what's missing.
+ */
+const CURTIS_WARRANTY_STATUSES = REGISTRATION_STATUSES.filter((s) => s.key === 'approved' || s.key === 'not_approved' || s.key === 'submitted')
+
 const warrantyStatus: AgentTool<WarrantyInput> = {
   name: 'set_warranty_status',
-  description: `Set a warranty registration's status (from find_warranties, type registration): ${REGISTRATION_STATUSES.map((s) => `${s.key} (${s.label})`).join(', ')}. flagged (Doesn’t qualify) needs the reason in their words: ask for it if they didn't say; it's saved as a staff note. Nothing is emailed. Only when the person asks for it.`,
+  description: `Review a warranty registration (from find_warranties, type registration): ${CURTIS_WARRANTY_STATUSES.map((s) => `${s.key} (${s.label})`).join(', ')}. approved emails the customer their certificate when the registration came in under the review. not_approved (Doesn’t qualify) needs the reason in their words: ask for it if they didn't say; it's saved as a staff note, and nobody is emailed. submitted puts it back in To review. To ask the customer for more photos or details, send them to the registration's page. Only when the person asks for it.`,
   family: 'actions',
   risk: 'write',
   direct: true,
@@ -308,29 +316,40 @@ const warrantyStatus: AgentTool<WarrantyInput> = {
     type: 'object',
     properties: {
       registration_id: { type: 'string' },
-      status: { type: 'string', enum: REGISTRATION_STATUSES.map((s) => s.key) },
-      reason: { type: 'string', description: 'Why it doesn’t qualify. Required for flagged.' },
+      status: { type: 'string', enum: CURTIS_WARRANTY_STATUSES.map((s) => s.key) },
+      reason: { type: 'string', description: 'Why it doesn’t qualify. Required for not_approved.' },
     },
     required: ['registration_id', 'status'],
   },
   parse: (raw) => {
     if (typeof raw.registration_id !== 'string' || !UUID_RE.test(raw.registration_id)) return 'registration_id must come from find_warranties.'
-    const status = REGISTRATION_STATUSES.find((s) => s.key === raw.status)?.key
-    if (!status) return `status is one of ${REGISTRATION_STATUSES.map((s) => s.key).join(', ')}.`
+    const status = CURTIS_WARRANTY_STATUSES.find((s) => s.key === raw.status)?.key
+    if (!status) return `status is one of ${CURTIS_WARRANTY_STATUSES.map((s) => s.key).join(', ')}.`
     const reason = typeof raw.reason === 'string' ? raw.reason.trim().slice(0, 1000) : ''
-    if (status === 'flagged' && !reason) return 'Doesn’t qualify needs a reason: ask them why, then pass it as reason.'
-    return status === 'flagged' ? { registration_id: raw.registration_id, status, reason } : { registration_id: raw.registration_id, status }
+    if (status === 'not_approved' && !reason) return 'Doesn’t qualify needs a reason: ask them why, then pass it as reason.'
+    return status === 'not_approved' ? { registration_id: raw.registration_id, status, reason } : { registration_id: raw.registration_id, status }
   },
   propose: async (_actor, input) => {
-    const { data } = await createAdminClient().from('warranty_registrations').select('name, email, status').eq('id', input.registration_id).maybeSingle()
+    const reviewOn = await reviewIsOn()
+    const { data } = await createAdminClient()
+      .from('warranty_registrations')
+      .select(reviewOn ? 'name, email, status, review_required' : 'name, email, status')
+      .eq('id', input.registration_id)
+      .maybeSingle<{ name: string | null; email: string | null; status: string | null; review_required?: boolean | null }>()
     if (!data) return 'That warranty registration wasn’t found.'
     const label = REGISTRATION_STATUSES.find((s) => s.key === input.status)!.label
     const who = String(data.name || data.email || 'this registration')
+    // Approving one filed under the review emails the certificate: the card says so, and to whom.
+    const emails = input.status === 'approved' && reviewOn && data.review_required === true
     return {
-      title: `Mark ${who}’s warranty registration ${label}?`,
-      lines: input.reason ? [{ label: 'Why', value: input.reason }] : [],
-      ...(input.reason ? { note: 'The reason is saved as a staff note on the registration. Nothing is emailed.' } : {}),
-      confirmLabel: 'Save',
+      title: input.status === 'submitted' ? `Put ${who}’s warranty registration back in To review?` : `Mark ${who}’s warranty registration ${label}?`,
+      lines: input.reason ? [{ label: 'Why', value: input.reason }] : emails ? [{ label: 'Emails', value: String(data.email ?? 'the customer') }] : [],
+      ...(input.reason
+        ? { note: 'The reason is saved as a staff note on the registration. Nothing is emailed.' }
+        : emails
+          ? { note: 'Approving emails the customer their warranty certificate (and the installer a copy). A sent email can’t be taken back.' }
+          : { note: 'Nothing is emailed.' }),
+      confirmLabel: emails ? 'Approve and email' : 'Save',
       action: `Set warranty registration ${input.registration_id} (${who}) to ${input.status}${input.reason ? ` because: ${input.reason}` : ''}`,
       input,
     }
@@ -339,7 +358,9 @@ const warrantyStatus: AgentTool<WarrantyInput> = {
     const label = REGISTRATION_STATUSES.find((s) => s.key === input.status)?.label ?? String(input.status)
     const { setRegistrationStatus } = await import('@/lib/portal/admin/warranty-actions')
     const r = await setRegistrationStatus(String(input.registration_id), String(input.status), input.reason ?? null, 'curtis_live')
-    return r.ok ? { ok: true, message: `Marked ${label}.`, link: { href: recordHref('warranty', String(input.registration_id)) ?? '/portal/admin/warranties/', label: 'Open the registration' } } : { ok: false, error: r.error ?? 'Could not save.' }
+    return r.ok
+      ? { ok: true, message: r.message ?? `Marked ${label}.`, link: { href: recordHref('warranty', String(input.registration_id)) ?? '/portal/admin/warranties/', label: 'Open the registration' } }
+      : { ok: false, error: r.error ?? 'Could not save.' }
   },
   label: 'Updating the warranty…',
 }

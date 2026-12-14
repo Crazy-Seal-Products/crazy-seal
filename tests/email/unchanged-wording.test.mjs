@@ -1,10 +1,13 @@
 // The wording and layout of the site's emails belong to Crazy Seal, not to whoever is fixing a bug.
-// This renders every email the site already sent (45 of them: the 40 below, plus the sales rep's sent
-// quote and its order confirmation from Wave 1; lead, public and portal warranty,
-// quote, contractor quote request, team invite, sign-in and set-password, and the site chat's and
-// support desk's emails) and compares each, character for character, with how it was written
-// before the production-readiness work (golden-emails.json, rendered from that commit by the same
-// scenarios in render-scenarios.mjs). Whitespace counts.
+// This renders every email the site sends (61 of them: lead, public and portal warranty, quote,
+// contractor quote request, team invite, sign-in and set-password, the site chat's and support
+// desk's emails, the sales rep's sent quote and its order confirmation from Wave 1, and the
+// warranty review's) and compares each, character for character, with how it
+// was written (golden-emails.json, rendered by the same scenarios in render-scenarios.mjs). The 40
+// from before the production-readiness work were rendered from that commit; the warranty review's
+// 16 (received, approved, "we need a little more", the update, "being reviewed", as asked on 2026-12-08,
+// and the contractor's copy of a portal registration's approval, asked on 2026-12-10) from the review's
+// own work; the sales rep's 5 from Wave 1's phone-call flow (2026-12-08). Whitespace counts.
 //
 // What may differ, and nothing else:
 //   - a special character is written as its HTML entity (escaping; it displays the same),
@@ -61,6 +64,7 @@ test('every existing email has the sender, recipients, subject and body it had b
       compared++
     })
   }
-  // 40 from before the production-readiness work, and 5 from Wave 1's phone-call flow (2026-12-08).
-  assert.equal(compared, 45)
+  // 40 from before the production-readiness work, 5 from Wave 1's phone-call flow and 16 from the
+  // warranty review (2026-12-08 and 2026-12-10).
+  assert.equal(compared, 61)
 })

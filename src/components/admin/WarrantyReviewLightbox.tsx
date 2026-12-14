@@ -55,8 +55,10 @@ const GROUP_TONE: Record<Slide['label'], { dot: string; text: string; bar: strin
 
 const STATUS_PILL: Record<string, string> = {
   submitted: 'bg-sky-400/15 text-sky-200 ring-sky-300/25',
+  resubmitted: 'bg-sky-400/15 text-sky-200 ring-sky-300/25',
+  flagged: 'bg-amber-400/15 text-amber-200 ring-amber-300/25',
   approved: 'bg-emerald-400/15 text-emerald-200 ring-emerald-300/25',
-  flagged: 'bg-rose-400/15 text-rose-200 ring-rose-300/25',
+  not_approved: 'bg-rose-400/15 text-rose-200 ring-rose-300/25',
 }
 
 const statusLabel = (status: string) => REGISTRATION_STATUSES.find((s) => s.key === status)?.label ?? status
@@ -447,7 +449,7 @@ export function WarrantyReviewLightbox({
         setError(failed)
         return
       }
-      setDecided((d) => ({ ...d, [entry.id]: decision === 'approve' ? 'approved' : 'flagged' }))
+      setDecided((d) => ({ ...d, [entry.id]: decision === 'approve' ? 'approved' : 'not_approved' }))
       if (i < registrations.length - 1) setIndex(i + 1)
       else onClose()
     } catch {
@@ -832,13 +834,25 @@ export function WarrantyReviewLightbox({
                   setError(null)
                   setDenying(true)
                 }}
-                aria-pressed={status === 'flagged'}
+                aria-pressed={status === 'not_approved'}
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-rose-500/[0.1] px-3 text-[14px] font-semibold text-rose-100 ring-1 ring-inset ring-rose-400/45 transition hover:bg-rose-500/20 hover:ring-rose-300/70 active:scale-[0.98] disabled:opacity-50"
               >
                 <Ban className="h-4 w-4" />
                 <span className="whitespace-nowrap">Doesn’t qualify</span>
                 <Kbd className="hidden bg-rose-950/30 text-rose-100 ring-rose-300/20 lg:inline-flex">D</Kbd>
               </button>
+              {/* Asking for more needs a list of what's missing and a note: on the registration's own page. */}
+              <a
+                href={`/portal/admin/warranties/${current.id}/?ask=1`}
+                title="Opens this registration’s page with Ask for more ready: tick what’s missing, add a note, and the customer gets an email with a link to add it."
+                className="col-span-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-white/[0.06] text-[12.5px] font-medium text-zinc-200 ring-1 ring-inset ring-white/[0.1] transition hover:bg-white/[0.12]"
+              >
+                Ask for more on its page
+                <ArrowRight className="h-4 w-4" />
+              </a>
+              <p className="col-span-2 text-[11px] leading-snug text-zinc-500">
+                Approve emails the customer their certificate, unless it came in before the review began (its certificate went out then).
+              </p>
             </div>
           )}
 

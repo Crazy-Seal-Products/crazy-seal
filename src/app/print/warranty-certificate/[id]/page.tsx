@@ -1,11 +1,11 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { ShieldCheck } from 'lucide-react'
-import { createAdminClient } from '@/lib/supabase/admin'
 import { getAdminSections } from '@/lib/portal/admin/auth'
-import { verifyCertificateToken } from '@/lib/warranty/certificate'
+import { certificateView } from '@/lib/warranty/certificate-view'
 import { NEW_TPO_CLAUSE } from '@/lib/warranty/new-tpo'
 import { PrintButton } from './PrintButton'
+import { PendingReview } from './PendingReview'
 
 export const dynamic = 'force-dynamic'
 
@@ -19,22 +19,6 @@ interface PageProps {
   searchParams: Promise<{ t?: string }>
 }
 
-interface Registration {
-  id: string
-  name: string
-  email: string
-  phone: string | null
-  customer_details: string | null
-  order_number: string | null
-  install_type: string | null
-  installer_name: string | null
-  installer_phone: string | null
-  installer_email: string | null
-  photo_urls: string[] | null
-  before_photo_urls: string[] | null
-  after_photo_urls: string[] | null
-  created_at: string
-}
 
 /**
  * Admins whose role can open Warranties may view any certificate without a
@@ -88,22 +72,24 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
   const { id } = await params
   const { t } = await searchParams
 
-  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  if (!UUID_RE.test(id)) notFound()
-
-  if (!verifyCertificateToken(id, t) && !(await isStaffRequest())) {
-    notFound()
+  const view = await certificateView(id, t, isStaffRequest)
+  if (view.kind === 'not_found') notFound()
+  if (view.kind === 'pending') {
+    return (
+      <PendingReview
+        name={view.reg.name}
+        email={view.reg.email}
+        orderNumber={view.reg.order_number}
+        needsMore={view.needsMore}
+        notApproved={view.notApproved}
+        asks={view.asks}
+        note={view.note}
+        moreInfoHref={view.moreInfoHref}
+      />
+    )
   }
-
-  const supabase = createAdminClient()
-  const { data } = await supabase
-    .from('warranty_registrations')
-    .select('id, name, email, phone, customer_details, order_number, install_type, installer_name, installer_phone, installer_email, photo_urls, before_photo_urls, after_photo_urls, created_at')
-    .eq('id', id)
-    .single()
-
-  if (!data) notFound()
-  const reg = data as Registration
+  const reg = view.reg
+  const staff = view.staffPreview
 
   const certificateNumber = `CS-${reg.id.slice(0, 8).toUpperCase()}`
   const installLabel = reg.install_type === 'diy'
@@ -116,6 +102,15 @@ export default async function WarrantyCertificatePage({ params, searchParams }: 
 
   return (
     <div className="min-h-screen bg-gray-100 print:bg-white py-8 px-4 print:p-0">
+      {staff && (
+        <p className="max-w-3xl mx-auto mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 print:hidden">
+          <strong>Staff preview.</strong>{' '}
+          {reg.status === 'not_approved'
+            ? 'This warranty is marked Doesn’t qualify, so the customer sees a “we couldn’t approve it, please call” page at this link instead.'
+            : 'This warranty isn’t approved yet, so the customer sees a “being reviewed” page at this link instead.'}{' '}
+          Approve it in the admin’s Warranties section to send them the certificate.
+        </p>
+      )}
       <div className="max-w-3xl mx-auto mb-6 flex justify-end print:hidden">
         <PrintButton />
       </div>

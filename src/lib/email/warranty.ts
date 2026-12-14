@@ -126,7 +126,7 @@ function brandedEmail(opts: { heading: string; subheading?: string; body: string
   </div>`
 }
 
-function customerDetailRows(data: WarrantyRegistrationMailInput): string {
+function customerDetailRows(data: Omit<WarrantyRegistrationMailInput, 'certificate_url'>): string {
   return [
     fieldRow('Name', data.name),
     fieldRow('Email', data.email),
@@ -146,7 +146,7 @@ function customerDetailRows(data: WarrantyRegistrationMailInput): string {
   ].join('')
 }
 
-function installerDetailRows(data: WarrantyRegistrationMailInput): string {
+function installerDetailRows(data: Omit<WarrantyRegistrationMailInput, 'certificate_url'>): string {
   return [
     fieldRow('Customer', data.name),
     fieldRow('Customer Email', data.email),
@@ -237,6 +237,203 @@ export function installerConfirmationEmail(data: WarrantyRegistrationMailInput):
     subject: `Warranty registered for your Crazy Seal installation — ${data.name}`,
     html: installerConfirmationHtml(data),
     replyTo: data.email,
+  }
+}
+
+// ─── The warranty review (2026-12-08): received, approved, and "we need a little more" ───
+//
+// No email here gives a time. The meeting turned down "within 24 hours": a stated time becomes a
+// promise. Each says what happens next instead.
+
+/** A registration's details, for the emails that don't carry the certificate. */
+export type WarrantyMailInput = Omit<WarrantyRegistrationMailInput, 'certificate_url'>
+
+function orderNoteHtml(data: WarrantyMailInput): string {
+  return data.order_number
+    ? `<p>Keep your order number <strong>${escapeHtml(String(data.order_number))}</strong> handy for any future correspondence.</p>`
+    : ''
+}
+
+const DETAILS_HEADING = (text: string) =>
+  `<p style="margin:24px 0 8px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#888;">${escapeHtml(text)}</p>`
+
+const QUESTIONS = `<p>Questions? Call us at <strong>(800) 963-0131</strong> (M–F 9AM–6PM EST) or reply to this email.</p>
+      <p>— The Crazy Seal Team</p>`
+
+/** On submission: received, our team is reviewing it, the certificate comes once it's approved. No certificate link. */
+export function receivedCustomerHtml(data: WarrantyMailInput): string {
+  return brandedEmail({
+    heading: 'We Received Your Warranty Registration',
+    subheading: 'Crazy Seal Products, Inc.',
+    body: `
+      <p>Hi ${firstName(data.name)},</p>
+      <p>Thank you for registering your Crazy Seal 50-year warranty. We received your registration and photos.</p>
+      <p><strong>Our warranty team is reviewing it.</strong> Once the team has reviewed it, we'll email you your warranty certificate. If we need anything else, like more photos, we'll email you and tell you exactly what to send.</p>
+      ${orderNoteHtml(data)}
+      ${DETAILS_HEADING('Your registration details')}
+      ${detailsTable(customerDetailRows(data))}
+      ${photoGalleryHtml(data.photo_urls)}
+      ${QUESTIONS}
+    `,
+  })
+}
+
+export function receivedCustomerEmail(data: WarrantyMailInput): EmailMessage {
+  return {
+    to: data.email,
+    subject: 'We Received Your Crazy Seal Warranty Registration',
+    html: receivedCustomerHtml(data),
+  }
+}
+
+/** On approval: the official "your warranty's been approved, here's your certificate". */
+export function approvedCustomerHtml(data: WarrantyRegistrationMailInput): string {
+  return brandedEmail({
+    heading: 'Your 50-Year Warranty Is Approved',
+    subheading: 'Crazy Seal Products, Inc.',
+    body: `
+      <p>Hi ${firstName(data.name)},</p>
+      <p>Good news! Our warranty team reviewed your registration and approved it. Your Crazy Seal application is covered by our <strong>50-year warranty</strong> against defects in materials.</p>
+      ${certificateButton(data.certificate_url, 'View Your Warranty Certificate')}
+      ${orderNoteHtml(data)}
+      ${DETAILS_HEADING('Your registration details')}
+      ${detailsTable(customerDetailRows(data))}
+      ${photoGalleryHtml(data.photo_urls)}
+      <p style="margin-top:24px;">This warranty is transferable if you sell the RV or property. New owners can submit a transfer at <a href="${TRANSFER_URL}" style="color:#003365;">crazyseal.com/warranty-transfer</a>. Claims can be filed at <a href="${WARRANTY_URL}" style="color:#003365;">crazyseal.com/warranty</a>.</p>
+      ${QUESTIONS}
+    `,
+  })
+}
+
+export function approvedCustomerEmail(data: WarrantyRegistrationMailInput): EmailMessage {
+  return {
+    to: data.email,
+    subject: 'Your Crazy Seal 50-Year Warranty Is Approved',
+    html: approvedCustomerHtml(data),
+  }
+}
+
+export function approvedInstallerHtml(data: WarrantyRegistrationMailInput, opts: { portal?: boolean } = {}): string {
+  const greeting = data.installer_name ? firstName(data.installer_name) : 'there'
+  return brandedEmail({
+    heading: 'Warranty Approved for Your Installation',
+    subheading: 'A Crazy Seal 50-year warranty you installed',
+    body: `
+      <p>Hi ${greeting},</p>
+      <p>The Crazy Seal 50-year warranty for <strong>${escapeHtml(data.name)}</strong>, on a project you installed, has been approved. Here’s a copy of the certificate so you have it on file. Your customer received the same certificate.</p>
+      ${certificateButton(data.certificate_url, 'View Warranty Certificate')}
+      ${DETAILS_HEADING('Project details')}
+      ${detailsTable(installerDetailRows(data))}
+      ${photoGalleryHtml(data.photo_urls)}
+      ${
+        opts.portal
+          ? `<p style="margin-top:24px;">Thank you for installing Crazy Seal. You’ll also find this warranty and its certificate under Warranties in your Crazy Seal portal.</p>`
+          : `<p style="margin-top:24px;">Thank you for installing Crazy Seal. If you want more jobs referred your way, learn about the Professional Partner program at <a href="${PROFESSIONALS_URL}" style="color:#003365;">crazyseal.com/professionals</a>.</p>`
+      }
+      ${QUESTIONS}
+    `,
+  })
+}
+
+/**
+ * The installer's copy of the approval, or null when there's no separate installer address.
+ * `portal`: a contractor filed it in the portal, so it points them there instead of the partner program.
+ */
+export function approvedInstallerEmail(data: WarrantyRegistrationMailInput, opts: { portal?: boolean } = {}): EmailMessage | null {
+  if (!hasInstallerRecipient(data.installer_email, data.email) || !data.installer_email) return null
+  return {
+    to: data.installer_email.trim(),
+    subject: `Warranty approved for your Crazy Seal installation — ${data.name}`,
+    html: approvedInstallerHtml(data, opts),
+    replyTo: data.email,
+  }
+}
+
+export interface InfoRequestMail {
+  /** The lines the customer reads, one per thing asked for (review-shared INFO_ITEMS[].ask). */
+  asks: string[]
+  /** The reviewer's own words, if any. */
+  note: string | null
+  /** The signed link to the add-photos page. */
+  link: string
+}
+
+function infoRequestBlock(request: InfoRequestMail): string {
+  const items = request.asks.length
+    ? `<ul style="margin:12px 0 16px;padding-left:20px;">${request.asks.map((a) => `<li style="margin:0 0 6px;">${escapeHtml(a)}</li>`).join('')}</ul>`
+    : ''
+  const note = request.note
+    ? `<div style="margin:0 0 16px;padding:12px 14px;background:#f8fafc;border-left:3px solid #5BA411;border-radius:6px;">
+        <p style="margin:0 0 4px;font-size:12px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#888;">A note from our team</p>
+        <p style="margin:0;white-space:pre-wrap;">${escapeHtml(request.note)}</p>
+      </div>`
+    : ''
+  const button = certificateButtonRaw(request.link, 'Add Photos and Details')
+  return `${items}${note}${button}
+      <p style="font-size:12px;color:#888;text-align:center;margin:0 0 16px;">It works on your phone: tap the button, then take or choose the photos and send them. No account needed.</p>`
+}
+
+/** Like certificateButton, without the "save this link" line under it. */
+function certificateButtonRaw(url: string, label: string): string {
+  const safe = safeUrl(url)
+  if (!safe) return ''
+  return `<p style="margin:24px 0 8px;text-align:center;">
+    <a href="${escapeHtml(safe)}" target="_blank" rel="noopener noreferrer"
+       style="display:inline-block;background:#5BA411;color:#ffffff;font-weight:bold;padding:14px 28px;border-radius:8px;text-decoration:none;">
+      ${escapeHtml(label)}
+    </a>
+  </p>`
+}
+
+function forOrder(data: WarrantyMailInput): string {
+  return data.order_number ? ` (order <strong>${escapeHtml(String(data.order_number))}</strong>)` : ''
+}
+
+/** When a reviewer asks for more: what's missing, their note, and the link to add it. */
+export function infoRequestCustomerHtml(data: WarrantyMailInput, request: InfoRequestMail): string {
+  return brandedEmail({
+    heading: 'We Need a Little More for Your Warranty',
+    subheading: 'Crazy Seal Products, Inc.',
+    body: `
+      <p>Hi ${firstName(data.name)},</p>
+      <p>Thank you for registering your Crazy Seal 50-year warranty${forOrder(data)}. Our warranty team reviewed it, and we need a little more before we can approve it:</p>
+      ${infoRequestBlock(request)}
+      <p>Once you send it, our team reviews your warranty again. When it's approved, we'll email you your warranty certificate.</p>
+      ${QUESTIONS}
+    `,
+  })
+}
+
+export function infoRequestCustomerEmail(data: WarrantyMailInput, request: InfoRequestMail): EmailMessage {
+  return {
+    to: data.email,
+    subject: 'We Need a Little More for Your Crazy Seal Warranty',
+    html: infoRequestCustomerHtml(data, request),
+  }
+}
+
+export function infoRequestInstallerHtml(data: WarrantyMailInput, request: InfoRequestMail): string {
+  const greeting = data.installer_name ? firstName(data.installer_name) : 'there'
+  return brandedEmail({
+    heading: 'More Needed for a Warranty You Installed',
+    subheading: 'A Crazy Seal 50-year warranty you installed',
+    body: `
+      <p>Hi ${greeting},</p>
+      <p>The Crazy Seal 50-year warranty for <strong>${escapeHtml(data.name)}</strong>, on a project you installed${forOrder(data)}, needs a little more before we can approve it. We emailed your customer too, and either of you can send it:</p>
+      ${infoRequestBlock(request)}
+      <p>Once it's sent, our team reviews the warranty again. When it's approved, we'll email your customer their warranty certificate.</p>
+      ${QUESTIONS}
+    `,
+  })
+}
+
+/** The installer's copy of the request, or null when there's no separate installer address. */
+export function infoRequestInstallerEmail(data: WarrantyMailInput, request: InfoRequestMail): EmailMessage | null {
+  if (!hasInstallerRecipient(data.installer_email, data.email) || !data.installer_email) return null
+  return {
+    to: data.installer_email.trim(),
+    subject: `More needed for a Crazy Seal warranty you installed — ${data.name}`,
+    html: infoRequestInstallerHtml(data, request),
   }
 }
 

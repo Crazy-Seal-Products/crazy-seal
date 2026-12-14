@@ -23,6 +23,8 @@ process.env.SHOPIFY_STORE_DOMAIN = 'render.myshopify.com'
 process.env.SHOPIFY_CLIENT_ID = 'id'
 process.env.SHOPIFY_CLIENT_SECRET = 'secret'
 process.env.TURNSTILE_SECRET_KEY = 'x'
+process.env.PORTAL_SESSION_SECRET = 'render-session-secret-that-is-long-enough'
+process.env.PORTAL_ADMIN_USERS = 'amber@crazyseal.com|Amber Zep|salt:hash'
 delete process.env.EMAIL_CAPTURE_DIR
 
 export async function renderEmails() {
@@ -66,14 +68,16 @@ export async function renderEmails() {
     const res = await post(POST, '/api/leads/', { name: 'Sam', email: 'sam@example.com', lead_type: 'contact', turnstile_token: 'ok' })
     return { status: res.status, emails: await settle() }
   })
-  await scenario('warranty registration: installed by a contractor', async () => {
-    world()
+  // The public form before the warranty review (migration 060 not applied): the certificate goes
+  // with the confirmation at once, as it always did. The review's emails are further down.
+  await scenario('warranty registration: installed by a contractor (before the review, 060)', async () => {
+    delete world().functions.warranty_review_on
     const { POST } = await import('@/app/api/warranty/register/route')
     const res = await post(POST, '/api/warranty/register/', { name: 'Ruth Carter', email: 'ruth@example.com', phone: '555-0144', customer_details: 'Carter Camping LLC', order_number: '9001', project_type: 'RV Roof', rv_length: '32', install_type: 'contractor', installer_name: 'Chase Stiver', installer_phone: '205-555-0101', installer_email: 'chase@roadsiderv.com', before_photo_urls: [PHOTO(1)], after_photo_urls: [PHOTO(2)], rating: 5, experience_notes: 'Great product and easy to apply', contractor_notes: 'Two coats', warranty_consent: true, photo_display_consent: true, turnstile_token: 'ok' })
     return { status: res.status, emails: await settle() }
   })
-  await scenario('warranty registration: self installed', async () => {
-    world()
+  await scenario('warranty registration: self installed (before the review, 060)', async () => {
+    delete world().functions.warranty_review_on
     const { POST } = await import('@/app/api/warranty/register/route')
     const res = await post(POST, '/api/warranty/register/', { name: 'Hank Hill', email: 'hank@example.com', phone: '555-0122', order_number: '#7002', project_type: 'Other', square_footage: '1200', install_type: 'diy', before_photo_urls: [PHOTO(1)], after_photo_urls: [PHOTO(2)], rating: 4, experience_notes: 'Went on fine', warranty_consent: true, photo_display_consent: false, turnstile_token: 'ok' })
     return { status: res.status, emails: await settle() }
@@ -148,8 +152,8 @@ export async function renderEmails() {
     media_assets: [],
     quotes: [],
   })
-  await scenario('portal: warranty registration and claim', async () => {
-    world(portalTables())
+  await scenario('portal: warranty registration and claim (before the review, 060)', async () => {
+    delete world(portalTables()).functions.warranty_review_on
     const { createSession } = await import('@/lib/pro/auth')
     globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-owner'))
     const { POST: register } = await import('@/app/api/portal/warranty/register/route')
@@ -208,6 +212,75 @@ export async function renderEmails() {
     await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1042', trackUrl: 'https://render.myshopify.com/orders/status/1042' }, { replyTo: rep.email }))
     await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1043', trackUrl: null }))
     return { emails: await settle() }
+  })
+
+  // ── Added with the warranty review (2026-12-08 meeting, migration 060): "we received it, our team
+  // is reviewing it" on submission, the certificate on approval, and "we need a little more". ──
+  const RUTH_FORM = { name: 'Ruth Carter', email: 'ruth@example.com', phone: '555-0144', customer_details: 'Carter Camping LLC', order_number: '9001', project_type: 'RV Roof', rv_length: '32', install_type: 'contractor', installer_name: 'Chase Stiver', installer_phone: '205-555-0101', installer_email: 'chase@roadsiderv.com', before_photo_urls: [PHOTO(1)], after_photo_urls: [PHOTO(2)], rating: 5, experience_notes: 'Great product and easy to apply', contractor_notes: 'Two coats', warranty_consent: true, photo_display_consent: true, turnstile_token: 'ok' }
+  const reviewer = async () => {
+    const { startAdminSession } = await import('@/lib/portal/admin/auth')
+    await startAdminSession({ email: 'amber@crazyseal.com', name: 'Amber Zep', role: 'developer', via: 'env' })
+    const { clearAdminCache } = await import('@/lib/portal/admin/cache')
+    clearAdminCache()
+    return import('@/lib/portal/admin/warranty-actions')
+  }
+  const reviewTables = { warranty_review_events: [], admin_access_log: [], admin_role_permissions: [], staff: [] }
+  await scenario('warranty review: registered on the website, then approved', async () => {
+    const db = world(reviewTables)
+    const { POST } = await import('@/app/api/warranty/register/route')
+    const res = await post(POST, '/api/warranty/register/', RUTH_FORM)
+    const actions = await reviewer()
+    const r = await actions.approveRegistration(db.tables.warranty_registrations[0].id)
+    return { status: `${res.status}/${r.ok ? 'approved' : r.error}`, emails: await settle() }
+  })
+  await scenario('warranty review: self installed, asked for more, the customer adds photos, approved', async () => {
+    const db = world(reviewTables)
+    const { POST } = await import('@/app/api/warranty/register/route')
+    const res = await post(POST, '/api/warranty/register/', { name: 'Hank Hill', email: 'hank@example.com', phone: '555-0122', order_number: '#7002', project_type: 'Other', square_footage: '1200', install_type: 'diy', before_photo_urls: [PHOTO(1)], after_photo_urls: [PHOTO(2)], rating: 4, experience_notes: 'Went on fine', warranty_consent: true, photo_display_consent: false, turnstile_token: 'ok' })
+    const id = db.tables.warranty_registrations[0].id
+    const actions = await reviewer()
+    const asked = await actions.requestMoreInfo(id, { items: ['before_photos', 'close_ups'], note: 'The before photo is too dark to see the roof. Please send a few in daylight, from a ladder if you can.' })
+    const { POST: more } = await import('@/app/api/warranty/more-info/route')
+    const { moreInfoToken } = await import('@/lib/warranty/certificate')
+    const added = await post(more, '/api/warranty/more-info/', { id, t: moreInfoToken(id), before_photo_urls: [PHOTO(4)], more_photo_urls: [PHOTO(5)], details: 'New photos from the ladder' })
+    const approved = await actions.approveRegistration(id)
+    return { status: `${res.status}/${asked.ok ? 'asked' : asked.error}/${added.status}/${approved.ok ? 'approved' : approved.error}`, emails: await settle() }
+  })
+  await scenario('warranty review: contractor portal registration, asked for more, approved', async () => {
+    const db = world({ ...portalTables(), ...reviewTables })
+    const { createSession } = await import('@/lib/pro/auth')
+    globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-owner'))
+    const { POST: register } = await import('@/app/api/portal/warranty/register/route')
+    const res = await post(register, '/api/portal/warranty/register/', { name: 'Lee Owner', email: 'lee.owner@example.com', phone: '555-0100', order_number: '4412', project_type: 'RV Roof', rv_length: '30', before_photo_urls: [PHOTO(1)], after_photo_urls: [PHOTO(2)], rating: 5, experience_notes: 'Went on easily', contractor_notes: 'Two coats', warranty_consent: true })
+    const id = db.tables.warranty_registrations[0].id
+    const actions = await reviewer()
+    const asked = await actions.requestMoreInfo(id, { items: ['after_photos', 'order_number'], note: null })
+    const approved = await actions.approveRegistration(id)
+    return { status: `${res.status}/${asked.ok ? 'asked' : asked.error}/${approved.ok ? 'approved' : approved.error}`, emails: await settle() }
+  })
+
+  await scenario('warranty review: marked Doesn’t qualify (nobody is emailed; the sales rep tells the customer)', async () => {
+    const db = world(reviewTables)
+    const { POST } = await import('@/app/api/warranty/register/route')
+    const res = await post(POST, '/api/warranty/register/', RUTH_FORM)
+    await settle()
+    globalThis.__cs.mail.length = 0
+    const actions = await reviewer()
+    const r = await actions.markNotApproved(db.tables.warranty_registrations[0].id, 'A patch on one seam, not a full coating.')
+    return { status: `${res.status}/${r.ok ? 'not approved' : r.error}`, emails: await settle() }
+  })
+
+  await scenario('warranty review: certificate asked for while it is still being reviewed', async () => {
+    const db = world(reviewTables)
+    const { POST } = await import('@/app/api/warranty/register/route')
+    await post(POST, '/api/warranty/register/', RUTH_FORM)
+    const actions = await reviewer()
+    await actions.requestMoreInfo(db.tables.warranty_registrations[0].id, { items: ['after_photos'], note: null })
+    await settle()
+    globalThis.__cs.mail.length = 0
+    const { sendCertificateLinks } = await import('@/lib/warranty/certificate-request')
+    const n = await sendCertificateLinks({ email: 'ruth@example.com' })
+    return { status: `${n} under review`, emails: await settle() }
   })
 
   Object.assign(console, quiet)

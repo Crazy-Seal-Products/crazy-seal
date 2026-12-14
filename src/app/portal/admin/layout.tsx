@@ -14,6 +14,7 @@ import { countMyUnread } from '@/lib/support/staff'
 import { LIVE_NAME, liveSettings } from '@/lib/agent/live/config'
 import { isConfigured } from '@/lib/ai/config'
 import { curtisStatus } from '@/lib/agent/limits'
+import { countWaitingReviews } from '@/lib/portal/admin/warranty'
 import { AdminShell } from '@/components/portal/admin/AdminShell'
 import { NAV_COOKIE, RAIL_COOKIE, THEME_COOKIE } from '@/components/portal/admin/prefs'
 import { appMetadata } from '@/lib/home-screen/apps'
@@ -42,12 +43,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const shown = visibleActivity(activity, sections)
   const mine = admin.role === 'sales_rep'
   const myStaffId = mine && sections.includes('leads') ? await getMyStaffId().catch(() => null) : null
-  const [newTickets, myTickets, curtis, myLeads, leads] = await Promise.all([
+  const [newTickets, myTickets, curtis, myLeads, leads, warrantiesToReview] = await Promise.all([
     sections.includes('support') ? countNewTickets() : 0,
     countMyUnread(admin.email),
     curtisStatus(),
     myStaffId ? countLeadNotices(myStaffId) : 0,
     sections.includes('leads') ? getActivityLeads(mine, myStaffId) : undefined,
+    // Warranty registrations waiting for a reviewer (To review and Resubmitted).
+    sections.includes('warranties') ? countWaitingReviews() : 0,
   ])
 
   // Top up the Shopify copy after the response is sent (skips if fresh).
@@ -66,7 +69,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           ? `${LIVE_NAME} can’t answer right now. You can still file a support ticket here.`
           : null}
       sections={sections}
-      badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets, myTickets, myLeads }}
+      badges={{ openOrders: shown.toShip.count, newApplications: shown.applications.count, newTickets, myTickets, myLeads, warrantiesToReview }}
       sync={{ lastSyncedAt: shown.sync.lastSyncedAt, error: shown.sync.error }}
       activity={{ ...shown, leads }}
       railOpen={jar.get(RAIL_COOKIE)?.value !== '0'}

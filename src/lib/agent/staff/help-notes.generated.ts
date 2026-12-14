@@ -3564,7 +3564,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/warranties/:id/",
   "on": "this warranty",
-  "note": "One warranty sign-up: the customer’s photos, what they said, and who did the job. • The badges next to the name show its status (To review, Approved or Doesn’t qualify) and the kind of job, like RV. • The line under the box’s title says when it was registered, and whether it came through the Pro Hub or was imported from WordPress. • How to reach the customer, and their order, are in the panel on the right (the Customer button on smaller screens). • “Open photo review” opens the big photo viewer, with Approve and Doesn’t qualify beside the photos. • “Certificate” opens the customer’s warranty certificate in a new tab. Anyone with that link can open it. • Saving changes here doesn’t email anyone. Only “Resend confirmation emails” does."
+  "note": "One warranty sign-up: the customer’s photos, what they said, and who did the job. • The badges next to the name show its status (To review, Needs more info, Resubmitted, Approved or Doesn’t qualify) and the kind of job, like RV. • The line under the box’s title says when it was registered, and whether it came through the contractor portal or the Pro Hub, or was imported from WordPress. • How to reach the customer, and their order, are in the panel on the right (the Customer button on smaller screens). • “Open photo review” opens the big photo viewer, with Approve and Doesn’t qualify beside the photos. • “Certificate” opens the warranty certificate in a new tab. Until it’s approved, the customer’s link shows “being reviewed” instead; once it’s marked Doesn’t qualify, “we couldn’t approve it, please call”. One that came in before the review began keeps opening its certificate unless it’s marked Doesn’t qualify. • Saving details here doesn’t email anyone. Approve, Ask for more and Resend certificate do."
  },
  {
   "where": "/portal/admin/warranties/:id/",
@@ -3589,12 +3589,17 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/warranties/:id/",
   "on": "this registration",
-  "note": "Everything about this registration in one place. • First the photos, what the customer said and who did the job. • Beside them (under them on a small screen): the review (Approve or Doesn’t qualify) and the confirmation emails. • Each part saves on its own, with its own button. Staff notes, including why one doesn’t qualify, are at the bottom."
+  "note": "Everything about this registration in one place. • First the photos, what the customer said and who did the job. • Beside them (under them on a small screen): the review (Approve, Ask for more, or Doesn’t qualify), what we asked for and what they sent back, and the timeline. • Each part saves on its own, with its own button. Staff notes, including why one doesn’t qualify, are at the bottom."
  },
  {
   "where": "/portal/admin/warranties/:id/",
   "on": "Photos",
-  "note": "The photos the customer sent: Before, After, and other Photos. • Click a photo to open it full size, or “Open photo review” at the top to see them big, Before beside After. • “Customer allows display” means they said we may show their photos on our website and social media."
+  "note": "The photos the customer sent: Before, After, and other Photos. • Click a photo to see it full screen. Click again, or press Z, to zoom in where you clicked. • The small photos under each one switch the big one. “Added” marks photos they sent after we asked for more. • “Customer allows display” means they said we may show their photos on our website and social media."
+ },
+ {
+  "where": "/portal/admin/warranties/:id/",
+  "on": "What they sent back",
+  "note": "What the customer or installer sent after we asked for more: their note, and the photos they added (tagged “Added” above)."
  },
  {
   "where": "/portal/admin/warranties/:id/",
@@ -3609,27 +3614,37 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/warranties/:id/",
   "on": "Warranty review",
-  "note": "Whether this registration qualifies for the warranty. • Approve: the job qualifies. It saves at once. • Doesn’t qualify: asks you why, then to confirm. Your reason is saved as a staff note at the bottom of this box. • You can change your mind later with the other button. Nothing here emails the customer. • Contractors see this status on their own jobs. They never see the reason."
+  "note": "Whether this registration qualifies for the warranty. • Approve: the job qualifies. It asks you to confirm, then emails the customer their certificate (and the installer a copy). • Approve: the job qualifies. It saves at once. This one came in before the review began, so its certificate was emailed then and nobody is emailed now. • Ask for more: tick what’s missing, add a note if you like, and send. They get an email with a link to add photos from their phone, and it comes back as Resubmitted. Only for registrations sent since the review began. • Doesn’t qualify: asks you why, then to confirm. Your reason is saved as a staff note at the bottom of this box. No email goes out. • You can change your mind later: approve one that doesn’t qualify, or put it back in To review. • Contractors see the status on their own jobs. They never see the reason."
  },
  {
   "where": "/portal/admin/warranties/:id/",
-  "on": "Confirmation emails",
-  "note": "The email we sent when the form came in. It has a link to their warranty certificate. Send it again if they lost it or never got it. A sent email can’t be taken back."
+  "on": "What we asked for",
+  "note": "The request for more that’s out now. The customer and installer got it by email with a link to add it. It waits in Needs more info until they send it."
+ },
+ {
+  "where": "/portal/admin/warranties/:id/",
+  "on": "Timeline",
+  "note": "Everything that happened to this registration, newest first. • When it came in, who approved it, asked for more or marked it Doesn’t qualify, and what the customer sent back. • Every email it sent, who to, and whether it went. “Failed” means it didn’t go after several tries. • Notes about it are in Staff notes, at the bottom of this box."
  },
  {
   "where": "/portal/admin/warranties/",
   "on": "Warranties",
-  "note": "Warranty forms people send us after a roof job. Here you check them: does each job qualify for the warranty? • “Registrations” are warranty sign-ups, from crazyseal.com and the Pro Hub, with the customer’s before and after photos, a star rating and a short review. Look at each one’s photos, then Approve it, or mark it Doesn’t qualify and say why. • “Claims” come from people who say the product failed. They ask us to fix it under the warranty. • “Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name. • The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates with the date bar at the top right. Claims and Transfers always list every date, so the bar shows only on Registrations. • The numbers in the panel on the right (the Summary button on smaller screens) count every registration, whatever filters or dates you pick, except “Came in”, which counts the dates picked. “Show all” under a number lists those registrations from every date. • The number on the Registrations tab counts the dates picked; Claims and Transfers count every date. • When registrations from other dates match the same filters and search, the list says how many, and “Show all” lists them too."
+  "note": "Warranty forms people send us after a roof job. Here you check them: does each job qualify for the warranty? • “Registrations” are warranty sign-ups, from crazyseal.com and the contractor portal, with the customer’s before and after photos, a star rating and a short review. Look at each one’s photos, then Approve it (the customer gets their certificate by email), Ask for more (better photos, the order number…), or mark it Doesn’t qualify and say why. • A registration sent since the review began gets its certificate only once it’s approved. Older ones got theirs when they came in. • “Claims” come from people who say the product failed. They ask us to fix it under the warranty. • “Transfers” come from new owners, for example someone who bought the RV or the building. They ask for the warranty in their name. • The Registrations list starts on Month to date: the forms sent since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates with the date bar at the top right. Claims and Transfers always list every date, so the bar shows only on Registrations. • The numbers in the panel on the right (the Summary button on smaller screens) count every registration, whatever filters or dates you pick, except “Came in”, which counts the dates picked. “Show all” under a number lists those registrations from every date. • The number on the Registrations tab counts the dates picked; Claims and Transfers count every date. • When registrations from other dates match the same filters and search, the list says how many, and “Show all” lists them too."
  },
  {
   "where": "/portal/admin/warranties/",
   "on": "Warranties",
-  "note": "The registrations still to review, how many were approved or didn’t qualify, ratings, and the claims and transfers still waiting. • “Came in” follows the dates picked. The rest count every registration, whatever the filters, dates or search. • “Show all” under a number lists those registrations from every date."
+  "note": "The registrations still to review, the ones waiting on the customer, how many were approved or didn’t qualify, ratings, and the claims and transfers still waiting. • “Came in” follows the dates picked. The rest count every registration, whatever the filters, dates or search. • “Show all” under a number lists those registrations from every date."
  },
  {
   "where": "/portal/admin/warranties/",
   "on": "Registrations to review",
-  "note": "Registrations nobody has approved or turned down yet, from every date. “Show all” lists them all; otherwise the small line shows how many registrations there are in all."
+  "note": "Registrations waiting on us, from every date: To review (nobody has decided yet) and Resubmitted (the customer sent what we asked for). “Show all” lists those from other dates; otherwise the small line shows how many registrations there are in all."
+ },
+ {
+  "where": "/portal/admin/warranties/",
+  "on": "Needs more info",
+  "note": "Registrations we asked the customer for more (better photos, the order number…), from every date. They come back as Resubmitted once the customer sends it."
  },
  {
   "where": "/portal/admin/warranties/",
@@ -3659,17 +3674,17 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/warranties/",
   "on": "warranty claims / warranty transfers / these registrations",
-  "note": "People who say the product failed and ask us to fix it under the warranty. Click a row to see the details and photos. • When you change the status to In review, Resolved or Denied and save, the customer gets a short email about it. • Resolution notes are only for staff. They are never emailed. • “Edit details” fixes their contact details, order number or what failed. It doesn’t email anyone. / New owners who ask for the warranty to be put in their name. Click a row to see the details. • Set the status to Processed when the transfer is done, or Denied if not. Then click Save. • Transfer notes start with anything the new owner wrote on the form. Saving doesn’t email anyone. / The registrations that match your filters, newest first. Click a name to open one. • To review a registration, open it, or press “Review photos on this page” to go through them one by one: Approve, or Doesn’t qualify with the reason. • Job type (RV, Commercial, Non-RV) is worked out from the form, so nobody has to pick it."
+  "note": "People who say the product failed and ask us to fix it under the warranty. Click a row to see the details and photos. • When you change the status to In review, Resolved or Denied and save, the customer gets a short email about it. • Resolution notes are only for staff. They are never emailed. • “Edit details” fixes their contact details, order number or what failed. It doesn’t email anyone. / New owners who ask for the warranty to be put in their name. Click a row to see the details. • Set the status to Processed when the transfer is done, or Denied if not. Then click Save. • Transfer notes start with anything the new owner wrote on the form. Saving doesn’t email anyone. / The registrations that match your filters, newest first. Click a name to open one. • To review a registration, open it: Approve (the customer gets their certificate by email), Ask for more (they get an email with a link to add it), or Doesn’t qualify with the reason. Or press “Review photos on this page” to go through them one by one. • Job type (RV, Commercial, Non-RV) is worked out from the form, so nobody has to pick it."
  },
  {
   "where": "/portal/admin/warranties/",
   "on": "Review photos on this page",
-  "note": "Opens a big photo viewer for the registrations on this page, one at a time. • Approve (or press A) saves and moves to the next one. • Doesn’t qualify (or press D) asks why, then Confirm saves it and moves on. The reason is saved as a staff note on the registration. • Skip moves on without saving. Nothing in the viewer emails anyone."
+  "note": "Opens a big photo viewer for the registrations on this page, one at a time. • Approve (or press A) saves and moves to the next one. It emails the customer their certificate, unless the registration came in before the review began (its certificate went out then). • Doesn’t qualify (or press D) asks why, then Confirm saves it and moves on. The reason is saved as a staff note on the registration. Nobody is emailed. • “Ask for more on its page” opens the registration, where you tick what’s missing and send the request. • Skip moves on without saving."
  },
  {
   "where": "/portal/admin/warranties/",
   "on": "these filters",
-  "note": "Pick what to show. At first you see only “To review”. A search looks through every status in the dates picked unless you pick one. • “To review”: nobody has approved or turned it down yet. “Approved”: it qualifies. “Doesn’t qualify”: it doesn’t. • “DIY” (do it yourself) also shows forms that don’t say who did the job."
+  "note": "Pick what to show. At first you see only “To review”. A search looks through every status in the dates picked unless you pick one. • “To review”: nobody has decided yet. “Needs more info”: we asked the customer for more. “Resubmitted”: they sent it. “Approved”: it qualifies. “Doesn’t qualify”: it doesn’t. • “DIY” (do it yourself) also shows forms that don’t say who did the job."
  },
  {
   "where": "/portal/admin/warranties/",
@@ -3689,7 +3704,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/warranties/",
   "on": "Status",
-  "note": "To review: nobody has checked it yet. Approved: it qualifies for the warranty. Doesn’t qualify: it doesn’t, and the registration’s staff notes say why. Contractors can see this status for their own jobs."
+  "note": "To review: nobody has checked it yet. Needs more info: we asked the customer for more, and are waiting for it. Resubmitted: they sent it, so it’s ready to check again. Approved: it qualifies, and the customer has their certificate. Doesn’t qualify: it doesn’t, and the registration’s staff notes say why. Contractors can see this status for their own jobs."
  },
  {
   "where": "shared: AttachmentTray",
@@ -3899,7 +3914,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/warranties/",
   "on": "Warranties (menu)",
-  "note": "Warranty sign-ups to check and approve, plus claims and transfers."
+  "note": "Warranty sign-ups to review and approve, plus claims and transfers. The number counts ones waiting for review."
  },
  {
   "where": "/portal/admin/projects/",
@@ -4590,6 +4605,51 @@ export const HELP_NOTES: HelpNote[] = [
   "where": "shared: SitemapManager",
   "on": "Run health check",
   "note": "Opens each address in the list now, except admin pages, and shows if it works. A long list takes a few minutes. It changes nothing on the website."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Approve",
+  "note": "The job qualifies. It asks you to confirm, then emails the warranty certificate to …, with a copy to the installer (…). A sent email can’t be taken back. / The job qualifies. It saves at once. This one came in before the review began, so its certificate was emailed then: nobody is emailed now."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Ask for more",
+  "note": "Asking the customer for more starts once warranty review is switched on (migration 060). / This one came in before the review began, and its certificate was emailed then, so there’s nothing to ask for here. Call or email the customer instead. / Tick what’s missing, add a note if you like, and send. The customer (and the installer) get an email with a link to add photos and details from their phone. It waits in Needs more info, then comes back as Resubmitted."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Send the same request again",
+  "note": "Emails the same list and note again, with the same link to add photos. Use it when they lost the email or never got it. To ask for something different, use Ask for more instead."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Doesn’t qualify",
+  "note": "For a registration that doesn’t qualify for the warranty: a repair, a duplicate, a test or junk. • It asks you why, then to confirm. Your reason is saved as a staff note at the bottom of this box. • No email goes out. Let the customer (and the contractor, if there is one) know yourself. • Their certificate link stops opening: it says we couldn’t approve the warranty, and to call us. • Contractors see the status on their own jobs. They never see the reason. • You can still approve it later, or put it back in To review."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Put back",
+  "note": "Takes back Doesn’t qualify: the registration goes back to where it was, to decide again. Nobody is emailed. To approve it straight away, use Approve instead."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Resend certificate",
+  "note": "Emails the certificate to … again, with a copy to the installer (…). Use it when they lost the email or never got it. A sent email can’t be taken back."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Undo approval",
+  "note": "Only while the certificate email hasn’t gone out yet (it failed, or is waiting to try again). It goes back to …. Once the customer has their certificate by email, the approval stands, so they’re never left with a link that stops working. / Puts it back in To review. Nobody is emailed. Its certificate was emailed when it came in, and keeps working."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Note to the customer",
+  "note": "Optional, unless you ticked Other. It goes in the email as “A note from our team”, in your words. Be friendly: they’ll learn to take better photos next time."
+ },
+ {
+  "where": "shared: warranty-review",
+  "on": "Next to review and shortcuts",
+  "note": "“Next to review” opens the next registration waiting on us (To review or Resubmitted), oldest first, from every date. • Keyboard (not while you’re typing in a box): A approves, R asks for more, D marks it Doesn’t qualify, N opens the next one. • In the photo viewer: arrows go through the photos, Z zooms, Esc closes."
  },
  {
   "where": "shared: PortalQuoteActions",

@@ -9,7 +9,7 @@ import { placeLabel } from '@/lib/contractors/types'
 import { getQuote, listAdminQuotes } from '@/lib/quotes/data'
 import { repSeesQuote } from '@/lib/quotes/types'
 import { resendQuoteLink } from '@/lib/quotes/admin-actions'
-import { resendWarrantyEmails } from '@/lib/portal/admin/warranty-actions'
+import { certificateOpens, reviewIsOn } from '@/lib/warranty/review'
 import { setTicketStatus } from '@/lib/support/actions'
 import { listTickets } from '@/lib/support/admin'
 import { readAttachments } from '@/lib/support/attachments'
@@ -534,31 +534,40 @@ const setStatus: AgentTool<{ number: number; status: string }> = {
 
 const resendWarranty: AgentTool<{ registration_id: string }> = {
   name: 'resend_warranty_email',
-  description: 'Email a customer their warranty registration confirmation and certificate again (and the installer, when there is one). Use the id from find_warranties.',
+  description: 'Email a customer their warranty certificate again (and the installer, when there is one), once the warranty is approved (one registered before the warranty review began has its certificate already, unless it was marked Doesn’t qualify). It never sends a certificate that isn’t approved. Use the id from find_warranties.',
   family: 'actions',
   risk: 'write',
   parameters: { type: 'object', properties: { registration_id: { type: 'string', description: 'The warranty registration id from find_warranties' } }, required: ['registration_id'] },
   parse: (raw) => (UUID.test(str(raw.registration_id, 40)) ? { registration_id: str(raw.registration_id, 40) } : 'Use the registration id from find_warranties.'),
   allowed: inSections('warranties'),
   propose: async (_actor, input) => {
-    const { data } = await createAdminClient().from('warranty_registrations').select('id, name, email, order_number, installer_name, installer_email').eq('id', input.registration_id).maybeSingle()
+    const reviewOn = await reviewIsOn()
+    const { data } = await createAdminClient()
+      .from('warranty_registrations')
+      .select(`id, name, email, order_number, installer_name, installer_email, status${reviewOn ? ', review_required' : ''}`)
+      .eq('id', input.registration_id)
+      .maybeSingle<{ id: string; name: string | null; email: string | null; order_number: string | null; installer_name: string | null; installer_email: string | null; status: string | null; review_required?: boolean | null }>()
     if (!data) return 'That warranty registration wasn’t found.'
     if (!data.email) return 'That registration has no customer email to send to.'
+    // The certificate goes out only once a reviewer approves it (the warranty review, migration 060).
+    if (!certificateOpens(data.status, reviewOn, data.review_required)) return 'That warranty isn’t approved, so there’s no certificate to send. It has to be approved on its page in Warranties first.'
     return {
-      title: 'Resend the warranty emails?',
+      title: 'Resend the warranty certificate?',
       lines: [
         { label: 'Customer', value: `${data.name ?? 'Customer'} <${data.email}>` },
         ...(data.order_number ? [{ label: 'Order', value: String(data.order_number) }] : []),
         ...(data.installer_email ? [{ label: 'Installer', value: `${data.installer_name ?? 'Installer'} <${data.installer_email}>` }] : []),
       ],
       confirmLabel: 'Send emails',
-      note: 'The customer gets the confirmation and certificate link again. This can’t be unsent.',
-      action: `Resend the warranty confirmation emails for ${data.name ?? 'the customer'}${data.order_number ? ` (order ${data.order_number})` : ''}`,
+      note: 'The customer gets the certificate link again. This can’t be unsent.',
+      action: `Resend the warranty certificate for ${data.name ?? 'the customer'}${data.order_number ? ` (order ${data.order_number})` : ''}`,
       input,
     }
   },
   execute: async (_actor, input) => {
-    const r = await resendWarrantyEmails(input.registration_id)
+    // Loaded when used, as Curtis Live's warranty tool does: the review's emails stay out of every other tool's imports.
+    const { resendCertificate } = await import('@/lib/portal/admin/warranty-actions')
+    const r = await resendCertificate(input.registration_id)
     return r.ok ? { ok: true, message: r.message ?? 'Sent.', link: { href: `/portal/admin/warranties/${input.registration_id}/`, label: 'Open the registration' } } : r
   },
   label: 'Getting the email ready…',

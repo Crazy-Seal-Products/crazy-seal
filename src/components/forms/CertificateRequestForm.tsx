@@ -49,7 +49,7 @@ export function CertificateRequestForm({ entry }: { entry?: string }) {
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || 'That didn’t go through. Please try again.')
-      setSentMessage(data?.message || 'If a warranty is registered with that email address, we’ve sent the certificate link to it.')
+      setSentMessage(data?.message || 'If a warranty is registered with that email address, we’ve emailed it there.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.')
       turnstileRef.current?.reset()

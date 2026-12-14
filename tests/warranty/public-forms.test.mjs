@@ -37,27 +37,60 @@ const registration = (extra = {}) => ({
   warranty_consent: true, photo_display_consent: true, turnstile_token: 'ok', website: '', ...extra,
 })
 
-test('a registration is saved with its order check, and the customer, installer and staff are emailed', async () => {
+test('a registration is saved with its order check as Needs review; the customer is told it is being reviewed, and staff are emailed', async () => {
   const db = world()
+  const res = await post(register, '/api/warranty/register/', registration())
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(body.pending_review, true)
+  assert.equal(body.certificate_url, undefined, 'no certificate until a reviewer approves it')
+  const row = db.tables.warranty_registrations[0]
+  assert.equal(row.status, 'submitted')
+  assert.equal(row.review_required, true)
+  assert.equal(row.order_check, 'matched')
+  assert.equal(row.order_shopify_id, 'gid://shopify/Order/1')
+  assert.equal(mail().length, 0, 'queued, not sent yet')
+  assert.equal(db.tables.outbox.length, 2)
+  await runAfter()
+  assert.deepEqual(mail().map((m) => m.to).sort(), [TEAM, 'dana@example.com'].sort(), 'the installer gets their copy with the approval, not now')
+  const customer = mail().find((m) => m.to === 'dana@example.com')
+  assert.equal(customer.subject, 'We Received Your Crazy Seal Warranty Registration')
+  assert.ok(!/warranty-certificate/.test(customer.html), 'no certificate link')
+  // The staff email keeps the rows it always had, with a link to review it where the certificate was.
+  const staff = mail().find((m) => m.to === TEAM)
+  assert.ok(!/Order check|Shopify/.test(staff.html))
+  assert.deepEqual(
+    [...staff.html.matchAll(/white-space:nowrap;">([^<]+)<\/td>/g)].map((m) => m[1].replace(/&#39;/g, "'")),
+    ['Name', 'Email', 'Phone', 'Order Number', 'Project Type', 'RV Length', 'Install Type', "Installer's Name", "Installer's Email", 'Experience Rating', 'Experience Notes', 'Photo Display Consent', 'Review it', 'Before Photos', 'After Photos'],
+  )
+  assert.match(staff.html, new RegExp(`/portal/admin/warranties/${row.id}/`))
+  assert.equal(await recordedOrderCheck(row.id), 'matched')
+})
+
+test('before migration 060 (no warranty review yet): the certificate goes out with the confirmation, as it always did', async () => {
+  const db = world()
+  delete db.functions.warranty_review_on
   const res = await post(register, '/api/warranty/register/', registration())
   assert.equal(res.status, 200)
   const body = await res.json()
   assert.match(body.certificate_url, /\/print\/warranty-certificate\/[0-9a-f-]{36}\/\?t=[0-9a-f]{32}$/)
   const row = db.tables.warranty_registrations[0]
-  assert.equal(row.order_check, 'matched')
-  assert.equal(row.order_shopify_id, 'gid://shopify/Order/1')
-  assert.equal(mail().length, 0, 'queued, not sent yet')
-  assert.equal(db.tables.outbox.length, 3)
+  assert.equal(row.review_required, undefined)
+  assert.equal(row.status, undefined, 'the database default, as before')
   await runAfter()
   assert.deepEqual(mail().map((m) => m.to).sort(), [TEAM, 'chase@roofs.example.com', 'dana@example.com'].sort())
-  // The check is recorded for the admin; the staff email keeps exactly the rows it always had.
-  const staff = mail().find((m) => m.to === TEAM)
-  assert.ok(!/Order check|Shopify/.test(staff.html))
-  assert.deepEqual(
-    [...staff.html.matchAll(/white-space:nowrap;">([^<]+)<\/td>/g)].map((m) => m[1].replace(/&#39;/g, "'")),
-    ['Name', 'Email', 'Phone', 'Order Number', 'Project Type', 'RV Length', 'Install Type', "Installer's Name", "Installer's Email", 'Experience Rating', 'Experience Notes', 'Photo Display Consent', 'Certificate', 'Before Photos', 'After Photos'],
-  )
-  assert.equal(await recordedOrderCheck(row.id), 'matched')
+  assert.ok(mail().some((m) => m.to === 'dana@example.com' && /View Your Warranty Certificate/.test(m.html)))
+})
+
+test('the review switched on but its columns missing: saved without the review, the old way, rather than turning the customer away', async () => {
+  const db = world()
+  db.missingColumns.warranty_registrations = ['review_required']
+  const res = await post(register, '/api/warranty/register/', registration())
+  assert.equal(res.status, 200)
+  assert.ok((await res.json()).certificate_url)
+  assert.equal(db.tables.warranty_registrations.length, 1)
+  await runAfter()
+  assert.equal(mail().length, 3)
 })
 
 test('order check: a different buyer, an unknown number, a test order and a cancelled order', async () => {
@@ -95,7 +128,7 @@ test('before migration 040 is applied the registration is still saved', async ()
   assert.equal(db.tables.warranty_registrations[0].order_check, undefined)
 })
 
-test('Gmail down: nobody is told it failed, and the certificate email goes on the next run', async () => {
+test('Gmail down: nobody is told it failed, and the "we received it" email goes on the next run', async () => {
   const db = world()
   globalThis.__cs.mailFails = 'ECONNRESET'
   assert.equal((await post(register, '/api/warranty/register/', registration())).status, 200)
@@ -104,8 +137,8 @@ test('Gmail down: nobody is told it failed, and the certificate email goes on th
   assert.ok(db.tables.outbox.every((r) => r.status === 'pending' && r.attempts === 1))
   globalThis.__cs.mailFails = false
   for (const row of db.tables.outbox) row.next_attempt_at = new Date(Date.now() - 1000).toISOString()
-  assert.equal((await deliverDue()).sent, 3)
-  assert.ok(mail().some((m) => m.to === 'dana@example.com' && /View Your Warranty Certificate/.test(m.html)))
+  assert.equal((await deliverDue()).sent, 2)
+  assert.ok(mail().some((m) => m.to === 'dana@example.com' && /Our warranty team is reviewing it/.test(m.html)))
 })
 
 test('registration input is checked: one email each, photos on our host, consent', async () => {

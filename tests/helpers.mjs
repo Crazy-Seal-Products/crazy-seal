@@ -194,6 +194,49 @@ export function fakeFunctions() {
       for (const f of p_fulfillments) notices.push({ fulfillment_id: f, order_shopify_id: p_order, outbox_id: id, created_at: now })
       return id ? { status: 'queued', outbox_id: id } : { status: 'duplicate' }
     },
+    // 060_warranty_review.sql: the review is on.
+    warranty_review_on: () => true,
+    // 060_warranty_review.sql: one review step. Only from a status in p_from; p_cancel's outbox rows
+    // are taken back only while none has gone; the patch (review columns only), the outbox jobs and
+    // the timeline line together.
+    warranty_review_step: ({ p_id, p_from, p_patch = {}, p_jobs = [], p_event = null, p_cancel = null }, db) => {
+      const allowed = ['status', 'reviewed_at', 'reviewed_by_email', 'reviewed_by_name', 'approved_at', 'info_requested_at', 'info_request', 'resubmitted_at', 'not_approved_at', 'not_approved_reason', 'before_photo_urls', 'after_photo_urls', 'photo_urls', 'order_number', 'order_check', 'order_checked_at', 'order_shopify_id']
+      for (const k of Object.keys(p_patch ?? {})) if (!allowed.includes(k)) throw Object.assign(new Error(`warranty_review_step: ${k} is not a review column`), { code: '22023' })
+      const row = db.rows('warranty_registrations').find((r) => r.id === p_id)
+      if (!row) return { ok: false, reason: 'not_found' }
+      const was = row.status ?? 'submitted'
+      if (!p_from.includes(was)) return { ok: false, reason: 'status', status: row.status ?? null }
+      const now = new Date().toISOString()
+      if (p_cancel?.length) {
+        const rows = db.rows('outbox').filter((r) => p_cancel.includes(r.id))
+        // One that's gone (sent emails are deleted after 30 days) counts as sent.
+        if (rows.length < new Set(p_cancel).size || rows.some((r) => !['pending', 'dead', 'dismissed'].includes(r.status))) return { ok: false, reason: 'sent', status: was }
+        for (const r of rows) if (['pending', 'dead'].includes(r.status)) Object.assign(r, { status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: approval undone', dismissed_at: now } })
+      }
+      Object.assign(row, structuredClone(p_patch ?? {}))
+      const outbox = db.rows('outbox')
+      const ids = []
+      for (const j of p_jobs ?? []) {
+        if (j.dedupe_key && outbox.some((r) => r.dedupe_key === j.dedupe_key)) continue
+        const id = randomUUID()
+        outbox.push({ id, status: 'pending', attempts: 0, next_attempt_at: now, locked_until: null, last_error: null, result: null, sent_at: null, created_at: now, updated_at: now, claim_token: null, ...structuredClone(j), max_attempts: j.max_attempts ?? 10 })
+        ids.push(id)
+      }
+      if (p_event) {
+        db.rows('warranty_review_events').push({
+          id: randomUUID(),
+          registration_id: p_id,
+          kind: p_event.kind,
+          actor_type: p_event.actor_type ?? 'staff',
+          actor_email: p_event.actor_email ?? null,
+          actor_name: p_event.actor_name ?? null,
+          note: p_event.note ?? null,
+          detail: { ...structuredClone(p_event.detail ?? {}), outbox_ids: ids, from: was },
+          created_at: now,
+        })
+      }
+      return { ok: true, row: structuredClone(row), outbox_ids: ids, was }
+    },
     // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller, who passes the
     // slot it is in) one run per slot, with at most p_max_tries tries, p_retry_seconds apart.
     scheduled_job_begin: ({ p_job, p_slot = null, p_max_tries = 1, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {

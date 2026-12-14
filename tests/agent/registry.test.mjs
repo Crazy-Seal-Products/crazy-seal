@@ -234,7 +234,7 @@ test('cancel, expiry, and a role that changed before Confirm', async () => {
 })
 
 test('the policy check blocks a write the person didn’t ask for (text planted in a record can’t trigger one)', async () => {
-  const db = world({ warranty_registrations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Dana Lopez', email: 'dana@example.com', order_number: '#9001', installer_name: null, installer_email: null }] })
+  const db = world({ warranty_registrations: [{ id: '11111111-1111-4111-8111-111111111111', name: 'Dana Lopez', email: 'dana@example.com', order_number: '#9001', installer_name: null, installer_email: null, status: 'approved', review_required: true }] })
   process.env.GEMINI_API_KEY = 'g-key'
   globalThis.fetch = async (url, init) => {
     const body = JSON.parse(init.body)

@@ -252,7 +252,7 @@ const TRANSFER_STATUS: Record<string, string> = { submitted: 'Submitted', proces
 const myWarranties: Tool<{ query: string }> = {
   name: 'my_warranties',
   description:
-    'Their warranty registrations, claims and transfers with their status (the Warranties page): the customer, the order number, when it was filed and by whom, the project, and the certificate link. Registration statuses: Waiting for review, Approved, Needs attention.',
+    'Their warranty registrations, claims and transfers with their status (the Warranties page): the customer, the order number, when it was filed and by whom, the project, and the certificate link. Registration statuses: Pending review (Crazy Seal is reviewing it; the owner gets the certificate once it’s approved), Needs more info (Crazy Seal asked for more photos or details: the Warranties page has an Add photos link), Approved, Doesn’t qualify (Crazy Seal’s team found it doesn’t qualify; they never say why here). needs_more_info counts the ones waiting on more photos or details.',
   family: 'lookup',
   risk: 'read',
   parameters: { type: 'object', properties: { query: QUERY } },
@@ -273,7 +273,7 @@ const myWarranties: Tool<{ query: string }> = {
         ),
         claims: claims.slice(0, 15).map((c) => compact({ customer: c.name, order: c.orderNumber, status: CLAIM_STATUS[c.status] ?? c.status, filed: day(c.createdAt), what_failed: c.summary?.slice(0, 200), project: c.project?.name })),
         transfers: transfers.slice(0, 15).map((t) => compact({ new_owner: t.newOwnerName, order: t.orderNumber, status: TRANSFER_STATUS[t.status] ?? t.status, filed: day(t.createdAt) })),
-        needs_attention: w.registrations.filter((r) => r.status === 'flagged').length || null,
+        needs_more_info: w.registrations.filter((r) => r.status === 'flagged').length || null,
       }),
     )
   },

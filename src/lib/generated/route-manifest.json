@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T09:55:27.738Z",
+  "generatedAt": "2026-12-14T10:42:12.870Z",
   "routes": [
     {
       "path": "/",
@@ -1184,6 +1184,11 @@
     {
       "path": "/warranty/certificate/",
       "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/warranty/more-info/[id]/",
+      "dynamic": true,
       "admin": false
     },
     {
