@@ -13,7 +13,7 @@ const MAX = 4000
  * The round feedback button in the bottom-right corner of every contractor
  * portal page (the admin has the same one). It opens a short form whose
  * message goes to Crazy Seal's Support inbox as Feedback from this account,
- * with the page attached; replies show up under Support and by email.
+ * with the page attached; replies show up under Crazy Curtis (the menu) and by email.
  */
 export function PortalFeedbackButton({ firstName }: { firstName: string }) {
   const pathname = usePathname()
@@ -103,7 +103,7 @@ export function PortalFeedbackButton({ firstName }: { firstName: string }) {
                       what: 'A quick note to the Crazy Seal team about this portal. Only Crazy Seal sees it, not your teammates.',
                       points: [
                         'We also get the page you’re on (shown by the pin) and your screen size, so we can see what you mean.',
-                        'When we answer, it shows up under Support and comes by email.',
+                        'When we answer, it shows up under Crazy Curtis, in the menu, and comes by email.',
                         `Need help right now? Call ${SUPPORT_PHONE} instead.`,
                       ],
                     }}
@@ -120,7 +120,7 @@ export function PortalFeedbackButton({ firstName }: { firstName: string }) {
                   <CircleCheck className="h-6 w-6" />
                 </span>
                 <p className="text-[15px] font-semibold">Thanks{firstName ? `, ${firstName}` : ''}!</p>
-                <p className="max-w-xs text-sm text-[var(--p-muted)]">Crazy Seal has it. Replies show up under Support and by email.</p>
+                <p className="max-w-xs text-sm text-[var(--p-muted)]">Crazy Seal has it. Replies show up under Crazy Curtis, in the menu, and by email.</p>
               </div>
             ) : (
               <form

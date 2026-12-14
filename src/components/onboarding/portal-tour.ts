@@ -141,7 +141,7 @@ export function portalTourSteps({
       id: 'feedback',
       target: ['[data-tour="portal-feedback"]'],
       title: 'Message Crazy Seal',
-      body: `This round button sends Crazy Seal a note: a question, a problem or an idea. Our answer shows up under Support and in your email. Rather talk? Call ${supportPhone}.`,
+      body: `This round button sends Crazy Seal a note: a question, a problem or an idea. Our answer shows up under Crazy Curtis, in the menu, and in your email. Rather talk? Call ${supportPhone}.`,
     },
     {
       id: 'finish',

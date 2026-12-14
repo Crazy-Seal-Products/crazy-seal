@@ -25,7 +25,6 @@ import {
   History,
   House,
   LayoutDashboard,
-  LifeBuoy,
   LogOut,
   Moon,
   PackagePlus,
@@ -37,6 +36,7 @@ import {
   Users,
   UsersRound,
   type LucideIcon,
+  type LucideProps,
 } from 'lucide-react'
 import type { NavGroup, NavIcon, PortalView } from '@/lib/contractor/nav'
 import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
@@ -50,6 +50,7 @@ import { ViewSwitch } from './ViewSwitch'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
+import { MASCOT_HEAD } from '@/components/onboarding/mascot'
 import { PortalHomeScreen, PortalHomeScreenItem } from '@/components/home-screen/portal'
 import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 
@@ -57,6 +58,16 @@ const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-
 const EASE = [0.16, 1, 0.3, 1] as const
 const INTRO_MS = 2900
 const SETTLE_MS = 900
+
+/**
+ * Crazy Curtis's face where a menu icon goes, for the Crazy Curtis item (the help page): the round
+ * head the Tour button has. It stands in for a Lucide icon, so the welcome tour's list of the menu
+ * shows it too; only its size classes matter.
+ */
+function CurtisFace({ className }: LucideProps) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={MASCOT_HEAD} alt="" className={`${className ?? ''} scale-[1.2] rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2]`} />
+}
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -83,7 +94,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   team: UsersRound,
   activity: History,
   rewards: Gift,
-  support: LifeBuoy,
+  support: CurtisFace as unknown as LucideIcon,
   account: CircleUserRound,
 }
 

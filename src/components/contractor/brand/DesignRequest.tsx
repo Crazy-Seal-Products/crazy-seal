@@ -251,10 +251,10 @@ function RequestForm({
       <div className="space-y-4 pb-2 text-center">
         <CheckCircle2 className="mx-auto h-12 w-12 text-[var(--p-primary,#6DC015)]" />
         <p className="text-base font-semibold">Sent to our design team</p>
-        <p className="text-sm text-[var(--p-muted,#9DA3AB)]">Our design team will get in touch with you. Their replies also show in Support and come by email.</p>
+        <p className="text-sm text-[var(--p-muted,#9DA3AB)]">Our design team will get in touch with you. Their replies also show under Crazy Curtis, in the menu, and come by email.</p>
         <div className="flex flex-wrap justify-center gap-2 pt-1">
           <Link href={`/portal/support/?ticket=${encodeURIComponent(sent.id)}`} className={portalGhostButton}>
-            See it in Support
+            See it under Crazy Curtis
           </Link>
           <button type="button" onClick={onDone} className={portalButton}>
             Done

@@ -2,20 +2,25 @@
 
 import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { Lightbulb, Loader2, MessageSquarePlus, MessagesSquare, Send, Trash2, LifeBuoy } from 'lucide-react'
+import { Lightbulb, Loader2, Send, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { assistantOpen } from '@/lib/ai/config'
 import { ChatThread, type ChatMessage } from '@/components/assistant/ChatThread'
 import { InfoTip } from '@/components/contractor/InfoTip'
+import { MASCOT_HEAD } from '@/components/onboarding/mascot'
+
+/** Crazy Curtis's round face, as on the Tour button and in the menu. */
+const CURTIS_FACE = 'rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2]'
 
 /**
- * Support in the contractor portal (moved from Pro Hub's Support tab, same
- * data through /api/pro/support): every request the person has sent with the
- * team's replies, and "Ask the team" to send one. When the support agent is
- * switched on (NEXT_PUBLIC_DEALER_CHAT, see src/lib/ai/config.ts) it also has
- * the agent, which talks them through questions and checks their own orders and
- * warranty jobs, and their last 20 chats with it.
+ * Crazy Curtis, the contractor portal's help page (Support, moved from Pro Hub's
+ * Support tab, same data through /api/pro/support): every request the person
+ * has sent with the team's replies, and "Ask the team" to send one. When the
+ * support agent is switched on (NEXT_PUBLIC_DEALER_CHAT, see src/lib/ai/config.ts)
+ * it also has the agent, shown as Crazy Curtis (in writing; Curtis Live, the
+ * voice, is the admin's), which talks them through questions and checks their
+ * own orders and warranty jobs, and their last 20 chats with it.
  */
 
 interface ChatRow {
@@ -150,7 +155,7 @@ function SupportTab() {
   }
 
   const unread = tickets.filter((t) => t.pro_unread).length
-  const disabledReason = assistantOn ? null : `The support agent isn’t switched on yet. Use “Ask the team”, or call ${SUPPORT_PHONE}.`
+  const disabledReason = assistantOn ? null : `Crazy Curtis isn’t switched on yet. Use “Ask the team”, or call ${SUPPORT_PHONE}.`
 
   return (
     <div
@@ -166,17 +171,18 @@ function SupportTab() {
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.28em] text-highlight">Help</p>
           <h1 className="mt-2 flex items-center gap-2 text-2xl font-extrabold tracking-tight text-white md:text-3xl">
-            <LifeBuoy className="h-6 w-6 text-highlight" /> Support
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={MASCOT_HEAD} alt="" className={cn('h-9 w-9 shrink-0 md:h-10 md:w-10', CURTIS_FACE)} /> Crazy Curtis
             <InfoTip
-              label="Support"
+              label="Crazy Curtis"
               size="md"
               className="-ml-1"
               help={{
                 what: assistantOn
-                  ? 'Get help from Crazy Seal. Chat with our support agent, or send a question to our team.'
+                  ? 'Crazy Curtis, Crazy Seal’s helper, answers your questions in writing. Or send a question to our team.'
                   : 'Get help from Crazy Seal. Send a question or an idea to our team, and read their answers.',
                 points: [
-                  ...(assistantOn ? ['The support agent is an automated helper, not a person. It answers right away. Ask it to bring in the team, and it sends your question to people at Crazy Seal as a request.'] : []),
+                  ...(assistantOn ? ['Crazy Curtis is an automated helper, not a person. He answers right away. Ask him to bring in the team, and he sends your question to people at Crazy Seal as a request.'] : []),
                   'Ask the team sends your message to people at Crazy Seal. Their answers show up here and come by email.',
                   'Only you and Crazy Seal see your requests. Your teammates don’t.',
                   `In a hurry? Call ${SUPPORT_PHONE}, Monday to Friday, 9 AM to 6 PM Eastern.`,
@@ -186,7 +192,7 @@ function SupportTab() {
           </h1>
           <p className="mt-1 text-sm text-blue-100/60">
             {assistantOn
-              ? `The support agent is an automated helper, not a person. It knows the products, your orders and your warranty jobs. To reach a person, ask it to bring in the team, tap “Ask the team”, or call ${SUPPORT_PHONE}.`
+              ? `Crazy Curtis is an automated helper, not a person. He knows the products, your orders and your warranty jobs. To reach a person, ask him to bring in the team, tap “Ask the team”, or call ${SUPPORT_PHONE}.`
               : 'Ask the team about a product, an order or a warranty job, or send feedback. Replies show up here and by email.'}
           </p>
         </div>
@@ -197,7 +203,8 @@ function SupportTab() {
               onClick={() => openChat(null)}
               className="flex items-center gap-1.5 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-[#fff] hover:brightness-110"
             >
-              <MessageSquarePlus className="h-4 w-4" /> New chat
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={MASCOT_HEAD} alt="" className={cn('-my-1 -ml-1.5 h-6 w-6', CURTIS_FACE)} /> Ask Crazy Curtis
             </button>
           )}
           <button
@@ -236,7 +243,7 @@ function SupportTab() {
               <p className="px-3 py-3 text-sm text-white/40">Loading…</p>
             ) : tickets.length === 0 ? (
               <p className="px-3 py-3 text-sm text-white/55">
-                {assistantOn ? 'No requests yet. Ask the agent to bring in the team, or use “Ask the team”.' : 'No requests yet. Use “Ask the team” to send one.'}
+                {assistantOn ? 'No requests yet. Ask Curtis to bring in the team, or use “Ask the team”.' : 'No requests yet. Use “Ask the team” to send one.'}
               </p>
             ) : (
               <ul className="divide-y divide-white/[0.06]">
@@ -271,13 +278,13 @@ function SupportTab() {
                     label="Recent chats"
                     size="xs"
                     className="-my-1.5"
-                    help={`Your past chats with the support agent. Tap one to read it again. Only the newest ${limit} are kept. The bin button deletes a chat for good.`}
+                    help={`Your past chats with Crazy Curtis. Tap one to read it again. Only the newest ${limit} are kept. The bin button deletes a chat for good.`}
                   />
                 </span>
                 <span className="text-[11px] font-normal text-white/40">{chats.length} of {limit} kept</span>
               </h2>
               {chats.length === 0 ? (
-                <p className="px-3 py-3 text-sm text-white/55">Your chats with the agent show up here. The newest {limit} are kept.</p>
+                <p className="px-3 py-3 text-sm text-white/55">Your chats with Curtis show up here. The newest {limit} are kept.</p>
               ) : (
                 <ul className="divide-y divide-white/[0.06]">
                   {chats.map((c) => (
@@ -322,10 +329,11 @@ function SupportTab() {
                 onTurnDone={refresh}
                 empty={
                   <div className="mx-auto max-w-md space-y-3 pt-6 text-center">
-                    <MessagesSquare className="mx-auto h-8 w-8 text-white/30" />
-                    <p className="text-base font-semibold text-white">How can we help today?</p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={MASCOT_HEAD} alt="" className={cn('mx-auto h-14 w-14', CURTIS_FACE)} />
+                    <p className="text-base font-semibold text-white">Hi, I’m Crazy Curtis. How can I help today?</p>
                     <p className="text-sm text-white/55">
-                      Ask about prep and install steps, coverage, talking points for a customer, an order’s status, or a warranty registration. If it needs a person, the agent can open a request for the team.
+                      Ask about prep and install steps, coverage, talking points for a customer, an order’s status, or a warranty registration. If it needs a person, I can open a request for the team.
                     </p>
                   </div>
                 }

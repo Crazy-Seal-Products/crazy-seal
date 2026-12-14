@@ -140,7 +140,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Help',
     help: 'Getting help from Crazy Seal, and your own account.',
     items: [
-      { href: '/portal/support/', label: 'Support', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Ask Crazy Seal for help, and see your past questions.' },
+      { href: '/portal/support/', label: 'Crazy Curtis', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Ask Crazy Curtis, our helper, a question, or send one to our team. Your past questions are here too.' },
       { href: '/portal/account/', label: 'Account', icon: 'account', needs: 'dashboard.view', personal: true, help: 'Your details, your password, and how this portal looks.' },
     ],
   },
@@ -166,7 +166,7 @@ export const SIMPLE_NAV: NavItem[] = [
   { href: '/portal/orders/', label: 'Orders', icon: 'orders', needs: 'orders.view', personal: true, help: 'What you bought from Crazy Seal, and whether it’s paid and shipped.' },
   { href: '/portal/warranties/', label: 'Warranties', icon: 'warranties', needs: 'warranties.view', personal: true, help: 'File a warranty for a finished roof, and see where each one stands.' },
   { href: '/portal/training/', label: TRAINING_LABEL, icon: 'training', needs: 'training.view', personal: true, help: 'Short lessons on marketing, selling, ordering and putting on Crazy Seal.' },
-  { href: '/portal/support/', label: 'Support', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Ask Crazy Seal for help, and see your past questions.' },
+  { href: '/portal/support/', label: 'Crazy Curtis', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Ask Crazy Curtis, our helper, a question, or send one to our team. Your past questions are here too.' },
 ]
 
 /**

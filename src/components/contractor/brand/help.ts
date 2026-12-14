@@ -70,7 +70,7 @@ export const HELP = {
     points: [
       'For example: a new or cleaned-up logo, colors to match your trucks or shop, or a piece made just for you.',
       'Tap the button, tell us what you have in mind and how to reach you, and send it.',
-      'Our design team gets in touch with you. Their replies also show in Support.',
+      'Our design team gets in touch with you. Their replies also show under Crazy Curtis, in the menu.',
     ],
   },
   designExamples: 'Three sample looks for made-up companies, to show what our design team can do with the same page: a new logo, new colors and a new style. Tap one to see it bigger. Yours is designed with you, around your company.',

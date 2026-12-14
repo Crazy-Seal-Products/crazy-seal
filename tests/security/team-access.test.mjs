@@ -246,11 +246,11 @@ test('managing: owners anyone but themselves, admins everyone but owners, nobody
 // ---------------------------------------------------------------------------------------------
 // Menus
 
-test('the simple menu is the meeting\'s short list: build a kit, my quotes, orders, warranties, training, support', () => {
+test('the simple menu is the meeting\'s short list: build a kit, my quotes, orders, warranties, training, support (now Crazy Curtis)', () => {
   // In this order. Another item may join it (onboarding's Get started), but these stay, and Home comes first.
-  // Training joined on the owner's word (2026-12-09).
+  // Training joined on the owner's word (2026-12-09). Support is called Crazy Curtis since 2026-12-14 (the owner's word).
   const labels = nav.SIMPLE_NAV.map((i) => i.label)
-  const core = ['Home', 'Build a kit', 'My quotes', 'Orders', 'Warranties', 'Training', 'Support']
+  const core = ['Home', 'Build a kit', 'My quotes', 'Orders', 'Warranties', 'Training', 'Crazy Curtis']
   assert.deepEqual(labels.filter((l) => core.includes(l)), core)
   assert.equal(labels[0], 'Home')
   assert.ok(labels.length <= 8, 'still short')
@@ -260,11 +260,11 @@ test('the simple menu is the meeting\'s short list: build a kit, my quotes, orde
     ['/portal/', '/portal/quotes/new/', '/portal/quotes/', '/portal/orders/', '/portal/warranties/', '/portal/training/', '/portal/support/'],
   )
   // A Team member's simple menu is filtered to their switches. Training is everyone's.
-  assert.deepEqual(coreOf(nav.navFor(member(), 'simple')[0].items), ['Home', 'Training', 'Support'])
-  assert.deepEqual(coreOf(nav.navFor(member('warranties'), 'simple')[0].items), ['Home', 'Warranties', 'Training', 'Support'])
-  assert.deepEqual(coreOf(nav.navFor(member('quotes'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Training', 'Support'])
-  assert.deepEqual(coreOf(nav.navFor(member('orders'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Orders', 'Training', 'Support'])
-  assert.deepEqual(coreOf(nav.navForPersonal('simple')[0].items), ['Home', 'Orders', 'Warranties', 'Training', 'Support'])
+  assert.deepEqual(coreOf(nav.navFor(member(), 'simple')[0].items), ['Home', 'Training', 'Crazy Curtis'])
+  assert.deepEqual(coreOf(nav.navFor(member('warranties'), 'simple')[0].items), ['Home', 'Warranties', 'Training', 'Crazy Curtis'])
+  assert.deepEqual(coreOf(nav.navFor(member('quotes'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Training', 'Crazy Curtis'])
+  assert.deepEqual(coreOf(nav.navFor(member('orders'), 'simple')[0].items), ['Home', 'Build a kit', 'My quotes', 'Orders', 'Training', 'Crazy Curtis'])
+  assert.deepEqual(coreOf(nav.navForPersonal('simple')[0].items), ['Home', 'Orders', 'Warranties', 'Training', 'Crazy Curtis'])
 })
 
 test('every menu lists only pages its person can open, for every role and every set of switches, simple and full', () => {

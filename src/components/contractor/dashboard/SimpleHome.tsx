@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowRight, Calculator, ChevronRight, GraduationCap, LayoutGrid, LifeBuoy, Loader2, PackagePlus, Phone, ShieldCheck, ShoppingBag, type LucideIcon } from 'lucide-react'
+import { ArrowRight, ChevronRight, LayoutGrid, Loader2, Phone } from 'lucide-react'
 import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { useSwitchView } from '@/components/contractor/ViewSwitch'
 import { Panel, StatusPill } from '@/components/portal/ui'
@@ -33,7 +33,8 @@ interface Action {
   href: string
   title: string
   text: string
-  icon: LucideIcon
+  /** Its picture, drawn like the admin dashboard's (public/portal-home/, 208x120, the same hills behind each). */
+  art: string
   badge?: string | null
   primary?: boolean
   help: Help
@@ -58,7 +59,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       href: '/portal/quotes/new/',
       title: 'Build a kit',
       text: 'Tell us about the roof and get your price for the materials. Save it as a quote.',
-      icon: PackagePlus,
+      art: '/portal-home/build.svg',
       primary: true,
       help: {
         what: 'Prices the Crazy Seal materials for one roof.',
@@ -73,7 +74,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       href: '/portal/quotes/',
       title: 'My quotes',
       text: 'Open a saved quote to change it, make a proposal, or order it.',
-      icon: Calculator,
+      art: '/portal-home/quotes.svg',
       badge: open === null ? null : open ? `${plural(open, 'open quote')}` : 'No open quotes',
       help: {
         what: 'Every quote you saved, newest first.',
@@ -92,7 +93,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       href: '/portal/orders/',
       title: 'Orders',
       text: 'What you bought from Crazy Seal: paid, packed and shipped.',
-      icon: ShoppingBag,
+      art: '/portal-home/orders.svg',
       badge: way === null ? null : way ? `${plural(way, 'order')} on the way` : data.orders?.total ? 'All delivered' : 'No orders yet',
       help: {
         what: 'Your orders with Crazy Seal and where each one is.',
@@ -110,7 +111,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       href: '/portal/warranties/',
       title: 'Warranties',
       text: can.fileWarranty ? 'File a warranty for a finished roof, and see where each one stands.' : 'See where each of your company’s warranties stands.',
-      icon: ShieldCheck,
+      art: '/portal-home/warranties.svg',
       badge: waiting ? `${plural(waiting, 'warranty', 'warranties')} waiting for review` : null,
       help: {
         what: 'The warranties for the roofs you finished.',
@@ -127,17 +128,24 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       href: '/portal/training/',
       title: 'Learn how',
       text: 'Short lessons: building a kit, ordering, putting on Crazy Seal and filing warranties.',
-      icon: GraduationCap,
-      help: { what: 'Crazy Seal’s training for contractors.', points: ['Watch a lesson whenever you have a few minutes. Most questions are answered there.', 'Still stuck? Tap Get help.'] },
+      art: '/portal-home/training.svg',
+      help: { what: 'Crazy Seal’s training for contractors.', points: ['Watch a lesson whenever you have a few minutes. Most questions are answered there.', 'Still stuck? Ask Crazy Curtis.'] },
     })
   }
   actions.push({
-    key: 'help',
+    key: 'curtis',
     href: '/portal/support/',
-    title: 'Get help',
-    text: 'Ask Crazy Seal a question, and see the answers to your past ones.',
-    icon: LifeBuoy,
-    help: { what: 'Help from Crazy Seal.', points: ['Ask a question in writing. Our answer shows up here and in your email.', `Rather talk? Call ${supportPhone}.`] },
+    title: 'Ask Crazy Curtis',
+    text: 'Ask about a product, an install, your orders or your warranties. Or send a question to our team.',
+    art: '/portal-home/curtis.svg',
+    help: {
+      what: 'Crazy Curtis, Crazy Seal’s helper. He’s also Crazy Curtis in the menu.',
+      points: [
+        'Ask him a question in writing. He knows the products, your orders and your warranty jobs.',
+        'Need a person? He sends your question to our team. Their answers show up on the same page and in your email.',
+        `Rather talk? Call ${supportPhone}.`,
+      ],
+    },
   })
 
   const core = can.buildKit || can.quotes || can.orders || can.warranties
@@ -158,7 +166,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
               points: [
                 'Tap a button to go there. Tap Home in the menu to come back.',
                 'Want every page, like jobs, customers and resources? Tap View all at the top. Tap Simple to come back. Your portal remembers which one you picked.',
-                `Stuck? Tap a ? to read what something means, or call ${supportPhone}.`,
+                `Stuck? Tap a ? to read what something means, ask Crazy Curtis, or call ${supportPhone}.`,
               ],
             }}
           />
@@ -246,28 +254,26 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
 }
 
 function ActionCard({ action: a, index }: { action: Action; index: number }) {
-  const Icon = a.icon
   return (
     <motion.li className="relative" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.05 + index * 0.05 }}>
       <Link
         href={a.href}
-        className="group flex h-full min-h-[7.5rem] items-start gap-4 rounded-3xl border p-5 pr-12 transition duration-300 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)]"
+        className="group flex h-full items-center gap-4 rounded-3xl border p-2.5 pr-12 transition duration-300 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)] sm:flex-col sm:items-stretch sm:gap-0 sm:p-3"
         style={
           a.primary
             ? { background: 'var(--p-primary-grad)', borderColor: 'transparent', color: 'var(--p-primary-ink)', boxShadow: 'var(--p-glow)' }
             : { background: 'var(--p-panel)', borderColor: 'var(--p-line)', boxShadow: 'var(--p-shadow)' }
         }
       >
-        <span
-          className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl"
-          style={a.primary ? { background: 'rgba(255,255,255,0.18)', color: 'var(--p-primary-ink)' } : { background: 'color-mix(in srgb, var(--p-primary) 14%, transparent)', color: 'var(--p-primary)' }}
-        >
-          <Icon className="h-6 w-6" />
+        {/* The picture sits on its own light sky, so it reads the same on every look and on the gold button. */}
+        <span aria-hidden="true" className="grid w-28 shrink-0 place-items-center self-stretch overflow-hidden rounded-2xl bg-[linear-gradient(180deg,#f8fcff_0%,#dcedf8_100%)] ring-1 ring-inset ring-black/5 min-[400px]:w-32 sm:w-auto sm:py-2">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={a.art} alt="" width={208} height={120} className="h-[4.25rem] w-auto max-w-none transition-transform duration-300 ease-out group-hover:scale-[1.05] min-[400px]:h-[4.75rem] sm:h-28" />
         </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-lg font-bold" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-ink)' }}>
+        <span className="min-w-0 flex-1 py-1.5 sm:px-2.5 sm:pb-2 sm:pt-4">
+          <span className="flex items-center gap-1.5 text-lg font-bold leading-tight" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-ink)' }}>
             {a.title}
-            <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+            <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </span>
           <span className="mt-1 block text-sm leading-snug" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-muted)', opacity: a.primary ? 0.9 : 1 }}>
             {a.text}
@@ -282,9 +288,10 @@ function ActionCard({ action: a, index }: { action: Action; index: number }) {
           )}
         </span>
       </Link>
-      {/* The "?" sits beside the button, never inside it, so tapping it doesn't open the page. */}
-      <span className={a.primary ? '[--p-muted:var(--p-primary-ink)]' : undefined}>
-        <InfoTip label={a.title} help={a.help} className="absolute right-3 top-3" />
+      {/* The "?" sits beside the button, never inside it, so tapping it doesn't open the page. From sm it's on the
+          picture's light sky, so it's dark there; on a phone it's on the card, beside the words. */}
+      <span className={a.primary ? '[--p-muted:var(--p-primary-ink)] sm:[--p-muted:#1d4f78] sm:[--p-accent:#0b3a5e]' : 'sm:[--p-muted:#1d4f78] sm:[--p-accent:#0b3a5e]'}>
+        <InfoTip label={a.title} help={a.help} className="absolute right-2.5 top-2.5 sm:right-4 sm:top-4" />
       </span>
     </motion.li>
   )
