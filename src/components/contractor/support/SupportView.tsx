@@ -4,7 +4,6 @@ import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSt
 import { useSearchParams } from 'next/navigation'
 import { Lightbulb, Loader2, Send, Trash2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { assistantOpen } from '@/lib/ai/config'
 import { ChatThread, type ChatMessage } from '@/components/assistant/ChatThread'
 import { InfoTip } from '@/components/contractor/InfoTip'
@@ -155,7 +154,7 @@ function SupportTab() {
   }
 
   const unread = tickets.filter((t) => t.pro_unread).length
-  const disabledReason = assistantOn ? null : `Crazy Curtis isn’t switched on yet. Use “Ask the team”, or call ${SUPPORT_PHONE}.`
+  const disabledReason = assistantOn ? null : 'Crazy Curtis isn’t switched on yet. Use “Ask the team”.'
 
   return (
     <div
@@ -185,14 +184,13 @@ function SupportTab() {
                   ...(assistantOn ? ['Crazy Curtis is an automated helper, not a person. He answers right away. Ask him to bring in the team, and he sends your question to people at Crazy Seal as a request.'] : []),
                   'Ask the team sends your message to people at Crazy Seal. Their answers show up here and come by email.',
                   'Only you and Crazy Seal see your requests. Your teammates don’t.',
-                  `In a hurry? Call ${SUPPORT_PHONE}, Monday to Friday, 9 AM to 6 PM Eastern.`,
                 ],
               }}
             />
           </h1>
           <p className="mt-1 text-sm text-blue-100/60">
             {assistantOn
-              ? `Crazy Curtis is an automated helper, not a person. He knows the products, your orders and your warranty jobs. To reach a person, ask him to bring in the team, tap “Ask the team”, or call ${SUPPORT_PHONE}.`
+              ? `Crazy Curtis is an automated helper, not a person. He knows the products, your orders and your warranty jobs. To reach a person, ask him to bring in the team, or tap “Ask the team”.`
               : 'Crazy Curtis, our automated helper, isn’t switched on yet. Ask the team about a product, an order or a warranty job, or send feedback. Replies show up here and by email.'}
           </p>
         </div>
