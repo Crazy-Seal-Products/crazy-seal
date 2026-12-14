@@ -203,7 +203,8 @@ function firstVisitHere(introKey: string): boolean {
   const key = `cs_portal_been_here_v1:${introKey}`
   let first = false
   try {
-    first = window.localStorage.getItem(key) === null
+    // Someone who closed the welcome tour here (before this key existed) has been here: "Welcome back".
+    first = window.localStorage.getItem(key) === null && window.localStorage.getItem(`cs_tour_v1:portal:${introKey}`) === null
     if (first) window.localStorage.setItem(key, new Date().toISOString())
   } catch {
     // Storage blocked: "Welcome back", as before.
@@ -331,7 +332,8 @@ export function PortalFrame({
   const groupStarts = new Map(nav.map((g) => [g.items[0]?.href, navTourId(g.label)]))
   // The sidebar's groups this browser folded up (all open until someone folds one).
   // (Their own portal reads the folds this browser kept before they were per person; View as doesn't.)
-  const foldScope = viewer.viewAs ? `view-as:${viewer.introKey}` : viewer.introKey
+  // (View as's intro key is its own already, ending in :view.)
+  const foldScope = viewer.introKey
   const folded = useFoldedGroups(foldScope, !viewer.viewAs)
   // The tour's "fold up the menu" step points at the first group's name.
   const firstGroup = nav.find((g) => g.label)?.label ?? null

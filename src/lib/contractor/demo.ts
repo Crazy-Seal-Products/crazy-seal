@@ -235,6 +235,11 @@ export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
   if (existing && Date.now() - Date.parse(existing.created_at) < DOUBLE_PRESS_MS) return settled(existing.id)
   // Only the demo just seen (or none): one another press makes meanwhile is left to the unique key below.
   const { companies: cleared } = await clearDemo(staffEmail, { only: existing?.id ?? null })
+  // From here the old company is gone: whatever happens, its files must go too (nothing finds them later).
+  const failed = async (err: Error): Promise<never> => {
+    await clearDemoUploads(cleared)
+    throw err
+  }
 
   const db = createAdminClient()
   const tag = randomBytes(4).toString('hex')
@@ -245,7 +250,7 @@ export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
     .insert({ email, display_name: `${DEMO_FIRST} ${DEMO_LAST}`, business_name: DEMO_COMPANY })
     .select('id')
     .single<{ id: string }>()
-  if (error || !user) throw new Error(`pro_users insert: ${error?.message ?? 'no row'}`)
+  if (error || !user) return failed(new Error(`pro_users insert: ${error?.message ?? 'no row'}`))
 
   const { data: company, error: cError } = await db
     .from('contractors')
@@ -267,15 +272,15 @@ export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
     // Another press made this staff member's demo at the same moment: open that one.
     if (cError?.code === '23505') {
       const other = await currentDemo(key)
-      if (other) return settled(other.id)
+      if (other) return { ...(await settled(other.id).catch(failed)), cleared }
     }
-    throw new Error(`contractors insert: ${cError?.message ?? 'no row'}`)
+    return failed(new Error(`contractors insert: ${cError?.message ?? 'no row'}`))
   }
 
   const { error: mError } = await db.from('contractor_members').insert({ pro_user_id: user.id, contractor_id: company.id, role: 'owner', status: 'active' })
   if (mError) {
     await undo(db, { company: company.id, login: user.id }).catch((e) => console.error('[demo] undo', e))
-    throw new Error(`contractor_members insert: ${mError.message}`)
+    return failed(new Error(`contractor_members insert: ${mError.message}`))
   }
   return { proUserId: user.id, contractorId: company.id, cleared }
 }

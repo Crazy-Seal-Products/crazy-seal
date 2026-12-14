@@ -32,9 +32,8 @@ export async function POST(request: NextRequest) {
     // The view this browser holds ends first, so the log names the demo it was (it's deleted next).
     await endViewAs()
     const demo = await freshDemo(admin.email)
-    const user = await startViewAs(admin, { proUserId: demo.proUserId }, from)
-    if (!user) return NextResponse.json({ error: 'The demo was made but couldn’t be opened. Press the button again.' }, { status: 500 })
-    // The old demo's photos, documents and logo go once the new one is open (best effort, off the press's clock).
+    // The old demo's photos, documents and logo go after the answer (best effort, off the press's
+    // clock), whether or not the new one opens: the old company is gone either way.
     if (demo.cleared.length) {
       const sweep = () => clearDemoUploads(demo.cleared)
       try {
@@ -43,6 +42,8 @@ export async function POST(request: NextRequest) {
         void sweep() // outside a request (tests)
       }
     }
+    const user = await startViewAs(admin, { proUserId: demo.proUserId }, from)
+    if (!user) return NextResponse.json({ error: 'The demo was made but couldn’t be opened. Press the button again.' }, { status: 500 })
   } catch (err) {
     console.error('[view-as demo]', err)
     return NextResponse.json({ error: 'Couldn’t start a demo. Try again in a moment.' }, { status: 500 })

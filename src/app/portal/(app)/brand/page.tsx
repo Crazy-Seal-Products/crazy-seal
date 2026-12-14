@@ -5,6 +5,7 @@ import { can } from '@/lib/contractor/roles'
 import { findModule } from '@/lib/portal/modules'
 import { getProgramContent } from '@/lib/portal/accelerator'
 import { BrandStudio, type StudioTab } from '@/components/contractor/brand/BrandStudio'
+import { isDemoContractor } from '@/lib/contractor/demo'
 
 export const metadata: Metadata = { title: 'Brand studio' }
 
@@ -47,6 +48,7 @@ export default async function BrandPage({ searchParams }: Props) {
       }}
       company={{
         id: c.id,
+        demo: isDemoContractor(c),
         name: viewer.contractorName,
         segment: c.segment,
         slug: c.slug,
