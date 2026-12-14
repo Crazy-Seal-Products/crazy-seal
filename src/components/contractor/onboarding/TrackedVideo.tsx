@@ -64,6 +64,8 @@ export function TrackedVideo({
   const loadedOnce = useRef(false)
   // Try again is reloading it: the player says "paused" while it does, but they didn't pause it.
   const retrying = useRef(false)
+  // The reload has the file again: a pause from here on is theirs.
+  const reloaded = useRef(false)
   // Where they were (a reload puts the player back to 0, so this is only moved forward by real playing).
   const place = useRef(0)
   // When the current trouble began: the 20 s count from there, not from their latest tap of Try again.
@@ -79,7 +81,7 @@ export function TrackedVideo({
 
   const report = useCallback(
     (kind: VideoProblem) => {
-      // Try again shows for a dropped connection until it's tapped or the video plays on (not when it's also stuck).
+      // Try again shows for a dropped connection until it's tapped or the video plays on, also once it's stuck.
       if (kind === 'network') setNetwork(true)
       if (kind === null) {
         setNetwork(false)
@@ -101,7 +103,11 @@ export function TrackedVideo({
     if (watchdog.current) clearTimeout(watchdog.current)
     const from = watchedNow()
     const fromTime = ref.current?.currentTime ?? 0
-    const wait = troubleSince.current === null ? STUCK_AFTER_MS : Math.max(0, troubleSince.current + STUCK_AFTER_MS - Date.now())
+    // Counted from when the trouble began only while it's still in trouble (errored, or Try again reloading it);
+    // once the reload plays again, a full 20 s, so a healthy video isn't called stuck.
+    const since = troubleSince.current
+    const counting = since !== null && (retrying.current || Boolean(ref.current?.error))
+    const wait = counting ? Math.max(0, since + STUCK_AFTER_MS - Date.now()) : STUCK_AFTER_MS
     watchdog.current = setTimeout(() => {
       const v = ref.current
       if (!v || problem.current.kind === 'unsupported') return
@@ -144,6 +150,7 @@ export function TrackedVideo({
     earlier.current = [...earlier.current, ...rangesOf(v.played)]
     setNetwork(false)
     retrying.current = true
+    reloaded.current = false
     // Seeks back to `place` and plays once the reload has the file (onLoadedMetadata), however many taps it took.
     v.load()
     arm()
@@ -173,7 +180,7 @@ export function TrackedVideo({
         onTimeUpdate={check}
         onPause={(e) => {
           // A pause of a reloaded video (it has the file again) is theirs.
-          if (retrying.current && e.currentTarget.readyState >= 1 && e.currentTarget.currentTime > 0) retrying.current = false
+          if (retrying.current && reloaded.current && e.currentTarget.readyState >= 1) retrying.current = false
           check()
         }}
         onEnded={check}
@@ -181,6 +188,7 @@ export function TrackedVideo({
           loadedOnce.current = true
           const v = e.currentTarget
           if (retrying.current) {
+            reloaded.current = true
             v.currentTime = place.current
             void v.play().catch(() => null)
           }
