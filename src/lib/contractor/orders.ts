@@ -4,7 +4,7 @@ import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
 import { loadCustomerAndOrders } from '@/lib/shopify/commerce'
 import { orderPageUrl } from '@/lib/orders/links'
-import { boxCount, boxesOf, isDone, needsAttention, shipmentsFromFulfillments } from '@/lib/orders/shipments'
+import { boxCount, boxesOf, deliverySummary, isDone, needsAttention, separateBoxesNoticeApplies, shipmentsFromFulfillments } from '@/lib/orders/shipments'
 import type { PortalContractor } from './types'
 
 /**
@@ -61,6 +61,10 @@ export interface OrderTracking {
   shipments: PortalShipment[]
   /** How many boxes (boxCount). */
   boxes: number
+  /** "May arrive on different days" fits: not an old order that shipped long ago (separateBoxesNoticeApplies). */
+  mayArriveSeparately: boolean
+  /** An old order Shopify never marked shipped, with nothing on file: not "Not shipped yet". */
+  noShippingDetails: boolean
   /** The order's own page, with every box's timeline. */
   pageUrl: string | null
 }
@@ -317,6 +321,7 @@ export async function withShipments<T extends PortalOrder>(orders: T[]): Promise
     const row = rows.get(o.shopifyId)
     if (!row) return { ...o, tracking: null }
     const shipments = boxesOf(shipmentsFromFulfillments(row.fulfillments))
+    const summary = deliverySummary({ fulfillmentStatus: row.fulfillment_status, cancelled: Boolean(row.cancelled_at), placedAt: o.createdAt }, shipments)
     return {
       ...o,
       tracking: {
@@ -332,6 +337,8 @@ export async function withShipments<T extends PortalOrder>(orders: T[]): Promise
           estimatedDeliveryAt: s.estimatedDeliveryAt,
         })),
         boxes: boxCount(shipments),
+        mayArriveSeparately: separateBoxesNoticeApplies(summary.state),
+        noShippingDetails: summary.state === 'no_details',
         pageUrl: row.legacy_resource_id ? orderPageUrl(row.legacy_resource_id) : null,
       },
     }

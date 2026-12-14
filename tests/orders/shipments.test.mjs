@@ -4,7 +4,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { box, BOX_1, BOX_2, orderNode } from './fixtures.mjs'
 
-const { boxCount, boxesOf, deliverySummary, liveShipments, shipmentsFromFulfillments, stepOf, lastExpectedDelivery, STALE_AFTER_DAYS } = await import('@/lib/orders/shipments')
+const { boxCount, boxesOf, deliverySummary, liveShipments, shipmentsFromFulfillments, stepOf, lastExpectedDelivery, separateBoxesNoticeApplies, STALE_AFTER_DAYS } = await import('@/lib/orders/shipments')
 const { trackingLink, carrierName } = await import('@/lib/orders/carriers')
 
 test('an order with two boxes: both tracking numbers, each linked to FedEx, oldest box first', () => {
@@ -111,6 +111,21 @@ test('old orders with nothing on file: "shipped" when Shopify says so, "no shipp
   assert.deepEqual([never.state, never.label], ['no_details', 'Ordered'])
   const fresh = deliverySummary({ fulfillmentStatus: 'UNFULFILLED', cancelled: false, placedAt: new Date(Date.now() - 3 * 86_400_000).toISOString() }, [])
   assert.equal(fresh.state, 'preparing', 'a new order is still getting ready to ship')
+  // Shopify says part of it shipped, with nothing on file: "partly", not the whole order.
+  const part = deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false, placedAt: '2021-06-01T00:00:00Z' }, [])
+  assert.deepEqual([part.state, part.label, part.detail], ['shipped', 'Partly shipped', 'Part of this order shipped, but its tracking numbers aren’t on file here. Call us if you need help with it.'])
+})
+
+test('an old part-shipped order whose box went quiet says some items aren’t marked shipped, as "Still to ship" shows', () => {
+  const quiet = shipmentsFromFulfillments([box(BOX_1, { number: '1', createdAt: '2021-03-02T15:00:00Z', displayStatus: 'IN_TRANSIT' })])
+  const s = deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false, unshipped: 2 }, quiet)
+  assert.deepEqual([s.state, s.label, s.moreToShip], ['shipped', 'Partly shipped', true])
+  assert.equal(s.detail, 'Part of this order shipped a while ago, and its tracking hasn’t updated in a long time. Some items aren’t marked shipped. If something never arrived, call us.')
+})
+
+test('the "more than one box" notice: on orders still arriving, not on cancelled ones or old ones long since shipped', () => {
+  for (const state of ['preparing', 'label_created', 'partly_shipped', 'on_its_way', 'partly_delivered', 'delivered']) assert.equal(separateBoxesNoticeApplies(state), true, state)
+  for (const state of ['cancelled', 'shipped', 'no_details']) assert.equal(separateBoxesNoticeApplies(state), false, state)
 })
 
 test('the overall state as boxes ship and arrive', () => {

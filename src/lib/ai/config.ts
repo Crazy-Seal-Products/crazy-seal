@@ -39,7 +39,7 @@ export function assistantOpen(assistant: Assistant): boolean {
 }
 
 /** Bump when a system prompt changes, so reviews can tell answers apart. */
-export const PROMPT_VERSION = '2026-12-14.1'
+export const PROMPT_VERSION = '2026-12-14.2'
 
 /** Dealers keep their most recent chats in the Support tab; older ones are deleted. */
 export const DEALER_CHAT_LIMIT = 20

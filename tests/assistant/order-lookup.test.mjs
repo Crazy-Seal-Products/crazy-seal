@@ -60,7 +60,24 @@ test('an old order with no tracking on file, or tracking gone quiet, is describe
   assert.deepEqual(data.shipments.map((s) => s.status), ['Shipped', 'Shipped'])
   assert.equal(data.shipments.find((s) => s.tracking.length).tracking_note, 'No tracking update since Tue, Apr 6, 2021; where it is now isn\'t known.')
   assert.equal(data.shipments.find((s) => !s.tracking.length).tracking_note, 'No tracking number on file for this box.')
-  assert.ok(!data.separate_boxes_notice || data.boxes > 1)
+  // Two boxes, but long since shipped: nothing is still to arrive, so no "more than one box" notice.
+  assert.equal(data.boxes, 2)
+  assert.equal(data.separate_boxes_notice, undefined)
+})
+
+test('a box gone quiet gives no last scan: where it was years ago isn’t where it is', async () => {
+  const db = world()
+  const o = db.tables.shopify_orders[0]
+  Object.assign(o, {
+    shopify_created_at: '2021-04-01T15:00:00Z',
+    processed_at: '2021-04-01T15:00:00Z',
+    fulfillments: [{ id: 'gid://shopify/Fulfillment/9', status: 'SUCCESS', displayStatus: 'OUT_FOR_DELIVERY', createdAt: '2021-04-03T15:00:00Z', trackingInfo: [{ company: 'FedEx', number: '777', url: null }], events: { nodes: [{ id: 'e1', status: 'OUT_FOR_DELIVERY', happenedAt: '2021-04-06T15:00:00Z', message: 'On FedEx vehicle for delivery', city: 'SIMI VALLEY', province: 'CA', country: 'United States' }] } }],
+  })
+  const answer = await ask({ order_number: '7173', email: 'dana.lopez@example.com' })
+  const [box] = JSON.parse(answer.slice(answer.indexOf('{'))).shipments
+  assert.equal(box.status, 'Shipped')
+  assert.equal(box.latest_scan, null)
+  assert.match(box.tracking_note, /^No tracking update since Tue, Apr 6, 2021/)
 })
 
 test('the phone number on the order works as well as the email', async () => {

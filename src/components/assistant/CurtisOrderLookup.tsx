@@ -20,8 +20,9 @@ interface Found {
   order: OrderStatusSummary | null
 }
 
+// 16px on phones, so iOS doesn't zoom the page when a field is tapped.
 const field =
-  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-[14px] text-gray-900 placeholder:text-gray-400 focus:border-[#003365] focus:outline-none focus:ring-2 focus:ring-[#003365]/20'
+  'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-[16px] text-gray-900 sm:text-[14px] placeholder:text-gray-400 focus:border-[#003365] focus:outline-none focus:ring-2 focus:ring-[#003365]/20'
 
 export function CurtisOrderLookup({
   onOpenPage,
@@ -113,7 +114,18 @@ export function CurtisOrderLookup({
       </label>
       <label className="block">
         <span className="mb-1 block text-[13px] font-semibold text-gray-800">Email or phone on the order</span>
-        <input className={field} value={contact} onChange={(e) => setContact(e.target.value)} required autoComplete="email" placeholder="you@example.com or (555) 123-4567" maxLength={254} />
+        <input
+          className={field}
+          value={contact}
+          onChange={(e) => setContact(e.target.value)}
+          required
+          autoComplete="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="you@example.com or (555) 123-4567"
+          maxLength={254}
+        />
       </label>
       <input type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} className="hidden" aria-hidden="true" />
       <div className="flex justify-center empty:hidden">
@@ -181,7 +193,7 @@ function OrderCard({
             <p className="mt-1.5 text-[13.5px] leading-relaxed text-gray-700">{o.status_detail}</p>
           </div>
 
-          {(o.separate_boxes_notice || o.more_to_ship) && <SeparateBoxesNotice compact />}
+          {o.separate_boxes_notice && <SeparateBoxesNotice compact />}
 
           {o.shipments.map((s) => (
             <div key={s.box} className="rounded-xl border border-gray-200 bg-white p-3.5 text-[13.5px]">

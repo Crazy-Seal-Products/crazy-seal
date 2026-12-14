@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchAndUpsertOrder } from '@/lib/shopify/sync'
 import { orderPageUrl } from './links'
 import { separateBoxesNoticeText } from './notice'
-import { boxesOf, deliverySummary, isDone, lastExpectedDelivery, liveShipments, shipmentsFromFulfillments, type DeliverySummary, type Shipment } from './shipments'
+import { boxesOf, deliverySummary, isDone, lastExpectedDelivery, liveShipments, separateBoxesNoticeApplies, shipmentsFromFulfillments, type DeliverySummary, type Shipment } from './shipments'
 
 /**
  * One order as its customer sees it: on their order page (/order-status/<id>/),
@@ -198,11 +198,12 @@ export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean
   }
 }
 
-/** "Tue, Dec 8", with the year when it isn't this year ("Mon, Apr 6, 2020": the copy goes back to 2019). */
+/** "Tue, Dec 8", with the year when it isn't this year in Eastern time ("Mon, Apr 6, 2020": the copy goes back to 2019). */
 const day = (value: string | null) => {
   if (!value) return null
   const d = new Date(value)
-  const sameYear = d.getUTCFullYear() === new Date().getUTCFullYear()
+  const year = (x: Date) => x.toLocaleDateString('en-US', { year: 'numeric', timeZone: 'America/New_York' })
+  const sameYear = year(d) === year(new Date())
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'America/New_York' })
 }
 
@@ -268,11 +269,13 @@ export function orderStatusForAssistant(view: CustomerOrderView): OrderStatusSum
       shipped: day(s.shippedAt),
       expected: day(s.estimatedDeliveryAt),
       delivered: day(s.deliveredAt),
-      latest_scan: s.events[0] ? [s.events[0].message ?? s.events[0].label, s.events[0].location].filter(Boolean).join(' · ') : null,
+      // A box gone quiet: its last scan is long out of date, so it isn't given as where the box is.
+      latest_scan: s.events[0] && !s.stale ? [s.events[0].message ?? s.events[0].label, s.events[0].location].filter(Boolean).join(' · ') : null,
       items: s.items.map((i) => `${i.quantity} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`),
     })),
     still_to_ship: view.items.filter((i) => i.unshipped > 0).map((i) => `${i.unshipped} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`),
     order_page: orderPageUrl(view.legacyId),
-    ...(summary.multipleBoxes ? { separate_boxes_notice: separateBoxesNoticeText() } : {}),
+    // As on the order page: not for an order cancelled, or shipped long ago with nothing left to arrive.
+    ...(summary.multipleBoxes && separateBoxesNoticeApplies(summary.state) ? { separate_boxes_notice: separateBoxesNoticeText() } : {}),
   }
 }

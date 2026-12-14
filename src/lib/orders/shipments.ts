@@ -397,8 +397,11 @@ export function deliverySummary(
   if (order.cancelled) return { ...base, state: 'cancelled', label: 'Cancelled', detail: 'This order was cancelled.', moreToShip: false }
   if (!live.length) {
     // Shopify says it shipped, but there's no shipment on file (older orders were sometimes marked by hand).
-    if (status === 'FULFILLED' || status === 'PARTIALLY_FULFILLED') {
+    if (status === 'FULFILLED') {
       return { ...base, state: 'shipped', label: 'Shipped', detail: 'This order shipped, but its tracking numbers aren’t on file here. Call us if you need help with it.' }
+    }
+    if (status === 'PARTIALLY_FULFILLED') {
+      return { ...base, state: 'shipped', label: 'Partly shipped', detail: 'Part of this order shipped, but its tracking numbers aren’t on file here. Call us if you need help with it.' }
     }
     const placed = Date.parse(order.placedAt ?? '')
     if (Number.isFinite(placed) && now - placed > NO_DETAILS_AFTER_DAYS * DAY_MS) {
@@ -432,15 +435,17 @@ export function deliverySummary(
   if (waiting.every((b) => b.stale)) {
     // Boxes with no tracking number at all are "not on file", not "not updated".
     const untracked = waiting.every((b) => !b.packages.length)
+    // Items Shopify never marked shipped are said too, so the summary agrees with "Still to ship".
+    const rest = moreToShip ? ' Some items aren’t marked shipped.' : ''
     return {
       ...base,
       state: 'shipped',
-      label: delivered ? 'Partly delivered' : 'Shipped',
+      label: delivered ? 'Partly delivered' : moreToShip ? 'Partly shipped' : 'Shipped',
       detail: delivered
-        ? `Some boxes show as delivered. ${untracked ? 'The others have no tracking number on file' : 'The others haven’t had a tracking update in a long time'}. If something never arrived, call us.`
+        ? `Some boxes show as delivered. ${untracked ? 'The others have no tracking number on file' : 'The others haven’t had a tracking update in a long time'}.${rest} If something never arrived, call us.`
         : untracked
-          ? 'This order shipped a while ago. Its tracking numbers aren’t on file here. If something never arrived, call us.'
-          : 'This order shipped a while ago, and its tracking hasn’t updated in a long time. If something never arrived, call us.',
+          ? `${moreToShip ? 'Part of this order' : 'This order'} shipped a while ago. Its tracking numbers aren’t on file here.${rest} If something never arrived, call us.`
+          : `${moreToShip ? 'Part of this order' : 'This order'} shipped a while ago, and its tracking hasn’t updated in a long time.${rest} If something never arrived, call us.`,
     }
   }
   if (delivered > 0) {
@@ -455,6 +460,16 @@ export function deliverySummary(
     return { ...base, state: 'partly_shipped', label: 'Partly shipped', detail: 'Part of your order has shipped. The rest ships separately, with its own tracking number.' }
   }
   return { ...base, state: 'on_its_way', label: 'On its way', detail: boxes > 1 ? 'Every box has shipped.' : 'Your order has shipped.' }
+}
+
+/**
+ * Whether the bold "may arrive in more than one box, on different days" notice
+ * belongs with this order: not once it's cancelled, and not on an old order
+ * that shipped long ago or has no shipping details (there's nothing left to
+ * arrive). The order page, the assistant and Curtis's order card all use it.
+ */
+export function separateBoxesNoticeApplies(state: OrderDelivery): boolean {
+  return state !== 'cancelled' && state !== 'shipped' && state !== 'no_details'
 }
 
 /** The latest expected delivery among the boxes still on the way, or null (never for a box gone quiet). */

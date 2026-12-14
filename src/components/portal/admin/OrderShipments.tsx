@@ -48,7 +48,7 @@ export function OrderShipments({
         {cancelled
           ? 'Cancelled before it shipped.'
           : summary.state === 'shipped'
-            ? 'Shopify marks this order shipped, but has no shipment or tracking number for it (older orders were sometimes marked by hand).'
+            ? `Shopify marks this order ${summary.label.toLowerCase()}, but has no shipment or tracking number for it (older orders were sometimes marked by hand).`
             : summary.state === 'no_details'
               ? 'Shopify never marked this order shipped, and it’s too old to still be waiting. Check Shopify or your own records.'
               : 'Not shipped yet. Tracking numbers show here as soon as Thermo ships a box.'}

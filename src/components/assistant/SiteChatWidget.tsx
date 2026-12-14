@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Calculator, Loader2, MapPin, Package, PackageX, RotateCcw, ShieldCheck, UserRound, X } from 'lucide-react'
 import type { TurnstileInstance } from '@marsidev/react-turnstile'
-import { FormTurnstile } from '@/components/forms/FormTurnstile'
+import { ensureTurnstileToken, FormTurnstile } from '@/components/forms/FormTurnstile'
 import { MASCOT_HEAD, MASCOT_NAME } from '@/components/onboarding/mascot'
 import { ASSISTANT_SWITCHED_ON } from '@/lib/ai/config'
 import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
@@ -108,6 +108,10 @@ export function SiteChatWidget() {
   const [mode, setMode] = useState<Mode>('chat')
   /** What "Talk to a person" starts with (e.g. the order number, from the order card). */
   const [handoffDraft, setHandoffDraft] = useState('')
+  /** Track my order stays mounted once opened, so going back to the chat and in again keeps the order shown. */
+  const [trackOpened, setTrackOpened] = useState(false)
+  /** The keyboard would cover Curtis's quick picks on a phone, so the message box only takes focus on wider screens. */
+  const [focusOnOpen] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 768px)').matches)
   const [saved, setSaved] = useState<Saved | null>(load)
   const [initial, setInitial] = useState<ChatMessage[]>([])
   const [replies, setReplies] = useState<Reply[]>([])
@@ -119,6 +123,12 @@ export function SiteChatWidget() {
   /** Changes only on "start over", so starting a chat doesn't remount the thread mid-answer. */
   const [chatKey, setChatKey] = useState(0)
   const turnstileRef = useRef<TurnstileInstance>(null)
+  /** The chat's Turnstile token as it is now (a quick pick may send before a render catches up). */
+  const tokenRef = useRef<string | null>(null)
+  const setChatToken = useCallback((value: string | null) => {
+    tokenRef.current = value
+    setTurnstile(value)
+  }, [])
 
   useEffect(() => {
     try {
@@ -153,7 +163,7 @@ export function SiteChatWidget() {
     setReplies([])
     setHandoffNumber(null)
     setMode('chat')
-    setTurnstile(null)
+    setChatToken(null)
     setLoaded(true)
     setChatKey((k) => k + 1)
   }
@@ -161,18 +171,34 @@ export function SiteChatWidget() {
   const extraBody = useCallback(
     () => ({
       token: saved?.token,
-      turnstileToken: saved ? undefined : turnstile,
+      turnstileToken: saved ? undefined : tokenRef.current,
       pageUrl: window.location.pathname,
       visitorId: visitorId(),
     }),
-    [saved, turnstile],
+    [saved],
   )
 
   const verified = Boolean(saved) || Boolean(turnstile)
 
+  const openTrack = () => {
+    setTrackOpened(true)
+    setMode('track')
+  }
+
   const talkToPerson = (draft = '') => {
+    // One request per chat: once it's sent, this shows that it was (the team's replies come here).
+    if (handoffNumber) {
+      setMode('sent')
+      return
+    }
     setHandoffDraft(draft)
     setMode('handoff')
+  }
+
+  /** A quick pick: a new visitor's first message needs the human check, so wait for it rather than fail. */
+  const askVerified = async (ask: (text: string) => void, text: string) => {
+    if (!saved && !tokenRef.current) setChatToken(await ensureTurnstileToken(turnstileRef, null))
+    ask(text)
   }
 
   return (
@@ -221,33 +247,57 @@ export function SiteChatWidget() {
             </button>
           </header>
 
-          {mode === 'track' ? (
-            <CurtisOrderLookup
-              onOpenPage={(url) => {
-                setOpen(false)
-                try {
-                  sessionStorage.setItem(OPEN_KEY, '0')
-                } catch {
-                  /* ignore */
-                }
-                // A whole new page load, so no tag script on this page ever sees the order's private address.
-                window.location.assign(url)
-              }}
-              onTalkToPerson={talkToPerson}
-              onBackToChat={() => setMode('chat')}
-            />
-          ) : !loaded ? (
+          {trackOpened && (
+            <div className={mode === 'track' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+              <CurtisOrderLookup
+                onOpenPage={(url) => {
+                  setOpen(false)
+                  try {
+                    sessionStorage.setItem(OPEN_KEY, '0')
+                  } catch {
+                    /* ignore */
+                  }
+                  // A whole new page load, so no tag script on this page ever sees the order's private address.
+                  window.location.assign(url)
+                }}
+                onTalkToPerson={talkToPerson}
+                onBackToChat={() => setMode('chat')}
+              />
+            </div>
+          )}
+          {mode !== 'track' && !loaded && (
             <div className="grid flex-1 place-items-center text-gray-400">
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
-          ) : mode === 'chat' ? (
+          )}
+          {loaded && (mode === 'handoff' || mode === 'sent') && (
+            <HandoffForm
+              key={handoffDraft}
+              initialMessage={handoffDraft}
+              saved={saved}
+              onSent={(number, conversation) => {
+                setHandoffNumber(number)
+                if (conversation && !saved) {
+                  save(conversation)
+                  setSaved(conversation)
+                }
+                setMode('sent')
+              }}
+              sent={mode === 'sent'}
+              number={handoffNumber}
+              onBack={() => setMode('chat')}
+            />
+          )}
+          {/* The chat stays mounted (hidden) behind Track my order and Talk to a person, so coming back finds it as it was. */}
+          {loaded && (
             <ChatThread
               key={chatKey}
+              className={mode === 'chat' ? undefined : 'hidden'}
               endpoint="/api/assistant/chat/"
               variant="site"
               conversationId={saved?.id ?? null}
               initialMessages={initial}
-              autoFocus
+              autoFocus={focusOnOpen}
               placeholder={verified || !needsVerify ? 'Ask Curtis anything…' : 'Please finish the check below first'}
               extraBody={extraBody}
               onConversation={(id, token) => {
@@ -259,12 +309,12 @@ export function SiteChatWidget() {
               onRequestError={(status, body) => {
                 if (body.verify) {
                   setNeedsVerify(true)
-                  setTurnstile(null)
+                  setChatToken(null)
                   turnstileRef.current?.reset()
                 }
                 return false
               }}
-              empty={(ask) => <Welcome ask={ask} onTrack={() => setMode('track')} onPerson={() => talkToPerson()} />}
+              empty={(ask) => <Welcome ask={(text) => void askVerified(ask, text)} onTrack={openTrack} onPerson={() => talkToPerson()} />}
               footer={(started) => (
                 <div className="space-y-2 px-3 pb-2">
                   {replies.map((r, i) => (
@@ -274,13 +324,13 @@ export function SiteChatWidget() {
                     </div>
                   ))}
                   {/* Usually invisible; shows a checkbox only if Cloudflare wants one. */}
-                  {!saved && <FormTurnstile id="site-chat-turnstile" turnstileRef={turnstileRef} onToken={setTurnstile} appearance="interaction-only" />}
+                  {!saved && <FormTurnstile id="site-chat-turnstile" turnstileRef={turnstileRef} onToken={setChatToken} appearance="interaction-only" />}
                   {/* Before the first message, Curtis's welcome has these buttons. */}
                   {(started || handoffNumber) && (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setMode('track')}
+                        onClick={openTrack}
                         className="flex items-center gap-1.5 rounded-full border border-[#003365]/25 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#003365] hover:bg-[#003365]/5"
                       >
                         <Package className="h-3.5 w-3.5" />
@@ -303,23 +353,6 @@ export function SiteChatWidget() {
                   <p className="text-[11px] leading-snug text-gray-500">Curtis is an AI and can be wrong. Chats may be reviewed to improve service.</p>
                 </div>
               )}
-            />
-          ) : (
-            <HandoffForm
-              key={handoffDraft}
-              initialMessage={handoffDraft}
-              saved={saved}
-              onSent={(number, conversation) => {
-                setHandoffNumber(number)
-                if (conversation && !saved) {
-                  save(conversation)
-                  setSaved(conversation)
-                }
-                setMode('sent')
-              }}
-              sent={mode === 'sent'}
-              number={handoffNumber}
-              onBack={() => setMode('chat')}
             />
           )}
         </div>
@@ -422,7 +455,8 @@ function HandoffForm({
     )
   }
 
-  const field = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-[14px] text-gray-900 focus:border-[#003365] focus:outline-none focus:ring-2 focus:ring-[#003365]/20'
+  // 16px on phones, so iOS doesn't zoom the page when a field is tapped.
+  const field = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-[16px] text-gray-900 sm:text-[14px] focus:border-[#003365] focus:outline-none focus:ring-2 focus:ring-[#003365]/20'
 
   return (
     <form

@@ -275,7 +275,8 @@ export function ChatThread({
               autoFocus={autoFocus}
               aria-label="Message"
               className={twMerge(
-                'max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border px-3 py-2.5 text-[14px] focus:outline-none focus:ring-2',
+                // 16px on phones, so iOS doesn't zoom the page when the box is tapped.
+                'max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border px-3 py-2.5 text-[16px] focus:outline-none focus:ring-2 sm:text-[14px]',
                 s.input,
               )}
             />

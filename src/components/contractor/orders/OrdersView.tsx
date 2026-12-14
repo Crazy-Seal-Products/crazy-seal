@@ -109,7 +109,7 @@ function Tracking({ tracking, cancelled }: { tracking: OrderTracking | null; can
         )
       })}
       {rows.length > shown.length && <p className="text-[11px] text-[var(--p-muted)]">+{rows.length - shown.length} more boxes</p>}
-      {tracking.boxes > 1 && (
+      {tracking.boxes > 1 && tracking.mayArriveSeparately && (
         <p className="flex items-center gap-1 text-[11px] font-semibold text-[var(--p-accent)]">
           <Boxes className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> {tracking.boxes} boxes · may arrive on different days
         </p>
@@ -492,6 +492,9 @@ function OrderRow({
       <td className="col-[1/-1] row-start-2 block sm:col-[2/3] sm:row-start-1 xl:table-cell xl:px-3 xl:py-4">
         {o.cancelled ? (
           <StatusPill status="cancelled" label="Cancelled" />
+        ) : o.tracking?.noShippingDetails ? (
+          // An old order never marked shipped: saying "Not shipped yet" years later would worry them.
+          <StatusPill status="draft" label="No shipping details" />
         ) : o.fulfillmentStatus ? (
           <StatusPill status={FULFILLMENT_PILL[o.fulfillmentStatus] ?? 'draft'} label={FULFILLMENT_LABEL[o.fulfillmentStatus] ?? humanize(o.fulfillmentStatus)} />
         ) : (

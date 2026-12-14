@@ -4,7 +4,7 @@ import { Container } from '@/lib/design-system'
 import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import type { CustomerOrderView } from '@/lib/orders/customer-order'
 import { SeparateBoxesNotice } from './SeparateBoxesNotice'
-import { isDone, lastExpectedDelivery, needsAttention, SHIPMENT_STEPS, stepOf, type Shipment } from '@/lib/orders/shipments'
+import { isDone, lastExpectedDelivery, needsAttention, separateBoxesNoticeApplies, SHIPMENT_STEPS, stepOf, type Shipment } from '@/lib/orders/shipments'
 
 /**
  * The customer's order page (/order-status/<id>/?t=…): where the order is,
@@ -18,11 +18,12 @@ const dayLongFmt = new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'l
 const scanFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: TZ, timeZoneName: 'short' })
 
 const dayYearFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: TZ })
-/** "Tue, Dec 8", with the year when it isn't this year (old orders go back to 2019). */
+const yearFmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', timeZone: TZ })
+/** "Tue, Dec 8", with the year when it isn't this year in Eastern time, as the date is shown (old orders go back to 2019). */
 const day = (iso: string | null) => {
   if (!iso) return null
   const d = new Date(iso)
-  return (d.getUTCFullYear() === new Date().getUTCFullYear() ? dayFmt : dayYearFmt).format(d)
+  return (yearFmt.format(d) === yearFmt.format(new Date()) ? dayFmt : dayYearFmt).format(d)
 }
 
 function money(value: number | null, currency: string) {
@@ -231,7 +232,7 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
         </section>
 
         {/* Not on an old order that's long done (no shipping details, or tracking gone quiet): it's no longer news. */}
-        {!order.cancelled && summary.state !== 'shipped' && summary.state !== 'no_details' && <SeparateBoxesNotice emphasis={summary.multipleBoxes} />}
+        {separateBoxesNoticeApplies(summary.state) && <SeparateBoxesNotice emphasis={summary.multipleBoxes} />}
 
         {/* Each box */}
         {!order.cancelled && (
