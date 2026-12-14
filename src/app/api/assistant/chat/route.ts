@@ -3,20 +3,21 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
 import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
-import { clientIp, ipOverLimit } from '@/lib/security/rate-limit'
+import { clientIp } from '@/lib/security/rate-limit'
+import { chatMessageRefused, chatReadRefused, newChatRefused, siteChatCeilingRefused } from '@/lib/ai/public-limits'
 import { customerTools } from '@/lib/ai/tools'
 import { screenCustomerConversation } from '@/lib/ai/screen'
 import { createConversation, getConversation, getMessages, pruneCustomerChats } from '@/lib/ai/store'
 
-/** The public site chat (crazyseal.com). */
+/** The public site chat (crazyseal.com): Crazy Curtis. Its limits are in src/lib/ai/public-limits.ts. */
 
 export const maxDuration = 120
 
 export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (await ipOverLimit(request, 'site-chat', { max: 20, windowSeconds: 5 * 60 })) {
-    return NextResponse.json({ error: 'You’re sending messages too quickly. Please wait a minute.' }, { status: 429 })
-  }
+  // The visitor's burst and daily limits, before anything else is read.
+  const slow = await chatMessageRefused(request)
+  if (slow) return NextResponse.json({ error: slow.error }, { status: slow.status })
   const body = (await request.json().catch(() => null)) as {
     conversationId?: string
     token?: string
@@ -39,6 +40,16 @@ export async function POST(request: NextRequest) {
     if (!(await passesHumanCheck(body?.turnstileToken, request))) {
       return NextResponse.json({ error: 'Please complete the verification and try again.', verify: true }, { status: 403 })
     }
+    const tooMany = await newChatRefused(request)
+    if (tooMany) return NextResponse.json({ error: tooMany.error }, { status: tooMany.status })
+  }
+
+  // The whole site's AI answers today: the ceiling on what Curtis can cost. Counted last, so
+  // messages turned away above don't use it up.
+  const busy = await siteChatCeilingRefused()
+  if (busy) return NextResponse.json({ error: busy.error }, { status: busy.status })
+
+  if (!conversation) {
     conversation = await createConversation({
       assistant: 'customer',
       title: titleFrom(message),
@@ -63,6 +74,7 @@ export async function POST(request: NextRequest) {
 /** Reopening the widget: the chat so far, plus any replies from the support team. */
 export async function GET(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (await chatReadRefused(request)) return NextResponse.json({ error: 'Too many tries. Please wait a minute.' }, { status: 429 })
   const id = request.nextUrl.searchParams.get('conversationId') ?? ''
   const token = request.nextUrl.searchParams.get('token')
   if (!verifyChatToken(id, token)) return NextResponse.json({ error: 'Not found' }, { status: 404 })

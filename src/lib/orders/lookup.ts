@@ -169,13 +169,14 @@ export async function findOrderForCustomer(orderNumber: number, contact: OrderCo
 
 /**
  * How many lookups are allowed. Per caller (an IP, or a chat): enough for a
- * few typos. Per order number and per contact detail, an hour and a day:
+ * few typos, and a day's worth for a busy household or office. Per order number and per contact detail, an hour and a day:
  * enough for a family sharing a computer, and few enough that spreading
  * guesses over many IPs doesn't help. (What keeps dealers' orders out of
  * reach is that trade orders are never found here, not these limits.)
  */
-export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact' | 'orderDaily' | 'contactDaily', RateRule> = {
+export const LOOKUP_LIMITS: Record<'caller' | 'callerDaily' | 'order' | 'contact' | 'orderDaily' | 'contactDaily', RateRule> = {
   caller: { max: 8, windowSeconds: 15 * 60 },
+  callerDaily: { max: 40, windowSeconds: 86_400 },
   order: { max: 10, windowSeconds: 60 * 60 },
   contact: { max: 10, windowSeconds: 60 * 60 },
   orderDaily: { max: 20, windowSeconds: 86_400 },
@@ -189,7 +190,8 @@ export const LOOKUP_LIMITS: Record<'caller' | 'order' | 'contact' | 'orderDaily'
  * counting against the order numbers and contact details it names.
  */
 export async function callerOverLimit(callers: string[]): Promise<boolean> {
-  return (await Promise.all(callers.map((caller) => overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller)))).some(Boolean)
+  if ((await Promise.all(callers.map((caller) => overLimit('order-lookup', `caller:${caller}`, LOOKUP_LIMITS.caller)))).some(Boolean)) return true
+  return (await Promise.all(callers.map((caller) => overLimit('order-lookup-day', `caller:${caller}`, LOOKUP_LIMITS.callerDaily)))).some(Boolean)
 }
 
 /**
