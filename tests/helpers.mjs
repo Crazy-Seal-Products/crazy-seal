@@ -177,6 +177,23 @@ export function fakeFunctions() {
       }
       return 'linked'
     },
+    // 062_order_shipment_notices.sql: the shipment email queued and its boxes claimed together, or
+    // nothing changed when any box was already claimed (the SQL holds a per-order lock; a fake call runs whole).
+    order_shipment_notice: ({ p_order, p_fulfillments = [], p_job }, db) => {
+      if (!p_order || !p_fulfillments?.length) return { status: 'empty' }
+      const notices = db.rows('order_shipment_notices')
+      const taken = notices.filter((n) => p_fulfillments.includes(n.fulfillment_id)).map((n) => n.fulfillment_id)
+      if (taken.length) return { status: 'taken', taken }
+      const outbox = db.rows('outbox')
+      const now = new Date().toISOString()
+      let id = null
+      if (!(p_job.dedupe_key && outbox.some((r) => r.dedupe_key === p_job.dedupe_key))) {
+        id = randomUUID()
+        outbox.push({ id, status: 'pending', attempts: 0, next_attempt_at: now, locked_until: null, last_error: null, result: null, sent_at: null, created_at: now, updated_at: now, claim_token: null, ...structuredClone(p_job), max_attempts: p_job.max_attempts ?? 10 })
+      }
+      for (const f of p_fulfillments) notices.push({ fulfillment_id: f, order_shopify_id: p_order, outbox_id: id, created_at: now })
+      return id ? { status: 'queued', outbox_id: id } : { status: 'duplicate' }
+    },
     // 046_scheduled_jobs.sql: one run of a job at a time, and (for an untrusted caller, who passes the
     // slot it is in) one run per slot, with at most p_max_tries tries, p_retry_seconds apart.
     scheduled_job_begin: ({ p_job, p_slot = null, p_max_tries = 1, p_retry_seconds = 0, p_lock_seconds = 300, p_trigger, p_run_by = null }, db) => {

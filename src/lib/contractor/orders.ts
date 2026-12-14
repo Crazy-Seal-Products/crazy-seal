@@ -4,6 +4,8 @@ import type { ProUser } from '@/lib/pro/auth'
 import type { ShopifyOrder } from '@/lib/pro/shopify'
 import { loadCustomerAndOrders } from '@/lib/shopify/commerce'
 import { can, seesRecord } from './roles'
+import { orderPageUrl } from '@/lib/orders/links'
+import { boxCount, boxesOf, deliverySummary, isDone, needsAttention, separateBoxesNoticeApplies, shipmentsFromFulfillments } from '@/lib/orders/shipments'
 import type { PortalContractor } from './types'
 import type { ContractorViewer } from './viewer'
 
@@ -40,6 +42,33 @@ export interface PortalOrder {
   lines: OrderLine[]
   /** Projects this order is linked to (contractor_project_orders). */
   projects: { id: string; name: string }[]
+}
+
+/** One box of an order, as the portal's Orders page shows it. */
+export interface PortalShipment {
+  id: string
+  label: string
+  done: boolean
+  /** A delivery problem, a missed delivery or a delay. */
+  attention: boolean
+  carrier: string | null
+  packages: { number: string; url: string | null }[]
+  shippedAt: string | null
+  deliveredAt: string | null
+  estimatedDeliveryAt: string | null
+}
+
+/** Where an order's boxes are (withShipments), for the Orders page. */
+export interface OrderTracking {
+  shipments: PortalShipment[]
+  /** How many boxes (boxCount). */
+  boxes: number
+  /** "May arrive on different days" fits: not an old order that shipped long ago (separateBoxesNoticeApplies). */
+  mayArriveSeparately: boolean
+  /** An old order Shopify never marked shipped, with nothing on file: not "Not shipped yet". */
+  noShippingDetails: boolean
+  /** The order's own page, with every box's timeline. */
+  pageUrl: string | null
 }
 
 export interface PortalOrders {
@@ -269,6 +298,53 @@ export async function loadPortalOrders(user: ProUser | null, contractor?: OrderC
   const orders = [...byId.values()].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).slice(0, ORDER_LIMIT)
   if (contractor) await attachProjects(contractor.id, orders)
   return { orders, shopifyError: account.error }
+}
+
+/**
+ * Each order's boxes and tracking, from the local copy of Shopify, for the
+ * Orders page (only the orders already loaded, so nothing about who may see
+ * which order changes here). An order the copy doesn't have gets none.
+ */
+export async function withShipments<T extends PortalOrder>(orders: T[]): Promise<(T & { tracking: OrderTracking | null })[]> {
+  if (!orders.length) return []
+  const db = createAdminClient()
+  const rows = new Map<string, { legacy_resource_id: string | null; fulfillment_status: string | null; cancelled_at: string | null; fulfillments: unknown }>()
+  const ids = orders.map((o) => o.shopifyId)
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await db
+      .from('shopify_orders')
+      .select('shopify_id, legacy_resource_id, fulfillment_status, cancelled_at, fulfillments')
+      .in('shopify_id', ids.slice(i, i + 100))
+      .is('deleted_at', null)
+    if (error) throw new Error(`shopify_orders: ${error.message}`)
+    for (const r of (data ?? []) as { shopify_id: string; legacy_resource_id: string | null; fulfillment_status: string | null; cancelled_at: string | null; fulfillments: unknown }[]) rows.set(r.shopify_id, r)
+  }
+  return orders.map((o) => {
+    const row = rows.get(o.shopifyId)
+    if (!row) return { ...o, tracking: null }
+    const shipments = boxesOf(shipmentsFromFulfillments(row.fulfillments))
+    const summary = deliverySummary({ fulfillmentStatus: row.fulfillment_status, cancelled: Boolean(row.cancelled_at), placedAt: o.createdAt }, shipments)
+    return {
+      ...o,
+      tracking: {
+        shipments: shipments.map((s) => ({
+          id: s.id,
+          label: s.label,
+          done: isDone(s.stage),
+          attention: needsAttention(s.stage),
+          carrier: s.carrier,
+          packages: s.packages.map((p) => ({ number: p.number, url: p.url })),
+          shippedAt: s.shippedAt,
+          deliveredAt: s.deliveredAt,
+          estimatedDeliveryAt: s.estimatedDeliveryAt,
+        })),
+        boxes: boxCount(shipments),
+        mayArriveSeparately: separateBoxesNoticeApplies(summary.state),
+        noShippingDetails: summary.state === 'no_details',
+        pageUrl: row.legacy_resource_id ? orderPageUrl(row.legacy_resource_id) : null,
+      },
+    }
+  })
 }
 
 /** Is this Shopify order one of the contractor's? */

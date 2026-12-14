@@ -24,6 +24,8 @@ export const KNOWLEDGE_PAGES: { path: string; audience: 'all' | 'dealer' }[] = [
   { path: '/return-policy/', audience: 'all' },
   { path: '/shipping/', audience: 'all' },
   { path: '/ordering/', audience: 'all' },
+  { path: '/track-order/', audience: 'all' },
+  { path: '/contact/', audience: 'all' },
   { path: '/custom-orders/', audience: 'all' },
   { path: '/advantages/', audience: 'all' },
   { path: '/crazy-seal/', audience: 'all' },

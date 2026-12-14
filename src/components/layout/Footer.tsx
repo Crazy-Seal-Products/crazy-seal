@@ -31,6 +31,7 @@ const FOOTER_LINKS = {
     { href: '/warranty-transfer', label: 'Warranty Transfer' },
     { href: '/faq', label: 'FAQ' },
     { href: '/ordering', label: 'How to Order' },
+    { href: '/track-order', label: 'Track Your Order' },
     { href: '/return-policy', label: 'Return Policy' },
     { href: '/contact', label: 'Contact' },
   ],

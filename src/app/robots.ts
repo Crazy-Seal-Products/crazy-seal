@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/admin/', '/pro/', '/portal/', '/api/', '/internal/'],
+        disallow: ['/admin/', '/pro/', '/portal/', '/api/', '/internal/', '/order-status/'],
       },
     ],
     sitemap: 'https://crazyseal.com/sitemap.xml',

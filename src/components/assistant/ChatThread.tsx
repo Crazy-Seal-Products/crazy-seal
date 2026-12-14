@@ -28,6 +28,8 @@ const TOOL_LABEL: Record<string, string> = {
   find_customers: 'Searching customers…',
   find_orders: 'Searching orders…',
   find_warranties: 'Searching warranties…',
+  look_up_order: 'Looking up your order…',
+  track_my_order: 'Looking up your order…',
 }
 
 const STYLE: Record<ChatVariant, { user: string; bot: string; failed: string; input: string; send: string; muted: string; prose: string }> = {
@@ -75,8 +77,8 @@ export interface ChatThreadProps {
   conversationId: string | null
   initialMessages?: ChatMessage[]
   placeholder?: string
-  /** Shown when there are no messages yet. */
-  empty?: React.ReactNode
+  /** Shown when there are no messages yet. As a function, it gets `ask`, which sends a question (e.g. a suggestion button). */
+  empty?: React.ReactNode | ((ask: (text: string) => void) => React.ReactNode)
   /** Extra fields for each POST (e.g. the site chat's token and Turnstile token). */
   extraBody?: () => Record<string, unknown>
   /** Called with the chat id (and the site chat's token) when the server starts a chat. */
@@ -87,10 +89,12 @@ export interface ChatThreadProps {
   onRequestError?: (status: number, body: { error?: string; verify?: boolean }) => boolean
   /** Shown instead of the input box (read-only views). */
   disabledReason?: string | null
-  /** Rendered under the messages, above the input (e.g. "Talk to a person"). */
-  footer?: React.ReactNode
+  /** Rendered under the messages, above the input (e.g. "Talk to a person"). As a function, it gets whether the chat has started. */
+  footer?: React.ReactNode | ((started: boolean) => React.ReactNode)
   className?: string
   autoFocus?: boolean
+  /** Put the cursor back in the message box after each answer (off on phones, where the keyboard would cover the answer). Default true. */
+  refocus?: boolean
 }
 
 export function ChatThread({
@@ -108,11 +112,14 @@ export function ChatThread({
   footer,
   className,
   autoFocus,
+  refocus = true,
 }: ChatThreadProps) {
   const s = STYLE[variant]
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  /** The same, without waiting for a render: two taps in a row send one message. */
+  const busyRef = useRef(false)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const idRef = useRef<string | null>(conversationId)
@@ -136,7 +143,8 @@ export function ChatThread({
 
   async function send(text: string) {
     const message = text.trim()
-    if (!message || busy) return
+    if (!message || busyRef.current) return
+    busyRef.current = true
     setError(null)
     setBusy(true)
     setStatus(null)
@@ -200,10 +208,11 @@ export function ChatThread({
     } catch {
       appendToLast((last) => (last.content ? last : { ...last, content: 'The connection dropped. Please try again.', failed: true }))
     } finally {
+      busyRef.current = false
       setBusy(false)
       setStatus(null)
       onTurnDone?.()
-      inputRef.current?.focus()
+      if (refocus) inputRef.current?.focus()
     }
   }
 
@@ -212,7 +221,7 @@ export function ChatThread({
   return (
     <div className={twMerge('flex min-h-0 flex-1 flex-col', className)}>
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-live="polite">
-        {messages.length === 0 && empty}
+        {messages.length === 0 && (typeof empty === 'function' ? empty((text) => void send(text)) : empty)}
         {messages.map((m, i) =>
           m.role === 'assistant' && !m.content ? null : (
             <div key={i} className={twMerge('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
@@ -243,7 +252,7 @@ export function ChatThread({
         )}
       </div>
 
-      {footer}
+      {typeof footer === 'function' ? footer(messages.length > 0) : footer}
 
       {disabledReason ? (
         <p className={twMerge('border-t px-3 py-3 text-[13px]', variant === 'admin' ? 'border-adm-line' : variant === 'portal' ? 'border-white/10' : 'border-gray-200', s.muted)}>{disabledReason}</p>
@@ -273,7 +282,8 @@ export function ChatThread({
               autoFocus={autoFocus}
               aria-label="Message"
               className={twMerge(
-                'max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border px-3 py-2.5 text-[14px] focus:outline-none focus:ring-2',
+                // 16px on phones, so iOS doesn't zoom the page when the box is tapped.
+                'max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border px-3 py-2.5 text-[16px] focus:outline-none focus:ring-2 sm:text-[14px]',
                 s.input,
               )}
             />

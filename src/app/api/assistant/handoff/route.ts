@@ -2,21 +2,24 @@ import { NextRequest, NextResponse } from 'next/server'
 import { sendEmail } from '@/lib/email/gmail'
 import { assistantOpen, assistantSettings } from '@/lib/ai/config'
 import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
-import { ipOverLimit } from '@/lib/security/rate-limit'
+import { countHandoffForNewChat, handoffRefused, handoffSendRefused, refusalHeaders } from '@/lib/ai/public-limits'
 import { createConversation, getConversation } from '@/lib/ai/store'
 import { createTicket, escapeHtml } from '@/lib/support/tickets'
 import { emailAddress } from '@/lib/forms/input'
 
-/** "Talk to a person" from the site chat: files a customer_handoff ticket with the chat attached. */
+/**
+ * "Talk to a person" from the site chat: files a customer_handoff ticket with the chat attached,
+ * and emails the customer that we got it. Its limits (per IP, per chat, per email address and
+ * site-wide) are in src/lib/ai/public-limits.ts.
+ */
 
 /** A JSON field as trimmed text, or '' when it isn't text (a number, a list, an object). */
 const str = (value: unknown, max: number) => (typeof value === 'string' ? value.trim().slice(0, max) : '')
 
 export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (await ipOverLimit(request, 'site-handoff', { max: 5, windowSeconds: 10 * 60 })) {
-    return NextResponse.json({ error: 'Please wait a few minutes before sending another request.' }, { status: 429 })
-  }
+  const slow = await handoffRefused(request)
+  if (slow) return NextResponse.json({ error: slow.error }, { status: slow.status, headers: refusalHeaders(slow) })
   const body = (await request.json().catch(() => null)) as {
     conversationId?: string
     token?: string
@@ -43,12 +46,15 @@ export async function POST(request: NextRequest) {
     const conversation = await getConversation(body.conversationId)
     if (conversation?.assistant === 'customer') conversationId = conversation.id
   }
+  // Asking for a person before chatting: verify like any public form.
+  if (!conversationId && !(await passesHumanCheck(body?.turnstileToken, request))) {
+    return NextResponse.json({ error: 'Please complete the verification and try again.', verify: true }, { status: 403 })
+  }
+  // This connection's requests today, this chat's, the inbox's confirmations, and the whole site's.
+  const tooMany = await handoffSendRefused(request, conversationId, email)
+  if (tooMany) return NextResponse.json({ error: tooMany.error }, { status: tooMany.status, headers: refusalHeaders(tooMany) })
   if (!conversationId) {
-    // Asking for a person before chatting: verify like any public form, and
-    // keep a (message-less) chat so the ticket has somewhere to show replies.
-    if (!(await passesHumanCheck(body?.turnstileToken, request))) {
-      return NextResponse.json({ error: 'Please complete the verification and try again.', verify: true }, { status: 403 })
-    }
+    // Keep a (message-less) chat so the ticket has somewhere to show replies.
     const conversation = await createConversation({
       assistant: 'customer',
       title: `Hand-off: ${message.slice(0, 60)}`,
@@ -56,6 +62,7 @@ export async function POST(request: NextRequest) {
       pageUrl: str(body?.pageUrl, 2000) || null,
     })
     conversationId = conversation.id
+    await countHandoffForNewChat(conversationId)
   }
 
   const ticket = await createTicket({

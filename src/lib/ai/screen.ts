@@ -40,6 +40,7 @@ const SYSTEM = `You review chats between customers and the Crazy Seal website as
 Classify the chat:
 - "inquiry": ordinary questions about products, installation, prices, shipping, becoming a dealer, and so on, where the assistant helped or there's no sign of a problem. Most chats are inquiries.
 - "support_issue": something went wrong. Any of: the customer reports a problem with an order, delivery, product, leak, peeling or failure after install, a warranty claim, a refund or return; the customer says an answer is wrong, unhelpful or confusing, repeats themselves, or is frustrated; the customer asks for a human; the assistant failed, errored, refused, or couldn't answer something it should be able to.
+- A customer asking where their order is, or saying only part of it has arrived, is an inquiry when the assistant looked the order up and gave its tracking (orders often come as several boxes on different days); it is a support issue if a box is damaged or lost, the tracking shows a delivery problem, the assistant couldn't find the order, or the customer is still unhappy.
 
 reasons: short phrases naming what you saw, e.g. "order not delivered", "said answer was wrong", "assistant couldn't answer cure time". Empty for inquiries.
 summary: one line a support person can act on (for inquiries, the topic).
@@ -48,7 +49,7 @@ priority: "high" for an active leak, damaged property, an angry customer or a sa
 /** Phrases that mark a support issue even if the model is unavailable. */
 const RULES: [RegExp, string][] = [
   [/\b(human|real person|representative|agent|talk to (someone|a person))\b/i, 'asked for a person'],
-  [/\b(refund|return|damaged|broken|missing|never (arrived|received)|didn'?t (arrive|receive)|wrong (item|order))\b/i, 'order problem'],
+  [/\b(refund|return|damaged|broken|missing|wrong (item|order))\b/i, 'order problem'],
   [/\b(leak(s|ing)?|peel(ing)?|fail(ed|ing)|bubbl(e|ing)|crack(ed|ing)?)\b/i, 'product problem'],
   [/\b(warranty claim|file a claim)\b/i, 'warranty claim'],
   [/\b(wrong|not helpful|useless|doesn'?t help|that'?s not what i asked|frustrat)/i, 'unhappy with the answer'],
@@ -73,9 +74,10 @@ const SUPPORT_THRESHOLD = 0.5
 const REASON_THRESHOLD = 0.5
 
 const CONTEXT = 'This is a chat between a customer and the Crazy Seal website assistant. Crazy Seal sells DIY silicone roof coating systems.'
+const TRACKING_NOTE = "A customer asking where their order is, or saying only part of it has arrived, is an inquiry when the assistant looked the order up and gave its tracking (orders often come as several boxes on different days); it is a support issue if a box is damaged or lost, the tracking shows a delivery problem, the assistant couldn't find the order, or the customer is still unhappy."
 
 const REASON_CHECKS: [name: string, reason: string, instructions: string][] = [
-  ['order_problem', 'order problem', 'Does the customer report a problem with an order: not delivered, late, damaged, missing items, the wrong item, or a refund or return?'],
+  ['order_problem', 'order problem', `Does the customer report a problem with an order: not delivered, late, damaged, missing items, the wrong item, or a refund or return? ${TRACKING_NOTE}`],
   ['product_problem', 'product problem', 'Does the customer report a problem with the product after buying or installing it, such as a leak, peeling, bubbling, cracking or the coating failing?'],
   ['warranty_claim', 'warranty claim', 'Does the customer want to make a warranty claim?'],
   ['wants_person', 'asked for a person', 'Does the customer ask to talk to a person, a representative or the team instead of the assistant?'],
@@ -87,7 +89,7 @@ const REASON_CHECKS: [name: string, reason: string, instructions: string][] = [
 export const SCREEN_QUESTIONS: Record<string, DecisionQuestion> = {
   support_issue: {
     type: 'yesno',
-    instructions: `${CONTEXT} Did something go wrong that the support team should look at? Yes if the customer reports a problem with an order, delivery, product or install, wants a warranty claim, refund or return, says an answer was wrong or unhelpful, is frustrated, asks for a person, or the assistant failed or couldn’t answer. No for ordinary questions about products, installation, prices, shipping or becoming a dealer where nothing went wrong.`,
+    instructions: `${CONTEXT} Did something go wrong that the support team should look at? Yes if the customer reports a problem with an order, delivery, product or install, wants a warranty claim, refund or return, says an answer was wrong or unhelpful, is frustrated, asks for a person, or the assistant failed or couldn’t answer. No for ordinary questions about products, installation, prices, shipping or becoming a dealer where nothing went wrong. ${TRACKING_NOTE}`,
   },
   ...Object.fromEntries(REASON_CHECKS.map(([name, , instructions]) => [name, { type: 'yesno', instructions: `${CONTEXT} ${instructions}` } as DecisionQuestion])),
   priority: {
@@ -129,13 +131,30 @@ async function decisionScreen(messages: StoredMessage[], model: string): Promise
   }
 }
 
+/**
+ * "Part of my order never arrived": often just boxes coming on different
+ * days, which is what the assistant's order lookup (look_up_order) answers
+ * with tracking. So it's an order problem only once a lookup came up empty,
+ * or the customer has written twice and nothing was looked up (the screen
+ * runs after every answer, and the first answer is usually "what's your order
+ * number and email?"). The model screen gets the same guidance.
+ */
+const NOT_ARRIVED = /\b(never (arrived|received)|didn'?t (arrive|receive))\b/i
+
 function ruleScreen(messages: StoredMessage[]): ScreenResult {
   const reasons = new Set<string>()
-  for (const m of messages) {
+  const lookups = messages.filter((m) => m.role === 'assistant' && (m.tool_calls ?? []).some((t) => t.name === 'look_up_order' && t.ok))
+  // Found: the assistant gave the order's page, which only a matched lookup has. A customer who
+  // still says it never arrived after that (say, "tracking says delivered but it never came") counts.
+  const foundAt = lookups.length ? messages.findIndex((m) => m.role === 'assistant' && m.content.includes('/order-status/')) : -1
+  const customerTurns = messages.filter((m) => m.role === 'user').length
+  const beforeFound = foundAt < 0 && (lookups.length > 0 || customerTurns >= 2)
+  messages.forEach((m, i) => {
     if (m.role === 'assistant' && m.error) reasons.add(`assistant ${m.error === 'refusal' ? 'declined' : 'failed'}`)
-    if (m.role !== 'user') continue
+    if (m.role !== 'user') return
     for (const [re, reason] of RULES) if (re.test(m.content)) reasons.add(reason)
-  }
+    if ((beforeFound || (foundAt >= 0 && i > foundAt)) && NOT_ARRIVED.test(m.content)) reasons.add('order problem')
+  })
   const first = messages.find((m) => m.role === 'user')?.content.slice(0, 120) ?? 'Customer chat'
   return reasons.size
     ? { kind: 'support_issue', reasons: [...reasons], summary: first, priority: 'normal' }
