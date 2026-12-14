@@ -71,3 +71,41 @@ test('changing ORDER_PAGE_SECRET keeps old links working while the old value is 
     delete process.env.ORDER_PAGE_SECRET_PREVIOUS
   }
 })
+
+test('through a secret change, an old link still opens only its own order, and a second change cuts off links two secrets back', () => {
+  const id = '7186116673606'
+  const first = orderPageToken(id)
+  const firstNext = orderPageToken('7186116673607')
+  process.env.ORDER_PAGE_SECRET = 'second-order-page-secret'
+  process.env.ORDER_PAGE_SECRET_PREVIOUS = 'test-pdf-secret'
+  try {
+    assert.equal(verifyOrderPageToken(id, first), true, 'the old link opens its order')
+    assert.equal(verifyOrderPageToken('7186116673607', first), false, 'but not the next order up')
+    assert.equal(verifyOrderPageToken(id, firstNext), false, 'nor does the next order’s old link open this one')
+    assert.equal(verifyOrderPageToken(id, certificateToken(id)), false, 'a certificate signature still opens nothing')
+    const second = orderPageToken(id)
+    assert.notEqual(second, first)
+
+    // Changed again: the value before goes to PREVIOUS, and the first secret's links stop.
+    process.env.ORDER_PAGE_SECRET = 'third-order-page-secret'
+    process.env.ORDER_PAGE_SECRET_PREVIOUS = 'second-order-page-secret'
+    assert.equal(verifyOrderPageToken(id, second), true, 'the last secret’s links still open')
+    assert.equal(verifyOrderPageToken(id, first), false, 'links two secrets back are cut off')
+    assert.equal(verifyOrderPageToken(id, orderPageToken(id)), true)
+
+    // PREVIOUS alone opens nothing: without a current secret no link verifies.
+    delete process.env.ORDER_PAGE_SECRET
+    const saved = { pdf: process.env.PDF_SECRET, supa: process.env.SUPABASE_SECRET_KEY }
+    delete process.env.PDF_SECRET
+    delete process.env.SUPABASE_SECRET_KEY
+    try {
+      assert.equal(verifyOrderPageToken(id, second), false)
+    } finally {
+      process.env.PDF_SECRET = saved.pdf
+      if (saved.supa) process.env.SUPABASE_SECRET_KEY = saved.supa
+    }
+  } finally {
+    delete process.env.ORDER_PAGE_SECRET
+    delete process.env.ORDER_PAGE_SECRET_PREVIOUS
+  }
+})

@@ -17,7 +17,18 @@ description: Recheck the TLA+ model of Crazy Seal's local copy of Shopify orders
 
 ## Coverage
 
-`Fixed = TRUE` describes the code on branch `fix/shopify-copy` (Crazy-Seal-Products/crazy-seal), last confirmed at the commit that added this version of the skill. `Fixed = FALSE` is `main` at `96e6068`, before the fix. Name a newer commit here only after you confirm the model still describes the code.
+`Fixed = TRUE` describes the code on branch `fix/shopify-copy` (Crazy-Seal-Products/crazy-seal), last confirmed at the commit that added this version of the skill. `Fixed = FALSE` is `main` at `96e6068`, before the fix.
+
+Last confirmed on 2026-12-14 against `bc78356d` (production `main`, with order tracking merged): the model didn't change, and TLC (run directly, each rule alone with one worker) gave `fixed.cfg` 14,721 states and `fixed-no-webhooks.cfg` 7,038, no rule broken. What the week changed, all already in the model since 2026-12-08's `ReadFetches`/`ReadWrites`:
+
+- The orders/* webhook writes the order (`fetchAndUpsertOrder`), then after its answer queues the shipment email, which may read and write the order again a minute later (`ReadFetches`, `ReadWrites`), and the quote's order confirmation, which only reads quotes and writes their history.
+- The `fulfillments/*` and `fulfillment_events/*` webhooks write the whole order the same way (`HookFetches`, `HookWrites`; with nothing new in Shopify, a read like `ReadFetches`).
+- The admin refresh writes each order, then queues its shipment email (`queueShipmentEmailsQuietly`, which never throws), so where it starts next is decided as before. `details.ts` only adds reading each order's boxes for the customer page. The order fields (`ORDER_NODE_FIELDS`) now carry each box's items and scan events, stored in `fulfillments` by the same `upsert_shopify_orders`.
+- The SQL functions didn't change; `shopify-copy-sql.check.mjs` passes (10 cases, PGlite 0.6.3).
+
+The gap below (an order deleted before it was ever copied) now has more ways in, since more requests fetch an order, but it still needs an order deleted in Shopify while one of those fetches is in flight.
+
+Name a newer commit here only after you confirm the model still describes the code.
 
 | Model action | Code |
 |---|---|
@@ -50,7 +61,7 @@ Expected results:
 | `fixed.cfg` (webhooks) | none |
 | `fixed-no-webhooks.cfg` | none |
 | `before-fix.cfg` (webhooks) | `NeverGoesBack`, `DeletedStaysDeleted` |
-| `before-fix-no-webhooks.cfg` | `NothingLeftBehind` |
+| `before-fix-no-webhooks.cfg` | `NothingLeftBehind`; checked alone, also `NeverGoesBack` (5 steps: the order page reads O, O is edited, the refresh reads and writes it, the order page writes its older copy), a path the reads added on 2026-12-08 give the code before the fix |
 
 ## Bug or modeling error?
 

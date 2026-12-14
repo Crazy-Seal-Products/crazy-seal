@@ -743,3 +743,25 @@ test('Send refuses a contractor’s own portal quote on the server too', async (
   assert.match(r.error, /Email the link again/)
   assert.equal(globalThis.__cs.shop.drafts.length, 0)
 })
+
+test('Edit of a hybrid roof’s direct-to-deck part reprices it, like any other roof change (merge of 2026-12-14)', async () => {
+  // The staff builder asks how much of a hybrid goes direct to deck (wave2/7); Edit before checkout
+  // (wave1/1) must see a change there as a new roof, or it saves nothing and sends the old price.
+  setup()
+  const HYBRID = { ...ROOF, installMethod: 'hybrid', deckSqft: 50 }
+  const made = await call({ inputs: HYBRID })
+  assert.equal(made.ok, true, made.error)
+  const q = await getQuote(made.id)
+  assert.equal(q.inputs.deckSqft, 50)
+  const first = q.invoice_url
+  const edited = await updateStaffQuote(made.id, { fromRevision: q.revision, ...CALLER, inputs: { ...HYBRID, deckSqft: 250 }, send: true })
+  assert.equal(edited.ok, true, edited.error)
+  assert.equal(edited.priceChanged, true, 'a new direct-to-deck part is a new roof')
+  const after = await getQuote(made.id)
+  assert.equal(after.revision, q.revision + 1)
+  assert.equal(after.inputs.deckSqft, 250)
+  assert.notEqual(after.total, q.total, 'priced for the new split')
+  assert.equal(liveDrafts().length, 1, 'only the new pay link can be paid')
+  assert.notEqual(after.invoice_url, first)
+  assert.ok(mail().at(-1).html.includes(after.invoice_url), 'and the email carries the new one')
+})

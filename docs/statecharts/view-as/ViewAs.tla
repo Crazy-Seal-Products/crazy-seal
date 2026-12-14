@@ -6,7 +6,10 @@
 \*   src/lib/pro/view-as.ts                  startViewAs, getViewAs, endViewAs, the signed cookie
 \*                                           (u = an account, c = a roster customer, k = a contractor)
 \*   src/app/api/admin/view-as/route.ts      View as (pro_user_id, customer_id) and Open portal (contractor_id)
-\*   src/app/api/admin/view-as/exit/route.ts the portal banner's "Back to admin" (PortalFrame.tsx)
+\*   src/app/api/admin/view-as/exit/route.ts the portal banner's "Back to admin" (PortalFrame.tsx), and the
+\*                                           same button on the welcome page (/portal/welcome/, WelcomeIntro.tsx)
+\*   src/app/api/admin/view-as/demo/route.ts New contractor demo (2026-12-14): endViewAs, then startViewAs of a
+\*                                           fresh demo login, so PressesExit then StartsView (no action of its own)
 \*   src/app/api/pro/auth/logout/route.ts    the portal's Sign out, which is Exit while a view cookie is there
 \*   src/lib/contractor/viewer.ts            getViewerState, which every portal page (/portal) loads
 \*   src/lib/contractor/guard.ts             portalAction / accountAction, which let View as make changes

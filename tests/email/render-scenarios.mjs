@@ -240,6 +240,9 @@ export async function renderEmails() {
     const id = db.tables.warranty_registrations[0].id
     const actions = await reviewer()
     const asked = await actions.requestMoreInfo(id, { items: ['before_photos', 'close_ups'], note: 'The before photo is too dark to see the roof. Please send a few in daylight, from a ladder if you can.' })
+    // The request goes out right after it's made (its own send), before anyone approves: an approval
+    // takes back a request for more that hasn't gone yet.
+    await settle()
     const { POST: more } = await import('@/app/api/warranty/more-info/route')
     const { moreInfoToken } = await import('@/lib/warranty/certificate')
     const added = await post(more, '/api/warranty/more-info/', { id, t: moreInfoToken(id), before_photo_urls: [PHOTO(4)], more_photo_urls: [PHOTO(5)], details: 'New photos from the ladder' })
@@ -255,6 +258,7 @@ export async function renderEmails() {
     const id = db.tables.warranty_registrations[0].id
     const actions = await reviewer()
     const asked = await actions.requestMoreInfo(id, { items: ['after_photos', 'order_number'], note: null })
+    await settle()
     const approved = await actions.approveRegistration(id)
     return { status: `${res.status}/${asked.ok ? 'asked' : asked.error}/${approved.ok ? 'approved' : approved.error}`, emails: await settle() }
   })

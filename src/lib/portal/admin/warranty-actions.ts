@@ -14,6 +14,7 @@ import { logStaffNote } from '@/lib/notes/staff-notes'
 import { DEMO_REFUSAL, demoCompanyRefusal, isDemoEmail } from '@/lib/contractor/demo'
 import { approvedJobs, infoRequestJobs } from '@/lib/warranty/notify'
 import {
+  CERTIFICATE_TOPICS,
   certificateOpens,
   emailsOf,
   latestApproval,
@@ -103,6 +104,13 @@ async function demoBlock(reg: Registration): Promise<string | null> {
   return (await demoCompanyRefusal(reg.contractor_id)) ?? (isDemoEmail(reg.email) ? DEMO_REFUSAL : null)
 }
 
+/**
+ * The emails Doesn't qualify takes back while they wait to go: a request for more, and the
+ * registration's own certificate emails (CERTIFICATE_TOPICS but the "email me my certificate" one,
+ * which is filed under one of the address's registrations, whichever came first).
+ */
+const NOT_QUALIFIED_TAKES_BACK = ['warranty.info_request', 'warranty.info_request_installer', ...[...CERTIFICATE_TOPICS].filter((t) => t !== 'warranty.certificate_link')]
+
 /** Statuses a registration from before the review can be approved, or marked Doesn't qualify, from. */
 const BEFORE_REVIEW_FROM: ReviewStatus[] = ['submitted', 'flagged', 'resubmitted', 'not_approved']
 
@@ -161,21 +169,20 @@ export async function approveRegistration(id: string): Promise<ActionResult> {
     event: { kind: 'approved', ...actor(admin), detail: { emails: emailsOf(jobs) } },
   })
   if (!step.ok) return stepError(step)
-  // Approved while still waiting on them (Needs more info): a request for more that failed and is
-  // waiting to be tried again would follow "approved" with "we need a little more", so take it back.
-  // Only one that has already failed (tried, or given up): one just queued goes out as normal, first.
-  // (Resubmitted: they answered it, so it went.) One being sent right now still goes.
-  if (step.was === 'flagged') {
-    const { error: takeBack } = await createAdminClient()
-      .from('outbox')
-      .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: approved', dismissed_at: now } })
-      .eq('subject_table', 'warranty_registrations')
-      .eq('subject_id', id)
-      .in('topic', ['warranty.info_request', 'warranty.info_request_installer'])
-      .in('status', ['pending', 'dead'])
-      .gt('attempts', 0)
-    if (takeBack) console.error('[warranty] could not take back a waiting request for more', id, takeBack.message)
-  }
+  // A request for more that hasn't gone yet would follow "approved" with "we need a little more", so
+  // take it back: one that failed and waits to be tried again, and one just queued whose own send
+  // hasn't run (a request made a moment ago, or whose server stopped before sending: the approval's
+  // own send would deliver it right after the certificate). Whatever it was approved from: the
+  // installer may have answered a request whose email to the customer is still waiting for a retry.
+  // One being sent right now still goes.
+  const { error: takeBack } = await createAdminClient()
+    .from('outbox')
+    .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: approved', dismissed_at: now } })
+    .eq('subject_table', 'warranty_registrations')
+    .eq('subject_id', id)
+    .in('topic', ['warranty.info_request', 'warranty.info_request_installer'])
+    .in('status', ['pending', 'dead'])
+  if (takeBack) console.error('[warranty] could not take back a waiting request for more', id, takeBack.message)
   deliver(step.outboxIds)
   return done(`Approved. The certificate is on its way to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}.`)
 }
@@ -262,18 +269,19 @@ export async function markNotApproved(id: string, reason: string, via: 'admin' |
     await db.from('staff_notes').delete().eq('id', note.note.id)
     return failed
   }
-  if (underReview) {
-    // A request for more that hasn't gone yet (waiting for a retry, say) would ask them for photos the
-    // add-photos page no longer takes: take it back. One being sent right now still goes.
-    const { error: takeBack } = await db
-      .from('outbox')
-      .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: marked Doesn’t qualify', dismissed_at: now } })
-      .eq('subject_table', 'warranty_registrations')
-      .eq('subject_id', id)
-      .in('topic', ['warranty.info_request', 'warranty.info_request_installer'])
-      .in('status', ['pending', 'dead'])
-    if (takeBack) console.error('[warranty] could not take back a waiting request for more', id, takeBack.message)
-  }
+  // An email that hasn't gone yet (waiting for a retry, say) is taken back: a request for more would
+  // ask them for photos the add-photos page no longer takes, and the certificate (a resend, or one
+  // from before the review) must never go out for one that doesn't qualify, whose link no longer
+  // opens. One being sent right now still goes. (An "email me my certificate" email is filed under
+  // one of the address's registrations, whichever came first, so it isn't found here.)
+  const { error: takeBack } = await db
+    .from('outbox')
+    .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: marked Doesn’t qualify', dismissed_at: now } })
+    .eq('subject_table', 'warranty_registrations')
+    .eq('subject_id', id)
+    .in('topic', NOT_QUALIFIED_TAKES_BACK)
+    .in('status', ['pending', 'dead'])
+  if (takeBack) console.error('[warranty] could not take back a waiting email', id, takeBack.message)
   return done('Marked Doesn’t qualify. Your reason is saved as a staff note. No email went out: let the customer know.')
 }
 

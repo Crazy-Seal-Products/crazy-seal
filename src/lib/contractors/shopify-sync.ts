@@ -1,7 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isDealerOrderTags, planShopifySync, type MatchAccount, type MatchContractor, type MatchCustomer, type MatchHow } from './shopify-match'
 import { slugify, uniqueSlug } from './slug'
-import { demoContractorIds } from '@/lib/contractor/demo'
 
 /**
  * The Shopify sync, which consolidates the Shopify dealer roster into
@@ -113,9 +112,16 @@ export async function syncShopifyContractors(db: SupabaseClient, { dryRun = fals
   for (const o of orders) if (!o.cancelled_at && o.customer_shopify_id && isDealerOrderTags(o.tags)) roster.add(o.customer_shopify_id)
 
   // Pro accounts' automatic companies (src/lib/contractor/provision.ts) never take on new customers,
-  // nor do staff's View as demos (src/lib/contractor/demo.ts).
-  const [{ data: autoRows }, demoIds] = await Promise.all([db.from('contractors').select('id').like('import_key', 'auto:%'), demoContractorIds()])
-  const noNewLinks = new Set([...((autoRows ?? []) as { id: string }[]).map((r) => r.id), ...demoIds])
+  // nor do staff's View as demos (src/lib/contractor/demo.ts, import_key 'demo:<staff email>',
+  // DEMO_KEY_PREFIX). Both read through `db`, with no '@/' import: the script runs this file with
+  // plain Node, which can't resolve the app's '@/' paths (tests/contractors/sync-script.test.mjs).
+  const [{ data: autoRows }, demoRows] = await Promise.all([
+    db.from('contractors').select('id').like('import_key', 'auto:%'),
+    db.from('contractors').select('id').like('import_key', 'demo:%'),
+  ])
+  // A demo must never take on a real customer: unreadable, the sync stops (as demoContractorIds did).
+  if (demoRows.error) throw new Error(`contractors: ${demoRows.error.message}`)
+  const noNewLinks = new Set([...((autoRows ?? []) as { id: string }[]), ...((demoRows.data ?? []) as { id: string }[])].map((r) => r.id))
   const plan = planShopifySync({ contractors, customers, accounts, roster, noNewLinks })
   const contractorById = new Map(contractors.map((d) => [d.id, d]))
   const customerById = new Map(customers.map((c) => [c.shopify_id, c]))

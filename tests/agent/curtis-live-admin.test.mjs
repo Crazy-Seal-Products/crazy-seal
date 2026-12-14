@@ -167,6 +167,14 @@ test('approving one filed under the review emails the certificate, and Curtis’
   const card = await tool('set_warranty_status').propose(jordan, { registration_id: REG, status: 'approved' }, ctx)
   assert.equal(card.confirmLabel, 'Approve and email')
   assert.match(card.note, /emails the customer their warranty certificate/)
+  // The card is shown and pressed first (as the photo viewer's second press): an approval is never a
+  // direct write. Doesn't qualify and back to To review email nobody, so they still happen at once.
+  // (docs/statecharts/warranty-review, rule EmailingApprovalIsConfirmed.)
+  const direct = tool('set_warranty_status').direct
+  assert.equal(typeof direct, 'function')
+  assert.equal(direct(card.input), false)
+  assert.equal(direct({ registration_id: REG, status: 'not_approved', reason: 'A repair' }), true)
+  assert.equal(direct({ registration_id: REG, status: 'submitted' }), true)
   const done = await write(jordan, 'set_warranty_status', { registration_id: REG, status: 'approved' })
   assert.equal(done.ok, true)
   assert.equal(db.rows('warranty_registrations')[0].status, 'approved')

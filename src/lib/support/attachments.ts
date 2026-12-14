@@ -156,26 +156,29 @@ export function describeAttachment(a: Pick<AttachmentData, 'kind' | 'source' | '
 
 /**
  * Puts the attachments on a ticket. An attachment already on another ticket
- * stays there. Returns how many were added, and (before migration 059) the
- * links to add to the ticket as a note instead.
+ * stays there. Returns how many were added (and their keys), and (before
+ * migration 059) the links to add to the ticket as a note instead.
  */
-export async function linkAttachments(input: { ticketId: string; conversationId?: string | null; attachments: AttachmentData[] }): Promise<{ linked: number; fallback: string | null }> {
+export async function linkAttachments(input: { ticketId: string; conversationId?: string | null; attachments: AttachmentData[] }): Promise<{ linked: number; keys: string[]; fallback: string | null }> {
   // Tickets take pictures and videos only (support_attachments' check): a PDF meant for Curtis Live is left out.
   input = { ...input, attachments: input.attachments.filter((a) => a.kind !== 'document') }
-  if (!input.attachments.length) return { linked: 0, fallback: null }
+  if (!input.attachments.length) return { linked: 0, keys: [], fallback: null }
   const db = createAdminClient()
   const keys = input.attachments.map((a) => a.key)
   const { data: existing, error } = await db.from('support_attachments').select('id, s3_key, ticket_id').in('s3_key', keys)
   if (error) {
     if (!isMissingTable(error)) console.error('[support] attachments not read', error.message)
     else console.error('[support] support_attachments missing (apply 059_agent_support.sql); linking in the ticket text')
-    return { linked: 0, fallback: input.attachments.map((a) => `${describeAttachment(a)}: ${a.url}`).join('\n') }
+    return { linked: 0, keys: [], fallback: input.attachments.map((a) => `${describeAttachment(a)}: ${a.url}`).join('\n') }
   }
   const byKey = new Map((existing ?? []).map((r) => [r.s3_key as string, r]))
-  let linked = 0
+  const keysOn: string[] = []
   const fresh = input.attachments.filter((a) => !byKey.has(a.key))
   if (fresh.length) {
-    const { error: insertError } = await db.from('support_attachments').insert(
+    // ON CONFLICT (s3_key) DO NOTHING: one another ticket took since the read above (two requests
+    // sent at once with the same photo) stays there, and the rest still land. A plain insert failed
+    // whole on it, and a photo only this ticket had was on no ticket at all.
+    const { data: added, error: insertError } = await db.from('support_attachments').upsert(
       fresh.map((a) => ({
         ticket_id: input.ticketId,
         conversation_id: input.conversationId ?? null,
@@ -189,17 +192,18 @@ export async function linkAttachments(input: { ticketId: string; conversationId?
         page_path: a.pagePath,
         uploaded_by: a.by,
       })),
-    )
+      { onConflict: 's3_key', ignoreDuplicates: true },
+    ).select('id, s3_key')
     if (insertError) console.error('[support] attachments not saved', insertError.message)
-    else linked += fresh.length
+    else keysOn.push(...(added ?? []).map((r) => r.s3_key as string))
   }
   // Recorded with a chat earlier but not on a ticket yet: this ticket takes it.
   const loose = (existing ?? []).filter((r) => !r.ticket_id).map((r) => r.id as string)
   if (loose.length) {
-    const { data } = await db.from('support_attachments').update({ ticket_id: input.ticketId }).in('id', loose).is('ticket_id', null).select('id')
-    linked += data?.length ?? 0
+    const { data } = await db.from('support_attachments').update({ ticket_id: input.ticketId }).in('id', loose).is('ticket_id', null).select('id, s3_key')
+    keysOn.push(...(data ?? []).map((r) => r.s3_key as string))
   }
-  return { linked, fallback: null }
+  return { linked: keysOn.length, keys: keysOn, fallback: null }
 }
 
 function toAttachment(r: Record<string, unknown>): Attachment {

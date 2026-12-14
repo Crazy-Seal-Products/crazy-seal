@@ -16,8 +16,10 @@ import { inSections, type Actor, type AgentTool, type ExecuteResult } from '../t
  * buttons on Leads and Warranties. Each tool shows only to roles whose sections hold that page,
  * and each change goes through the page's own server action, which checks the signed-in person's
  * role again (a Sales rep changes only their own and unclaimed leads, only admins assign). Changes
- * here touch only the back office, so they're direct writes: still only when the person asked in
- * their own words (the policy check), recorded and audited.
+ * that touch only the back office are direct writes: still only when the person asked in their own
+ * words (the policy check), recorded and audited. Approving a warranty registration isn't one: it
+ * can email the customer their certificate, so it shows its card, as the photo viewer asks for a
+ * second press and the registration's page for a confirm.
  *
  * The pages' data and actions are loaded when a tool runs, not with Curtis: his tools load on every
  * message, and some tests stand in for those modules with only what they need.
@@ -310,7 +312,9 @@ const warrantyStatus: AgentTool<WarrantyInput> = {
   description: `Review a warranty registration (from find_warranties, type registration): ${CURTIS_WARRANTY_STATUSES.map((s) => `${s.key} (${s.label})`).join(', ')}. approved emails the customer their certificate when the registration came in under the review. not_approved (Doesn’t qualify) needs the reason in their words: ask for it if they didn't say; it's saved as a staff note, and nobody is emailed. submitted puts it back in To review. To ask the customer for more photos or details, send them to the registration's page. Only when the person asks for it.`,
   family: 'actions',
   risk: 'write',
-  direct: true,
+  // Doesn't qualify and back to To review email nobody, so they happen at once. An approval can email
+  // the certificate, which can't be taken back: its card ("Approve and email") is pressed first.
+  direct: (input) => input.status !== 'approved',
   allowed: inSections('warranties'),
   parameters: {
     type: 'object',

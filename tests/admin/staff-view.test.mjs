@@ -177,6 +177,11 @@ test('the proxy refuses API changes and plain form posts during a view, and lets
   const openPortal = await call('/api/admin/view-as/', { method: 'POST', body: 'contractor_id=x', headers: { 'content-type': 'application/x-www-form-urlencoded', 'sec-fetch-mode': 'navigate' } })
   assert.equal(openPortal.status, 303)
   assert.equal(refusedPage(openPortal), STAFF_VIEW_REFUSED)
+  // New contractor demo (a form to a new tab) takes getPortalAdmin, which answers as the person being
+  // viewed: this refusal is what stops it deleting their demo and starting a View as in their name.
+  const demo = await call('/api/admin/view-as/demo/', { method: 'POST', body: '', headers: { 'content-type': 'application/x-www-form-urlencoded', 'sec-fetch-mode': 'navigate' } })
+  assert.equal(demo.status, 303)
+  assert.equal(refusedPage(demo), STAFF_VIEW_REFUSED)
   const noFetchHeaders = await call('/api/admin/view-as/', { method: 'POST', body: 'contractor_id=x', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html,application/xhtml+xml' } })
   assert.equal(noFetchHeaders.status, 303, 'an older browser: by its Accept header')
   const upload = await call('/portal/admin/projects/upload/', { method: 'POST', body: '--x--', headers: { 'content-type': 'multipart/form-data; boundary=x', 'sec-fetch-mode': 'cors', accept: '*/*' } })

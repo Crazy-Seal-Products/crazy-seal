@@ -78,11 +78,14 @@ export type StaffQuoteEditResult =
     }
   | { ok: false; error: string }
 
+// Every answer that prices the roof, a hybrid's direct-to-deck part among them (the staff builder's
+// ROOF_KEYS and the portal's sameAnswers): one left out here would be saved as "Nothing changed".
+const ROOF_KEYS = ['application', 'installMethod', 'sqft', 'rvLengthFt', 'deckLengthFt', 'deckSqft', 'seamsFt', 'color'] as const
 const sameInputs = (a: unknown, b: unknown) => {
   const x = parseRoofInputs(a)
   const y = parseRoofInputs(b)
   if ('error' in x || 'error' in y) return false
-  return x.application === y.application && x.installMethod === y.installMethod && x.sqft === y.sqft && x.rvLengthFt === y.rvLengthFt && x.seamsFt === y.seamsFt && x.color === y.color
+  return ROOF_KEYS.every((k) => (x[k] ?? null) === (y[k] ?? null))
 }
 
 type Found = { ok: true; admin: PortalAdmin; quote: QuoteRow; repId: string | null } | { ok: false; error: string }

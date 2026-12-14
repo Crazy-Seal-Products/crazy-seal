@@ -59,14 +59,17 @@ function matcher(query: string): (...values: Array<string | null | undefined>) =
   return (...values) => !q || values.some((v) => !!v && (v.toLowerCase().includes(q) || (!!qs && squash(v).includes(qs))))
 }
 
-/** A company page: on a contractor's team, with the role's capability (requirePortal). */
-const company = (capability: Capability) => (a: ContractorActor) => Boolean(a.viewer) && can(a.contractorRole, capability)
+/**
+ * A company page: on a contractor's team, with the person's capability (requirePortal). The whole
+ * person, can(viewer, …): a Team member's switches count, as on their own pages (roles.ts).
+ */
+const company = (capability: Capability) => (a: ContractorActor) => Boolean(a.viewer) && can(a.viewer, capability)
 
 /**
- * A page every account has (orders, warranties, rewards): on a team, the role's capability; in the
+ * A page every account has (orders, warranties, rewards): on a team, the person’s capability; in the
  * personal portal, always (requireAccount). A base view has no account to look up.
  */
-const account = (capability: Capability) => (a: ContractorActor) => a.account.hasAccount && (a.viewer ? can(a.contractorRole, capability) : true)
+const account = (capability: Capability) => (a: ContractorActor) => a.account.hasAccount && (a.viewer ? can(a.viewer, capability) : true)
 
 const QUERY = { type: 'string', description: 'Optional: a name, number or word to narrow the list' }
 
@@ -145,11 +148,13 @@ const myDashboard: Tool = {
   allowed: company('dashboard.view'),
   run: async (actor) => {
     const d = await getDashboard(actor.viewer!)
+    // Without See prices the page leaves jobs' values out (they come back as 0): so does Curtis.
+    const prices = can(actor.viewer, 'prices.view')
     const project = (p: { id: string; name: string; stage: ProjectStage; customer_name: string | null; value: number }) =>
-      compact({ name: p.name, stage: PROJECT_STAGE_LABEL[p.stage], customer: p.customer_name, value: money(p.value), link: `/portal/projects/${p.id}/` })
+      compact({ name: p.name, stage: PROJECT_STAGE_LABEL[p.stage], customer: p.customer_name, value: prices ? money(p.value) : null, link: `/portal/projects/${p.id}/` })
     return json(
       compact({
-        pipeline: d.pipeline ? `${count(d.pipeline.count, 'open project')} worth ${money(d.pipeline.value)}` : null,
+        pipeline: d.pipeline ? `${count(d.pipeline.count, 'open project')}${prices ? ` worth ${money(d.pipeline.value)}` : ''}` : null,
         open_quotes: d.openQuotes,
         installing: d.installing,
         warranties_waiting: d.warrantiesAwaiting,
@@ -157,7 +162,7 @@ const myDashboard: Tool = {
         newest_website_requests: d.newRequests?.slice(0, 5).map(project),
         my_open_work: d.myWork?.slice(0, 8).map(project),
         underway: d.underway?.slice(0, 8).map(project),
-        stages: d.stages?.filter((s) => s.count).map((s) => `${PROJECT_STAGE_LABEL[s.stage]}: ${s.count} (${money(s.value)})`),
+        stages: d.stages?.filter((s) => s.count).map((s) => `${PROJECT_STAGE_LABEL[s.stage]}: ${s.count}${prices ? ` (${money(s.value)})` : ''}`),
         customers: d.customers,
         team: d.team,
         latest_quotes: d.recentQuotes?.slice(0, 5).map((q) => compact({ number: q.number, name: q.name, total: money(q.total), status: q.label, link: `/portal/quotes/${q.id}/` })),
@@ -373,6 +378,8 @@ const myProjects: Tool<{ query: string; stage: string; include_lost: boolean }> 
   allowed: company('projects.view'),
   run: async (actor, input) => {
     const all = await listProjects(actor.viewer!, { includeLost: input.include_lost })
+    // Without See prices the page leaves each job's value out (it comes back as 0): so does Curtis.
+    const prices = can(actor.viewer, 'prices.view')
     const match = matcher(input.query)
     const list = all.filter((p) => (!input.stage || p.stage === input.stage) && match(p.name, p.customer_name, p.assignee_name, p.roof_type))
     if (!list.length) return all.length ? 'No projects match that.' : 'No projects yet.'
@@ -383,7 +390,7 @@ const myProjects: Tool<{ query: string; stage: string; include_lost: boolean }> 
           name: p.name,
           stage: PROJECT_STAGE_LABEL[p.stage],
           install_step: p.install_step ? INSTALL_STEP_LABEL[p.install_step] : null,
-          value: money(p.value),
+          value: prices ? money(p.value) : null,
           customer: p.customer_name,
           assigned_to: p.assignee_name,
           roof: [p.roof_type, p.sqft ? `${p.sqft.toLocaleString('en-US')} sq ft` : null].filter(Boolean).join(', '),
@@ -643,9 +650,11 @@ const openRequest: Tool<RequestInput> = {
     if (!ticket) return { ok: false, error: 'The request couldn’t be sent. Ask Curtis to try again.' }
     // Their photos go on the request (only ones signed for this account; a photo already on another request stays there).
     const photos = readAttachments(input.attachments, actor.email)
-    const linked = photos.length ? await linkAttachments({ ticketId: ticket.id, conversationId: ctx.conversationId, attachments: photos }) : { linked: 0, fallback: null }
+    const linked = photos.length ? await linkAttachments({ ticketId: ticket.id, conversationId: ctx.conversationId, attachments: photos }) : { linked: 0, keys: [], fallback: null }
     if (linked.fallback) await addTicketReply(ticket, { authorType: 'pro', name: user.business_name || user.display_name || actor.name, email: actor.email, body: `Photos:\n${linked.fallback}` }).catch(() => undefined)
-    const withPhotos = photos.length ? ` with ${photoLabel(photos)}` : ''
+    // Only the photos on this request (one already on another of their requests stays there).
+    const on = linked.fallback ? photos : photos.filter((p) => linked.keys.includes(p.key))
+    const withPhotos = on.length ? ` with ${photoLabel(on)}` : ''
     return { ok: true, message: `Sent as request #${ticket.number}${withPhotos}. The team answers by email, and Curtis can show you their answer any time.` }
   },
   label: 'Getting your request ready…',

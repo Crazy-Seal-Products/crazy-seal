@@ -220,19 +220,27 @@ async function queuePerBox(order: ShipmentOrder, fresh: Shipment[]): Promise<str
 export async function queueShipmentEmails(order: ShipmentOrder, opts: { now?: number; settleMs?: number } = {}): Promise<string[]> {
   const plan = shipmentEmailPlan(order, opts.now ?? Date.now(), opts.settleMs ?? SETTLE_MS)
   if (!plan || plan.waitMs > 0) return []
+  const all = shipmentsFromFulfillments(order.fulfillments)
   for (let attempt = 0; attempt < 3; attempt++) {
     // Every fulfillment, cancelled ones too: one emailed about and then voided still counts as told.
-    const done = await covered(order.id, shipmentsFromFulfillments(order.fulfillments).map((s) => s.id))
+    const done = await covered(order.id, all.map((s) => s.id))
     // Tracking numbers the customer already has: a fulfillment Shopify split off a box already
     // emailed about adds nothing new, so it's left out (and never emailed about on its own).
     // Cancelled ones count too: a box voided and made again with the same number is already told.
-    const told = new Set(shipmentsFromFulfillments(order.fulfillments).filter((s) => done.ids.has(s.id)).flatMap((s) => s.packages.map((p) => p.number)))
+    const told = new Set(all.filter((s) => done.ids.has(s.id)).flatMap((s) => s.packages.map((p) => p.number)))
     const fresh = plan.ready.filter((s) => !done.ids.has(s.id) && !s.packages.every((p) => told.has(p.number)))
     if (!fresh.length) return []
     if (!done.claims) return queuePerBox(order, fresh)
+    // Claimed with them: the order's other fulfillments with the same tracking numbers (a box voided
+    // and made again, or split), cancelled ones too. Someone holding an older or newer copy of the
+    // order then always asks to claim one of the same rows, so the lock answers "taken" and one
+    // email goes, however the two copies differ (docs/statecharts/shipment-emails).
+    const freshIds = new Set(fresh.map((s) => s.id))
+    const numbers = new Set(fresh.flatMap((s) => s.packages.map((p) => p.number)))
+    const twins = all.filter((s) => !done.ids.has(s.id) && !freshIds.has(s.id) && s.packages.some((p) => numbers.has(p.number)))
     const { data, error } = await createAdminClient().rpc('order_shipment_notice', {
       p_order: order.id,
-      p_fulfillments: fresh.map((s) => s.id),
+      p_fulfillments: [...freshIds, ...twins.map((s) => s.id)],
       p_job: toRow(emailJob(order, fresh)),
     })
     if (error && missing(error)) return queuePerBox(order, fresh)

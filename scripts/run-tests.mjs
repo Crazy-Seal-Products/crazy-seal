@@ -26,6 +26,13 @@ const REPLAYS = [
   ['contractor-team.register.mjs', 'contractor-team.test.mjs'],
   ['contractor-team.register.mjs', 'team-switches.test.mjs'],
   ['contractor-team.register.mjs', 'demo.test.mjs'],
+  ['curtis-cards.register.mjs', 'curtis-cards.test.mjs'],
+  ['warranty-review.register.mjs', 'warranty-review.test.mjs'],
+  ['staff-admin.register.mjs', 'lead-claims.test.mjs'],
+  ['staff-admin.register.mjs', 'prospects.test.mjs'],
+  // onboarding-gate.test.mjs replays Get started as it was at bc78356d; it needs updating for the 2026-12-14 rework
+  // (four steps, the hold) before it goes back in this list. See .claude/skills/verify-onboarding-gate-model.
+  ['shipment-emails.register.mjs', 'shipment-emails.test.mjs'],
 ]
 
 function walk(dir) {

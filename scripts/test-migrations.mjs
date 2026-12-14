@@ -87,7 +87,7 @@ ok(JSON.stringify(await policies(db)) === JSON.stringify(EXPECTED_POLICIES), 'po
 const noRls = (await db.query(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname)
 ok(noRls.length === 0, 'every table has row-level security on', noRls.join(', '))
 const openFns = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.prokind = 'f' and (has_function_privilege('anon', p.oid, 'EXECUTE') or has_function_privilege('authenticated', p.oid, 'EXECUTE'))`)).rows.map((r) => r.proname)
-const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'lead_rep', 'lead_staff_ref', 'lead_set_owner', 'lead_set_status', 'lead_set_referral', 'lead_mark_called', 'order_shipment_notice', 'warranty_review_on', 'warranty_review_step']
+const newFns = ['rate_limit_hit', 'rate_limit_peek', 'rate_limit_clear', 'rate_limits_prune', 'outbox_claim', 'outbox_prune', 'insert_with_outbox', 'error_event_record', 'error_events_prune', 'roof_record_inspection', 'roof_set_estimate_status', 'link_quote_order', 'quote_link_order', 'quote_handoff', 'scheduled_job_begin', 'scheduled_job_finish', 'pro_set_password', 'pro_reset_password', 'pricing_change', 'lead_rep', 'lead_staff_ref', 'lead_set_owner', 'lead_set_status', 'lead_set_referral', 'lead_mark_called', 'order_shipment_notice', 'warranty_review_on', 'warranty_review_step', 'prospect_research_stage', 'prospect_log_research', 'prospect_set_stage', 'prospect_set_do_not_contact', 'prospect_claim_next', 'prospect_summary']
 ok(!newFns.some((f) => openFns.includes(f)), 'none of the new functions can be called with the public key', openFns.filter((f) => newFns.includes(f)).join(', '))
 const anonCols = (await db.query(`select column_name from information_schema.column_privileges where table_schema='public' and table_name='managed_redirects' and grantee='anon' and privilege_type='SELECT' order by 1`)).rows.map((r) => r.column_name)
 ok(JSON.stringify(anonCols) === JSON.stringify(['destination', 'enabled', 'permanent', 'source']), 'the public key reads only four columns of managed_redirects', anonCols.join(','))
@@ -553,6 +553,50 @@ ok(!amberCall.ok && amberCall.reason === 'not_yours' && mikeCall.ok && (await on
 await db.query(`delete from leads where id = $1`, [leadId])
 ok((await one(`select count(*)::int n from lead_events where lead_id = $1`, [leadId])).n === 0, "a deleted lead's history goes with it")
 ok((await one(`select hot_quote_over::float8 v, hot_expiring_hours h, alerts_on a, assign_email e from lead_settings`)).a === false, 'lead alerts start off')
+// Prospects (069): Research next from several sessions at once, a hold that ran out, a save after
+// someone else's check, two saves at once, moves from a page that is behind, and do not contact
+// (the paths of docs/statecharts/prospects, on the real functions).
+{
+  const who = (name) => JSON.stringify({ email: `${name.toLowerCase()}@crazyseal.com`, name })
+  const company = async (place, name, score) => Number((await one(`insert into prospects (place_id, name, fit_score) values ($1, $2, $3) returning id`, [place, name, score])).id)
+  const best = await company('900001', 'Mesa Flat Roofs', 90), second = await company('900002', 'Desert TPO', 80), third = await company('900003', 'Sun Coatings', 70)
+  const nextAs = async (name, skip = []) => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select prospect_claim_next($1, '{}'::jsonb, $2::bigint[]) id`, [who(name), skip]); await c.end(); return r.rows[0].id == null ? null : Number(r.rows[0].id) }
+  const got = await Promise.all(['Ann', 'Ben', 'Cal'].map((n) => nextAs(n)))
+  ok(new Set(got).size === 3 && got.every(Boolean), 'three people press Research next at once: three different companies, each held for its presser', JSON.stringify(got))
+  ok((await nextAs('Dee')) === null, 'while every hold is live, nothing is left for a fourth person')
+  const annHas = got[0]
+  // Ann's hold runs out (20 minutes, no keepHold); the next press takes it, best first.
+  await db.query(`update prospects set claimed_until = now() - interval '1 minute' where id = $1`, [annHas])
+  ok((await nextAs('Dee')) === annHas && (await one(`select claimed_by_email e from prospects where id = $1`, [annHas])).e === 'dee@crazyseal.com', 'a hold that ran out is taken by the next person')
+  const save = async (name, id, entry) => (await one(`select prospect_log_research($1, $2::jsonb, $3) r`, [id, JSON.stringify(entry), who(name)])).r
+  // Ann's late save (her page said "never checked") lands, and lets go of Dee's hold; Dee's save from
+  // the same view is refused and says who; Dee saves again with the time as the page now shows it
+  // (as PostgREST sends it), and hers goes in after Ann's.
+  const late = await save('Ann', annHas, { verdict: 'good_fit', checked: ['website'], seen_checked_at: null })
+  ok(late.ok && late.stage === 'good_fit' && (await one(`select claimed_by_email e from prospects where id = $1`, [annHas])).e === null, "the first holder's late save lands, and the hold goes with it")
+  const dee = await save('Dee', annHas, { verdict: 'not_fit', not_fit_reason: 'too_small', seen_checked_at: null })
+  ok(!dee.ok && dee.reason === 'checked_since' && dee.by === 'Ann' && dee.verdict === 'good_fit', 'a save from a page drawn before that check is refused, and says who checked it', JSON.stringify(dee))
+  const shown = (await one(`select to_json(last_checked_at) #>> '{}' t from prospects where id = $1`, [annHas])).t
+  const deeAgain = await save('Dee', annHas, { verdict: 'not_fit', not_fit_reason: 'too_small', seen_checked_at: shown })
+  const lines = (await db.query(`select author_name, verdict from prospect_log where prospect_id = $1 and kind = 'research' order by id`, [annHas])).rows.map((r) => `${r.author_name}:${r.verdict}`)
+  const now = await one(`select stage, verdict, not_fit_reason from prospects where id = $1`, [annHas])
+  ok(deeAgain.ok && JSON.stringify(lines) === '["Ann:good_fit","Dee:not_fit"]' && now.stage === 'not_fit' && now.verdict === 'not_fit' && now.not_fit_reason === 'too_small', 'saving again with the check the page now shows adds it after the other; the company shows the latest verdict', `${shown} ${JSON.stringify(lines)}`)
+  // Two saves at once from the same view of a company never checked: one lands, the other is told.
+  const both = await Promise.all(['Ann', 'Ben'].map(async (name) => { const c = conn('cs_migrations_upgrade'); await c.connect(); const r = await c.query(`select prospect_log_research($1, $2::jsonb, $3) r`, [third, JSON.stringify({ verdict: 'need_info', seen_checked_at: null }), who(name)]); await c.end(); return r.rows[0].r }))
+  ok(both.filter((r) => r.ok).length === 1 && both.some((r) => r.reason === 'checked_since') && (await one(`select count(*)::int n from prospect_log where prospect_id = $1 and kind = 'research'`, [third])).n === 1, 'two saves at once from pages drawn before either: one lands, the other is told')
+  // Moves: only from the stage the person saw; never to Reached out or Talking while do not contact.
+  const move = async (name, id, stage, reason, expect) => (await one(`select prospect_set_stage($1, $2, $3, $4, $5) r`, [id, stage, reason, expect, who(name)])).r
+  await save('Ben', second, { verdict: 'good_fit' })
+  const first = await move('Ann', second, 'reached_out', null, 'good_fit')
+  const stale = await move('Ben', second, 'not_fit', 'too_small', 'good_fit')
+  ok(first.ok && !stale.ok && stale.reason === 'moved' && stale.stage === 'reached_out', 'a move from a page that is behind changes nothing and says where it is now')
+  const research = await save('Cal', second, { verdict: 'not_fit', not_fit_reason: 'other' })
+  ok(research.ok && research.stage === 'reached_out', 'research on a company being contacted logs the verdict and leaves the stage to the menu')
+  ok((await move('Ann', second, 'not_fit', null, 'reached_out')).reason === 'not_fit_reason', 'Not a fit needs a reason')
+  await one(`select prospect_set_do_not_contact($1, true, $2) r`, [best, who('Ann')])
+  ok((await move('Ann', best, 'talking', null, null)).reason === 'do_not_contact', "a do not contact company can't go to Talking")
+  ok((await one(`select count(*)::int n from prospect_log where kind = 'stage' and prospect_id = $1`, [second])).n === 1, 'each move that landed has its line, and only those')
+}
 // View as demos (src/lib/contractor/demo.ts): clearing one, in clearDemo's order (its quotes, then the
 // company, then its demo logins), leaves no row of it in any table, and touches nothing else: not the
 // real contractor above, and not a real login that was on the demo's team.

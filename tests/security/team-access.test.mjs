@@ -97,8 +97,8 @@ test('no portal code checks a capability with a role alone (a Team member\'s swi
   const offenders = []
   for (const f of files) {
     const src = readFileSync(f, 'utf8')
-    // can(x.role, …), can(role, …), seesRecord({ … role: x.role }…), canManageMember({ … role: viewer.role })
-    const patterns = [/\bcan\(\s*[\w.]*\.role\s*,/g, /\bcan\(\s*role\s*,/g, /\bseesRecord\(\s*\{[^}]*\brole:\s*[\w.]+\.role\b[^}]*\}/g, /\bcanManageMember\(\s*\{[^}]*\brole:\s*(viewer|v|g\.viewer|m\.viewer)\.role\b/g]
+    // can(x.role, …), can(role, …), can(actor.contractorRole, …), seesRecord({ … role: x.role }…), canManageMember({ … role: viewer.role })
+    const patterns = [/\bcan\(\s*[\w.]*\.role\s*,/g, /\bcan\(\s*role\s*,/g, /\bcan\(\s*[\w.]*[cC]ontractorRole\s*,/g, /\bseesRecord\(\s*\{[^}]*\brole:\s*[\w.]+\.role\b[^}]*\}/g, /\bcanManageMember\(\s*\{[^}]*\brole:\s*(viewer|v|g\.viewer|m\.viewer)\.role\b/g]
     for (const p of patterns) for (const m of src.matchAll(p)) offenders.push(`${path.relative(SRC, f)}: ${m[0]}`)
   }
   assert.deepEqual(offenders, [], 'pass the person (can(viewer, …)), not their role')

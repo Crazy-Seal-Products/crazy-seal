@@ -31,6 +31,11 @@
 \* checks mem[t].role = pend[a].role). Rule AdminsNeverChangeOwners: an admin's change never lands
 \* on an owner, even one made an owner while the admin's change was on its way.
 \*
+\* 2026-12-14 (bc78356d, wave2/10's Getting started): getViewerState and syncProAccounts read the automatic
+\* company's Getting started before releasing it and copy it to the real contractor after the link
+\* (src/lib/onboarding/carry.ts). That touches only the onboarding tables, so it is outside the model;
+\* inviteMember's release copies nothing (the skill says what that loses).
+\*
 \* Code this model describes (chore/nextjs-security-patch, 2026-12-05):
 \*   src/lib/contractor/viewer.ts      getViewerState, on every portal page load and at the start of
 \*                                     every portal write (portalAction). It links an account whose

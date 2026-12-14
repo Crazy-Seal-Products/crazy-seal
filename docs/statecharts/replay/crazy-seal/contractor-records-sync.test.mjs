@@ -112,3 +112,17 @@ test('UnlinkedStaysUnlinked holds (two admins): an Unlink and a Link at the same
   assert.deepEqual(contractor(db).shopify_customer_ids, [Z], 'X stays unlinked; Z is linked')
   assert.deepEqual(contractor(db).unlinked_customer_ids, [X], 'and X stays on the unlinked list')
 })
+
+test("a View as demo company takes on no Shopify customer, read through the sync's own database client (2026-12-14)", async () => {
+  const db = setup()
+  // A staff member's demo (src/lib/contractor/demo.ts), and a verified Shopify customer with its email,
+  // which would otherwise link by itself.
+  const DEMO = 'c0000000-0000-4000-8000-0000000000d1'
+  db.tables.contractors.push({ ...contractor(db), id: DEMO, slug: 'demo-abc-123', company: 'Sample Roofing Co.', email: 'demo@demo.crazyseal.invalid', phone: null, is_listed: false, import_key: 'demo:amber@crazyseal.com', shopify_customer_ids: [] })
+  db.tables.shopify_customers.push({ ...db.tables.shopify_customers[0], id: 4, shopify_id: 'gid://shopify/Customer/40', email: 'demo@demo.crazyseal.invalid', phone: null, company: null, display_name: 'Sam Sample' })
+  // The script passes its own client: the sync must find the demo through it, not the app's admin client.
+  globalThis.__cs = { db: createFakeDb({ tables: { contractors: [] } }), mail: [] }
+  const report = await syncShopifyContractors(db)
+  assert.deepEqual(report.linked, [])
+  assert.deepEqual(db.tables.contractors.find((r) => r.id === DEMO).shopify_customer_ids, [])
+})
