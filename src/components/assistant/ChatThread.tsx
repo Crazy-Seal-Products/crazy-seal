@@ -93,6 +93,8 @@ export interface ChatThreadProps {
   footer?: React.ReactNode | ((started: boolean) => React.ReactNode)
   className?: string
   autoFocus?: boolean
+  /** Put the cursor back in the message box after each answer (off on phones, where the keyboard would cover the answer). Default true. */
+  refocus?: boolean
 }
 
 export function ChatThread({
@@ -110,11 +112,14 @@ export function ChatThread({
   footer,
   className,
   autoFocus,
+  refocus = true,
 }: ChatThreadProps) {
   const s = STYLE[variant]
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
+  /** The same, without waiting for a render: two taps in a row send one message. */
+  const busyRef = useRef(false)
   const [status, setStatus] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const idRef = useRef<string | null>(conversationId)
@@ -138,7 +143,8 @@ export function ChatThread({
 
   async function send(text: string) {
     const message = text.trim()
-    if (!message || busy) return
+    if (!message || busyRef.current) return
+    busyRef.current = true
     setError(null)
     setBusy(true)
     setStatus(null)
@@ -202,10 +208,11 @@ export function ChatThread({
     } catch {
       appendToLast((last) => (last.content ? last : { ...last, content: 'The connection dropped. Please try again.', failed: true }))
     } finally {
+      busyRef.current = false
       setBusy(false)
       setStatus(null)
       onTurnDone?.()
-      inputRef.current?.focus()
+      if (refocus) inputRef.current?.focus()
     }
   }
 

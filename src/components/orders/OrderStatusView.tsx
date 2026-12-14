@@ -157,10 +157,15 @@ function ShipmentCard({ s, index, count }: { s: Shipment; index: number; count: 
       {s.events.length > 0 && (
         <details className="group mt-4 rounded-xl bg-gray-50 ring-1 ring-black/5">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">
-            <span>
-              Latest: {s.events[0].message ?? s.events[0].label}
-              {s.events[0].location ? <span className="font-normal text-gray-600"> · {s.events[0].location}</span> : null}
-            </span>
+            {s.stale ? (
+              // Gone quiet: the last scan is long out of date, so it isn't shown as where the box is.
+              <span>Past scans</span>
+            ) : (
+              <span>
+                Latest: {s.events[0].message ?? s.events[0].label}
+                {s.events[0].location ? <span className="font-normal text-gray-600"> · {s.events[0].location}</span> : null}
+              </span>
+            )}
             <span className="shrink-0 text-xs font-bold text-secondary group-open:hidden">See recent scans</span>
             <span className="hidden shrink-0 text-xs font-bold text-secondary group-open:inline">Hide</span>
           </summary>
@@ -183,13 +188,9 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
   const { summary } = order
   const expected = lastExpectedDelivery(order.shipments)
   const unshipped = order.items.filter((i) => i.unshipped > 0)
-  const overallStep = order.cancelled
-    ? -1
-    : summary.state === 'delivered'
-      ? 2
-      : summary.state === 'shipped' || (order.shipments.length && summary.state !== 'label_created')
-        ? 1
-        : 0
+  // Only labels so far (or labels made long ago and never scanned): not shipped.
+  const labelsOnly = order.shipments.length > 0 && order.shipments.every((b) => b.stage === 'preparing')
+  const overallStep = order.cancelled ? -1 : summary.state === 'delivered' ? 2 : labelsOnly ? 0 : summary.state === 'shipped' || order.shipments.length ? 1 : 0
   const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Order ${order.name}`)}`
 
   return (
@@ -210,7 +211,7 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
               <>
                 {summary.boxes > 0 && (
                   <p className="mt-1 text-sm text-white/80">
-                    {summary.boxes} box{summary.boxes === 1 ? '' : 'es'} {summary.state === 'label_created' ? 'packed, waiting for pickup' : 'shipped'}
+                    {summary.boxes} box{summary.boxes === 1 ? '' : 'es'} {summary.state === 'label_created' ? 'packed, waiting for pickup' : labelsOnly ? 'with a label, never scanned' : 'shipped'}
                     {summary.delivered ? ` · ${summary.delivered} delivered` : ''}
                     {expected && summary.state !== 'delivered' ? ` · the last expected ${day(expected)}` : ''}
                   </p>
@@ -280,7 +281,11 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-gray-600">These ship separately. Their tracking numbers will show here when they do.</p>
+                <p className="mt-2 text-xs text-gray-600">
+                  {summary.state === 'shipped'
+                    ? 'These were never marked shipped. If you’re missing anything, call us.'
+                    : 'These ship separately. Their tracking numbers will show here when they do.'}
+                </p>
               </div>
             )}
           </section>

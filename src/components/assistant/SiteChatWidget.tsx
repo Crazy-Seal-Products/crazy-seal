@@ -105,7 +105,14 @@ const SUBTITLE: Record<Mode, string> = {
 
 export function SiteChatWidget() {
   const [open, setOpen] = useState(wasOpen)
+  /** Once opened, the panel stays mounted and is only hidden, so closing and reopening keeps the chat as it was. */
+  const [everOpened, setEverOpened] = useState(wasOpen)
   const [mode, setMode] = useState<Mode>('chat')
+  /** "Talk to a person" again, after a request was already sent: the sent screen says so. */
+  const [askedAgain, setAskedAgain] = useState(false)
+  /** A quick pick waiting on the human check: the picks show it and ignore more taps. */
+  const [verifying, setVerifying] = useState(false)
+  const verifyingRef = useRef(false)
   /** What "Talk to a person" starts with (e.g. the order number, from the order card). */
   const [handoffDraft, setHandoffDraft] = useState('')
   /** Track my order stays mounted once opened, so going back to the chat and in again keeps the order shown. */
@@ -166,6 +173,9 @@ export function SiteChatWidget() {
     setChatToken(null)
     setLoaded(true)
     setChatKey((k) => k + 1)
+    // The last order looked up goes too (a shared computer).
+    setTrackOpened(false)
+    setAskedAgain(false)
   }
 
   const extraBody = useCallback(
@@ -188,6 +198,7 @@ export function SiteChatWidget() {
   const talkToPerson = (draft = '') => {
     // One request per chat: once it's sent, this shows that it was (the team's replies come here).
     if (handoffNumber) {
+      setAskedAgain(true)
       setMode('sent')
       return
     }
@@ -197,7 +208,17 @@ export function SiteChatWidget() {
 
   /** A quick pick: a new visitor's first message needs the human check, so wait for it rather than fail. */
   const askVerified = async (ask: (text: string) => void, text: string) => {
-    if (!saved && !tokenRef.current) setChatToken(await ensureTurnstileToken(turnstileRef, null))
+    if (verifyingRef.current) return
+    if (!saved && !tokenRef.current) {
+      verifyingRef.current = true
+      setVerifying(true)
+      try {
+        setChatToken(await ensureTurnstileToken(turnstileRef, null))
+      } finally {
+        verifyingRef.current = false
+        setVerifying(false)
+      }
+    }
     ask(text)
   }
 
@@ -206,7 +227,10 @@ export function SiteChatWidget() {
       {!open && (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            setOpen(true)
+            setEverOpened(true)
+          }}
           className="group fixed bottom-[88px] right-4 z-40 flex items-center gap-2 rounded-full bg-[#003365] py-1 pl-1 pr-4 text-sm font-semibold text-white shadow-[0_10px_30px_-8px_rgba(0,32,67,0.55)] ring-2 ring-[#F9EA1C] transition hover:-translate-y-0.5 hover:bg-[#002347] focus-visible:outline-none focus-visible:ring-4 md:bottom-6 md:right-6"
           aria-label={`Ask ${MASCOT_NAME}, Crazy Seal’s helper: questions, your order, or a person`}
         >
@@ -219,11 +243,11 @@ export function SiteChatWidget() {
         </button>
       )}
 
-      {open && (
+      {everOpened && (
         <div
           role="dialog"
           aria-label={`${MASCOT_NAME}, Crazy Seal support`}
-          className="fixed inset-x-2 bottom-2 top-16 z-50 flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 shadow-2xl md:inset-auto md:bottom-6 md:right-6 md:h-[640px] md:max-h-[calc(100vh-48px)] md:w-[400px]"
+          className={`${open ? 'flex' : 'hidden'} fixed inset-x-2 bottom-2 top-16 z-50 flex-col overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 shadow-2xl md:inset-auto md:bottom-6 md:right-6 md:h-[640px] md:max-h-[calc(100vh-48px)] md:w-[400px]`}
         >
           <header className="flex items-center gap-2 bg-[#003365] px-3 py-2.5 text-white">
             {(mode === 'handoff' || mode === 'track') && (
@@ -277,6 +301,7 @@ export function SiteChatWidget() {
               saved={saved}
               onSent={(number, conversation) => {
                 setHandoffNumber(number)
+                setAskedAgain(false)
                 if (conversation && !saved) {
                   save(conversation)
                   setSaved(conversation)
@@ -284,6 +309,7 @@ export function SiteChatWidget() {
                 setMode('sent')
               }}
               sent={mode === 'sent'}
+              again={askedAgain}
               number={handoffNumber}
               onBack={() => setMode('chat')}
             />
@@ -298,6 +324,7 @@ export function SiteChatWidget() {
               conversationId={saved?.id ?? null}
               initialMessages={initial}
               autoFocus={focusOnOpen}
+              refocus={focusOnOpen}
               placeholder={verified || !needsVerify ? 'Ask Curtis anything…' : 'Please finish the check below first'}
               extraBody={extraBody}
               onConversation={(id, token) => {
@@ -314,7 +341,7 @@ export function SiteChatWidget() {
                 }
                 return false
               }}
-              empty={(ask) => <Welcome ask={(text) => void askVerified(ask, text)} onTrack={openTrack} onPerson={() => talkToPerson()} />}
+              empty={(ask) => <Welcome ask={(text) => void askVerified(ask, text)} busy={verifying} onTrack={openTrack} onPerson={() => talkToPerson()} />}
               footer={(started) => (
                 <div className="space-y-2 px-3 pb-2">
                   {replies.map((r, i) => (
@@ -362,8 +389,9 @@ export function SiteChatWidget() {
 }
 
 /** What Curtis says first, with the most asked-for help one tap away. */
-function Welcome({ ask, onTrack, onPerson }: { ask: (text: string) => void; onTrack: () => void; onPerson: () => void }) {
-  const pick = 'flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left text-[13px] font-semibold leading-tight text-[#003365] transition hover:border-[#003365]/40 hover:bg-[#003365]/[0.03]'
+function Welcome({ ask, busy, onTrack, onPerson }: { ask: (text: string) => void; busy: boolean; onTrack: () => void; onPerson: () => void }) {
+  const pick =
+    'flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left text-[13px] font-semibold leading-tight text-[#003365] transition hover:border-[#003365]/40 hover:bg-[#003365]/[0.03] disabled:opacity-50'
   return (
     <div className="space-y-3 px-1 pt-1">
       <div className="flex items-start gap-2.5">
@@ -378,19 +406,19 @@ function Welcome({ ask, onTrack, onPerson }: { ask: (text: string) => void; onTr
           <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
           Where’s my order?
         </button>
-        <button type="button" onClick={() => ask('How much Crazy Seal do I need for my roof?')} className={pick}>
+        <button type="button" disabled={busy} onClick={() => ask('How much Crazy Seal do I need for my roof?')} className={pick}>
           <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
           How much do I need?
         </button>
-        <button type="button" onClick={() => ask('How do I register my warranty, and what does it cover?')} className={pick}>
+        <button type="button" disabled={busy} onClick={() => ask('How do I register my warranty, and what does it cover?')} className={pick}>
           <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
           My warranty
         </button>
-        <button type="button" onClick={() => ask('Part of my order arrived damaged or I want to return something. What do I do?')} className={pick}>
+        <button type="button" disabled={busy} onClick={() => ask('Part of my order arrived damaged or I want to return something. What do I do?')} className={pick}>
           <PackageX className="h-4 w-4 shrink-0" aria-hidden="true" />
           Returns or damage
         </button>
-        <button type="button" onClick={() => ask('Can someone install it for me? How do I find an installer near me?')} className={pick}>
+        <button type="button" disabled={busy} onClick={() => ask('Can someone install it for me? How do I find an installer near me?')} className={pick}>
           <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
           Find an installer
         </button>
@@ -399,6 +427,7 @@ function Welcome({ ask, onTrack, onPerson }: { ask: (text: string) => void; onTr
           Talk to a person
         </button>
       </div>
+      {busy && <p className="px-1 text-[12.5px] text-gray-500">One moment…</p>}
       <p className="px-1 text-[12.5px] leading-relaxed text-gray-500">
         Rather call?{' '}
         <a href={`tel:${SUPPORT_PHONE_TEL}`} className="font-semibold text-[#003365] underline-offset-2 hover:underline">
@@ -419,6 +448,7 @@ function HandoffForm({
   saved,
   onSent,
   sent,
+  again = false,
   number,
   onBack,
 }: {
@@ -426,6 +456,8 @@ function HandoffForm({
   saved: Saved | null
   onSent: (number: number, conversation: Saved | null) => void
   sent: boolean
+  /** Opened again after a request was sent: nothing new was sent, so say where to add to it. */
+  again?: boolean
   number: number | null
   onBack: () => void
 }) {
@@ -445,8 +477,17 @@ function HandoffForm({
         <div className="grid h-12 w-12 place-items-center rounded-full bg-[#F9EA1C] text-[#003365]">
           <UserRound className="h-6 w-6" />
         </div>
-        <p className="text-base font-bold text-[#003365]">Sent{number ? ` (request #${number})` : ''}</p>
-        <p className="text-sm text-gray-600">A member of the Crazy Seal team will reply by email, usually within one business day. Replies also show up here.</p>
+        {again ? (
+          <>
+            <p className="text-base font-bold text-[#003365]">You already have {number ? `request #${number}` : 'a request'} with our team</p>
+            <p className="text-sm text-gray-600">To add something, like an order number or what went wrong, reply to the email we sent you. The team’s replies also show up here.</p>
+          </>
+        ) : (
+          <>
+            <p className="text-base font-bold text-[#003365]">Sent{number ? ` (request #${number})` : ''}</p>
+            <p className="text-sm text-gray-600">A member of the Crazy Seal team will reply by email, usually within one business day. Replies also show up here.</p>
+          </>
+        )}
         <p className="text-sm text-gray-600">Urgent? Call {SUPPORT_PHONE}, Mon–Fri 9AM–6PM EST.</p>
         <button type="button" onClick={onBack} className="mt-2 text-sm font-semibold text-[#003365] underline">
           Back to chat

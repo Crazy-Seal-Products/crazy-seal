@@ -209,26 +209,24 @@ function OrderCard({
                 <p className="mt-1 text-[12.5px] text-gray-600">{s.delivered ? `Delivered ${s.delivered}` : s.expected ? `Expected ${s.expected}` : `Shipped ${s.shipped}`}</p>
               )}
               {s.tracking.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1.5">
-                  {s.tracking.map((t) =>
-                    t.link ? (
-                      <a
-                        key={t.number}
-                        href={t.link}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex max-w-full items-center gap-1 rounded-lg border border-[#003365]/25 px-2.5 py-1 text-[12.5px] font-semibold text-[#003365] hover:bg-[#003365]/5"
-                      >
-                        <span className="[overflow-wrap:anywhere]">Track {t.number}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    ) : (
-                      <span key={t.number} className="rounded-lg bg-gray-100 px-2.5 py-1 text-[12.5px] text-gray-700 [overflow-wrap:anywhere]">
-                        Tracking {t.number}
-                      </span>
-                    ),
-                  )}
-                </div>
+                <ul className="mt-2 space-y-1.5">
+                  {s.tracking.map((t) => (
+                    <li key={t.number} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-[12.5px] tabular-nums text-gray-700 [overflow-wrap:anywhere]">{t.number}</span>
+                      {t.link && (
+                        // A button, not a link: the tracking number stays out of link-click tags on this page.
+                        <button
+                          type="button"
+                          onClick={() => window.open(t.link as string, '_blank', 'noopener,noreferrer')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#003365]/25 px-2.5 py-1 text-[12.5px] font-semibold text-[#003365] hover:bg-[#003365]/5"
+                        >
+                          Track on {s.carrier ?? 'the carrier’s site'}
+                          <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
               )}
               {s.tracking_note && <p className="mt-1.5 text-[12.5px] text-gray-600">{s.tracking_note}</p>}
               {s.items.length > 0 && <p className="mt-1.5 text-[12px] text-gray-500">In this box: {s.items.join(', ')}</p>}

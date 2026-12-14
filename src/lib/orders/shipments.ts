@@ -305,13 +305,19 @@ function lastActivity(s: Shipment): string | null {
   return [s.events[0]?.at ?? null, s.updatedAt, s.inTransitAt, s.shippedAt].filter((v): v is string => Boolean(v)).sort().at(-1) ?? null
 }
 
-/** A box not delivered and not heard of for STALE_AFTER_DAYS reads as plain "Shipped" (see Shipment.stale). */
+/**
+ * A box not delivered and not heard of for STALE_AFTER_DAYS reads as plain
+ * "Shipped" (see Shipment.stale). One that only ever had a label made keeps
+ * "Label created": nobody saw it ship, so it isn't called shipped.
+ */
 function settle(box: Shipment, now: number): Shipment {
   if (isDone(box.stage) || box.cancelled || box.stale) return box
   const last = lastActivity(box)
   const at = Date.parse(last ?? '')
   if (Number.isFinite(at) && now - at <= STALE_AFTER_DAYS * DAY_MS) return box
-  return { ...box, stage: 'shipped', label: STAGE_LABEL.shipped, estimatedDeliveryAt: null, stale: { lastUpdateAt: last, was: box.label } }
+  const stale = { lastUpdateAt: last, was: box.label }
+  if (box.stage === 'preparing') return { ...box, estimatedDeliveryAt: null, stale }
+  return { ...box, stage: 'shipped', label: STAGE_LABEL.shipped, estimatedDeliveryAt: null, stale }
 }
 
 /**
@@ -403,11 +409,19 @@ export function deliverySummary(
     if (status === 'PARTIALLY_FULFILLED') {
       return { ...base, state: 'shipped', label: 'Partly shipped', detail: 'Part of this order shipped, but its tracking numbers aren’t on file here. Call us if you need help with it.' }
     }
-    const placed = Date.parse(order.placedAt ?? '')
-    if (Number.isFinite(placed) && now - placed > NO_DETAILS_AFTER_DAYS * DAY_MS) {
+    if (placedLongAgo(order.placedAt, now)) {
       return { ...base, state: 'no_details', label: 'Ordered', detail: 'We don’t have shipping details for this order here. Call us if you need help with it.' }
     }
     return { ...base, state: 'preparing', label: 'Getting ready to ship', detail: 'We’re getting your order ready. Tracking numbers show here as soon as it ships.' }
+  }
+  if (live.every((b) => b.stage === 'preparing') && live.every((b) => b.stale)) {
+    // Labels made long ago that the carrier never scanned: an old order, not one about to ship.
+    return {
+      ...base,
+      state: 'shipped',
+      label: 'Label created',
+      detail: 'A shipping label was made for this order a while ago, but the carrier never scanned it. If something never arrived, call us.',
+    }
   }
   if (live.every((b) => b.stage === 'preparing')) {
     const carrier = live.find((b) => b.carrier)?.carrier ?? 'the carrier'
@@ -421,6 +435,15 @@ export function deliverySummary(
   }
   if (delivered === boxes && !moreToShip) {
     return { ...base, state: 'delivered', label: 'Delivered', detail: boxes > 1 ? 'Every box has been delivered.' : 'Your order has been delivered.' }
+  }
+  if (delivered === boxes && placedLongAgo(order.placedAt, now)) {
+    // An old order: what never shipped isn't still coming.
+    return {
+      ...base,
+      state: 'shipped',
+      label: 'Partly delivered',
+      detail: 'Everything that shipped has arrived. Some items aren’t marked shipped. If you’re missing anything, call us.',
+    }
   }
   if (delivered === boxes) {
     return {
@@ -469,7 +492,13 @@ export function deliverySummary(
  * arrive). The order page, the assistant and Curtis's order card all use it.
  */
 export function separateBoxesNoticeApplies(state: OrderDelivery): boolean {
-  return state !== 'cancelled' && state !== 'shipped' && state !== 'no_details'
+  return state !== 'cancelled' && state !== 'shipped' && state !== 'no_details' && state !== 'delivered'
+}
+
+/** Placed more than NO_DETAILS_AFTER_DAYS ago: anything not shipped by now isn't on its way. */
+function placedLongAgo(placedAt: string | null | undefined, now: number): boolean {
+  const placed = Date.parse(placedAt ?? '')
+  return Number.isFinite(placed) && now - placed > NO_DETAILS_AFTER_DAYS * DAY_MS
 }
 
 /** The latest expected delivery among the boxes still on the way, or null (never for a box gone quiet). */

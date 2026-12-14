@@ -123,9 +123,30 @@ test('an old part-shipped order whose box went quiet says some items aren’t ma
   assert.equal(s.detail, 'Part of this order shipped a while ago, and its tracking hasn’t updated in a long time. Some items aren’t marked shipped. If something never arrived, call us.')
 })
 
-test('the "more than one box" notice: on orders still arriving, not on cancelled ones or old ones long since shipped', () => {
-  for (const state of ['preparing', 'label_created', 'partly_shipped', 'on_its_way', 'partly_delivered', 'delivered']) assert.equal(separateBoxesNoticeApplies(state), true, state)
-  for (const state of ['cancelled', 'shipped', 'no_details']) assert.equal(separateBoxesNoticeApplies(state), false, state)
+test('the "more than one box" notice: on orders still arriving, not on delivered or cancelled ones or old ones long since shipped', () => {
+  for (const state of ['preparing', 'label_created', 'partly_shipped', 'on_its_way', 'partly_delivered']) assert.equal(separateBoxesNoticeApplies(state), true, state)
+  for (const state of ['delivered', 'cancelled', 'shipped', 'no_details']) assert.equal(separateBoxesNoticeApplies(state), false, state)
+})
+
+test('an old box that only ever had a label made stays "Label created", and the order says the carrier never scanned it', () => {
+  const label = shipmentsFromFulfillments([box(BOX_1, { number: '1', createdAt: '2021-03-02T15:00:00Z', displayStatus: 'LABEL_PRINTED' })])
+  const [b] = boxesOf(label)
+  assert.deepEqual([b.stage, b.label, b.stale?.was], ['preparing', 'Label created', 'Label created'])
+  const s = deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false, placedAt: '2021-03-01T00:00:00Z' }, label)
+  assert.deepEqual([s.state, s.label], ['shipped', 'Label created'])
+  assert.match(s.detail, /never scanned it/)
+  // A label made yesterday is still waiting for pickup.
+  const fresh = shipmentsFromFulfillments([box(BOX_1, { number: '1', createdAt: new Date(Date.now() - 86_400_000).toISOString(), displayStatus: 'LABEL_PRINTED' })])
+  assert.equal(deliverySummary({ fulfillmentStatus: 'FULFILLED', cancelled: false }, fresh).state, 'label_created')
+})
+
+test('an old part-shipped order whose shipped boxes all arrived doesn’t promise the rest is coming', () => {
+  const arrived = shipmentsFromFulfillments([box(BOX_1, { number: '1', createdAt: '2021-03-02T15:00:00Z', displayStatus: 'DELIVERED', deliveredAt: '2021-03-05T18:00:00Z' })])
+  const old = deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false, unshipped: 1, placedAt: '2021-03-01T00:00:00Z' }, arrived)
+  assert.deepEqual([old.state, old.label, old.detail], ['shipped', 'Partly delivered', 'Everything that shipped has arrived. Some items aren’t marked shipped. If you’re missing anything, call us.'])
+  const recent = deliverySummary({ fulfillmentStatus: 'PARTIALLY_FULFILLED', cancelled: false, unshipped: 1, placedAt: new Date(Date.now() - 5 * 86_400_000).toISOString() }, arrived)
+  assert.equal(recent.state, 'partly_delivered')
+  assert.match(recent.detail, /ships separately/)
 })
 
 test('the overall state as boxes ship and arrive', () => {

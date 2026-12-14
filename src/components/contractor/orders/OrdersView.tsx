@@ -300,7 +300,7 @@ export function OrdersView({
                         what: 'Where the order is.',
                         points: [
                           'The bar has four steps: placed, paid, packing and shipped.',
-                          'The pill says if it has shipped: Not shipped yet, Partly shipped or Shipped. Cancelled orders are faded.',
+                          'The pill says if it has shipped: Not shipped yet, Partly shipped or Shipped. An old order with nothing on file says No shipping details. Cancelled orders are faded.',
                           'The line under it is the payment. A green dot is paid, yellow is not finished, and grey is refunded or dropped.',
                           'Under that, each box’s tracking number and where it is. Tap a number to follow it on FedEx (or the carrier shown).',
                           'Big orders often ship as several boxes, and they can arrive on different days.',
