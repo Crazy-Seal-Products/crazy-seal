@@ -4,6 +4,7 @@ import { getViewAsLog, getViewAsTargets, type ViewAsRow } from '@/lib/portal/adm
 import { ago, dateShort, money0, num } from '@/lib/portal/admin/format'
 import { one, pageNum, pick, type SearchParams } from '@/lib/portal/admin/params'
 import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
+import { DemoButton } from '@/components/portal/admin/DemoButton'
 import {
   Badge,
   CellLink,
@@ -59,6 +60,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
     <>
       <PageHeader
         title="View as"
+        actions={<DemoButton />}
         description="Open the Pro Portal as any dealer in a new tab, and work in it as them (a contractor’s company portal opens from their page under Contractors). Dealers who haven’t made an account open in the base view: the portal built from their Shopify record, as they’d see it after signing up."
         help={{
           what: 'Open the portal (the contractor side of our website) as one of these people, to see what they see and help them.',
@@ -67,6 +69,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
             'Just looking changes nothing, and you can never set or change their password there.',
             'Every view is logged with your name, and it ends after 1 hour or when you click “Back to admin”.',
             '“Base view” means they have no login yet, so you see what they would get after signing up.',
+            '“New contractor demo”, top right, opens a brand-new contractor’s portal from the very start, made fresh each time.',
           ],
         }}
       >

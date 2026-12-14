@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { isQuoteToken } from './token'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, type MissingKey, type QuoteLine, type RoofInputs } from '@/lib/pricing/types'
 import type { QuoteRow } from './types'
+import { demoContractorIds } from '@/lib/contractor/demo'
 
 /** Reads quotes (033_quotes.sql). Server only; callers scope by contractor or admin role. */
 
@@ -164,8 +165,11 @@ const NEEDS_STAFF = [
 type Filter = { op: 'eq'; col: string; val: string } | { op: 'in'; col: string; vals: string[] } | { op: 'not_null'; col: string } | { op: 'or'; filters: string }
 
 /** The list's filters as plain steps, applied the same way to the rows query and each count. */
-function filtersFor(opts: Omit<AdminQuoteQuery, 'page'>, status: AdminStatusFilter): Filter[] {
+function filtersFor(opts: Omit<AdminQuoteQuery, 'page'> & { hidden?: readonly string[] }, status: AdminStatusFilter): Filter[] {
   const out: Filter[] = []
+  // Staff's View as demo companies (src/lib/contractor/demo.ts): their quotes aren't real work.
+  const hidden = (opts.hidden ?? []).filter((id) => UUID_RE.test(id))
+  if (hidden.length) out.push({ op: 'or', filters: `contractor_id.is.null,contractor_id.not.in.(${hidden.join(',')})` })
   // A Sales rep: their own quotes, and the website's quotes no rep has yet (repSeesQuote).
   if (opts.repId !== undefined) {
     const unassigned = 'and(audience.eq.public,rep_id.is.null)'
@@ -183,8 +187,9 @@ function filtersFor(opts: Omit<AdminQuoteQuery, 'page'>, status: AdminStatusFilt
   return [...out.filter((f) => f.op !== 'or'), { op: 'or', filters: `and(${ors.map((f) => `or(${f.filters})`).join(',')})` }]
 }
 
-export async function listAdminQuotes(opts: AdminQuoteQuery) {
+export async function listAdminQuotes(query: AdminQuoteQuery) {
   const db = createAdminClient()
+  const opts = { ...query, hidden: await demoContractorIds() }
   const from = (Math.max(1, opts.page) - 1) * ADMIN_PAGE_SIZE
   let list = db.from('quotes').select('*', { count: 'exact' })
   for (const f of filtersFor(opts, opts.status)) {

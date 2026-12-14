@@ -1,5 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { contactName, type AdminContractor, type ContractorRow, type PublicContractor } from './types'
+import { isDemoKey } from '@/lib/contractor/demo'
 
 /**
  * Contractor reads for the public pages and the admin. Server only (service
@@ -139,11 +140,11 @@ export async function listContractorSlugs(): Promise<string[]> {
   return (data as { slug: string }[]).map((r) => r.slug)
 }
 
-/** Every contractor, listed or not, with the private fields. */
+/** Every contractor, listed or not, with the private fields. Not staff's View as demos (src/lib/contractor/demo.ts). */
 export async function listAdminContractors(): Promise<AdminContractor[]> {
   const { data, error } = await createAdminClient().from('contractors').select('*').limit(5000)
   if (error) throw new Error(`contractors: ${error.message}`)
-  const rows = data as ContractorRow[]
+  const rows = (data as ContractorRow[]).filter((r) => !isDemoKey(r.import_key))
   const point = await pointsFor(rows.map((r) => r.zip))
   return rows.map((r) => toAdmin(r, point(r.zip))).sort(byName)
 }

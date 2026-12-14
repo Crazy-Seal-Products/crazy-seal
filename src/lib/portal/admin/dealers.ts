@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { deriveStatuses } from '@/lib/pro/status'
 import { PRO_STATUS_LABEL } from '@/lib/pro/config'
 import { listAdminContractors } from '@/lib/contractors/data'
+import { isDemoEmail } from '@/lib/contractor/demo'
 import { isDealerOrderTags, planShopifySync } from '@/lib/contractors/shopify-match'
 import { placeLabel, type AdminContractor } from '@/lib/contractors/types'
 import { memo } from './cache'
@@ -58,7 +59,8 @@ export function proUsers(): Promise<ProUserRow[]> {
       .order('last_login_at', { ascending: false, nullsFirst: false })
       .limit(5000)
     if (error) throw new Error(error.message)
-    return (data ?? []).map(({ password_hash, ...u }) => ({ ...u, has_password: Boolean(password_hash) }))
+    // Staff's View as demos (src/lib/contractor/demo.ts) aren't anyone's account.
+    return (data ?? []).filter((u) => !isDemoEmail(u.email)).map(({ password_hash, ...u }) => ({ ...u, has_password: Boolean(password_hash) }))
   })
 }
 

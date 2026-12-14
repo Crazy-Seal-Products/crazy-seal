@@ -8,6 +8,7 @@ import { sendEmail } from '@/lib/email/gmail'
 import { logContractorActivity } from './activity'
 import { accessSummary, DEFAULT_MEMBER_ACCESS, normalizeAccess, ROLE_INFO, isContractorRole, type ContractorRole } from './roles'
 import { TEAM_MEMBERS_NOT_READY, teamMembersNotReady, teamMembersReady } from './members'
+import { DEMO_REFUSAL, isDemoCompanyId } from './demo'
 
 /**
  * Putting people on a contractor's portal team, shared by the portal's Team
@@ -186,6 +187,8 @@ export async function inviteMember(input: {
     // Before 066 the database can't hold a Team member: say so before making anyone an account.
     if (role === 'member' && !(await teamMembersReady())) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
     const db = createAdminClient()
+    // A View as demo (src/lib/contractor/demo.ts) emails nobody.
+    if (await isDemoCompanyId(input.contractorId)) return { ok: false, error: DEMO_REFUSAL }
     const company = await companyName(input.contractorId)
     if (!company) return { ok: false, error: 'This contractor no longer exists.' }
 
@@ -262,6 +265,7 @@ export async function resendInvite(input: {
   origin: string
 }): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
   try {
+    if (await isDemoCompanyId(input.contractorId)) return { ok: false, error: DEMO_REFUSAL }
     const db = createAdminClient()
     const [{ data: member }, { data: user }, company] = await Promise.all([
       db

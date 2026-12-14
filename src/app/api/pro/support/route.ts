@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { assistantOpen, DEALER_CHAT_LIMIT } from '@/lib/ai/config'
 import { isAssistantConfigured } from '@/lib/ai/chat'
 import { createTicket } from '@/lib/support/tickets'
+import { DEMO_REFUSAL, isDemoEmail } from '@/lib/contractor/demo'
 
 /** The dealer's Support tab: their recent chats and their requests. */
 export async function GET() {
@@ -38,6 +39,8 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   const user = await getProUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  // A View as demo (src/lib/contractor/demo.ts) sends Crazy Seal nothing: feedback, support or a design request.
+  if (isDemoEmail(user.email)) return NextResponse.json({ error: DEMO_REFUSAL }, { status: 403 })
 
   const body = (await request.json().catch(() => null)) as { kind?: string; subject?: string; body?: string } | null
   const kind = body?.kind === 'feature_request' || body?.kind === 'dealer_support' ? body.kind : 'general_feedback'

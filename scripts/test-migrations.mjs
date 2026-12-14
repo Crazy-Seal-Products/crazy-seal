@@ -426,6 +426,59 @@ ok(/not a logged table/.test(notLogged), 'only the two logged tables can be chan
 const settingsSaved = (await one(`select pricing_change('pricing_settings', 'true', '{"offer_hours":48}', '{}', $1) r`, [log('settings', 'settings')])).r
 ok(settingsSaved === true && (await one(`select offer_hours from pricing_settings`)).offer_hours === 48, 'a settings change is saved with its line')
 
+// View as demos (src/lib/contractor/demo.ts): clearing one, in clearDemo's order (its quotes, then the
+// company, then its demo logins), leaves no row of it in any table, and touches nothing else: not the
+// real contractor above, and not a real login that was on the demo's team.
+{
+  const DEMO_CO = 'dededede-dede-4ede-8ede-dededededede'
+  const DEMO_USER = 'dededede-dede-4ede-8ede-dededede0001'
+  const REAL_USER = 'dededede-dede-4ede-8ede-dededede0002'
+  const realBefore = await one(`select (select count(*) from quotes where contractor_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')::int q, (select count(*) from roof_facilities where contractor_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')::int f`)
+  await db.query(`
+    insert into pro_users (id, email, display_name) values ('${DEMO_USER}', '3f2a9c01de.0badf00d@demo.crazyseal.invalid', 'Sam Sample'), ('${REAL_USER}', 'real.person@example.com', 'Real Person');
+    insert into contractors (id, slug, company, is_listed, import_key, email) values ('${DEMO_CO}', 'demo-3f2a9c01de-0badf00d', 'Sample Roofing Co.', false, 'demo:amber@crazyseal.com', '3f2a9c01de.0badf00d@demo.crazyseal.invalid');
+    insert into contractor_members (pro_user_id, contractor_id, role, status) values ('${DEMO_USER}', '${DEMO_CO}', 'owner', 'active'), ('${REAL_USER}', '${DEMO_CO}', 'admin', 'active');
+    insert into contractor_customers (contractor_id, name, created_by) values ('${DEMO_CO}', 'Demo customer', '${DEMO_USER}');
+    insert into contractor_projects (contractor_id, name, stage, created_by, assigned_to) values ('${DEMO_CO}', 'Demo job', 'lead', '${DEMO_USER}', '${DEMO_USER}');
+    insert into contractor_activity (contractor_id, actor_id, actor_name, entity, action, summary) values ('${DEMO_CO}', '${DEMO_USER}', 'Sam Sample', 'projects', 'create', 'Created a job');
+    insert into roof_facilities (id, contractor_id, name) values ('dededede-dede-4ede-8ede-dededede0003', '${DEMO_CO}', 'Demo barn');
+    insert into roof_assets (id, contractor_id, facility_id, tag, name) values ('dededede-dede-4ede-8ede-dededede0004', '${DEMO_CO}', 'dededede-dede-4ede-8ede-dededede0003', 'R1', 'Demo roof');
+    insert into pro_sessions (pro_user_id, token_hash, expires_at) values ('${DEMO_USER}', 'demo-session', now() + interval '1 day');
+    insert into ai_conversations (assistant, pro_user_id, title) values ('dealer', '${DEMO_USER}', 'Demo chat');
+  `)
+  await db.query(
+    `insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status, contractor_id, created_by_pro_user)
+     values ('dededede-dede-4ede-8ede-dededede0005', 'Q-DEMO', 'demo' || repeat('9', 28), 'contractor', 'portal', 'Demo quote', '3f2a9c01de.0badf00d@demo.crazyseal.invalid', '{}', '[]'::jsonb, 100, 0, 0, 'free', 100, now(), now() + interval '1 day', 1, 'open', '${DEMO_CO}', '${DEMO_USER}')`,
+  )
+  await db.query(`insert into quote_events (quote_id, kind, summary) values ('dededede-dede-4ede-8ede-dededede0005', 'created', 'Priced')`)
+  let cleared = 'ok'
+  try {
+    await db.query(`delete from quotes where contractor_id = '${DEMO_CO}'`)
+    await db.query(`delete from contractors where id = '${DEMO_CO}' and import_key like 'demo:%'`)
+    await db.query(`delete from pro_users where id in ('${DEMO_USER}', '${REAL_USER}') and email like '%@demo.crazyseal.invalid'`)
+  } catch (e) {
+    cleared = e.message
+  }
+  ok(cleared === 'ok', 'a View as demo clears without a guard refusing (050 lets a company’s own seats go with it)', cleared === 'ok' ? '' : `(${cleared})`)
+  const left = await one(`select
+      (select count(*) from contractors where id = '${DEMO_CO}')::int c,
+      (select count(*) from contractor_members where contractor_id = '${DEMO_CO}')::int m,
+      (select count(*) from contractor_customers where contractor_id = '${DEMO_CO}')::int cu,
+      (select count(*) from contractor_projects where contractor_id = '${DEMO_CO}')::int p,
+      (select count(*) from contractor_activity where contractor_id = '${DEMO_CO}')::int a,
+      (select count(*) from roof_facilities where contractor_id = '${DEMO_CO}')::int f,
+      (select count(*) from roof_assets where contractor_id = '${DEMO_CO}')::int r,
+      (select count(*) from quotes where id = 'dededede-dede-4ede-8ede-dededede0005')::int q,
+      (select count(*) from quote_events where quote_id = 'dededede-dede-4ede-8ede-dededede0005')::int qe,
+      (select count(*) from pro_users where id = '${DEMO_USER}')::int u,
+      (select count(*) from pro_sessions where pro_user_id = '${DEMO_USER}')::int s,
+      (select count(*) from ai_conversations where pro_user_id = '${DEMO_USER}')::int ai`)
+  ok(Object.values(left).every((n) => n === 0), 'clearing a View as demo leaves none of its rows behind', JSON.stringify(left))
+  const realAfter = await one(`select (select count(*) from quotes where contractor_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')::int q, (select count(*) from roof_facilities where contractor_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')::int f`)
+  const realUser = await one(`select count(*)::int n from pro_users where id = '${REAL_USER}'`)
+  ok(JSON.stringify(realAfter) === JSON.stringify(realBefore) && realUser.n === 1, 'and touches nothing else: the real contractor’s quotes and roofs, a real login on the demo team')
+}
+
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)
 ok(staffCol.n === 1, 'staff has sessions_valid_from')
 await db.end()

@@ -18,6 +18,7 @@ import { deleteLock, editLock, termsOrderRequested } from './locks'
 import { cleanShipTo } from './public'
 import { itemId, PROPOSAL_COMPONENTS, PROPOSAL_UNITS, proposalBreakdown, type Proposal, type ProposalComponent, type ProposalItem, type ProposalUnit } from './proposal'
 import { isActive, isExpired, type QuoteRow } from './types'
+import { demoRefusal } from '@/lib/contractor/demo'
 
 /**
  * The contractor portal's quote writes (/portal/quotes). Creating, changing
@@ -346,6 +347,9 @@ export async function placePortalOrder(id: string): Promise<QuoteActionResult> {
   const g = await portalAction('orders.create')
   if (!g.ok) return g
   const viewer = g.viewer
+  // A View as demo (src/lib/contractor/demo.ts) orders nothing: no Shopify checkout, no order on terms.
+  const demo = demoRefusal(viewer)
+  if (demo) return { ok: false, error: demo }
   // The quote's own page's rule: this contractor's, and the viewer's own unless they see everyone's work.
   const quote = await getPortalQuote(viewer, id)
   if (!quote) return { ok: false, error: 'Quote not found.' }
