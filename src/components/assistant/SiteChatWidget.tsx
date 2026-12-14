@@ -9,6 +9,7 @@ import { ASSISTANT_SWITCHED_ON } from '@/lib/ai/config'
 import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { ChatThread, type ChatMessage } from './ChatThread'
 import { CurtisOrderLookup } from './CurtisOrderLookup'
+import { reopenOutcome } from './reopen'
 
 /**
  * Crazy Curtis, the customer support helper on crazyseal.com: his round face
@@ -127,6 +128,8 @@ export function SiteChatWidget() {
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null)
   // Nothing to fetch for a visitor without a saved chat.
   const [loaded, setLoaded] = useState(() => !load())
+  /** The chat so far couldn't be loaded (busy, or a server problem): the chat is kept and the widget offers to try again. */
+  const [loadFailed, setLoadFailed] = useState(false)
   const [turnstile, setTurnstile] = useState<string | null>(null)
   const [needsVerify, setNeedsVerify] = useState(false)
   /** Changes only on "start over", so starting a chat doesn't remount the thread mid-answer. */
@@ -152,17 +155,24 @@ export function SiteChatWidget() {
     if (!open || loaded || !saved) return
     fetch(`/api/assistant/chat/?conversationId=${encodeURIComponent(saved.id)}&token=${encodeURIComponent(saved.token)}`)
       .then(async (res) => {
-        if (!res.ok) {
+        const outcome = reopenOutcome(res.status)
+        if (outcome === 'forget') {
           save(null)
           setSaved(null)
           return
         }
+        if (outcome === 'keep') {
+          setLoadFailed(true)
+          return
+        }
+        setLoadFailed(false)
         const data = (await res.json()) as { messages: ChatMessage[]; replies: Reply[]; handoff: { number: number; status?: string } | null }
         setInitial(data.messages)
         setReplies(data.replies)
         setHandoffNumber(data.handoff?.number ?? null)
         setHandoffStatus(data.handoff?.status ?? null)
       })
+      .catch(() => setLoadFailed(true))
       .finally(() => setLoaded(true))
   }, [open, loaded, saved])
 
@@ -175,6 +185,7 @@ export function SiteChatWidget() {
     setHandoffStatus(null)
     setMode('chat')
     setChatToken(null)
+    setLoadFailed(false)
     setLoaded(true)
     setChatKey((k) => k + 1)
     // The last order looked up goes too (a shared computer).
@@ -351,6 +362,22 @@ export function SiteChatWidget() {
               empty={(ask) => <Welcome ask={(text) => void askVerified(ask, text)} busy={verifying} onTrack={openTrack} onPerson={() => talkToPerson()} />}
               footer={(started) => (
                 <div className="space-y-2 px-3 pb-2">
+                  {loadFailed && (
+                    <p className="flex flex-wrap items-center gap-x-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-[12.5px] text-gray-600">
+                      Your earlier messages couldn’t be loaded just now.
+                      <button
+                        type="button"
+                        onClick={() => {
+                          // Load again (the chat remounts with what comes back).
+                          setLoadFailed(false)
+                          setLoaded(false)
+                        }}
+                        className="font-semibold text-[#003365] underline-offset-2 hover:underline"
+                      >
+                        Try again
+                      </button>
+                    </p>
+                  )}
                   {replies.map((r, i) => (
                     <div key={i} className="rounded-xl border border-[#F9EA1C] bg-[#FFFBD6] px-3 py-2 text-[13.5px] text-gray-900">
                       <p className="mb-1 text-[11.5px] font-semibold text-[#003365]">{r.from || 'Crazy Seal Support'} replied</p>

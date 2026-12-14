@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { sendEmail } from '@/lib/email/gmail'
 import { assistantOpen, assistantSettings } from '@/lib/ai/config'
 import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
-import { countHandoffForNewChat, handoffRefused, handoffSendRefused } from '@/lib/ai/public-limits'
+import { countHandoffForNewChat, handoffRefused, handoffSendRefused, refusalHeaders } from '@/lib/ai/public-limits'
 import { createConversation, getConversation } from '@/lib/ai/store'
 import { createTicket, escapeHtml } from '@/lib/support/tickets'
 import { emailAddress } from '@/lib/forms/input'
@@ -19,7 +19,7 @@ const str = (value: unknown, max: number) => (typeof value === 'string' ? value.
 export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const slow = await handoffRefused(request)
-  if (slow) return NextResponse.json({ error: slow.error }, { status: slow.status })
+  if (slow) return NextResponse.json({ error: slow.error }, { status: slow.status, headers: refusalHeaders(slow) })
   const body = (await request.json().catch(() => null)) as {
     conversationId?: string
     token?: string
@@ -50,9 +50,9 @@ export async function POST(request: NextRequest) {
   if (!conversationId && !(await passesHumanCheck(body?.turnstileToken, request))) {
     return NextResponse.json({ error: 'Please complete the verification and try again.', verify: true }, { status: 403 })
   }
-  // This chat's requests today, the email's confirmations today, and the whole site's.
-  const tooMany = await handoffSendRefused(conversationId, email)
-  if (tooMany) return NextResponse.json({ error: tooMany.error }, { status: tooMany.status })
+  // This connection's requests today, this chat's, the inbox's confirmations, and the whole site's.
+  const tooMany = await handoffSendRefused(request, conversationId, email)
+  if (tooMany) return NextResponse.json({ error: tooMany.error }, { status: tooMany.status, headers: refusalHeaders(tooMany) })
   if (!conversationId) {
     // Keep a (message-less) chat so the ticket has somewhere to show replies.
     const conversation = await createConversation({

@@ -1,5 +1,7 @@
-import { SUPPORT_PHONE } from '@/lib/pro/config'
-import { clientIp, overLimit, type RateRule } from '@/lib/security/rate-limit'
+import { sendEmail } from '@/lib/email/gmail'
+import { SUPPORT_EMAIL, SUPPORT_PHONE } from '@/lib/pro/config'
+import { clientIp, overLimit, secondsLeftInWindow, type RateRule } from '@/lib/security/rate-limit'
+import { escapeHtml, reviewerEmails } from '@/lib/support/tickets'
 
 /**
  * How much anyone on the internet can use Crazy Curtis, the chat on
@@ -19,13 +21,20 @@ import { clientIp, overLimit, type RateRule } from '@/lib/security/rate-limit'
  *     form can't be used to flood someone's inbox.
  *   - Whole site: a daily ceiling on Curtis's AI answers (what he can cost)
  *     and on requests to a person. Above it Curtis says he's busy; Track my
- *     order and the phone number still work.
+ *     order and the phone number still work. The support team is emailed the
+ *     first time a ceiling is reached in a day.
+ * A visitor refused by a visitor limit never uses up the site's ceiling. If
+ * the database can't be reached, each server counts on its own (see
+ * rate-limit.ts), so for that time the ceilings are per server.
+ * An outer layer worth adding in Vercel (Firewall → rate limiting on
+ * /api/assistant/* and /api/orders/track) stops a flood before it costs a
+ * function call.
  * The order lookup has its own limits (LOOKUP_LIMITS in src/lib/orders/lookup.ts).
  *
  * The numbers are generous for a person and a household or office sharing an
  * IP; the two site-wide ceilings can be changed with env vars, no code change:
- *   AI_CUSTOMER_DAILY_MESSAGES  Curtis's AI answers a day, site-wide (default 3000)
- *   SITE_HANDOFF_DAILY          requests to a person a day, site-wide (default 300)
+ *   AI_CUSTOMER_DAILY_MESSAGES  Curtis's AI answers a day, site-wide (default 3000; 0 turns them off)
+ *   SITE_HANDOFF_DAILY          requests to a person a day, site-wide (default 300; 0 turns them off)
  */
 
 export const SITE_CHAT_LIMITS = {
@@ -49,9 +58,12 @@ export const HANDOFF_LIMITS = {
   perEmailDaily: { max: 3, windowSeconds: 86_400 },
 } satisfies Record<string, RateRule>
 
+/** A whole number from the env, 0 included (it switches that thing off); the default when unset or not a number. */
 function envCount(name: string, fallback: number): number {
-  const n = Number(process.env[name])
-  return Number.isInteger(n) && n > 0 ? n : fallback
+  const raw = process.env[name]?.trim()
+  if (!raw) return fallback
+  const n = Number(raw)
+  return Number.isInteger(n) && n >= 0 ? n : fallback
 }
 
 /** Curtis's AI answers a day across the whole site. */
@@ -64,41 +76,85 @@ export function handoffCeiling(): RateRule {
   return { max: envCount('SITE_HANDOFF_DAILY', 300), windowSeconds: 86_400 }
 }
 
-/** A refusal for the widget to show: the status and the sentence it shows. */
+/** A refusal for the widget to show: the status, the sentence it shows, and when to try again (seconds, for Retry-After). */
 export interface Refusal {
   status: number
   error: string
+  retryAfter: number
+}
+
+const refuse = (status: number, error: string, rule: RateRule): Refusal => ({ status, error, retryAfter: secondsLeftInWindow(rule.windowSeconds) })
+
+/** The headers a refusal goes back with. */
+export function refusalHeaders(r: Refusal): HeadersInit {
+  return { 'Retry-After': String(r.retryAfter) }
 }
 
 const ip = (request: Request) => `ip:${clientIp(request) ?? 'unknown'}`
 
+// Visitor limits are worded for the connection (an IP can be a whole office), never as if this
+// person did something they didn't.
 const SLOW_DOWN = 'You’re sending messages too quickly. Please wait a minute.'
-const ENOUGH_TODAY = `That’s a lot of questions for one day, so Curtis is taking a break. You can still track your order or talk to a person below, or call us at ${SUPPORT_PHONE}.`
-const TOO_MANY_CHATS = `That’s a lot of new chats from here today. Please carry on in this one, or call us at ${SUPPORT_PHONE}.`
+const ENOUGH_TODAY = `That’s a lot of questions from this connection today, so Curtis is taking a break. You can still track your order or talk to a person below, or call us at ${SUPPORT_PHONE}.`
+const CHATS_THIS_HOUR = `That’s a lot of new chats from this connection. Please try again in a little while, or call us at ${SUPPORT_PHONE}.`
+const CHATS_TODAY = `That’s a lot of new chats from this connection today. Please try again tomorrow, or call us at ${SUPPORT_PHONE}.`
 const BUSY = `Curtis is very busy right now. You can still track your order or talk to a person below, or call us at ${SUPPORT_PHONE}.`
-const ENOUGH_REQUESTS = `You’ve sent us a few requests already today, and the team will answer them by email. If it’s urgent, call us at ${SUPPORT_PHONE}.`
-const REQUESTS_BUSY = `We can’t take more requests here right now. Please call us at ${SUPPORT_PHONE} or email info@crazyseal.com.`
+const REQUESTS_FROM_HERE = `We’ve had a lot of requests from this connection today. Please call us at ${SUPPORT_PHONE} or email ${SUPPORT_EMAIL}.`
+const REQUESTS_FROM_CHAT = `You’ve sent us a few requests from this chat today, and the team will answer them by email. If it’s urgent, call us at ${SUPPORT_PHONE}.`
+const REQUESTS_FOR_EMAIL = `We’ve already had a few requests for this email address today, and the team will answer by email. If it’s urgent, call us at ${SUPPORT_PHONE}.`
+const REQUESTS_BUSY = `We can’t take more requests here right now. Please call us at ${SUPPORT_PHONE} or email ${SUPPORT_EMAIL}.`
 
-/** Logs a ceiling being reached at most once an hour per server, so it shows in Vercel's logs without flooding them. */
+/**
+ * A ceiling reached: logged at most once an hour per server, and the support
+ * team emailed the first time in a day (counted in Postgres, so once across
+ * servers), so a real rush or an attack doesn't go unnoticed.
+ */
 const lastLogged = new Map<string, number>()
-function logCeiling(what: string, rule: RateRule) {
+async function ceilingReached(what: string, envVar: string, rule: RateRule) {
   const now = Date.now()
-  if (now - (lastLogged.get(what) ?? 0) < 60 * 60_000) return
-  lastLogged.set(what, now)
-  console.error(`[public-limits] ${what}: the site-wide limit of ${rule.max} a day is reached. Raise it with its env var if this is real traffic.`)
+  if (now - (lastLogged.get(what) ?? 0) >= 60 * 60_000) {
+    lastLogged.set(what, now)
+    console.error(`[public-limits] ${what}: the site-wide limit of ${rule.max} a day is reached. Raise it with ${envVar} if this is real traffic.`)
+  }
+  if (await overLimit('limit-alert', what, { max: 1, windowSeconds: 86_400 })) return
+  try {
+    const to = await reviewerEmails()
+    if (!to.length) return
+    await sendEmail({
+      to,
+      subject: `Crazy Curtis: ${what} reached today’s limit`,
+      html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1a1a1a;max-width:600px"><p>${escapeHtml(what)} on crazyseal.com reached the site-wide limit of ${rule.max} for today (it resets at 7 PM Eastern, midnight UTC).</p><p>Until then Curtis tells visitors he’s busy and points them to Track my order, Talk to a person and the phone. If this is real traffic, a developer can raise the limit with the ${escapeHtml(envVar)} setting. If it isn’t, it’s probably a bot, and the limit is doing its job.</p></div>`,
+    })
+  } catch (err) {
+    console.error('[public-limits] alert email failed', err instanceof Error ? err.message : err)
+  }
+}
+
+/**
+ * One inbox's key for the per-email limit: lower case, without a "+tag", and
+ * for Gmail without dots, since those all reach the same inbox.
+ */
+export function inboxKey(email: string): string {
+  const at = email.lastIndexOf('@')
+  if (at < 1) return email.trim().toLowerCase()
+  let user = email.slice(0, at).trim().toLowerCase().split('+')[0]
+  let domain = email.slice(at + 1).trim().toLowerCase()
+  if (domain === 'googlemail.com') domain = 'gmail.com'
+  if (domain === 'gmail.com') user = user.replace(/\./g, '')
+  return `${user}@${domain}`
 }
 
 /** Every chat message: the IP's burst, then its day. Checked before anything else is read. */
 export async function chatMessageRefused(request: Request): Promise<Refusal | null> {
-  if (await overLimit('site-chat', ip(request), SITE_CHAT_LIMITS.ipBurst)) return { status: 429, error: SLOW_DOWN }
-  if (await overLimit('site-chat-day', ip(request), SITE_CHAT_LIMITS.ipDaily)) return { status: 429, error: ENOUGH_TODAY }
+  if (await overLimit('site-chat', ip(request), SITE_CHAT_LIMITS.ipBurst)) return refuse(429, SLOW_DOWN, SITE_CHAT_LIMITS.ipBurst)
+  if (await overLimit('site-chat-day', ip(request), SITE_CHAT_LIMITS.ipDaily)) return refuse(429, ENOUGH_TODAY, SITE_CHAT_LIMITS.ipDaily)
   return null
 }
 
 /** A new chat, once it has passed Turnstile: the IP's new chats this hour and today. */
 export async function newChatRefused(request: Request): Promise<Refusal | null> {
-  if (await overLimit('site-chat-new', ip(request), SITE_CHAT_LIMITS.newChatsHourly)) return { status: 429, error: TOO_MANY_CHATS }
-  if (await overLimit('site-chat-new-day', ip(request), SITE_CHAT_LIMITS.newChatsDaily)) return { status: 429, error: TOO_MANY_CHATS }
+  if (await overLimit('site-chat-new', ip(request), SITE_CHAT_LIMITS.newChatsHourly)) return refuse(429, CHATS_THIS_HOUR, SITE_CHAT_LIMITS.newChatsHourly)
+  if (await overLimit('site-chat-new-day', ip(request), SITE_CHAT_LIMITS.newChatsDaily)) return refuse(429, CHATS_TODAY, SITE_CHAT_LIMITS.newChatsDaily)
   return null
 }
 
@@ -106,8 +162,8 @@ export async function newChatRefused(request: Request): Promise<Refusal | null> 
 export async function siteChatCeilingRefused(): Promise<Refusal | null> {
   const rule = siteChatCeiling()
   if (!(await overLimit('site-chat-all', 'site', rule))) return null
-  logCeiling('Curtis’s AI answers', rule)
-  return { status: 503, error: BUSY }
+  await ceilingReached('Curtis’s AI answers', 'AI_CUSTOMER_DAILY_MESSAGES', rule)
+  return refuse(503, BUSY, rule)
 }
 
 /** Reopening a chat: a read, but still bounded. */
@@ -115,24 +171,25 @@ export async function chatReadRefused(request: Request): Promise<boolean> {
   return overLimit('site-chat-read', ip(request), SITE_CHAT_LIMITS.ipReads)
 }
 
-/** "Talk to a person", before the form is read: the IP's burst, then its day. */
+/** "Talk to a person", before the form is read: the IP's burst. */
 export async function handoffRefused(request: Request): Promise<Refusal | null> {
-  if (await overLimit('site-handoff', ip(request), HANDOFF_LIMITS.ipBurst)) return { status: 429, error: 'Please wait a few minutes before sending another request.' }
-  if (await overLimit('site-handoff-day', ip(request), HANDOFF_LIMITS.ipDaily)) return { status: 429, error: ENOUGH_REQUESTS }
+  if (await overLimit('site-handoff', ip(request), HANDOFF_LIMITS.ipBurst)) return refuse(429, 'Please wait a few minutes before sending another request.', HANDOFF_LIMITS.ipBurst)
   return null
 }
 
 /**
- * "Talk to a person", once the form is valid: this chat's requests today, the
- * email address's confirmation emails today, then the whole site's requests.
+ * "Talk to a person", once the form is valid and verified (so a fumbled form
+ * doesn't count): the IP's requests today, this chat's, the inbox's
+ * confirmation emails, then the whole site's requests.
  */
-export async function handoffSendRefused(conversationId: string | null, email: string): Promise<Refusal | null> {
-  if (conversationId && (await overLimit('site-handoff-chat', `chat:${conversationId}`, HANDOFF_LIMITS.perChatDaily))) return { status: 429, error: ENOUGH_REQUESTS }
-  if (await overLimit('site-handoff-email', `email:${email}`, HANDOFF_LIMITS.perEmailDaily)) return { status: 429, error: ENOUGH_REQUESTS }
+export async function handoffSendRefused(request: Request, conversationId: string | null, email: string): Promise<Refusal | null> {
+  if (await overLimit('site-handoff-day', ip(request), HANDOFF_LIMITS.ipDaily)) return refuse(429, REQUESTS_FROM_HERE, HANDOFF_LIMITS.ipDaily)
+  if (conversationId && (await overLimit('site-handoff-chat', `chat:${conversationId}`, HANDOFF_LIMITS.perChatDaily))) return refuse(429, REQUESTS_FROM_CHAT, HANDOFF_LIMITS.perChatDaily)
+  if (await overLimit('site-handoff-email', `email:${inboxKey(email)}`, HANDOFF_LIMITS.perEmailDaily)) return refuse(429, REQUESTS_FOR_EMAIL, HANDOFF_LIMITS.perEmailDaily)
   const rule = handoffCeiling()
   if (await overLimit('site-handoff-all', 'site', rule)) {
-    logCeiling('Requests to a person', rule)
-    return { status: 503, error: REQUESTS_BUSY }
+    await ceilingReached('Requests to a person', 'SITE_HANDOFF_DAILY', rule)
+    return refuse(503, REQUESTS_BUSY, rule)
   }
   return null
 }

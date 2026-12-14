@@ -3,7 +3,7 @@
 // ceiling for the whole site (src/lib/ai/public-limits.ts). Generous for people; a wall for loops.
 import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { setup, post, request } from '../helpers.mjs'
+import { setup, post, request, mail } from '../helpers.mjs'
 
 process.env.GMAIL_CLIENT_ID = 'id'
 process.env.GMAIL_CLIENT_SECRET = 'secret'
@@ -14,6 +14,8 @@ const { POST: handoff } = await import('@/app/api/assistant/handoff/route')
 const limits = await import('@/lib/ai/public-limits')
 const { callerOverLimit, LOOKUP_LIMITS } = await import('@/lib/orders/lookup')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
+const { reopenOutcome } = await import('@/components/assistant/reopen')
+const { chatToken } = await import('@/lib/ai/guard')
 
 const DAY_START = Date.parse('2026-12-14T00:01:00Z')
 
@@ -23,7 +25,7 @@ function world() {
   delete process.env.AI_CUSTOMER_DAILY_MESSAGES
   delete process.env.SITE_HANDOFF_DAILY
   const db = setup({
-    tables: { rate_limits: [], ai_conversations: [], ai_messages: [], support_tickets: [], support_messages: [], staff: [], admin_role_permissions: [] },
+    tables: { rate_limits: [], ai_conversations: [], ai_messages: [], support_tickets: [], support_messages: [], support_reviewers: [{ staff_email: 'sam@crazyseal.com' }], staff: [], admin_role_permissions: [] },
   })
   // The ticket number the database would give a request to a person.
   let n = 1000
@@ -143,19 +145,17 @@ test('Talk to a person: 3 requests a day from one chat, 3 confirmation emails a 
   }
 })
 
-test('Talk to a person from one visitor: 5 in ten minutes, 10 in a day', async () => {
+test('Talk to a person from one visitor: 5 in ten minutes, 10 sent in a day', async () => {
   world()
   mock.timers.enable({ apis: ['Date'], now: DAY_START })
   try {
     const visitor = () => request('/api/assistant/handoff/', { method: 'POST', body: {}, ip: '198.51.100.90' })
     for (let i = 0; i < limits.HANDOFF_LIMITS.ipBurst.max; i++) assert.equal(await limits.handoffRefused(visitor()), null)
     assert.ok(await limits.handoffRefused(visitor()), 'the 6th in ten minutes')
-    at(DAY_START + 10 * 60_000)
-    // Five more allowed (10 in the day), then no more today.
-    for (let i = 0; i < 4; i++) assert.equal(await limits.handoffRefused(visitor()), null)
-    at(DAY_START + 20 * 60_000)
-    assert.equal(await limits.handoffRefused(visitor()), null, 'the 10th of the day')
-    assert.match((await limits.handoffRefused(visitor())).error, /a few requests already today/)
+    // Requests actually sent (valid and verified): 10 a day from one connection, each to its own address.
+    for (let i = 0; i < limits.HANDOFF_LIMITS.ipDaily.max; i++) assert.equal(await limits.handoffSendRefused(visitor(), null, `person${i}@example.com`), null, `request ${i + 1}`)
+    const refused = await limits.handoffSendRefused(visitor(), null, 'another@example.com')
+    assert.match(refused.error, /a lot of requests from this connection today/)
   } finally {
     mock.timers.reset()
   }
@@ -181,5 +181,74 @@ test('order lookups: 8 in fifteen minutes and 40 a day from one visitor', async 
     assert.equal(allowed, LOOKUP_LIMITS.callerDaily.max)
   } finally {
     mock.timers.reset()
+  }
+})
+
+test('reopening: only "no such chat" forgets the saved chat; a rate limit or a server problem keeps it', () => {
+  assert.equal(reopenOutcome(200), 'show')
+  for (const status of [403, 404]) assert.equal(reopenOutcome(status), 'forget', String(status))
+  for (const status of [429, 500, 502, 503]) assert.equal(reopenOutcome(status), 'keep', String(status))
+})
+
+test('the per-email limit counts one inbox, however the address is dressed up (+tags, Gmail dots)', async () => {
+  const db = world()
+  assert.equal(limits.inboxKey('T.Arget+promo@GoogleMail.com'), 'target@gmail.com')
+  assert.equal(limits.inboxKey('first.last+x@example.com'), 'first.last@example.com', 'dots only matter to Gmail')
+  const ask = (email, ip) => post(handoff, '/api/assistant/handoff/', { name: 'Dana', email, message: 'Help', turnstileToken: 'ok' }, { ip })
+  const statuses = []
+  for (const [i, email] of ['target+1@gmail.com', 't.arget+2@gmail.com', 'TARGET@googlemail.com', 'target@gmail.com'].entries()) statuses.push((await ask(email, `198.51.101.${i}`)).status)
+  assert.deepEqual(statuses, [200, 200, 200, 429])
+  const refused = await ask('ta.rget+9@gmail.com', '198.51.101.9')
+  assert.match((await refused.json()).error, /a few requests for this email address today/)
+  assert.ok(Number(refused.headers.get('retry-after')) > 0, 'Retry-After says when')
+  assert.equal(db.rows('support_tickets').length, 3)
+})
+
+test('Talk to a person: forms that never get sent (bad input) don’t use up the connection’s day', async () => {
+  world()
+  mock.timers.enable({ apis: ['Date'], now: DAY_START })
+  try {
+    // 40 fumbled forms over the morning, 4 every ten minutes (under the burst limit).
+    for (let window = 0; window < 10; window++) {
+      at(DAY_START + window * 10 * 60_000)
+      for (let i = 0; i < 4; i++) assert.equal((await post(handoff, '/api/assistant/handoff/', { name: 'Dana', email: 'not an email', message: 'Help' }, { ip: '198.51.101.20' })).status, 400)
+    }
+    at(DAY_START + 3 * 60 * 60_000)
+    const sent = await post(handoff, '/api/assistant/handoff/', { name: 'Dana', email: 'dana@example.com', message: 'Help', turnstileToken: 'ok' }, { ip: '198.51.101.20' })
+    assert.equal(sent.status, 200)
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('a chat at its message limit is refused before the site ceiling is counted', async () => {
+  const db = world()
+  process.env.AI_CUSTOMER_DAILY_MESSAGES = '1'
+  const id = '11111111-1111-4111-8111-111111111111'
+  db.tables.ai_conversations.push({ id, assistant: 'customer', title: 'Long chat', created_at: new Date().toISOString() })
+  for (let i = 0; i < 30; i++) db.tables.ai_messages.push({ id: `m${i}`, conversation_id: id, role: 'user', content: `q${i}`, created_at: new Date(Date.now() + i).toISOString() })
+  const res = await post(chat, '/api/assistant/chat/', { conversationId: id, token: chatToken(id), message: 'one more' }, { ip: '198.51.101.30' })
+  assert.equal(res.status, 409)
+  assert.match((await res.json()).error, /start a new one/)
+  // The one AI answer the site allows today is still there for someone else.
+  assert.equal((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: '198.51.101.31' })).status, 200)
+})
+
+test('0 turns a ceiling off, and the support team is emailed once the first time a ceiling is reached in a day', async () => {
+  world()
+  process.env.AI_CUSTOMER_DAILY_MESSAGES = '0'
+  const original = console.error
+  console.error = () => {}
+  try {
+    const before = mail().length
+    const statuses = []
+    for (let i = 0; i < 3; i++) statuses.push((await post(chat, '/api/assistant/chat/', { message: 'hi', turnstileToken: 'ok' }, { ip: `198.51.101.${40 + i}` })).status)
+    assert.deepEqual(statuses, [503, 503, 503])
+    const alerts = mail().slice(before).filter((m) => /reached today’s limit/.test(m.subject))
+    assert.equal(alerts.length, 1, 'one email, not one per refusal')
+    assert.deepEqual([alerts[0].to].flat(), ['sam@crazyseal.com'])
+    assert.match(alerts[0].html, /AI_CUSTOMER_DAILY_MESSAGES/)
+  } finally {
+    console.error = original
   }
 })

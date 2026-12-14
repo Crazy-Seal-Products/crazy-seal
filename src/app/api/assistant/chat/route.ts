@@ -1,10 +1,10 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { assistantOpen, assistantSettings, MAX_USER_CHARS } from '@/lib/ai/config'
+import { assistantOpen, assistantSettings, MAX_TURNS, MAX_USER_CHARS } from '@/lib/ai/config'
 import { chatResponse, titleFrom } from '@/lib/ai/chat'
 import { chatToken, passesHumanCheck, verifyChatToken } from '@/lib/ai/guard'
 import { clientIp } from '@/lib/security/rate-limit'
-import { chatMessageRefused, chatReadRefused, newChatRefused, siteChatCeilingRefused } from '@/lib/ai/public-limits'
+import { chatMessageRefused, chatReadRefused, newChatRefused, refusalHeaders, siteChatCeilingRefused } from '@/lib/ai/public-limits'
 import { customerTools } from '@/lib/ai/tools'
 import { screenCustomerConversation } from '@/lib/ai/screen'
 import { createConversation, getConversation, getMessages, pruneCustomerChats } from '@/lib/ai/store'
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   // The visitor's burst and daily limits, before anything else is read.
   const slow = await chatMessageRefused(request)
-  if (slow) return NextResponse.json({ error: slow.error }, { status: slow.status })
+  if (slow) return NextResponse.json({ error: slow.error }, { status: slow.status, headers: refusalHeaders(slow) })
   const body = (await request.json().catch(() => null)) as {
     conversationId?: string
     token?: string
@@ -36,18 +36,22 @@ export async function POST(request: NextRequest) {
     if (typeof body.conversationId !== 'string' || typeof body.token !== 'string' || !verifyChatToken(body.conversationId, body.token)) return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 403 })
     conversation = await getConversation(body.conversationId)
     if (!conversation || conversation.assistant !== 'customer') return NextResponse.json({ error: 'This chat has expired. Start a new one.' }, { status: 404 })
+    // A chat at its message limit gets no answer, so it doesn't use up the site's ceiling either.
+    if ((await getMessages(conversation.id)).filter((m) => m.role === 'user').length >= MAX_TURNS.customer) {
+      return NextResponse.json({ error: 'This chat is getting long. Please start a new one so I can keep up.' }, { status: 409 })
+    }
   } else {
     if (!(await passesHumanCheck(body?.turnstileToken, request))) {
       return NextResponse.json({ error: 'Please complete the verification and try again.', verify: true }, { status: 403 })
     }
     const tooMany = await newChatRefused(request)
-    if (tooMany) return NextResponse.json({ error: tooMany.error }, { status: tooMany.status })
+    if (tooMany) return NextResponse.json({ error: tooMany.error }, { status: tooMany.status, headers: refusalHeaders(tooMany) })
   }
 
   // The whole site's AI answers today: the ceiling on what Curtis can cost. Counted last, so
   // messages turned away above don't use it up.
   const busy = await siteChatCeilingRefused()
-  if (busy) return NextResponse.json({ error: busy.error }, { status: busy.status })
+  if (busy) return NextResponse.json({ error: busy.error }, { status: busy.status, headers: refusalHeaders(busy) })
 
   if (!conversation) {
     conversation = await createConversation({
@@ -74,7 +78,8 @@ export async function POST(request: NextRequest) {
 /** Reopening the widget: the chat so far, plus any replies from the support team. */
 export async function GET(request: NextRequest) {
   if (!assistantOpen('customer')) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (await chatReadRefused(request)) return NextResponse.json({ error: 'Too many tries. Please wait a minute.' }, { status: 429 })
+  // The widget keeps its saved chat on a 429 and tries again later (only 403/404 mean the chat is gone).
+  if (await chatReadRefused(request)) return NextResponse.json({ error: 'Too many tries. Please wait a minute.' }, { status: 429, headers: { 'Retry-After': '60' } })
   const id = request.nextUrl.searchParams.get('conversationId') ?? ''
   const token = request.nextUrl.searchParams.get('token')
   if (!verifyChatToken(id, token)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
