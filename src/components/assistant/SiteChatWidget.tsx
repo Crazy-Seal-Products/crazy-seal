@@ -123,6 +123,8 @@ export function SiteChatWidget() {
   const [initial, setInitial] = useState<ChatMessage[]>([])
   const [replies, setReplies] = useState<Reply[]>([])
   const [handoffNumber, setHandoffNumber] = useState<number | null>(null)
+  /** The latest request's status: once the team closes it, the customer can ask for a person again. */
+  const [handoffStatus, setHandoffStatus] = useState<string | null>(null)
   // Nothing to fetch for a visitor without a saved chat.
   const [loaded, setLoaded] = useState(() => !load())
   const [turnstile, setTurnstile] = useState<string | null>(null)
@@ -155,10 +157,11 @@ export function SiteChatWidget() {
           setSaved(null)
           return
         }
-        const data = (await res.json()) as { messages: ChatMessage[]; replies: Reply[]; handoff: { number: number } | null }
+        const data = (await res.json()) as { messages: ChatMessage[]; replies: Reply[]; handoff: { number: number; status?: string } | null }
         setInitial(data.messages)
         setReplies(data.replies)
         setHandoffNumber(data.handoff?.number ?? null)
+        setHandoffStatus(data.handoff?.status ?? null)
       })
       .finally(() => setLoaded(true))
   }, [open, loaded, saved])
@@ -169,6 +172,7 @@ export function SiteChatWidget() {
     setInitial([])
     setReplies([])
     setHandoffNumber(null)
+    setHandoffStatus(null)
     setMode('chat')
     setChatToken(null)
     setLoaded(true)
@@ -189,6 +193,8 @@ export function SiteChatWidget() {
   )
 
   const verified = Boolean(saved) || Boolean(turnstile)
+  /** A request to a person is still open (sent, and not yet resolved or closed by the team). */
+  const requestOpen = Boolean(handoffNumber) && handoffStatus !== 'resolved' && handoffStatus !== 'wont_fix'
 
   const openTrack = () => {
     setTrackOpened(true)
@@ -197,7 +203,7 @@ export function SiteChatWidget() {
 
   const talkToPerson = (draft = '') => {
     // One request per chat: once it's sent, this shows that it was (the team's replies come here).
-    if (handoffNumber) {
+    if (requestOpen) {
       setAskedAgain(true)
       setMode('sent')
       return
@@ -301,6 +307,7 @@ export function SiteChatWidget() {
               saved={saved}
               onSent={(number, conversation) => {
                 setHandoffNumber(number)
+                setHandoffStatus('new')
                 setAskedAgain(false)
                 if (conversation && !saved) {
                   save(conversation)
@@ -353,7 +360,7 @@ export function SiteChatWidget() {
                   {/* Usually invisible; shows a checkbox only if Cloudflare wants one. */}
                   {!saved && <FormTurnstile id="site-chat-turnstile" turnstileRef={turnstileRef} onToken={setChatToken} appearance="interaction-only" />}
                   {/* Before the first message, Curtis's welcome has these buttons. */}
-                  {(started || handoffNumber) && (
+                  {(started || requestOpen) && (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -363,7 +370,7 @@ export function SiteChatWidget() {
                         <Package className="h-3.5 w-3.5" />
                         Track my order
                       </button>
-                      {handoffNumber ? (
+                      {requestOpen ? (
                         <span className="text-[12px] font-semibold text-[#003365]">Request #{handoffNumber} sent</span>
                       ) : (
                         <button

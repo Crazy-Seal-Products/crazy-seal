@@ -65,6 +65,25 @@ test('an old order with no tracking on file, or tracking gone quiet, is describe
   assert.equal(data.separate_boxes_notice, undefined)
 })
 
+test('an old part-shipped order: nothing "still to ship" or more to come, the rest listed as never marked shipped', async () => {
+  const db = world()
+  const o = db.tables.shopify_orders[0]
+  Object.assign(o, {
+    shopify_created_at: '2021-04-01T15:00:00Z',
+    processed_at: '2021-04-01T15:00:00Z',
+    fulfillment_status: 'PARTIALLY_FULFILLED',
+    fulfillments: [{ id: 'gid://shopify/Fulfillment/9', status: 'SUCCESS', displayStatus: 'DELIVERED', createdAt: '2021-04-03T15:00:00Z', deliveredAt: '2021-04-06T15:00:00Z', trackingInfo: [{ company: 'FedEx', number: '777', url: null }] }],
+  })
+  db.tables.shopify_order_line_items[1].unfulfilled_quantity = 1
+  const answer = await ask({ order_number: '7173', email: 'dana.lopez@example.com' })
+  const data = JSON.parse(answer.slice(answer.indexOf('{')))
+  assert.equal(data.status, 'Partly delivered')
+  assert.equal(data.more_to_ship, false)
+  assert.deepEqual(data.still_to_ship, [])
+  assert.deepEqual(data.not_marked_shipped, ['1 × Crazy Cloth (324 FT)'])
+  assert.equal(data.separate_boxes_notice, undefined)
+})
+
 test('a box gone quiet gives no last scan: where it was years ago isn’t where it is', async () => {
   const db = world()
   const o = db.tables.shopify_orders[0]

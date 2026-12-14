@@ -75,6 +75,8 @@ export async function GET(request: NextRequest) {
     .select('id, number, status')
     .eq('conversation_id', id)
     .eq('kind', 'customer_handoff')
+    // Newest first: `handoff` is the latest request (a closed one lets the customer ask again).
+    .order('created_at', { ascending: false })
   const ticketIds = (tickets ?? []).map((t) => t.id as string)
   const { data: replies } = ticketIds.length
     ? await createAdminClient()

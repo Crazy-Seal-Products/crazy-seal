@@ -6,6 +6,7 @@ import { ArrowRight, ExternalLink, Loader2, MessageCircle, Package, Search, User
 import { FormTurnstile, ensureTurnstileToken, TURNSTILE_RETRY_MESSAGE } from '@/components/forms/FormTurnstile'
 import { SeparateBoxesNotice } from '@/components/orders/SeparateBoxesNotice'
 import type { OrderStatusSummary } from '@/lib/orders/customer-order'
+import { STAGE_LABEL } from '@/lib/orders/shipments'
 
 /**
  * "Track my order" inside Crazy Curtis (the site chat): the order number and
@@ -206,7 +207,7 @@ function OrderCard({
                 <span className={`rounded-full px-2 py-0.5 text-[11.5px] font-semibold ring-1 ring-inset ${STATUS_TONE[s.status] ?? DEFAULT_TONE}`}>{s.status}</span>
               </div>
               {(s.delivered || s.expected || s.shipped) && (
-                <p className="mt-1 text-[12.5px] text-gray-600">{s.delivered ? `Delivered ${s.delivered}` : s.expected ? `Expected ${s.expected}` : `Shipped ${s.shipped}`}</p>
+                <p className="mt-1 text-[12.5px] text-gray-600">{s.delivered ? `Delivered ${s.delivered}` : s.expected ? `Expected ${s.expected}` : `${s.status === STAGE_LABEL.preparing ? 'Label created' : 'Shipped'} ${s.shipped}`}</p>
               )}
               {s.tracking.length > 0 && (
                 <ul className="mt-2 space-y-1.5">
@@ -237,6 +238,13 @@ function OrderCard({
             <div className="rounded-xl border border-dashed border-gray-300 bg-white/60 p-3.5 text-[13px] text-gray-700">
               <p className="font-semibold text-gray-900">Still to ship</p>
               <p className="mt-0.5">{o.still_to_ship.join(', ')}</p>
+            </div>
+          )}
+          {o.not_marked_shipped && o.not_marked_shipped.length > 0 && (
+            <div className="rounded-xl border border-dashed border-gray-300 bg-white/60 p-3.5 text-[13px] text-gray-700">
+              <p className="font-semibold text-gray-900">Never marked shipped</p>
+              <p className="mt-0.5">{o.not_marked_shipped.join(', ')}</p>
+              <p className="mt-1 text-[12px] text-gray-500">If you’re missing any of these, tap Talk to a person below or call us.</p>
             </div>
           )}
         </>

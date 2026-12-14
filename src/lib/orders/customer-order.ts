@@ -235,6 +235,8 @@ export interface OrderStatusSummary {
   expected_by: string | null
   shipments: OrderStatusBox[]
   still_to_ship: string[]
+  /** On an old order (nothing more is coming): items Shopify never marked shipped. Not "still to ship". */
+  not_marked_shipped?: string[]
   order_page: string | null
   separate_boxes_notice?: string
 }
@@ -246,6 +248,9 @@ export interface OrderStatusSummary {
  */
 export function orderStatusForAssistant(view: CustomerOrderView): OrderStatusSummary {
   const summary = view.summary
+  // An old order ('shipped': long since shipped or settled): what never shipped isn't on its way.
+  const settled = summary.state === 'shipped'
+  const unshipped = view.items.filter((i) => i.unshipped > 0).map((i) => `${i.unshipped} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`)
   return {
     order: view.name,
     placed: day(view.placedAt),
@@ -254,7 +259,7 @@ export function orderStatusForAssistant(view: CustomerOrderView): OrderStatusSum
     payment: view.payment.label,
     boxes: summary.boxes,
     boxes_delivered: summary.delivered,
-    more_to_ship: summary.moreToShip,
+    more_to_ship: summary.moreToShip && !settled,
     expected_by: day(lastExpectedDelivery(view.shipments)),
     shipments: view.shipments.map((s, i) => ({
       box: i + 1,
@@ -273,7 +278,8 @@ export function orderStatusForAssistant(view: CustomerOrderView): OrderStatusSum
       latest_scan: s.events[0] && !s.stale ? [s.events[0].message ?? s.events[0].label, s.events[0].location].filter(Boolean).join(' · ') : null,
       items: s.items.map((i) => `${i.quantity} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`),
     })),
-    still_to_ship: view.items.filter((i) => i.unshipped > 0).map((i) => `${i.unshipped} × ${i.title}${i.variant ? ` (${i.variant})` : ''}`),
+    still_to_ship: settled ? [] : unshipped,
+    ...(settled && unshipped.length ? { not_marked_shipped: unshipped } : {}),
     order_page: orderPageUrl(view.legacyId),
     // As on the order page: not for an order cancelled, or shipped long ago with nothing left to arrive.
     ...(summary.multipleBoxes && separateBoxesNoticeApplies(summary.state) ? { separate_boxes_notice: separateBoxesNoticeText() } : {}),

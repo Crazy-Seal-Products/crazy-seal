@@ -254,7 +254,7 @@ export function OrderStatusView({ order, now, warrantyUrl, trackUrl }: { order: 
                 <p className="text-sm text-gray-700">
                   {summary.state === 'shipped' ? (
                     <>
-                      <strong className="text-primary">Shipped.</strong> Tracking numbers for this order aren’t on file here. Call us if you need help with it.
+                      <strong className="text-primary">{summary.label}.</strong> Tracking numbers for this order aren’t on file here. Call us if you need help with it.
                     </>
                   ) : summary.state === 'no_details' ? (
                     <>
