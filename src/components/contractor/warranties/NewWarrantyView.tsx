@@ -17,7 +17,7 @@ const PAGE_HELP: Record<'registration' | 'claim', Help> = {
       'You fill it in for the roof or RV owner (your customer). The certificate is in their name.',
       'When you save, your customer gets an email with their certificate. Crazy Seal gets a copy and checks it.',
       'Each job can have only one warranty.',
-      'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Support.',
+      'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Crazy Curtis, in the menu.',
     ],
   },
   claim: {
@@ -25,7 +25,7 @@ const PAGE_HELP: Record<'registration' | 'claim', Help> = {
     points: [
       'When you save, Crazy Seal’s warranty team gets it, and your customer gets an email saying we got it.',
       'Your customer gets another email when Crazy Seal starts on it, and when it’s resolved or denied.',
-      'You can’t change a claim here after you save. To add something, ask Crazy Seal through Support.',
+      'You can’t change a claim here after you save. To add something, ask Crazy Seal through Crazy Curtis, in the menu.',
     ],
   },
 }

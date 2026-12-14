@@ -18,7 +18,7 @@ const ROLE_HELP: Record<ContractorRole, Help> = {
   member: {
     what: 'Gets only what an owner or admin switches on for them.',
     points: [
-      'Everyone gets Home, Support, training and their own account.',
+      'Everyone gets Home, Crazy Curtis (help), training and their own account.',
       ...ACCESS_KEYS.map((k) => `${ACCESS_INFO[k].label}: ${ACCESS_INFO[k].summary}`),
       'A Team member never sees or changes your team or your activity log, and never changes your brand or your page on the Crazy Seal website.',
     ],

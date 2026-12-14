@@ -24,6 +24,6 @@ export const REGISTRATION_STATUS_HELP = {
   points: [
     'Waiting for review: Crazy Seal hasn’t checked it yet.',
     'Approved: Crazy Seal checked it and accepted it.',
-    'Needs attention: Crazy Seal found a problem with it. Ask Crazy Seal through Support to find out what.',
+    'Needs attention: Crazy Seal found a problem with it. Ask Crazy Seal through Crazy Curtis, in the menu to find out what.',
   ],
 } as const

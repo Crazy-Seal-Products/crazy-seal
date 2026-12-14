@@ -8,6 +8,7 @@ import { accessSummary, can, ROLE_INFO } from '@/lib/contractor/roles'
 import { loadSimpleHome } from '@/lib/contractor/simple-home'
 import { getPendingInvitation, getViewerState } from '@/lib/contractor/viewer'
 import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
+import { assistantOpen } from '@/lib/ai/config'
 import { DashboardView, type MonthBar } from '@/components/contractor/dashboard/DashboardView'
 import { InvitationBanner } from '@/components/contractor/dashboard/InvitationBanner'
 import { SimpleHome } from '@/components/contractor/dashboard/SimpleHome'
@@ -65,6 +66,7 @@ export default async function PortalDashboardPage() {
         accessOff={state.status === 'personal' && state.disabled}
         supportPhone={SUPPORT_PHONE}
         supportTel={SUPPORT_PHONE_TEL}
+        curtisOn={assistantOpen('dealer')}
       >
         {invitation && (
           <InvitationBanner

@@ -311,7 +311,7 @@ function MemberItem({ member: m, isViewer, roles, seesActivity }: { member: Team
               help={{
                 what: m.manageable ? `Switch on the parts of the portal ${name} needs. Each change saves right away.` : `The parts of the portal ${name}’s owner switched on for them.`,
                 points: [
-                  'Everyone gets Home, Support, training and their own account.',
+                  'Everyone gets Home, Crazy Curtis (help), training and their own account.',
                   'Quotes and ordering show prices, so See prices stays on while either is on.',
                   'Without See everyone’s work, they see only the jobs, customers and quotes they made or were given.',
                   'They can never see or change your team.',

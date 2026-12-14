@@ -193,7 +193,7 @@ function SupportTab() {
           <p className="mt-1 text-sm text-blue-100/60">
             {assistantOn
               ? `Crazy Curtis is an automated helper, not a person. He knows the products, your orders and your warranty jobs. To reach a person, ask him to bring in the team, tap “Ask the team”, or call ${SUPPORT_PHONE}.`
-              : 'Ask the team about a product, an order or a warranty job, or send feedback. Replies show up here and by email.'}
+              : 'Crazy Curtis, our automated helper, isn’t switched on yet. Ask the team about a product, an order or a warranty job, or send feedback. Replies show up here and by email.'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -243,7 +243,7 @@ function SupportTab() {
               <p className="px-3 py-3 text-sm text-white/40">Loading…</p>
             ) : tickets.length === 0 ? (
               <p className="px-3 py-3 text-sm text-white/55">
-                {assistantOn ? 'No requests yet. Ask Curtis to bring in the team, or use “Ask the team”.' : 'No requests yet. Use “Ask the team” to send one.'}
+                {assistantOn ? 'No requests yet. Ask Crazy Curtis to bring in the team, or use “Ask the team”.' : 'No requests yet. Use “Ask the team” to send one.'}
               </p>
             ) : (
               <ul className="divide-y divide-white/[0.06]">
@@ -284,7 +284,7 @@ function SupportTab() {
                 <span className="text-[11px] font-normal text-white/40">{chats.length} of {limit} kept</span>
               </h2>
               {chats.length === 0 ? (
-                <p className="px-3 py-3 text-sm text-white/55">Your chats with Curtis show up here. The newest {limit} are kept.</p>
+                <p className="px-3 py-3 text-sm text-white/55">Your chats with Crazy Curtis show up here. The newest {limit} are kept.</p>
               ) : (
                 <ul className="divide-y divide-white/[0.06]">
                   {chats.map((c) => (
@@ -308,7 +308,8 @@ function SupportTab() {
             window-high box so its reply box stays on screen while the messages scroll. */}
         <section
           className={cn(
-            'order-1 flex flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-[#1F2328]/70 lg:order-2 lg:min-h-0',
+            // On the light look the chat sits on white (its white text and tints turn navy there, see globals.css).
+            'order-1 flex flex-col overflow-hidden rounded-2xl border border-white/[0.07] bg-[#1F2328]/70 lg:order-2 lg:min-h-0 [.portal-light_&]:bg-[#fff]',
             view.type !== 'feedback' && 'h-[calc(100dvh-8rem)] max-h-[48rem] min-h-[360px] lg:h-auto lg:max-h-none lg:min-h-0',
           )}
         >

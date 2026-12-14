@@ -266,7 +266,7 @@ const SWITCH_HELP = {
   what: 'What this Team member can see and do in the contractor’s portal. Each change saves right away. Their owner usually sets this on their own Team page.',
   points: [
     ...ACCESS_KEYS.map((k) => `${ACCESS_INFO[k].label}: ${ACCESS_INFO[k].summary}`),
-    'Every Team member gets Home, Support, training and their own account. No switch gives the team, the activity log or the brand.',
+    'Every Team member gets Home, Crazy Curtis (help), training and their own account. No switch gives the team, the activity log or the brand.',
   ],
 }
 

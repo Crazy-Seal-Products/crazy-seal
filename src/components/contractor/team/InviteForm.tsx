@@ -82,7 +82,7 @@ export function InviteForm({ roles, onDone }: { roles: ContractorRole[]; onDone:
               help={{
                 what: 'What this person can see and do in your portal. Switch on only what they need.',
                 points: [
-                  'Everyone gets Home, Support, training and their own account.',
+                  'Everyone gets Home, Crazy Curtis (help), training and their own account.',
                   'Quotes and ordering show prices, so they turn on See prices too.',
                   'See everyone’s work: without it they see only the jobs, customers and quotes they made or were given.',
                   'You can change these any time on this page. They can never see your team or change it.',

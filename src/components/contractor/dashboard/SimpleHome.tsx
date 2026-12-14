@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { motion } from 'framer-motion'
 import { ArrowRight, ChevronRight, LayoutGrid, Loader2, Phone } from 'lucide-react'
+import { twMerge } from 'tailwind-merge'
 import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { useSwitchView } from '@/components/contractor/ViewSwitch'
 import { Panel, StatusPill } from '@/components/portal/ui'
@@ -24,6 +25,8 @@ export interface SimpleHomeProps {
   accessOff: boolean
   supportPhone: string
   supportTel: string
+  /** Crazy Curtis answers (the support agent is switched on); without him his card offers the team only. */
+  curtisOn: boolean
   /** Shown first: a team's invitation waiting for an answer, or another part of the portal's card (onboarding's next step). */
   children?: React.ReactNode
 }
@@ -51,7 +54,7 @@ function plural(n: number, one: string, many = `${one}s`) {
  * all. Laid out for a phone first: one button per row, each easy to hit with a
  * thumb; two or four across on bigger screens.
  */
-export function SimpleHome({ firstName, companyName, data, can, teamMember, accessOff, supportPhone, supportTel, children }: SimpleHomeProps) {
+export function SimpleHome({ firstName, companyName, data, can, teamMember, accessOff, supportPhone, supportTel, curtisOn, children }: SimpleHomeProps) {
   const actions: Action[] = []
   if (can.buildKit) {
     actions.push({
@@ -136,16 +139,23 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
     key: 'curtis',
     href: '/portal/support/',
     title: 'Ask Crazy Curtis',
-    text: 'Ask about a product, an install, your orders or your warranties. Or send a question to our team.',
+    text: curtisOn
+      ? 'Ask about a product, an install, your orders or your warranties. Or send a question to our team.'
+      : 'Send our team a question about a product, an order or a warranty, and see their answers.',
     art: '/portal-home/curtis.svg',
-    help: {
-      what: 'Crazy Curtis, Crazy Seal’s helper. He’s also Crazy Curtis in the menu.',
-      points: [
-        'Ask him a question in writing. He knows the products, your orders and your warranty jobs.',
-        'Need a person? He sends your question to our team. Their answers show up on the same page and in your email.',
-        `Rather talk? Call ${supportPhone}.`,
-      ],
-    },
+    help: curtisOn
+      ? {
+          what: 'Crazy Curtis, Crazy Seal’s helper. You’ll also find him in the menu.',
+          points: [
+            'Ask him a question in writing. He knows the products, your orders and your warranty jobs.',
+            'Need a person? He sends your question to our team. Their answers show up on the same page and in your email.',
+            `Rather talk? Call ${supportPhone}.`,
+          ],
+        }
+      : {
+          what: 'Help from Crazy Seal’s team. You’ll also find it as Crazy Curtis in the menu.',
+          points: ['Send a question in writing. Our answer shows up there and in your email.', `Rather talk? Call ${supportPhone}.`],
+        },
   })
 
   const core = can.buildKit || can.quotes || can.orders || can.warranties
@@ -166,7 +176,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
               points: [
                 'Tap a button to go there. Tap Home in the menu to come back.',
                 'Want every page, like jobs, customers and resources? Tap View all at the top. Tap Simple to come back. Your portal remembers which one you picked.',
-                `Stuck? Tap a ? to read what something means, ask Crazy Curtis, or call ${supportPhone}.`,
+                curtisOn ? `Stuck? Tap a ? to read what something means, ask Crazy Curtis, or call ${supportPhone}.` : `Stuck? Tap a ? to read what something means, or call ${supportPhone}.`,
               ],
             }}
           />
@@ -185,7 +195,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
         </p>
       )}
 
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="What you can do">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="What you can do">
         {actions.map((a, i) => (
           <ActionCard key={a.key} action={a} index={i} />
         ))}
@@ -258,7 +268,7 @@ function ActionCard({ action: a, index }: { action: Action; index: number }) {
     <motion.li className="relative" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: EASE, delay: 0.05 + index * 0.05 }}>
       <Link
         href={a.href}
-        className="group flex h-full items-center gap-4 rounded-3xl border p-2.5 pr-12 transition duration-300 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)] sm:flex-col sm:items-stretch sm:gap-0 sm:p-3"
+        className="group flex h-full items-center gap-3 rounded-3xl border p-2.5 pr-10 transition duration-300 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)] min-[360px]:gap-4 min-[360px]:pr-12 sm:flex-col sm:items-stretch sm:gap-0 sm:p-3"
         style={
           a.primary
             ? { background: 'var(--p-primary-grad)', borderColor: 'transparent', color: 'var(--p-primary-ink)', boxShadow: 'var(--p-glow)' }
@@ -266,14 +276,15 @@ function ActionCard({ action: a, index }: { action: Action; index: number }) {
         }
       >
         {/* The picture sits on its own light sky, so it reads the same on every look and on the gold button. */}
-        <span aria-hidden="true" className="grid w-28 shrink-0 place-items-center self-stretch overflow-hidden rounded-2xl bg-[linear-gradient(180deg,#f8fcff_0%,#dcedf8_100%)] ring-1 ring-inset ring-black/5 min-[400px]:w-32 sm:w-auto sm:py-2">
+        <span aria-hidden="true" className="grid w-24 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[linear-gradient(180deg,#f8fcff_0%,#dcedf8_100%)] px-1 py-2 ring-1 ring-inset ring-black/5 min-[360px]:w-28 min-[400px]:w-32 sm:w-auto sm:px-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={a.art} alt="" width={208} height={120} className="h-[4.25rem] w-auto max-w-none transition-transform duration-300 ease-out group-hover:scale-[1.05] min-[400px]:h-[4.75rem] sm:h-28" />
+          <img src={a.art} alt="" width={208} height={120} className="h-auto w-full transition-transform duration-300 ease-out group-hover:scale-[1.05] sm:h-28 sm:w-auto" />
         </span>
         <span className="min-w-0 flex-1 py-1.5 sm:px-2.5 sm:pb-2 sm:pt-4">
-          <span className="flex items-center gap-1.5 text-lg font-bold leading-tight" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-ink)' }}>
+          {/* The arrow sits on the title's last line, so a title that wraps doesn't leave it stranded. */}
+          <span className="block text-lg font-bold leading-tight" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-ink)' }}>
             {a.title}
-            <ArrowRight className="h-4 w-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            <ArrowRight className="ml-1.5 inline-block h-4 w-4 align-[-0.1em] transition-transform group-hover:translate-x-0.5" />
           </span>
           <span className="mt-1 block text-sm leading-snug" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-muted)', opacity: a.primary ? 0.9 : 1 }}>
             {a.text}
@@ -289,10 +300,16 @@ function ActionCard({ action: a, index }: { action: Action; index: number }) {
         </span>
       </Link>
       {/* The "?" sits beside the button, never inside it, so tapping it doesn't open the page. From sm it's on the
-          picture's light sky, so it's dark there; on a phone it's on the card, beside the words. */}
-      <span className={a.primary ? '[--p-muted:var(--p-primary-ink)] sm:[--p-muted:#1d4f78] sm:[--p-accent:#0b3a5e]' : 'sm:[--p-muted:#1d4f78] sm:[--p-accent:#0b3a5e]'}>
-        <InfoTip label={a.title} help={a.help} className="absolute right-2.5 top-2.5 sm:right-4 sm:top-4" />
-      </span>
+          picture's light sky, so it's navy there; on a phone it's on the card, beside the words. Only the "?" is
+          coloured here (its class), never the --p-* colours, which its note copies. */}
+      <InfoTip
+        label={a.title}
+        help={a.help}
+        className={twMerge(
+          'absolute right-2.5 top-2.5 sm:right-4 sm:top-4 sm:text-[#1d4f78] sm:hover:text-[#0b3a5e] sm:aria-expanded:text-[#0b3a5e] sm:focus-visible:ring-[#0b3a5e]',
+          a.primary && 'max-sm:text-[var(--p-primary-ink)] max-sm:focus-visible:ring-[var(--p-primary-ink)]',
+        )}
+      />
     </motion.li>
   )
 }
