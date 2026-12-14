@@ -119,8 +119,6 @@ export interface FrameViewer {
   introKey: string
   /** Sees dollar amounts (prices.view): false for a Team member without See prices. Missing means yes. */
   prices?: boolean
-  /** Never signed in yet (a New contractor demo, or View as of a brand-new login): the intro says Welcome, not Welcome back. */
-  newAccount?: boolean
 }
 
 type Phase = 'intro' | 'settling' | 'ready'
@@ -188,8 +186,39 @@ function BrandMark({ name, theme, size }: { name: string; theme: PortalTheme; si
   )
 }
 
+/**
+ * Whether this person has opened this portal in this browser before (per login and company, the
+ * intro's key): the intro says "Welcome" the first time, "Welcome back" after. The server can't tell
+ * (signing in stamps last_login_at before the portal loads), and so a real new contractor's first day
+ * and a New contractor demo read the same. Starts as "back" (the server's render), then the browser's
+ * answer, before the line fades in.
+ */
+/** Each portal's answer, read once per page load (so it holds while the intro plays, after it's marked). */
+const firstVisits = new Map<string, boolean>()
+const noFirstVisitChanges = () => () => {}
+
+function firstVisitHere(introKey: string): boolean {
+  const known = firstVisits.get(introKey)
+  if (known !== undefined) return known
+  const key = `cs_portal_been_here_v1:${introKey}`
+  let first = false
+  try {
+    first = window.localStorage.getItem(key) === null
+    if (first) window.localStorage.setItem(key, new Date().toISOString())
+  } catch {
+    // Storage blocked: "Welcome back", as before.
+  }
+  firstVisits.set(introKey, first)
+  return first
+}
+
+function useFirstVisit(introKey: string): boolean {
+  return useSyncExternalStore(noFirstVisitChanges, () => firstVisitHere(introKey), () => false)
+}
+
 function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
   const t = viewer.theme
+  const first = useFirstVisit(viewer.introKey)
   return (
     <motion.div
       className="fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden"
@@ -232,7 +261,7 @@ function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
         animate={{ opacity: 1, y: 0, letterSpacing: '0.4em' }}
         transition={{ duration: 1.1, ease: EASE, delay: 0.6 }}
       >
-        {viewer.newAccount ? 'Welcome' : 'Welcome back'}, {viewer.firstName}
+        {first ? 'Welcome' : 'Welcome back'}, {viewer.firstName}
       </motion.p>
       <motion.p
         className="absolute bottom-10 flex items-center gap-2 text-[11px] tracking-[0.25em]"
@@ -301,7 +330,9 @@ export function PortalFrame({
   // Phones: the welcome tour points at each menu group's first button in the row at the top.
   const groupStarts = new Map(nav.map((g) => [g.items[0]?.href, navTourId(g.label)]))
   // The sidebar's groups this browser folded up (all open until someone folds one).
-  const folded = useFoldedGroups(viewer.introKey)
+  // (Their own portal reads the folds this browser kept before they were per person; View as doesn't.)
+  const foldScope = viewer.viewAs ? `view-as:${viewer.introKey}` : viewer.introKey
+  const folded = useFoldedGroups(foldScope, !viewer.viewAs)
   // The tour's "fold up the menu" step points at the first group's name.
   const firstGroup = nav.find((g) => g.label)?.label ?? null
   // Menu items a shade lighter than the theme's muted grey-blue, so they read easily.
@@ -425,7 +456,7 @@ export function PortalFrame({
                     label={group.label}
                     help={group.help ? { what: group.help, points: group.items.map((i) => `${i.label}: ${i.help}`) } : null}
                     folded={folded.includes(id)}
-                    onFold={(fold) => setGroupFolded(viewer.introKey, id, fold)}
+                    onFold={(fold) => setGroupFolded(foldScope, id, fold, !viewer.viewAs)}
                     hasActive={group.items.some((i) => i.href === current)}
                     visible={showContent}
                     theme={t}
@@ -573,11 +604,14 @@ const foldedListeners = new Set<() => void>()
 /** Stands in for localStorage when the browser blocks it, so folding still works on this page. */
 const foldedFallback = new Map<string, string>()
 
-function foldedSnapshot(scope: string): string | null {
+/** Before folds were per person, one list for the whole browser: someone's own portal starts from it once. */
+const LEGACY_FOLDED_KEY = 'cs_portal_folded_groups_v1'
+
+function foldedSnapshot(scope: string, legacy = false): string | null {
   const fallback = foldedFallback.get(scope)
   if (fallback !== undefined) return fallback
   try {
-    return window.localStorage.getItem(foldedKey(scope))
+    return window.localStorage.getItem(foldedKey(scope)) ?? (legacy ? window.localStorage.getItem(LEGACY_FOLDED_KEY) : null)
   } catch {
     return null
   }
@@ -606,8 +640,8 @@ function parseFolded(raw: string | null): string[] {
   }
 }
 
-function setGroupFolded(scope: string, id: string, fold: boolean) {
-  const rest = parseFolded(foldedSnapshot(scope)).filter((g) => g !== id)
+function setGroupFolded(scope: string, id: string, fold: boolean, legacy = false) {
+  const rest = parseFolded(foldedSnapshot(scope, legacy)).filter((g) => g !== id)
   const value = JSON.stringify(fold ? [...rest, id] : rest)
   try {
     window.localStorage.setItem(foldedKey(scope), value)
@@ -622,8 +656,8 @@ function setGroupFolded(scope: string, id: string, fold: boolean) {
  * The groups folded in this browser. The server can't see localStorage, so it and the hydrating
  * render show every group open; React then swaps in the stored list, so the two renders agree.
  */
-function useFoldedGroups(scope: string): string[] {
-  const raw = useSyncExternalStore(subscribeFolded, () => foldedSnapshot(scope), () => null)
+function useFoldedGroups(scope: string, legacy: boolean): string[] {
+  const raw = useSyncExternalStore(subscribeFolded, () => foldedSnapshot(scope, legacy), () => null)
   return useMemo(() => parseFolded(raw), [raw])
 }
 

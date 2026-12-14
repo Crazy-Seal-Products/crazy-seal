@@ -46,6 +46,7 @@ export default async function BrandPage({ searchParams }: Props) {
         website: c.website ?? '',
       }}
       company={{
+        id: c.id,
         name: viewer.contractorName,
         segment: c.segment,
         slug: c.slug,

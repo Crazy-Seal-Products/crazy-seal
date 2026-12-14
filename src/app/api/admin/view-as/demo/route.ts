@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { adminPage, endViewAs, startViewAs } from '@/lib/pro/view-as'
-import { freshDemo } from '@/lib/contractor/demo'
+import { clearDemoUploads, freshDemo } from '@/lib/contractor/demo'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 import { PORTAL_THEME_COOKIE } from '@/lib/contractor/theme'
 import { cookies } from 'next/headers'
@@ -34,13 +34,23 @@ export async function POST(request: NextRequest) {
     const demo = await freshDemo(admin.email)
     const user = await startViewAs(admin, { proUserId: demo.proUserId }, from)
     if (!user) return NextResponse.json({ error: 'The demo was made but couldn’t be opened. Press the button again.' }, { status: 500 })
+    // The old demo's photos, documents and logo go once the new one is open (best effort, off the press's clock).
+    if (demo.cleared.length) {
+      const sweep = () => clearDemoUploads(demo.cleared)
+      try {
+        after(sweep)
+      } catch {
+        void sweep() // outside a request (tests)
+      }
+    }
   } catch (err) {
     console.error('[view-as demo]', err)
     return NextResponse.json({ error: 'Couldn’t start a demo. Try again in a moment.' }, { status: 500 })
   }
   // A new contractor's portal has the standard look: the Look picked in this browser (Account, one
-  // cookie for the browser, not per portal) goes, so it doesn't carry into the demo.
-  ;(await cookies()).delete(PORTAL_THEME_COOKIE)
+  // cookie for the browser, not per portal) goes, so it doesn't carry into the demo. It's set on
+  // /portal (theme-actions.ts), and a cookie is only removed with the path it was set with.
+  ;(await cookies()).delete({ name: PORTAL_THEME_COOKIE, path: '/portal' })
   // No "Crazy Seal visits" line: a new contractor's Activity starts empty.
   return NextResponse.redirect(new URL('/portal/', url), 303)
 }

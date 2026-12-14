@@ -5,6 +5,7 @@ import { envAdminList, type StaffRow } from './auth'
 import { memo } from './cache'
 import { getPortalAccounts, type PortalAccountRow } from './dealers'
 import { normalizeRole, TOP_ROLE, type AdminRole } from './sections'
+import { isDemoEmail } from '@/lib/contractor/demo'
 
 /**
  * Every account that can sign in anywhere on crazyseal.com, for the Users &
@@ -324,7 +325,7 @@ export async function getUserDetail(row: AdminUserRow, all: AdminUserRow[]): Pro
     }
     access = log.filter((l) => l.action !== 'sign_in')
     for (const v of views.data ?? [])
-      activity.push({ at: v.created_at, text: `${v.action === 'exit' ? 'Left' : 'Opened'} View as for ${v.pro_user_email}` })
+      activity.push({ at: v.created_at, text: `${v.action === 'exit' ? 'Left' : 'Opened'} View as for ${isDemoEmail(v.pro_user_email) ? 'a New contractor demo' : v.pro_user_email}` })
   }
 
   activity.sort((a, b) => b.at.localeCompare(a.at))

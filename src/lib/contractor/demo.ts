@@ -127,12 +127,17 @@ async function currentDemo(key: string): Promise<{ id: string; created_at: strin
  * its logins (their sessions and Crazy Curtis chats go with them). The files
  * it uploaded go last, best effort. A login left over from a failed start is
  * deleted once it's a couple of minutes old (a younger one is another press
- * still being made).
+ * still being made) and on no team (one seated on a company this reset
+ * keeps is that company's).
  */
-export async function clearDemo(staffEmail: string): Promise<{ companies: number; logins: number }> {
+export async function clearDemo(staffEmail: string, opts: { only?: string | null } = {}): Promise<{ companies: string[]; logins: number }> {
   const db = createAdminClient()
   const key = demoKeyFor(staffEmail)
-  const { data: companies, error } = await db.from('contractors').select('id, import_key').eq('import_key', key)
+  let q = db.from('contractors').select('id, import_key').eq('import_key', key)
+  // `only`: the company the caller saw (null: none). A company made since is another press's, still
+  // being built: it isn't this reset's to delete (that press, or the next, opens or replaces it).
+  if ('only' in opts) q = q.eq('id', opts.only ?? '00000000-0000-0000-0000-000000000000')
+  const { data: companies, error } = await q
   if (error) throw new Error(`contractors: ${error.message}`)
   const ids = ((companies ?? []) as { id: string; import_key: string | null }[]).filter((c) => isDemoKey(c.import_key)).map((c) => c.id)
 
@@ -146,9 +151,19 @@ export async function clearDemo(staffEmail: string): Promise<{ companies: number
   ])
   if (seats.error) throw new Error(`contractor_members: ${seats.error.message}`)
   if (leftovers.error) throw new Error(`pro_users: ${leftovers.error.message}`)
+  const seated = ((seats.data ?? []) as { pro_user_id: string }[]).map((s) => s.pro_user_id)
+  // A leftover is a demo login on no team: one still seated on a company this reset keeps (another
+  // press's, being made or just made) is that company's, not left over.
+  const oldLogins = ((leftovers.data ?? []) as { id: string; email: string }[]).filter((u) => isDemoEmail(u.email)).map((u) => u.id)
+  const { data: kept, error: kError } = oldLogins.length ? await db.from('contractor_members').select('pro_user_id, contractor_id').in('pro_user_id', oldLogins) : { data: [], error: null }
+  if (kError) throw new Error(`contractor_members: ${kError.message}`)
+  const onKeptTeam = new Set(((kept ?? []) as { pro_user_id: string; contractor_id: string }[]).filter((m) => !ids.includes(m.contractor_id)).map((m) => m.pro_user_id))
+  // Only the demo's own logins: a real login someone put on its team keeps its account and its quotes.
+  const { data: seatedLogins, error: sError } = seated.length ? await db.from('pro_users').select('id, email').in('id', seated) : { data: [], error: null }
+  if (sError) throw new Error(`pro_users: ${sError.message}`)
   const logins = new Set<string>([
-    ...((seats.data ?? []) as { pro_user_id: string }[]).map((s) => s.pro_user_id),
-    ...((leftovers.data ?? []) as { id: string }[]).map((u) => u.id),
+    ...((seatedLogins ?? []) as { id: string; email: string }[]).filter((u) => isDemoEmail(u.email)).map((u) => u.id),
+    ...oldLogins.filter((id) => !onKeptTeam.has(id)),
   ])
 
   if (ids.length) {
@@ -161,17 +176,23 @@ export async function clearDemo(staffEmail: string): Promise<{ companies: number
     // A quote saved from the old demo between the two deletes above is left with no company: its login's.
     const strays = await db.from('quotes').delete().in('created_by_pro_user', [...logins]).is('contractor_id', null)
     if (strays.error) throw new Error(`quotes: ${strays.error.message}`)
-    // A real login someone added to a demo's team stays: only demo addresses are deleted.
+    // Belt and braces: only demo addresses are deleted.
     const gone = await db.from('pro_users').delete().in('id', [...logins]).like('email', `%@${DEMO_EMAIL_DOMAIN}`)
     if (gone.error) throw new Error(`pro_users: ${gone.error.message}`)
   }
-  for (const id of ids) await deleteCompanyUploads(id).catch((e) => console.error('[demo] uploads', e))
-  return { companies: ids.length, logins: logins.size }
+  return { companies: ids, logins: logins.size }
+}
+
+/** Deletes the files a cleared demo company uploaded (job photos, roof documents, logos). Best effort. */
+export async function clearDemoUploads(companyIds: readonly string[]): Promise<void> {
+  for (const id of companyIds) await deleteCompanyUploads(id).catch((e) => console.error('[demo] uploads', e))
 }
 
 export interface DemoAccount {
   proUserId: string
   contractorId: string
+  /** The companies this press deleted, whose uploaded files the caller deletes after answering. */
+  cleared: string[]
 }
 
 /** The demo another press is making: waits (a few seconds at most) for its owner seat, then opens that one. */
@@ -186,7 +207,7 @@ async function settled(companyId: string): Promise<DemoAccount> {
       .eq('status', 'active')
       .limit(1)
       .maybeSingle<{ pro_user_id: string }>()
-    if (data) return { proUserId: data.pro_user_id, contractorId: companyId }
+    if (data) return { proUserId: data.pro_user_id, contractorId: companyId, cleared: [] }
     await sleep(SETTLE_WAIT_MS)
   }
   throw new Error('the demo another press was making never got its owner')
@@ -212,7 +233,8 @@ export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
   const key = demoKeyFor(staffEmail)
   const existing = await currentDemo(key)
   if (existing && Date.now() - Date.parse(existing.created_at) < DOUBLE_PRESS_MS) return settled(existing.id)
-  await clearDemo(staffEmail)
+  // Only the demo just seen (or none): one another press makes meanwhile is left to the unique key below.
+  const { companies: cleared } = await clearDemo(staffEmail, { only: existing?.id ?? null })
 
   const db = createAdminClient()
   const tag = randomBytes(4).toString('hex')
@@ -255,5 +277,5 @@ export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
     await undo(db, { company: company.id, login: user.id }).catch((e) => console.error('[demo] undo', e))
     throw new Error(`contractor_members insert: ${mError.message}`)
   }
-  return { proUserId: user.id, contractorId: company.id }
+  return { proUserId: user.id, contractorId: company.id, cleared }
 }

@@ -167,9 +167,12 @@ test('each staff member has their own demo; pressing it never touches another\'s
   assert.deepEqual(demoRows(db), { companies: 2, logins: 2 })
   // Someone put a real login on Amber's demo team (staff can't from the admin list, but say they could).
   db.tables.contractor_members.push({ pro_user_id: OLI, contractor_id: amber.contractor.id, role: 'admin', status: 'active', created_at: '2026-12-14T00:00:00Z', updated_at: '2026-12-14T00:00:00Z', accepted_at: '2026-12-14T00:00:00Z', access: null })
+  // That real login also has a quote from the public builder: no company, its own.
+  db.tables.quotes.push({ id: 'e0000000-0000-4000-8000-0000000000aa', contractor_id: null, number: 'Q-9001', name: 'Oli at home', status: 'open', audience: 'public', total: 300, created_by_pro_user: OLI, created_at: '2026-12-14T00:00:00Z' })
   globalThis.__ct.jar = new Map()
   later(db)
   await press(AMBER)
+  assert.ok(db.tables.quotes.some((q) => q.id === 'e0000000-0000-4000-8000-0000000000aa'), 'a real login’s own quotes stay')
   assert.ok(db.tables.contractors.some((c) => c.id === bo.contractor.id), 'Bo’s demo stays')
   assert.ok(db.tables.pro_users.some((u) => u.id === bo.proUserId))
   assert.ok(db.tables.pro_users.some((u) => u.id === OLI), 'a real login is never deleted, even one on a demo team')
@@ -301,6 +304,8 @@ test('a new demo has the standard look: the browser\'s Look choice is cleared', 
   globalThis.__ct.jar.set(PORTAL_THEME_COOKIE, 'sky')
   await press()
   assert.equal(globalThis.__ct.jar.has(PORTAL_THEME_COOKIE), false)
+  // On the path it's set with (theme-actions.ts), or a browser keeps it.
+  assert.deepEqual(globalThis.__ct.cookieDeletes.filter((d) => d.name === PORTAL_THEME_COOKIE), [{ name: PORTAL_THEME_COOKIE, path: '/portal' }])
 })
 
 test('a real contractor is never told it is a demo: when the check can\'t tell, it says try again', async () => {
@@ -314,4 +319,17 @@ test('a real contractor is never told it is a demo: when the check can\'t tell, 
   assert.equal(r.ok, false)
   assert.equal(r.error, demo.DEMO_UNSURE, 'not the demo message')
   assert.equal(globalThis.__ct.mail.length, 0)
+})
+
+test('a reset deletes only the demo it saw: one another press made a moment later is never deleted', async () => {
+  const db = world()
+  // Press A saw no demo; meanwhile press B's company and login were made (B is still finishing).
+  const b = await press()
+  later(db) // even once it's old enough to be replaced
+  const result = await demo.clearDemo(AMBER.email, { only: null })
+  assert.deepEqual(result.companies, [], 'A had seen none, so it deletes none')
+  assert.ok(db.tables.contractors.some((c) => c.id === b.contractor.id), 'B’s company stays')
+  assert.ok(db.tables.pro_users.some((u) => u.id === b.proUserId), 'and its login')
+  // Given the one it saw, it deletes exactly that one.
+  assert.deepEqual((await demo.clearDemo(AMBER.email, { only: b.contractor.id })).companies, [b.contractor.id])
 })

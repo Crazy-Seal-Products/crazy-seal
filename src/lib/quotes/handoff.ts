@@ -5,7 +5,7 @@ import { toQuote } from './data'
 import { emailStaff, quoteStaffEmail } from './emails'
 import { addQuoteEvent } from './events'
 import { isActive, type QuoteRow } from './types'
-import { DEMO_REFUSAL, demoCompanyRefusal } from '@/lib/contractor/demo'
+import { DEMO_REFUSAL, demoCompanyRefusal, isDemoEmail } from '@/lib/contractor/demo'
 
 /**
  * Handing a quote to Crazy Seal staff on request. The rules that send a
@@ -42,7 +42,7 @@ export async function requestHandoff(quote: QuoteRow, kind: HandoffRequest, opts
   if (!isActive(quote)) return { quote, queued: false }
   // A View as demo's quote (src/lib/contractor/demo.ts) asks no one at Crazy Seal for anything. Only a
   // company known to be a demo (its callers check the viewer first): a failed lookup never stops a real one.
-  if ((await demoCompanyRefusal(quote.contractor_id)) === DEMO_REFUSAL) return { quote, queued: false }
+  if (isDemoEmail(quote.email) || (await demoCompanyRefusal(quote.contractor_id)) === DEMO_REFUSAL) return { quote, queued: false }
   const db = createAdminClient()
   const message = opts.message?.trim().slice(0, 2000) || null
   const headline = kind === 'specialist' ? 'A buyer wants to talk to a specialist' : 'Order on terms: invoice this contractor'

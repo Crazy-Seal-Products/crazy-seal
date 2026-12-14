@@ -451,6 +451,11 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
      values ('dededede-dede-4ede-8ede-dededede0005', 'Q-DEMO', 'demo' || repeat('9', 28), 'contractor', 'portal', 'Demo quote', '3f2a9c01de.0badf00d@demo.crazyseal.invalid', '{}', '[]'::jsonb, 100, 0, 0, 'free', 100, now(), now() + interval '1 day', 1, 'open', '${DEMO_CO}', '${DEMO_USER}')`,
   )
   await db.query(`insert into quote_events (quote_id, kind, summary) values ('dededede-dede-4ede-8ede-dededede0005', 'created', 'Priced')`)
+  // The real login on the demo team has its own quote from the public builder: no company, and it stays.
+  await db.query(
+    `insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status, contractor_id, created_by_pro_user)
+     values ('dededede-dede-4ede-8ede-dededede0007', 'Q-REAL', 'real' || repeat('9', 28), 'public', 'builder', 'Real Person', 'real.person@example.com', '{}', '[]'::jsonb, 100, 0, 0, 'free', 100, now(), now() + interval '1 day', 1, 'open', null, '${REAL_USER}')`,
+  )
   // A quote saved in the demo from another tab between the reset's first two deletes: no company left.
   await db.query(
     `insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status, contractor_id, created_by_pro_user)
@@ -460,7 +465,8 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
   try {
     await db.query(`delete from quotes where contractor_id = '${DEMO_CO}'`)
     await db.query(`delete from contractors where id = '${DEMO_CO}' and import_key like 'demo:%'`)
-    await db.query(`delete from quotes where created_by_pro_user in ('${DEMO_USER}', '${REAL_USER}') and contractor_id is null`)
+    // clearDemo sweeps strays of the demo's own logins only (demo addresses), never a real login's.
+    await db.query(`delete from quotes where created_by_pro_user in ('${DEMO_USER}') and contractor_id is null`)
     await db.query(`delete from pro_users where id in ('${DEMO_USER}', '${REAL_USER}') and email like '%@demo.crazyseal.invalid'`)
   } catch (e) {
     cleared = e.message
@@ -481,8 +487,8 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
       (select count(*) from ai_conversations where pro_user_id = '${DEMO_USER}')::int ai`)
   ok(Object.values(left).every((n) => n === 0), 'clearing a View as demo leaves none of its rows behind', JSON.stringify(left))
   const realAfter = await one(`select (select count(*) from quotes where contractor_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')::int q, (select count(*) from roof_facilities where contractor_id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')::int f`)
-  const realUser = await one(`select count(*)::int n from pro_users where id = '${REAL_USER}'`)
-  ok(JSON.stringify(realAfter) === JSON.stringify(realBefore) && realUser.n === 1, 'and touches nothing else: the real contractor’s quotes and roofs, a real login on the demo team')
+  const realUser = await one(`select (select count(*) from pro_users where id = '${REAL_USER}')::int n, (select count(*) from quotes where id = 'dededede-dede-4ede-8ede-dededede0007')::int q`)
+  ok(JSON.stringify(realAfter) === JSON.stringify(realBefore) && realUser.n === 1 && realUser.q === 1, 'and touches nothing else: the real contractor’s quotes and roofs, a real login on the demo team and its own quote')
 }
 
 const staffCol = await one(`select count(*)::int n from information_schema.columns where table_name = 'staff' and column_name = 'sessions_valid_from'`)

@@ -68,7 +68,13 @@ export async function cookies() {
     get: (name) => (j.has(name) ? { name, value: j.get(name) } : undefined),
     has: (name) => j.has(name),
     set: (name, value, options) => (options?.maxAge === 0 ? j.delete(name) : j.set(name, value)),
-    delete: (name) => j.delete(name),
+    // delete(name) or delete({ name, path }), as Next's cookies() takes; each is noted (with its path),
+    // since a browser only removes a cookie given the path it was set with.
+    delete: (arg) => {
+      const name = typeof arg === 'string' ? arg : arg?.name
+      ;(globalThis.__ct.cookieDeletes ??= []).push(typeof arg === 'string' ? { name, path: '/' } : { path: '/', ...arg })
+      return j.delete(name)
+    },
   }
 }
 export async function headers() {

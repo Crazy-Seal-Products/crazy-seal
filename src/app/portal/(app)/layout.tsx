@@ -58,7 +58,6 @@ export default async function ContractorPortalLayout({ children }: { children: R
           theme,
           viewAs: account.viewAs ? { adminName: account.viewAs.adminName, back: VIEW_AS_HOME, mark: account.viewAs.mark } : null,
           introKey: intro.introKey,
-          newAccount: !account.user.last_login_at,
         }}
       >
         {children}
@@ -100,7 +99,6 @@ export default async function ContractorPortalLayout({ children }: { children: R
           : null,
         introKey: intro.introKey,
         prices: can(viewer, 'prices.view'),
-        newAccount: !viewer.user.last_login_at,
       }}
     >
       {children}
