@@ -343,6 +343,8 @@ export function WarrantyReviewLightbox({
   // An approval that emails the certificate (a registration under the review) takes a second press, as the
   // registration page asks first: a sent email can't be taken back. Holds the id it was pressed for.
   const [approving, setApproving] = useState<string | null>(null)
+  // When it was armed: a double-click (or a quick double A) is one press, not "ask, then send".
+  const armedAtRef = useRef(0)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
@@ -403,6 +405,8 @@ export function WarrantyReviewLightbox({
         const key = e.key.toLowerCase()
         if (key === 'a' || key === 'd') {
           e.preventDefault()
+          // A held key repeats: only the press itself counts, or holding A would ask and then send.
+          if (e.repeat) return
           if (key === 'a') keysRef.current.approve()
           else keysRef.current.deny()
           return
@@ -447,8 +451,10 @@ export function WarrantyReviewLightbox({
     if (entry.review_required && approving !== entry.id) {
       setError(null)
       setApproving(entry.id)
+      armedAtRef.current = Date.now()
       return
     }
+    if (entry.review_required && Date.now() - armedAtRef.current < 600) return
     setApproving(null)
     void decide('approve')
   }
@@ -843,7 +849,7 @@ export function WarrantyReviewLightbox({
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3 text-[14px] font-semibold text-emerald-950 shadow-sm shadow-emerald-950/40 ring-1 ring-inset ring-emerald-300/50 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
               >
                 <Check className="h-4.5 w-4.5" />
-                Approve
+                {approving === current.id ? 'Send certificate' : 'Approve'}
                 <Kbd className="hidden bg-emerald-950/15 text-emerald-950 ring-emerald-950/15 lg:inline-flex">A</Kbd>
               </button>
               <button
@@ -877,7 +883,7 @@ export function WarrantyReviewLightbox({
 
           {approving === current.id && !error && (
             <p role="status" className="mt-2 rounded-lg bg-emerald-500/15 px-3 py-2 text-[12.5px] text-emerald-100 ring-1 ring-inset ring-emerald-400/30">
-              Approving emails the warranty certificate to the customer and the installer, and an email can’t be taken back. Press Approve (or A) again to send it.
+              Approving emails the warranty certificate to the customer and the installer, and an email can’t be taken back. Press Send certificate (or A) to send it.
             </p>
           )}
           {error && (

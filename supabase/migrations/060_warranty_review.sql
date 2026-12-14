@@ -45,15 +45,22 @@
 --   admin stored Doesn't qualify as 'flagged' (the 2026-12-13 admin, which
 --   saved the reason first as a staff note "Doesn’t qualify: <reason>", and the
 --   older admin's Flagged, from its photo sorter's "Repairs/Non Warranty" or
---   its status menu). 'flagged' now means Needs more info, so every 'flagged'
+--   its status menu). 'flagged' now means Needs more info. A 'flagged'
 --   registration filed before the review (review_required false) that the
 --   review never asked for more on (info_request and info_requested_at both
---   empty) becomes not_approved: its old status kept in status_before_review;
---   not_approved_reason, not_approved_at and reviewed_by_* from its newest
---   "Doesn’t qualify:" staff note when it has one (else {"reason": "repair"}
---   when it was sorted Repairs/Non Warranty, else no reason); and a line on its
---   timeline. 'approved', 'submitted' and every other status are left as they
---   are: no backfill, no new default for the status column, no trigger.
+--   empty) keeps its old status in status_before_review and gets one line on
+--   its timeline, and:
+--     - with a "Doesn’t qualify:" staff note, or sorted Repairs/Non Warranty,
+--       becomes not_approved, with not_approved_reason, not_approved_at and
+--       reviewed_by_* from its newest such note (else {"reason": "repair"});
+--     - with neither, nothing says it doesn't qualify, so it goes back to
+--       'submitted' (To review; its certificate keeps opening).
+--   A not_approved with no reason stored (saved by the new code before this
+--   file) gets its reason, time and reviewer from its newest "Doesn’t
+--   qualify:" note. 'approved', 'submitted' and every other status are left
+--   as they are: no backfill, no new default for the status column, no
+--   trigger. Production on 2026-12-14: one 'flagged' (no note, no sorting),
+--   which goes back to To review.
 --
 --   Order: deploy the code first, then apply this file. The code works the old
 --   way until the file is applied (it asks warranty_review_on()), and switches

@@ -116,6 +116,9 @@ export function buildTimeline(input: {
         }
       }
       case 'reopened':
+        // 060 put an old Flagged with no reason saved back in To review: nobody marked it Doesn't qualify.
+        if (d.migrated)
+          return { ...base, icon: RotateCcw, tone: 'info', title: 'Put back in To review', lines: ['It was Flagged in the old admin with no reason saved, so it went back to To review when the review began.'] }
         return { ...base, icon: RotateCcw, tone: 'info', title: `Put back in ${isReviewStatus(d.back_to) ? REVIEW_STATUS_LABEL[d.back_to] : 'the review queue'}`, lines: ['Doesn’t qualify was taken back.'] }
       case 'note':
         return { ...base, icon: MessageSquareText, tone: 'note', title: 'Internal note', note: ev.note ? { label: '', text: ev.note } : null }

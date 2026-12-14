@@ -620,3 +620,46 @@ test('a View as demo company’s registration emails nobody: no certificate, no 
   await runAfter()
   assert.equal(mail().length, 0)
 })
+
+test('approving from Needs more info takes back a request that failed and waits to be tried again; undo says how to send it', async () => {
+  const db = await world()
+  const row = await registered(db)
+  globalThis.__cs.mailFails = 'ECONNRESET'
+  assert.equal((await actions.requestMoreInfo(row.id, { items: ['after_photos'] })).ok, true)
+  await runAfter()
+  globalThis.__cs.mailFails = false
+  const asks = db.tables.outbox.filter((o) => o.topic.startsWith('warranty.info_request'))
+  assert.equal(asks.length, 2)
+  assert.ok(asks.every((o) => o.status === 'pending' && o.attempts > 0), 'tried once, waiting for a retry')
+  const approved = await actions.approveRegistration(row.id)
+  assert.equal(approved.ok, true, approved.error)
+  assert.ok(asks.every((o) => o.status === 'dismissed'), JSON.stringify(asks.map((o) => o.status)))
+  globalThis.__cs.after.length = 0 // the certificate email hasn't gone yet
+  const undo = await actions.undoApproval(row.id)
+  assert.equal(undo.ok, true, undo.error)
+  assert.equal(row.status, 'flagged')
+  assert.match(undo.message, /Send the same request again/)
+  for (const o of db.tables.outbox) o.next_attempt_at = new Date(0).toISOString()
+  await deliverDue()
+  assert.equal(mail().length, 0, 'neither the old request nor the undone certificate goes')
+})
+
+test('the portal by the account’s own email: one from before the review keeps its certificate in To review; the add-photos link only for those who may add it', async () => {
+  const db = await world()
+  for (const t of ['contractor_members', 'warranty_claims', 'warranty_transfers']) db.tables[t] ??= []
+  const { loadPortalWarranties } = await import('@/lib/contractor/warranties')
+  const user = { id: '12121212-1212-4121-8121-121212121212', email: 'kelly@example.com' }
+  const OLD = '34343434-3434-4343-8343-343434343434'
+  db.tables.warranty_registrations.push({ id: OLD, name: 'Kelly Adams', email: 'kelly@example.com', order_number: '#5002', status: 'submitted', review_required: false, created_at: '2025-06-01T00:00:00Z', source: 'web' })
+  const asked = await registered(db)
+  assert.equal((await actions.requestMoreInfo(asked.id, { items: ['after_photos'] })).ok, true)
+  const seen = await loadPortalWarranties(user, null, { orders: [], canAddInfo: true })
+  const old = seen.registrations.find((r) => r.id === OLD)
+  assert.ok(old?.certificateUrl, 'filed before the review: its certificate still opens while it waits in To review')
+  const mine = seen.registrations.find((r) => r.id === asked.id)
+  assert.equal(mine.certificateUrl, null, 'under review: no certificate before approval')
+  assert.ok(mine.moreInfoUrl, 'one who may add it gets the add-photos link')
+  const viewOnly = await loadPortalWarranties(user, null, { orders: [] })
+  assert.equal(viewOnly.registrations.find((r) => r.id === asked.id).moreInfoUrl, null, 'left out on the server, not just its button')
+  assert.ok(viewOnly.registrations.find((r) => r.id === OLD).certificateUrl)
+})

@@ -165,7 +165,7 @@ export async function approveRegistration(id: string): Promise<ActionResult> {
   // waiting to be tried again would follow "approved" with "we need a little more", so take it back.
   // Only one that has already failed (tried, or given up): one just queued goes out as normal, first.
   // (Resubmitted: they answered it, so it went.) One being sent right now still goes.
-  if (reg.status === 'flagged') {
+  if (step.was === 'flagged') {
     const { error: takeBack } = await createAdminClient()
       .from('outbox')
       .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: approved', dismissed_at: now } })
@@ -347,6 +347,9 @@ export async function undoApproval(id: string): Promise<ActionResult> {
     event: { kind: 'approval_undone', ...actor(admin), detail: { back_to: back, cancelled: outboxIdsOf(approval) } },
   })
   if (!step.ok) return stepError(step)
+  // Approving from Needs more info took back a request email still waiting to be tried again, so
+  // they may never have had it: say how to send it.
+  if (back === 'flagged') return done('Approval undone. The certificate email won’t go out. It’s back in Needs more info: if they never got the request, use Send the same request again.')
   return done('Approval undone. The certificate email won’t go out.')
 }
 
