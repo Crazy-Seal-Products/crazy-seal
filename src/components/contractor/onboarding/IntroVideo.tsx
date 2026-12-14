@@ -126,7 +126,9 @@ function Player({ video, step, className }: { video: Video; step: { done: boolea
           ) : !step.canMark ? (
             <p>Your role can’t do this step. When your company’s owner or an admin watches half of it, it counts for everyone.</p>
           ) : failed ? (
-            <p>This video won’t play here. Watch it on a computer to finish this step; anyone on your team who watches half of it finishes it for everyone.</p>
+            <p>
+              {problem === 'stuck' ? 'The video isn’t playing.' : 'This video won’t play here.'} Watch it on a computer to finish this step; anyone on your team who watches half of it finishes it for everyone.
+            </p>
           ) : problem === 'network' ? (
             <p>The video stopped loading. Check your connection, then tap Try again on the video.</p>
           ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (

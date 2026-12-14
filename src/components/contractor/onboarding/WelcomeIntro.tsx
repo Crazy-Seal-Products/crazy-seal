@@ -83,11 +83,13 @@ export function WelcomeIntro({
 
   async function signOut() {
     setLeaving(true)
+    // A request that hangs gives up after 8 s, so the buttons always come back.
+    const stop = new AbortController()
+    const limit = setTimeout(() => stop.abort(), 8000)
     try {
-      // A request that hangs gives up after 8 s (where the browser can), so the buttons always come back.
-      const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8000) : undefined
-      await fetch('/api/pro/auth/logout/', { method: 'POST', signal }).catch(() => null)
+      await fetch('/api/pro/auth/logout/', { method: 'POST', signal: stop.signal }).catch(() => null)
     } finally {
+      clearTimeout(limit)
       leave(() => router.replace(CONTRACTOR_SIGN_IN))
     }
   }
