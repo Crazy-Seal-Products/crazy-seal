@@ -66,6 +66,9 @@ export default async function PortalDashboardPage() {
         accessOff={state.status === 'personal' && state.disabled}
         supportPhone={SUPPORT_PHONE}
         supportTel={SUPPORT_PHONE_TEL}
+        // Until wave1/3's corner Curtis merges in, he is the support agent's switch. At that merge this must follow
+        // his own status instead (curtisFor(...).status.available, src/lib/agent/dealer/status.ts), or Home would
+        // offer the team only while he answers in the corner.
         curtisOn={assistantOpen('dealer')}
       >
         {invitation && (

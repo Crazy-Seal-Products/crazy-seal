@@ -132,7 +132,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
       title: 'Learn how',
       text: 'Short lessons: building a kit, ordering, putting on Crazy Seal and filing warranties.',
       art: '/portal-home/training.svg',
-      help: { what: 'Crazy Seal’s training for contractors.', points: ['Watch a lesson whenever you have a few minutes. Most questions are answered there.', 'Still stuck? Ask Crazy Curtis.'] },
+      help: { what: 'Crazy Seal’s training for contractors.', points: ['Watch a lesson whenever you have a few minutes. Most questions are answered there.', 'Still stuck? Tap Ask Crazy Curtis on Home.'] },
     })
   }
   actions.push({
@@ -281,10 +281,9 @@ function ActionCard({ action: a, index }: { action: Action; index: number }) {
           <img src={a.art} alt="" width={208} height={120} className="h-auto w-full transition-transform duration-300 ease-out group-hover:scale-[1.05] sm:h-28 sm:w-auto" />
         </span>
         <span className="min-w-0 flex-1 py-1.5 sm:px-2.5 sm:pb-2 sm:pt-4">
-          {/* The arrow sits on the title's last line, so a title that wraps doesn't leave it stranded. */}
+          {/* The arrow is held to the title's last word, so it never wraps onto a line of its own. */}
           <span className="block text-lg font-bold leading-tight" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-ink)' }}>
-            {a.title}
-            <ArrowRight className="ml-1.5 inline-block h-4 w-4 align-[-0.1em] transition-transform group-hover:translate-x-0.5" />
+            <TitleWithArrow title={a.title} />
           </span>
           <span className="mt-1 block text-sm leading-snug" style={{ color: a.primary ? 'var(--p-primary-ink)' : 'var(--p-muted)', opacity: a.primary ? 0.9 : 1 }}>
             {a.text}
@@ -307,10 +306,24 @@ function ActionCard({ action: a, index }: { action: Action; index: number }) {
         help={a.help}
         className={twMerge(
           'absolute right-2.5 top-2.5 sm:right-4 sm:top-4 sm:text-[#1d4f78] sm:hover:text-[#0b3a5e] sm:aria-expanded:text-[#0b3a5e] sm:focus-visible:ring-[#0b3a5e]',
-          a.primary && 'max-sm:text-[var(--p-primary-ink)] max-sm:focus-visible:ring-[var(--p-primary-ink)]',
+          a.primary &&
+            'max-sm:text-[var(--p-primary-ink)] max-sm:hover:text-[var(--p-primary-ink)] max-sm:aria-expanded:text-[var(--p-primary-ink)] max-sm:focus-visible:ring-[var(--p-primary-ink)]',
         )}
       />
     </motion.li>
+  )
+}
+
+function TitleWithArrow({ title }: { title: string }) {
+  const cut = title.lastIndexOf(' ')
+  return (
+    <>
+      {cut > 0 && `${title.slice(0, cut)} `}
+      <span className="whitespace-nowrap">
+        {title.slice(cut + 1)}
+        <ArrowRight className="ml-1.5 inline-block h-4 w-4 align-[-0.1em] transition-transform group-hover:translate-x-0.5" />
+      </span>
+    </>
   )
 }
 
