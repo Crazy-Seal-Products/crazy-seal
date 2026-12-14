@@ -321,7 +321,8 @@ function TitleWithArrow({ title }: { title: string }) {
       {cut > 0 && `${title.slice(0, cut)} `}
       <span className="whitespace-nowrap">
         {title.slice(cut + 1)}
-        <ArrowRight className="ml-1.5 inline-block h-4 w-4 align-[-0.1em] transition-transform group-hover:translate-x-0.5" />
+        {/* Below 340px "Warranties" and its arrow would only just fit beside the "?"; the card is plainly a button without it. */}
+        <ArrowRight className="ml-1.5 inline-block h-4 w-4 align-[-0.1em] transition-transform group-hover:translate-x-0.5 max-[339px]:hidden" />
       </span>
     </>
   )
