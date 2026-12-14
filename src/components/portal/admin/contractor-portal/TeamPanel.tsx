@@ -10,17 +10,24 @@ import {
   resendContractorInvite,
   setContractorMemberAccess,
   setContractorMemberRole,
+  setContractorMemberSwitches,
 } from '@/lib/portal/admin/contractor-portal-actions'
-import { CONTRACTOR_ROLES, ROLE_INFO, type ContractorRole } from '@/lib/contractor/roles'
+import { ACCESS_INFO, ACCESS_KEYS, accessFromRole, accessSummary, DEFAULT_MEMBER_ACCESS, isLegacyRole, neededBy, normalizeAccess, ROLE_INFO, TEAM_ROLES, type AccessKey, type ContractorRole } from '@/lib/contractor/roles'
+import { lockedReason } from '@/components/contractor/team/AccessSwitches'
+import { InfoTip } from '../InfoTip'
 import type { TeamMember } from '@/lib/contractor/types'
 import { shortDate, sinceLabel } from '@/lib/contractor/dates'
 import { MAGIC_LINK_MINUTES } from '@/lib/pro/config'
 import { ActionButton, SaveState, StatusSelect, type ActionResult } from '../controls'
 import { BoxSection } from '../PageBox'
+import { ViewAsButton } from '../ViewAsButton'
 import { BUTTON, inputCls, labelCls } from '../styles'
 import { Badge, Empty, Table, TBody, Td, Th, THead, Tr } from '../ui'
 
-const ROLE_OPTIONS = CONTRACTOR_ROLES.map((r) => ({ key: r, label: ROLE_INFO[r].label }))
+// Staff give Owner, Admin or Team member, like the contractor's own Team page; someone who still has one of
+// the old fixed roles sees it in their row until they're moved.
+const ROLE_OPTIONS = TEAM_ROLES.map((r) => ({ key: r, label: ROLE_INFO[r].label }))
+const roleOptionsFor = (role: ContractorRole) => (isLegacyRole(role) ? [{ key: role, label: `${ROLE_INFO[role].label} (older role)` }, ...ROLE_OPTIONS] : ROLE_OPTIONS)
 
 const STATUS_BADGE: Record<TeamMember['status'], { tone: 'good' | 'warn' | 'bad'; label: string }> = {
   active: { tone: 'good', label: 'Active' },
@@ -38,12 +45,15 @@ export function TeamPanel({
   members,
   suggested,
   actions,
+  canViewAs = false,
 }: {
   contractorId: string
   members: TeamMember[]
   /** Prefills Add person when the team is empty: the contact on the contractor record. */
   suggested: { email: string; name: string } | null
   actions?: React.ReactNode
+  /** This staff member may use View as: each person gets a button to open the portal as them. */
+  canViewAs?: boolean
 }) {
   const [adding, setAdding] = useState(members.length === 0)
   // "Has an owner" means an active owner, as everywhere (hasActiveOwner in link.ts).
@@ -82,8 +92,8 @@ export function TeamPanel({
                 what: 'What they can see and do in the portal. A change here saves right away.',
                 points: [
                   'Owner: runs the company. Admin: the same, but can’t make or change owners.',
-                  'Sales manager: the whole sales team’s work. Sales rep: only their own customers and quotes.',
-                  'Operations: installs, orders and warranties.',
+                  'Team member: only what’s switched on for them (open “What they can do” under the role). Their owner usually sets this on their own Team page.',
+                  'Sales manager, Sales rep and Operations are older roles: nobody can be given them now, and whoever has one keeps its access until moved to Team member.',
                 ],
               }}
             >
@@ -105,11 +115,22 @@ export function TeamPanel({
                 </Td>
                 <Td>
                   <StatusSelect
+                    key={m.role}
                     label={`Role for ${m.email}`}
                     value={m.role}
-                    options={ROLE_OPTIONS}
+                    options={roleOptionsFor(m.role)}
+                    confirm={(next) =>
+                      next === 'owner'
+                        ? `Make ${m.email} an owner of this contractor? Owners can do everything in their portal, including changing their team.`
+                        : next === 'admin'
+                          ? `Make ${m.email} an admin? Admins can do everything except change owners.`
+                          : next === 'member' && m.role !== 'member'
+                            ? `Make ${m.email} a Team member? They’ll start with: ${accessSummary(accessFromRole(m.role))}.`
+                            : null
+                    }
                     action={(role) => setContractorMemberRole(contractorId, m.pro_user_id, role)}
                   />
+                  {m.role === 'member' && <SwitchesEditor contractorId={contractorId} member={m} />}
                 </Td>
                 <Td>
                   <Badge tone={STATUS_BADGE[m.status].tone}>{STATUS_BADGE[m.status].label}</Badge>
@@ -122,6 +143,7 @@ export function TeamPanel({
                 </Td>
                 <Td align="right">
                   <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                    {canViewAs && <ViewAsButton proUserId={m.pro_user_id} name={m.name?.trim() || m.email} />}
                     {m.status !== 'disabled' && (m.status === 'invited' || !m.has_password) && (
                       <ActionButton action={() => resendContractorInvite(contractorId, m.pro_user_id)} className="h-7 px-2 text-[11.5px]">
                         Resend invite
@@ -171,6 +193,7 @@ function AddPersonForm({
   const [email, setEmail] = useState(suggested?.email ?? '')
   const [name, setName] = useState(suggested?.name ?? '')
   const [role, setRole] = useState<ContractorRole>('owner')
+  const [access, setAccess] = useState<AccessKey[]>([...DEFAULT_MEMBER_ACCESS])
   const [pending, start] = useTransition()
   const [result, setResult] = useState<ActionResult | null>(null)
 
@@ -180,7 +203,7 @@ function AddPersonForm({
         e.preventDefault()
         setResult(null)
         start(async () => {
-          const r = await addContractorPerson(contractorId, { email, name, role })
+          const r = await addContractorPerson(contractorId, { email, name, role, access: role === 'member' ? access : undefined })
           setResult(r)
           if (r.ok) {
             setEmail('')
@@ -219,6 +242,14 @@ function AddPersonForm({
           </button>
         )}
       </span>
+      {role === 'member' && (
+        <fieldset className="@2xl:col-span-4">
+          <legend className="mb-1 flex items-center gap-1 text-[11.5px] font-semibold text-adm-ink">
+            What they can do <InfoTip label="What they can do" help={SWITCH_HELP} size="xs" />
+          </legend>
+          <SwitchList value={access} onChange={setAccess} disabled={pending} />
+        </fieldset>
+      )}
       <p className={twMerge('text-[11px] text-adm-muted @2xl:col-span-4')}>
         {ROLE_INFO[role].summary} They get an email with a link to set a password, which opens their portal. The link expires after {MAGIC_LINK_MINUTES} minutes; after that, Forgot password sends a new one.
       </p>
@@ -227,5 +258,80 @@ function AddPersonForm({
         {result?.ok && result.message && <span className="ml-1.5 text-[11.5px] text-adm-green">{result.message}</span>}
       </span>
     </form>
+  )
+}
+
+/** What each switch does, for the "?" beside the switches. */
+const SWITCH_HELP = {
+  what: 'What this Team member can see and do in the contractor’s portal. Each change saves right away. Their owner usually sets this on their own Team page.',
+  points: [
+    ...ACCESS_KEYS.map((k) => `${ACCESS_INFO[k].label}: ${ACCESS_INFO[k].summary}`),
+    'Every Team member gets Home, Crazy Curtis (help), training and their own account. No switch gives the team, the activity log or the brand.',
+  ],
+}
+
+/** A Team member's switches as plain checkboxes (the admin's compact version of the portal's AccessSwitches). */
+function SwitchList({ value, onChange, disabled }: { value: readonly AccessKey[]; onChange: (next: AccessKey[]) => void; disabled?: boolean }) {
+  const on = new Set(normalizeAccess(value))
+  const needed = neededBy([...on])
+  return (
+    <span className="grid gap-1 @xl:grid-cols-2">
+      {ACCESS_KEYS.map((k) => {
+        const locked = on.has(k) && needed.has(k)
+        return (
+          <label key={k} className="flex items-start gap-2 text-[11.5px] text-adm-ink">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={on.has(k)}
+              disabled={disabled || locked}
+              onChange={(e) => {
+                const next = new Set(on)
+                if (e.target.checked) next.add(k)
+                else next.delete(k)
+                onChange(normalizeAccess([...next]))
+              }}
+            />
+            <span>
+              {ACCESS_INFO[k].label}
+              {locked && <span className="block text-[10.5px] text-adm-muted">{lockedReason(needed.get(k) ?? [])}</span>}
+            </span>
+          </label>
+        )
+      })}
+    </span>
+  )
+}
+
+/** Under a Team member's role: what they can do, and (opened) the switches, each change saved right away. */
+function SwitchesEditor({ contractorId, member }: { contractorId: string; member: TeamMember }) {
+  const router = useRouter()
+  const saved = normalizeAccess(member.access)
+  const [value, setValue] = useState<AccessKey[]>(saved)
+  const [pending, start] = useTransition()
+  const [result, setResult] = useState<ActionResult | null>(null)
+  return (
+    <details className="mt-1 max-w-[22rem]">
+      <summary className="cursor-pointer text-[11px] text-adm-muted hover:text-adm-ink">What they can do: {accessSummary(saved)}</summary>
+      <div className="mt-1.5 space-y-1.5">
+        <InfoTip label="What they can do" help={SWITCH_HELP} size="xs" />
+        <SwitchList
+          value={value}
+          disabled={pending}
+          onChange={(next) => {
+            const before = value
+            setValue(next)
+            setResult(null)
+            start(async () => {
+              const r = await setContractorMemberSwitches(contractorId, member.pro_user_id, next)
+              setResult(r)
+              if (r.ok) router.refresh()
+              else setValue(before)
+            })
+          }}
+        />
+        <SaveState pending={pending} saved={Boolean(result?.ok)} error={result && !result.ok ? result.error : null} />
+      </div>
+    </details>
   )
 }

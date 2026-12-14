@@ -1,5 +1,5 @@
 import { NAV_GROUPS, type NavItem } from '@/lib/contractor/nav'
-import { can, type ContractorRole } from '@/lib/contractor/roles'
+import { can, type ContractorRole, type Grant } from '@/lib/contractor/roles'
 import { HELP_NOTES, type HelpNote } from './help-notes.generated'
 
 /**
@@ -58,7 +58,7 @@ export const PORTAL_TASKS: PortalTask[] = [
     keywords: ['team', 'invite', 'add user', 'employee', 'role', 'permission', 'access', 'remove user'],
     what: 'The people in your company who use this portal, and what each can do.',
     how: [
-      'Owners and admins invite people from Company › Team, and pick each person’s role: Owner, Admin, Sales manager, Sales rep or Operations.',
+      'Owners and admins invite people from Company › Team, and pick each person’s role: Owner, Admin or Team member. For a Team member, the owner switches on what they can do (quotes, ordering, warranties, jobs, customers, prices, everyone’s work).',
       'A role decides what the person can see and change. Nobody can change their own role.',
     ],
   },
@@ -109,8 +109,10 @@ export interface PortalPage extends NavItem {
 export const PORTAL_PAGES: PortalPage[] = NAV_GROUPS.flatMap((g) => g.items.map((i) => ({ ...i, group: g.label ?? 'Home' })))
 
 /** Whether this person's menu has the page (a role's capability; the personal portal's own pages). */
-export function opensPage(page: Pick<NavItem, 'needs' | 'personal'>, who: { role: ContractorRole | null }): boolean {
-  return who.role ? can(who.role, page.needs) : Boolean(page.personal)
+export function opensPage(page: Pick<NavItem, 'needs' | 'personal'>, who: { who?: Grant | null; role?: ContractorRole | null }): boolean {
+  // The whole person (a Team member's switches count); a bare role when that's all there is (tests, old callers).
+  const grant = who.who ?? (who.role ? { role: who.role } : null)
+  return grant ? can(grant, page.needs) : Boolean(page.personal)
 }
 
 /** The menu page a portal address belongs to (the longest match: /portal/roofs/inspections/ before /portal/roofs/). */
@@ -154,7 +156,7 @@ export function searchPortalNotes(query: string, opts: { currentPath?: string; m
  * What Curtis is given for a portal how-to or what-is question: the matching everyday jobs and
  * menu pages (marked when the person can't open them), then the matching "?" notes.
  */
-export function searchPortalGuide(query: string, opts: { role: ContractorRole | null; currentPath?: string; max?: number }): string {
+export function searchPortalGuide(query: string, opts: { who?: Grant | null; role?: ContractorRole | null; currentPath?: string; max?: number }): string {
   const q = words(query)
   const lower = query.toLowerCase()
   const path = opts.currentPath?.split(/[?#]/)[0]

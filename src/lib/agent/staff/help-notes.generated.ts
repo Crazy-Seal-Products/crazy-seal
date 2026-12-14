@@ -1199,7 +1199,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/dealers/view-as/",
   "on": "View as",
-  "note": "Open the portal (the contractor side of our website) as one of these people, to see what they see and help them. • It opens in a new tab, and anything you change there is saved as if they did it. • Just looking changes nothing, and you can never set or change their password there. • Every view is logged with your name, and it ends after 1 hour or when you click “Back to admin”. • “Base view” means they have no login yet, so you see what they would get after signing up: the portal built from their Shopify record. • A contractor’s company portal opens from their page under Contractors."
+  "note": "Open the portal (the contractor side of our website) as one of these people, to see what they see and help them. • It opens in a new tab, and anything you change there is saved as if they did it. • Just looking changes nothing, and you can never set or change their password there. • Every view is logged with your name, and it ends after 1 hour or when you click “Back to admin”. • “Base view” means they have no login yet, so you see what they would get after signing up: the portal built from their Shopify record. • A contractor’s company portal opens from their page under Contractors. • “New contractor demo”, top right, opens a brand-new contractor’s portal from the very start, made fresh each time."
  },
  {
   "where": "/portal/admin/dealers/view-as/",
@@ -4062,6 +4062,11 @@ export const HELP_NOTES: HelpNote[] = [
   "note": "Pick any dates to see their numbers. • Click the first day, then the last day. Until you click again, the dates follow your pointer. • For one day, click it and press Apply. • Or type the dates in the Start and End boxes, like 12/31/2026 or Dec 31. • Use the arrows by the month to see other months. • Press Apply to show the dates, or Cancel to keep what you had."
  },
  {
+  "where": "shared: DemoButton",
+  "on": "New contractor demo",
+  "note": "Opens the portal in a new tab as a brand-new contractor, so you can walk a contractor through exactly what they’ll see on their first day. • Every press starts over: your last demo, and everything done in it (quotes, jobs, customers, photos and files), is deleted, and a new one is made with the standard look. A second press within a few seconds opens the same new one. • It’s your own demo: other staff each have theirs. • It starts at the portal, signed in. Signing up, the invite email, setting a password and the “Add to home screen” offer aren’t part of it (nothing is emailed, and View as never offers the home screen). • Click around freely. Nothing leaves it: no emails, orders, warranties or messages to Crazy Seal go out. • It’s never on the website, and it’s left out of the admin lists. • Like any View as, it ends after 1 hour or when you click “Back to admin”."
+ },
+ {
   "where": "shared: FlaggedSignups",
   "on": "Flagged sign-ups",
   "note": "New sign-ups that look like a robot (a “bot”) made them. A flag changes nothing for the account until you choose. • “Looks fine” keeps the account and takes it off this list. • “Remove” deletes the account and signs it out, for good. They can sign up again. • Remove is refused if the account has already done something, like filing a warranty or joining a team."
@@ -4279,12 +4284,17 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: TeamPanel",
   "on": "Role",
-  "note": "What they can see and do in the portal. A change here saves right away. • Owner: runs the company. Admin: the same, but can’t make or change owners. • Sales manager: the whole sales team’s work. Sales rep: only their own customers and quotes. • Operations: installs, orders and warranties."
+  "note": "What they can see and do in the portal. A change here saves right away. • Owner: runs the company. Admin: the same, but can’t make or change owners. • Team member: only what’s switched on for them (open “What they can do” under the role). Their owner usually sets this on their own Team page. • Sales manager, Sales rep and Operations are older roles: nobody can be given them now, and whoever has one keeps its access until moved to Team member."
  },
  {
   "where": "shared: TeamPanel",
   "on": "Status",
   "note": "“Active”: can use the portal. “Invited”: hasn’t joined yet. “Access off”: can’t open this company’s portal until it’s turned back on."
+ },
+ {
+  "where": "shared: TeamPanel",
+  "on": "What they can do",
+  "note": "What this Team member can see and do in the contractor’s portal. Each change saves right away. Their owner usually sets this on their own Team page. • Every Team member gets Home, Crazy Curtis (help), training and their own account. No switch gives the team, the activity log or the brand."
  },
  {
   "where": "shared: LeadBoard",

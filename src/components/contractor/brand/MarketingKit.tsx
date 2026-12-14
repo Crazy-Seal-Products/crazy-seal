@@ -18,7 +18,8 @@ const putAway = new Set<string>()
 const nudgeListeners = new Set<() => void>()
 
 /** Whether this nudge was put away ("Keep navy", "Hide"), and the way to put it away. */
-function useNudge(key: string): [boolean, () => void] {
+/** `legacy`: the key a nudge was put away under before it was per company (by name), still honoured. */
+function useNudge(key: string, legacy?: string): [boolean, () => void] {
   const hidden = useSyncExternalStore(
     (cb) => {
       nudgeListeners.add(cb)
@@ -27,7 +28,7 @@ function useNudge(key: string): [boolean, () => void] {
     () => {
       if (putAway.has(key)) return true
       try {
-        return window.localStorage.getItem(key) === '1'
+        return window.localStorage.getItem(key) === '1' || (legacy !== undefined && window.localStorage.getItem(legacy) === '1')
       } catch {
         return false
       }
@@ -65,6 +66,8 @@ export function MarketingKit({
   links,
   onEditBrand,
   standardColors,
+  companyKey,
+  legacyNudges = false,
 }: {
   brand: StudioBrand
   segment: Segment
@@ -73,6 +76,10 @@ export function MarketingKit({
   onEditBrand: (() => void) | null
   /** Their brand is still on the standard navy look: the kit nudges them to pick their own colors. */
   standardColors: boolean
+  /** The company's own key (its id), so a nudge put away is per company, not per name. */
+  companyKey?: string
+  /** Also honour nudges put away by company name, as they were before (not for a New contractor demo, whose name every demo shares). */
+  legacyNudges?: boolean
 }) {
   const [showOthers, setShowOthers] = useState(false)
   // Every piece, posts, stories and flyers together (no kinds to pick between).
@@ -90,8 +97,9 @@ export function MarketingKit({
           ? { text: 'Your kit has no phone number for customers to call.', what: 'your phone' }
           : null
   // Put away per company (Crazy Seal staff viewing several companies on one browser see each one's own).
-  const [navyHidden, hideNavy] = useNudge(`brand-studio:keep-navy:${brand.name}`)
-  const [websiteHidden, hideWebsite] = useNudge(`brand-studio:no-website:${brand.name}`)
+  // (By its id: two companies can share a name, and each New contractor demo is a new company.)
+  const [navyHidden, hideNavy] = useNudge(`brand-studio:keep-navy:${companyKey ?? brand.name}`, legacyNudges ? `brand-studio:keep-navy:${brand.name}` : undefined)
+  const [websiteHidden, hideWebsite] = useNudge(`brand-studio:no-website:${companyKey ?? brand.name}`, legacyNudges ? `brand-studio:no-website:${brand.name}` : undefined)
   // One nudge at a time: what's missing first, then the standard colors, then their own website
   // (without one, the kit prints their page's address, crazyseal.com/contractor/…, or none at all
   // while their page isn't public).

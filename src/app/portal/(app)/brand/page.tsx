@@ -5,6 +5,7 @@ import { can } from '@/lib/contractor/roles'
 import { findModule } from '@/lib/portal/modules'
 import { getProgramContent } from '@/lib/portal/accelerator'
 import { BrandStudio, type StudioTab } from '@/components/contractor/brand/BrandStudio'
+import { isDemoContractor } from '@/lib/contractor/demo'
 
 export const metadata: Metadata = { title: 'Brand studio' }
 
@@ -21,13 +22,13 @@ type Props = { searchParams: Promise<{ tab?: string | string[] }> }
 export default async function BrandPage({ searchParams }: Props) {
   const viewer = await requirePortal('resources.view')
   const c = viewer.contractor
-  const canManage = can(viewer.role, 'brand.manage')
+  const canManage = can(viewer, 'brand.manage')
   // Your brand first; ?tab=kit opens the marketing kit (an old ?tab=brand link still opens Your brand).
   const tab: StudioTab = (await searchParams).tab === 'kit' ? 'kit' : 'brand'
 
   // The training's marketing lessons, when the program has them (the home of Training otherwise).
   let training: string | null = null
-  if (can(viewer.role, 'training.view')) {
+  if (can(viewer, 'training.view')) {
     const marketing = findModule((await getProgramContent()).modules, 'marketing')
     training = marketing ? `/portal/training/${marketing.slug}/` : '/portal/training/'
   }
@@ -46,6 +47,8 @@ export default async function BrandPage({ searchParams }: Props) {
         website: c.website ?? '',
       }}
       company={{
+        id: c.id,
+        demo: isDemoContractor(c),
         name: viewer.contractorName,
         segment: c.segment,
         slug: c.slug,
@@ -60,7 +63,7 @@ export default async function BrandPage({ searchParams }: Props) {
       you={{ name: viewer.name, email: viewer.email }}
       links={{
         page: c.is_listed ? `/contractor/${encodeURIComponent(c.slug)}/` : null,
-        customerView: can(viewer.role, 'catalog.view') ? '/portal/customer-view/' : null,
+        customerView: can(viewer, 'catalog.view') ? '/portal/customer-view/' : null,
         training,
         resources: '/portal/resources/',
       }}

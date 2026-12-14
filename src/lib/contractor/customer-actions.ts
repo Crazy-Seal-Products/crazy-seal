@@ -34,7 +34,7 @@ export async function saveCustomer(_prev: PortalResult | null, fd: FormData): Pr
     const before = await getCustomer(viewer, id)
     if (!before) throw new FormError('That customer isn’t available any more. Reload the page.')
     const input = parseCustomerInput(fd, '', before)
-    const assignedTo = can(viewer.role, 'sales.view_all') ? resolveAssignee(viewer, fd, 'assigned_to', team, before.assigned_to, before.assigned_to) : before.assigned_to
+    const assignedTo = can(viewer, 'sales.view_all') ? resolveAssignee(viewer, fd, 'assigned_to', team, before.assigned_to, before.assigned_to) : before.assigned_to
     const patch: Partial<CustomerRow> = { ...input, assigned_to: assignedTo }
     const changes = diff(before as unknown as Record<string, unknown>, patch as Record<string, unknown>)
     if (!Object.keys(changes).length) return { ok: true, id: before.id, message: 'Nothing changed.' }

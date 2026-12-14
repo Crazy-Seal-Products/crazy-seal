@@ -192,7 +192,7 @@ export function PortalQuoteActions({
       <Note>This quote still needs the {missing.map((m) => MISSING_LABEL[m].toLowerCase()).join(' and ')}.</Note>
     )
   } else if (!canOrder) {
-    main = <Note>Your owner, an admin or someone in operations can place the order.</Note>
+    main = <Note>Your owner, an admin or someone allowed to order can place the order.</Note>
   } else if (terms && orderRequestedAt) {
     main = (
       <Note tone="good">

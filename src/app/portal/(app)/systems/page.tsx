@@ -32,7 +32,7 @@ const HELP: Help = {
 export default async function SystemsPage() {
   const viewer = await requirePortal('catalog.view')
   const data = await loadContractorPricing(viewer)
-  const canQuote = can(viewer.role, 'quotes.create')
+  const canQuote = can(viewer, 'quotes.create')
 
   return (
     <>

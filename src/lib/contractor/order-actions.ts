@@ -5,21 +5,22 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from './activity'
 import { portalAction, type GuardResult, type PortalResult } from './guard'
 import { contractorOwnsOrder } from './orders'
-import { can } from './roles'
+import { can, seesRecord } from './roles'
 
 /**
  * Orders page writes: link one of the contractor's Shopify orders to one of
  * their projects (contractor_project_orders, linked_by = the person's email).
- * Needs orders.create or projects.edit, and a role that can see orders.
+ * Needs orders.create or projects.edit, and access that sees both orders and
+ * jobs; the project must be one this person can open.
  */
 
 async function linker(): Promise<GuardResult> {
   const viaOrders = await portalAction('orders.create')
-  if (viaOrders.ok) return viaOrders
-  const viaProjects = await portalAction('projects.edit')
-  if (!viaProjects.ok) return viaOrders
-  if (!can(viaProjects.viewer.role, 'orders.view')) return { ok: false, error: 'Your role can’t see orders. Ask your company’s owner or admin.' }
-  return viaProjects
+  const g = viaOrders.ok ? viaOrders : await portalAction('projects.edit')
+  if (!g.ok) return viaOrders
+  if (!can(g.viewer, 'orders.view')) return { ok: false, error: 'You don’t have access to orders. Ask your company’s owner or admin.' }
+  if (!can(g.viewer, 'projects.view')) return { ok: false, error: 'You don’t have access to jobs. Ask your company’s owner or admin.' }
+  return g
 }
 
 export async function linkOrderToProject(shopifyOrderId: string, projectId: string): Promise<PortalResult> {
@@ -30,10 +31,15 @@ export async function linkOrderToProject(shopifyOrderId: string, projectId: stri
 
   const db = createAdminClient()
   const [{ data: project }, order] = await Promise.all([
-    db.from('contractor_projects').select('id, name').eq('id', projectId).eq('contractor_id', viewer.contractor.id).maybeSingle<{ id: string; name: string }>(),
+    db
+      .from('contractor_projects')
+      .select('id, name, assigned_to, created_by, ops_lead_id')
+      .eq('id', projectId)
+      .eq('contractor_id', viewer.contractor.id)
+      .maybeSingle<{ id: string; name: string; assigned_to: string | null; created_by: string | null; ops_lead_id: string | null }>(),
     contractorOwnsOrder(viewer.contractor, String(shopifyOrderId ?? '')),
   ])
-  if (!project) return { ok: false, error: 'That project isn’t one of yours. Refresh the page.' }
+  if (!project || !seesRecord(viewer, [project.assigned_to, project.created_by, project.ops_lead_id])) return { ok: false, error: 'That project isn’t one of yours. Refresh the page.' }
   if (!order) return { ok: false, error: 'That order isn’t one of your company’s.' }
 
   const { data: inserted, error } = await db

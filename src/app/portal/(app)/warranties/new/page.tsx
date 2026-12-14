@@ -1,8 +1,8 @@
 import type { Metadata } from 'next'
 import { requireAccount } from '@/lib/contractor/guard'
-import { loadPortalOrders, projectOptions } from '@/lib/contractor/orders'
+import { loadPortalOrders, projectOptionsFor } from '@/lib/contractor/orders'
 import { listTeam } from '@/lib/contractor/team-data'
-import { loadPortalWarranties, registeredProjectIds, registrationForOrder, warrantyPrefill } from '@/lib/contractor/warranties'
+import { loadPortalWarranties, registeredProjectIds, registrationForOrder, viewerProject, warrantyPrefill } from '@/lib/contractor/warranties'
 import { NewWarrantyView } from '@/components/contractor/warranties/NewWarrantyView'
 
 export const metadata: Metadata = { title: 'Register a warranty' }
@@ -20,11 +20,13 @@ export default async function NewWarrantyPage({ searchParams }: { searchParams: 
   const contractor = viewer?.contractor ?? null
 
   const user = account.user
+  // Only jobs this person can open (none without Jobs): a job's customer and photos fill the form in.
+  const visible = viewer && sp.project ? await viewerProject(viewer, sp.project) : null
   const [projects, { orders }, team, projectPrefill] = await Promise.all([
-    contractor ? projectOptions(contractor.id) : Promise.resolve([]),
+    viewer ? projectOptionsFor(viewer) : Promise.resolve([]),
     loadPortalOrders(user, contractor),
     contractor ? listTeam(contractor.id) : Promise.resolve([]),
-    contractor ? warrantyPrefill(contractor.id, sp.project) : Promise.resolve(null),
+    contractor && visible ? warrantyPrefill(contractor.id, visible.id) : Promise.resolve(null),
   ])
   const [registered, warranties] = await Promise.all([
     registeredProjectIds(projects.map((p) => p.id)),

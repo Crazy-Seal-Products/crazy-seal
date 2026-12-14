@@ -65,6 +65,14 @@ test('sendEmail refuses anything that is not exactly one address per recipient',
   assert.equal(mail()[0].replyTo, undefined, 'a Reply-To that is a list is dropped')
 })
 
+test('sendEmail refuses a demo address: ".invalid" never takes mail (View as demos, src/lib/contractor/demo.ts)', async () => {
+  setup()
+  for (const to of ['3f2a9c01de.0badf00d@demo.crazyseal.invalid', 'anyone@somewhere.INVALID', ['dana@example.com', 'x@demo.crazyseal.invalid']]) {
+    await assert.rejects(sendEmail({ to, subject: 's', html: 'h' }), UndeliverableEmailError, `refused: ${JSON.stringify(to)}`)
+  }
+  assert.equal(mail().length, 0, 'not even to the real address beside it')
+})
+
 test('helpers', () => {
   assert.equal(escapeHtml(`<a href="x">Tom & 'Jerry'</a>`), '&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;')
   assert.equal(ownUrl('https://media.crazyseal.com/a.jpg'), 'https://media.crazyseal.com/a.jpg')

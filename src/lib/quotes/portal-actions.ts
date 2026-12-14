@@ -4,19 +4,21 @@ import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { logActivity } from '@/lib/contractor/activity'
 import { portalAction } from '@/lib/contractor/guard'
-import { seesRecord } from '@/lib/contractor/roles'
+import { can, seesRecord } from '@/lib/contractor/roles'
 import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { parseRoofInputs, roofSummary, round2 } from '@/lib/pricing/engine'
 import { stripCosts, usd, type Handoff, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { CLAIM_MS, closeCheckoutFirst, createCheckout } from './checkout'
 import { CheckoutNotClosed, createQuote, QuoteError, repriceQuote, sameShipTo, updateBuyerInfo } from './create'
 import { getQuote } from './data'
+import { getPortalQuote } from './portal'
 import { emailStaff } from './emails'
 import { requestHandoff } from './handoff'
 import { deleteLock, editLock, termsOrderRequested } from './locks'
 import { cleanShipTo } from './public'
 import { itemId, PROPOSAL_COMPONENTS, PROPOSAL_UNITS, proposalBreakdown, type Proposal, type ProposalComponent, type ProposalItem, type ProposalUnit } from './proposal'
 import { isActive, isExpired, type QuoteRow } from './types'
+import { demoRefusal } from '@/lib/contractor/demo'
 
 /**
  * The contractor portal's quote writes (/portal/quotes). Creating, changing
@@ -97,6 +99,8 @@ async function projectForQuote(viewer: ContractorViewer, projectId: unknown, cur
     .eq('contractor_id', viewer.contractor.id)
     .maybeSingle<QuoteProject>()
   if (id === current) return { ok: true, project: data ?? null }
+  // Putting a quote on a job is work on the job: a Team member without Jobs saves quotes on their own.
+  if (!can(viewer, 'projects.view')) return { ok: false, error: 'You don’t have access to jobs, so this quote can’t go on one. Save it on its own.' }
   if (!data || !seesRecord(viewer, [data.assigned_to, data.created_by, data.ops_lead_id])) return { ok: false, error: 'That project isn’t one of yours.' }
   if (data.stage === 'complete' || data.stage === 'lost') return { ok: false, error: `That project is ${data.stage === 'complete' ? 'complete' : 'marked lost'}. Reopen it to quote it again.` }
   return { ok: true, project: data }
@@ -343,8 +347,12 @@ export async function placePortalOrder(id: string): Promise<QuoteActionResult> {
   const g = await portalAction('orders.create')
   if (!g.ok) return g
   const viewer = g.viewer
-  const quote = await getQuote(id)
-  if (!quote || quote.contractor_id !== viewer.contractor.id) return { ok: false, error: 'Quote not found.' }
+  // A View as demo (src/lib/contractor/demo.ts) orders nothing: no Shopify checkout, no order on terms.
+  const demo = demoRefusal(viewer)
+  if (demo) return { ok: false, error: demo }
+  // The quote's own page's rule: this contractor's, and the viewer's own unless they see everyone's work.
+  const quote = await getPortalQuote(viewer, id)
+  if (!quote) return { ok: false, error: 'Quote not found.' }
 
   if (viewer.contractor.payment_terms === 'terms') {
     // An order on terms skips Shopify's checkout, so it gets the checks that checkout makes:

@@ -1,15 +1,32 @@
-// The contractor portal's navigation, in order. Adapted from Thermo's partner
-// portal (Dashboard; Sell; Operate; Company) with Crazy Seal's Grow group for
-// training, resources, rewards and the contractor's own page, and what Pro Hub
-// had (orders, warranties, rewards, support, account). Each item shows only to
-// roles with its capability; items marked `personal` also show to Pro Hub
+// The contractor portal's navigation, in order. Two menus:
+//
+//   simple (everyone's default): the few things most contractors do, as the
+//     2026-12-08 meeting asked: build a kit and save it as a quote, order it,
+//     follow warranties, and Support. SIMPLE_NAV below.
+//   full ("View all", top right): every page, adapted from Thermo's partner
+//     portal (Dashboard; Sell; Operate; Company) with Crazy Seal's Grow group
+//     for training, resources, rewards and the contractor's own page, and what
+//     Pro Hub had (orders, warranties, rewards, support, account). NAV_GROUPS.
+//
+// Which one a person sees is their choice, remembered on their account
+// (src/lib/contractor/portal-view.ts). The menu only decides what is listed:
+// every page stays reachable by its address in either view, and each page
+// checks the person's access itself (src/lib/contractor/guard.ts).
+//
+// Each item shows only to people with its capability (can(person, needs): a
+// Team member's switches count); items marked `personal` also show to Pro Hub
 // accounts that aren't on a contractor's team yet. Plain module: the client
 // frame maps icon names.
 
-import { can, type Capability, type ContractorRole } from './roles'
+import { can, type Capability, type Grant } from './roles'
+
+/** The simple portal (the default) or the full one ("View all"). */
+export type PortalView = 'simple' | 'full'
 
 export type NavIcon =
   | 'dashboard'
+  | 'home'
+  | 'build'
   | 'projects'
   | 'customers'
   | 'quotes'
@@ -39,6 +56,11 @@ export interface NavItem {
   label: string
   icon: NavIcon
   needs: Capability
+  /**
+   * A second capability the page also needs: the roof Estimates and Budget &
+   * planning pages are about money, so they take See prices as well as roofs.
+   */
+  alsoNeeds?: Capability
   /** Also shown to accounts with no contractor (the personal portal). */
   personal?: boolean
   /** One plain line on what the page is for, listed under its menu group's "?". */
@@ -64,8 +86,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: '/portal/roofs/portfolio/', label: 'Portfolio', icon: 'portfolio', needs: 'roofs.view', help: 'Each customer’s buildings and roofs, and how good or bad they are.' },
       { href: '/portal/roofs/', label: 'Roof assets', icon: 'roofs', needs: 'roofs.view', help: 'Every roof you look after, in one list you can sort.' },
       { href: '/portal/roofs/inspections/', label: 'Inspections', icon: 'inspections', needs: 'roofs.view', help: 'Roof check-ups: what you found, how bad it is, and what’s due.' },
-      { href: '/portal/roofs/estimates/', label: 'Estimates', icon: 'estimates', needs: 'roofs.view', help: 'Prices for your customers to repair, restore or replace a roof.' },
-      { href: '/portal/roofs/planning/', label: 'Budget & planning', icon: 'planning', needs: 'roofs.view', help: 'Roof work planned for the years ahead, and what it will cost.' },
+      { href: '/portal/roofs/estimates/', label: 'Estimates', icon: 'estimates', needs: 'roofs.view', alsoNeeds: 'prices.view', help: 'Prices for your customers to repair, restore or replace a roof.' },
+      { href: '/portal/roofs/planning/', label: 'Budget & planning', icon: 'planning', needs: 'roofs.view', alsoNeeds: 'prices.view', help: 'Roof work planned for the years ahead, and what it will cost.' },
       { href: '/portal/roofs/documents/', label: 'Documents', icon: 'documents', needs: 'roofs.view', help: 'Files for your buildings and roofs, like reports, photos and warranties.' },
     ],
   },
@@ -119,17 +141,51 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Help',
     help: 'Getting help from Crazy Seal, and your own account.',
     items: [
-      { href: '/portal/support/', label: 'Support', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Ask Crazy Seal for help, and see your past questions.' },
+      { href: '/portal/support/', label: 'Crazy Curtis', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Help from Crazy Seal: ask a question, and see the answers to your past ones.' },
       { href: '/portal/account/', label: 'Account', icon: 'account', needs: 'dashboard.view', personal: true, help: 'Your details, your password, and how this portal looks.' },
     ],
   },
 ]
 
-export function navFor(role: ContractorRole): NavGroup[] {
-  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(role, i.needs)) })).filter((g) => g.items.length)
+/**
+ * The simple portal's menu, in order: one list with no groups, big enough to
+ * tap on a phone. What the meeting called the big three (build a kit, order
+ * it, file a warranty against that order), Training (the owner asked for it
+ * here on 2026-12-09) and Support. Ordering starts from a saved quote, so My
+ * quotes is where a quote is ordered; Orders follows what was bought.
+ *
+ * Not here, on purpose: the Pipeline and Jobs boards, Customers, Roofs,
+ * Products, Grow and Company. They're for contractors who run a whole
+ * operation in the portal [01:12:28], who switch to View all once and stay
+ * there (the choice is remembered). Quotes saved here still land in the
+ * Pipeline, so nothing is lost by starting simple.
+ */
+export const SIMPLE_NAV: NavItem[] = [
+  { href: '/portal/', label: 'Home', icon: 'home', needs: 'dashboard.view', personal: true, help: 'Your home page, with big buttons for the things you do most.' },
+  { href: '/portal/quotes/new/', label: 'Build a kit', icon: 'build', needs: 'quotes.create', help: 'Answer a few questions about the roof and get your price for the materials. Save it as a quote.' },
+  { href: '/portal/quotes/', label: 'My quotes', icon: 'quotes', needs: 'quotes.view', help: 'Your saved quotes. Open one to change it, make a proposal, or order it.' },
+  { href: '/portal/orders/', label: 'Orders', icon: 'orders', needs: 'orders.view', personal: true, help: 'What you bought from Crazy Seal, and whether it’s paid and shipped.' },
+  { href: '/portal/warranties/', label: 'Warranties', icon: 'warranties', needs: 'warranties.view', personal: true, help: 'File a warranty for a finished roof, and see where each one stands.' },
+  { href: '/portal/training/', label: TRAINING_LABEL, icon: 'training', needs: 'training.view', personal: true, help: 'Short lessons on marketing, selling, ordering and putting on Crazy Seal.' },
+  { href: '/portal/support/', label: 'Crazy Curtis', icon: 'support', needs: 'dashboard.view', personal: true, help: 'Help from Crazy Seal: ask a question, and see the answers to your past ones.' },
+]
+
+/**
+ * The menu for someone on a contractor's team: the simple list or every group,
+ * each item only when this person's access allows it.
+ */
+export function navFor(who: Grant, view: PortalView = 'full'): NavGroup[] {
+  if (view === 'simple') return [{ label: null, items: SIMPLE_NAV.filter((i) => allows(who, i)) }]
+  return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => allows(who, i)) })).filter((g) => g.items.length)
+}
+
+/** Whether this person's access lists the item: its capability, and its second one when it has one. */
+export function allows(who: Grant, item: Pick<NavItem, 'needs' | 'alsoNeeds'>): boolean {
+  return can(who, item.needs) && (!item.alsoNeeds || can(who, item.alsoNeeds))
 }
 
 /** The personal portal: a Pro Hub account that isn't on a contractor's team yet. */
-export function navForPersonal(): NavGroup[] {
+export function navForPersonal(view: PortalView = 'full'): NavGroup[] {
+  if (view === 'simple') return [{ label: null, items: SIMPLE_NAV.filter((i) => i.personal) }]
   return NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => i.personal) })).filter((g) => g.items.length)
 }

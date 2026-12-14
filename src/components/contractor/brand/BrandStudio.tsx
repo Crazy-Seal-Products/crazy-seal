@@ -22,6 +22,10 @@ import { MarketingKit, type KitLinks } from './MarketingKit'
 export type StudioTab = 'kit' | 'brand'
 
 export interface StudioCompany {
+  /** The company's id: what a put-away nudge is remembered by (a name can be shared, a page address change). */
+  id?: string
+  /** A View as New contractor demo (src/lib/contractor/demo.ts): nothing put away before carries in. */
+  demo?: boolean
   name: string
   segment: Segment
   slug: string
@@ -226,7 +230,7 @@ export function BrandStudio({
 
       {tab === 'kit' ? (
         <div role="tabpanel" aria-label="Marketing kit" className="pb-10 md:pb-16">
-          <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} standardColors={standardColors} />
+          <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} standardColors={standardColors} companyKey={company.id ?? company.slug} legacyNudges={!company.demo} />
         </div>
       ) : (
         <div role="tabpanel" aria-label="Your brand" className="space-y-5 pb-10 md:pb-16">

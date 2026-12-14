@@ -34,8 +34,9 @@ function messages(source) {
     if (m[2] !== undefined) found.push(m[2].replace(/\\'/g, "'"))
     // Names whose text is main's own on that route (quote.error from cleanQuote, the portal's
     // access answer, ALREADY, WRONG, a QuoteError's message), and CROSS_ORIGIN: the answer to a
-    // request from another site, which a visitor on crazyseal.com never gets.
-    else if (!/^(quote\.error|g\.error|ALREADY|WRONG|err\.message|CROSS_ORIGIN|user|problem)$/.test(m[3])) found.push(`<not a fixed message: ${m[3].slice(0, 60)}>`)
+    // request from another site, which a visitor on crazyseal.com never gets. And `demo`: the refusal
+    // only staff ever see, working in a View as demo company (src/lib/contractor/demo.ts).
+    else if (!/^(quote\.error|g\.error|ALREADY|WRONG|err\.message|CROSS_ORIGIN|user|problem|demo)$/.test(m[3])) found.push(`<not a fixed message: ${m[3].slice(0, 60)}>`)
   }
   return [...new Set(found)]
 }

@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isExpired } from '@/lib/quotes/types'
-import { listActivity } from './activity'
+import { listActivity, withoutAmounts } from './activity'
 import { isUuid, repFilter, viewerSees } from './customers'
 import { can, ROLE_INFO } from './roles'
 import { listTeam, memberName } from './team-data'
@@ -23,11 +23,15 @@ export interface ProjectListItem extends ProjectRow {
 
 type JoinedProject = ProjectRow & { customer: { name: string } | null }
 
-function normalize(row: JoinedProject, names: Map<string, string>): ProjectListItem {
+/**
+ * A project as the portal shows it. `prices`: whether the viewer sees dollar
+ * amounts (See prices); without it the job's value never leaves the server (0).
+ */
+function normalize(row: JoinedProject, names: Map<string, string>, prices: boolean): ProjectListItem {
   const { customer, ...project } = row
   return {
     ...project,
-    value: Number(project.value) || 0,
+    value: prices ? Number(project.value) || 0 : 0,
     customer_name: customer?.name ?? null,
     assignee_name: project.assigned_to ? (names.get(project.assigned_to) ?? null) : null,
   }
@@ -93,12 +97,19 @@ export async function listProjects(
   const [{ data, error }, team] = await Promise.all([q, opts.team ? Promise.resolve(opts.team) : listTeam(viewer.contractor.id)])
   if (error) throw new Error(`contractor_projects: ${error.message}`)
   const names = teamNames(team)
-  return ((data ?? []) as JoinedProject[]).map((r) => normalize(r, names))
+  const prices = can(viewer, 'prices.view')
+  return ((data ?? []) as JoinedProject[]).map((r) => normalize(r, names, prices))
 }
 
-/** One project row, if it's the viewer's contractor's and the viewer may see it. */
+/**
+ * One project row, if it's the viewer's contractor's and the viewer may see it.
+ * For writes and lookups: it keeps the job's value whatever the viewer's
+ * access, so a save can keep it. Pages show a project through
+ * getProjectDetail or listProjects, which leave the value out without See prices.
+ */
 export async function getProjectRow(viewer: ContractorViewer, id: string): Promise<ProjectRow | null> {
-  if (!isUuid(id)) return null
+  // Every project page, photo, link and form goes through here: without Jobs, no project is anyone's to open.
+  if (!isUuid(id) || !can(viewer, 'projects.view')) return null
   const { data, error } = await createAdminClient()
     .from('contractor_projects')
     .select('*')
@@ -160,7 +171,7 @@ async function projectQuotes(viewer: ContractorViewer, projectId: string): Promi
     .eq('contractor_id', viewer.contractor.id)
     .order('created_at', { ascending: false })
     .limit(50)
-  if (!can(viewer.role, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
+  if (!can(viewer, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
   const { data, error } = await q
   if (error) throw new Error(`quotes: ${error.message}`)
   const now = Date.now()
@@ -271,18 +282,19 @@ export async function getProjectDetail(viewer: ContractorViewer, id: string): Pr
       ? db.from('contractor_customers').select('*').eq('id', row.customer_id).eq('contractor_id', viewer.contractor.id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
     // Roles that order but don't sell (operations) open a project's quotes from here to order them.
-    can(viewer.role, 'quotes.view') || can(viewer.role, 'orders.create') ? projectQuotes(viewer, row.id) : Promise.resolve(null),
-    can(viewer.role, 'orders.view') ? projectOrders(row.id) : Promise.resolve(null),
-    can(viewer.role, 'warranties.view') ? projectWarranty(row.id) : Promise.resolve(null),
-    projectActivity(viewer.contractor.id, row),
+    can(viewer, 'quotes.view') || can(viewer, 'orders.create') ? projectQuotes(viewer, row.id) : Promise.resolve(null),
+    can(viewer, 'orders.view') ? projectOrders(row.id) : Promise.resolve(null),
+    can(viewer, 'warranties.view') ? projectWarranty(row.id) : Promise.resolve(null),
+    projectActivity(viewer.contractor.id, row).then((rows) => withoutAmounts(viewer, rows)),
   ])
   if (customerRes.error) throw new Error(`contractor_customers: ${customerRes.error.message}`)
   const customer = (customerRes.data as CustomerRow | null) ?? null
   const names = teamNames(team)
   return {
-    project: normalize({ ...row, customer: customer ? { name: customer.name } : null }, names),
+    project: normalize({ ...row, customer: customer ? { name: customer.name } : null }, names, can(viewer, 'prices.view')),
     customer,
-    customerVisible: Boolean(customer && viewerSees(viewer, customer)),
+    // The job's customer shows on the job; opening the customer's own page takes Customers.
+    customerVisible: Boolean(customer && can(viewer, 'customers.view') && viewerSees(viewer, customer)),
     quotes,
     orders,
     warranty,

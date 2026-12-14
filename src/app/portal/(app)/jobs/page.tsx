@@ -19,7 +19,7 @@ const STAGE_FILTERS: readonly JobStageFilter[] = ['all', 'won', 'ordered', 'in_p
 export default async function JobsPage({ searchParams }: { searchParams: SearchParams }) {
   const viewer = await requirePortal('projects.view')
   const sp = await searchParams
-  const viewAll = can(viewer.role, 'sales.view_all')
+  const viewAll = can(viewer, 'sales.view_all')
   const jobs = await listJobs(viewer)
   const stage = typeof sp.stage === 'string' && (STAGE_FILTERS as readonly string[]).includes(sp.stage) ? (sp.stage as JobStageFilter) : 'all'
 
@@ -27,8 +27,8 @@ export default async function JobsPage({ searchParams }: { searchParams: SearchP
     <JobsView
       jobs={jobs.map((j) => jobSummary(j, viewer))}
       canViewAll={viewAll}
-      canEdit={can(viewer.role, 'projects.edit')}
-      canWarranty={can(viewer.role, 'warranties.edit')}
+      canEdit={can(viewer, 'projects.edit')}
+      canWarranty={can(viewer, 'warranties.edit')}
       recentDays={RECENT_COMPLETE_DAYS}
       initial={{
         who: viewAll && sp.who === 'mine' ? 'mine' : 'all',

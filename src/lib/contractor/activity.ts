@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { ActivityAction, ActivityRow } from './types'
 import type { ContractorViewer } from './viewer'
-import { ROLE_INFO } from './roles'
+import { can, ROLE_INFO, type Grant } from './roles'
 
 /**
  * The contractor's activity log (contractor_activity): who did what in their
@@ -79,7 +79,36 @@ export function diff<T extends Record<string, unknown>>(before: T, after: Partia
   return out
 }
 
-export async function listActivity(contractorId: string, opts: { limit?: number; entity?: string; entityId?: string } = {}): Promise<ActivityRow[]> {
+/** Fields of a line's changes that are dollar amounts: a job's value, an estimate's amount, a problem's or plan's estimated cost. */
+export const AMOUNT_FIELDS: ReadonlySet<string> = new Set(['value', 'amount', 'est_cost', 'total', 'price'])
+
+/** A dollar amount written into a line's summary ("…: Q-1001, $1,200.00"). */
+const AMOUNT_IN_TEXT = /\$\s?\d[\d,]*(?:\.\d+)?/g
+
+/**
+ * The lines as this person may read them: without See prices (a Team
+ * member's switch), each line's dollar amounts are taken out on the server, so
+ * they never reach the browser: amount fields from its changes, and any amount
+ * written into its summary (quote lines say their total), shown as "$…". A
+ * line that only changed an amount keeps its summary ("Updated “Smith roof”")
+ * with no details.
+ */
+export function withoutAmounts(who: Grant, rows: ActivityRow[]): ActivityRow[] {
+  if (can(who, 'prices.view')) return rows
+  return rows.map((row) => {
+    const summary = row.summary.replace(AMOUNT_IN_TEXT, '$…')
+    if (!row.changes) return { ...row, summary }
+    // Free text can carry an amount too ("budget approved at $18,000" in a plan's notes).
+    const hide = (v: unknown) => (typeof v === 'string' ? v.replace(AMOUNT_IN_TEXT, '$…') : v)
+    const kept = Object.entries(row.changes)
+      .filter(([field]) => !AMOUNT_FIELDS.has(field))
+      .map(([field, [before, after]]): [string, [unknown, unknown]] => [field, [hide(before), hide(after)]])
+    return { ...row, summary, changes: kept.length ? Object.fromEntries(kept) : null }
+  })
+}
+
+/** `actorId`: only what one person on the team did (the Team page's "What they did"). */
+export async function listActivity(contractorId: string, opts: { limit?: number; entity?: string; entityId?: string; actorId?: string } = {}): Promise<ActivityRow[]> {
   let q = createAdminClient()
     .from('contractor_activity')
     .select('*')
@@ -88,6 +117,7 @@ export async function listActivity(contractorId: string, opts: { limit?: number;
     .limit(Math.min(opts.limit ?? 100, 500))
   if (opts.entity) q = q.eq('entity', opts.entity)
   if (opts.entityId) q = q.eq('entity_id', opts.entityId)
+  if (opts.actorId) q = q.eq('actor_id', opts.actorId)
   const { data, error } = await q
   if (error) throw new Error(`contractor_activity: ${error.message}`)
   return (data ?? []) as ActivityRow[]

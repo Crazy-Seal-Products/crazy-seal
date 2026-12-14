@@ -53,7 +53,7 @@ const CHUNK = 150
 /** The phone and email of the projects' customers this viewer may open (customers.view, and a sales rep's own). */
 async function customerContacts(viewer: ContractorViewer, projects: ProjectListItem[]): Promise<Map<string, Contact>> {
   const out = new Map<string, Contact>()
-  if (!can(viewer.role, 'customers.view')) return out
+  if (!can(viewer, 'customers.view')) return out
   const ids = [...new Set(projects.map((p) => p.customer_id).filter((id): id is string => isUuid(id)))]
   const db = createAdminClient()
   for (let i = 0; i < ids.length; i += CHUNK) {
@@ -79,7 +79,7 @@ async function openQuotes(viewer: ContractorViewer): Promise<ReturnType<typeof t
     .in('status', [...OPEN_QUOTE_STATUSES])
     .order('created_at', { ascending: false })
     .limit(500)
-  if (!can(viewer.role, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
+  if (!can(viewer, 'sales.view_all')) q = q.eq('created_by_pro_user', isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000')
   const { data, error } = await q
   if (error) throw new Error(`quotes: ${error.message}`)
   return (data ?? []).map((r) => toQuote(r as Record<string, unknown>))
@@ -91,7 +91,7 @@ async function openQuotes(viewer: ContractorViewer): Promise<ReturnType<typeof t
  */
 async function teammateQuoteCounts(viewer: ContractorViewer, projectIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>()
-  if (can(viewer.role, 'sales.view_all') || !projectIds.length) return out
+  if (can(viewer, 'sales.view_all') || !projectIds.length) return out
   const db = createAdminClient()
   for (let i = 0; i < projectIds.length; i += CHUNK) {
     const { data, error } = await db
@@ -118,9 +118,9 @@ export async function getPipeline(viewer: ContractorViewer): Promise<PipelineDat
   // A View as with no account behind it has no "own" records.
   const me = viewer.hasAccount && isUuid(viewer.proUserId) ? viewer.proUserId : null
   // Operations order but don't sell: they open a quote to order it, as from a project.
-  const seesQuotes = can(viewer.role, 'quotes.view') || can(viewer.role, 'orders.create')
+  const seesQuotes = can(viewer, 'quotes.view') || can(viewer, 'orders.create')
   const [projects, quoteRows] = await Promise.all([
-    can(viewer.role, 'projects.view') ? listProjects(viewer, { stages: PIPELINE_STAGES }) : Promise.resolve([] as ProjectListItem[]),
+    can(viewer, 'projects.view') ? listProjects(viewer, { stages: PIPELINE_STAGES }) : Promise.resolve([] as ProjectListItem[]),
     seesQuotes ? openQuotes(viewer) : Promise.resolve(null),
   ])
   // Complete jobs stay for RECENT_COMPLETE_DAYS after they finished, as on the Jobs page.
@@ -178,10 +178,10 @@ export async function getPipeline(viewer: ContractorViewer): Promise<PipelineDat
     quotes,
     recentDays: RECENT_COMPLETE_DAYS,
     can: {
-      createQuote: can(viewer.role, 'quotes.create'),
-      order: can(viewer.role, 'orders.create'),
-      editProjects: can(viewer.role, 'projects.edit'),
-      customers: can(viewer.role, 'customers.view'),
+      createQuote: can(viewer, 'quotes.create'),
+      order: can(viewer, 'orders.create'),
+      editProjects: can(viewer, 'projects.edit'),
+      customers: can(viewer, 'customers.view'),
     },
   }
 }

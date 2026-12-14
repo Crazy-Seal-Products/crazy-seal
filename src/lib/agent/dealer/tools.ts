@@ -26,6 +26,7 @@ import { getProgramContent } from '@/lib/portal/accelerator'
 import { lessonKey } from '@/lib/portal/modules'
 import type { AgentTool, ContractorActor, ExecuteResult, Proposal } from '../types'
 import { searchPortalGuide } from './guide'
+import { DEMO_REFUSAL, isDemoEmail } from '@/lib/contractor/demo'
 
 /**
  * Crazy Curtis's tools for contractors (docs/agents/architecture.md, section 7).
@@ -80,7 +81,7 @@ const portalHelp: Tool<{ question: string }> = {
   parameters: { type: 'object', properties: { question: { type: 'string', description: 'The question in a few words, e.g. "register a warranty"' } }, required: ['question'] },
   parse: (raw) => (str(raw.question, 300) ? { question: str(raw.question, 300) } : 'Say what to look up.'),
   allowed: () => true,
-  run: async (actor, input, ctx) => searchPortalGuide(input.question, { role: actor.contractorRole, currentPath: ctx.page.path }),
+  run: async (actor, input, ctx) => searchPortalGuide(input.question, { who: actor.viewer, role: actor.contractorRole, currentPath: ctx.page.path }),
   label: 'Checking the portal guide…',
 }
 
@@ -295,7 +296,7 @@ const myQuotes: Tool<{ query: string; status: string }> = {
   allowed: company('quotes.view'),
   run: async (actor, input) => {
     const v = actor.viewer!
-    const mine = !can(v.role, 'sales.view_all')
+    const mine = !can(v, 'sales.view_all')
     const quotes = await listContractorQuotes(v.contractor.id, { createdBy: mine ? v.proUserId : null })
     const names = await projectNames(v.contractor.id, quotes.map((q) => q.project_id ?? ''))
     const match = matcher(input.query)
@@ -626,6 +627,8 @@ const openRequest: Tool<RequestInput> = {
     }
   },
   execute: async (actor, input, ctx): Promise<ExecuteResult> => {
+    // A View as New contractor demo (src/lib/contractor/demo.ts) sends the team nothing: say so plainly.
+    if (isDemoEmail(actor.email)) return { ok: false, error: DEMO_REFUSAL }
     const user = actor.account.user
     const ticket = await createTicket({
       kind: input.kind,

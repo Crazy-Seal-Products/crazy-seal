@@ -14,7 +14,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/activity/",
   "on": "Activity",
-  "note": "A record of what people did in your company’s portal, newest first. It shows the newest 500. • Each line says what was done, who did it, their role, and how long ago. • “Crazy Seal” after a name means our staff did it, for example to help you. • Tap “changed … fields” under a line to see what it was before and after. • Owners, admins and sales managers can see this page. Nobody can change or delete these lines here."
+  "note": "A record of what people did in your company’s portal, newest first. It shows the newest 500. • Each line says what was done, who did it, their role, and how long ago. • “Crazy Seal” after a name means our staff did it, for example to help you. • Tap “changed … fields” under a line to see what it was before and after. • To see one person’s lines, tap What they did beside them on the Team page. • Owners and admins can see this page. Nobody can change or delete these lines here."
  },
  {
   "where": "/portal/catalog/",
@@ -44,7 +44,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/quotes/:id/",
   "on": "this quote",
-  "note": "One price quote from Crazy Seal for the materials on this roof. The revision number goes up each time it is priced again. • The white sheet lists each product, how many you need, and your price. • Order the materials from the box on the right. • Your owner, an admin or operations can order from the box on the right. • Below it, build the proposal you give your customer, with your markup and labor. • Edit quote changes the roof or ship-to, and prices it again."
+  "note": "One price quote from Crazy Seal for the materials on this roof. The revision number goes up each time it is priced again. • The white sheet lists each product, how many you need, and your price. • Order the materials from the box on the right. • Your owner, an admin or someone allowed to order can order from the box on the right. • Below it, build the proposal you give your customer, with your markup and labor. • Edit quote changes the roof or ship-to, and prices it again."
  },
  {
   "where": "/portal/quotes/:id/",
@@ -99,7 +99,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/quotes/",
   "on": "… open quote / All quotes",
-  "note": "Your price quotes from Crazy Seal for the materials on each roof. The prices are what you pay Crazy Seal, not what your customer pays you. • Tap New quote to price the materials for a roof. • Tap a quote to see it, order the materials, or make a proposal for your customer. • Tap a quote to see it or make a proposal for your customer. Your owner, an admin or operations places the order. • Each price is held for a set time. After that you can refresh it at today’s prices. • You see the quotes you made. • You see every quote your company made."
+  "note": "Your price quotes from Crazy Seal for the materials on each roof. The prices are what you pay Crazy Seal, not what your customer pays you. • Tap New quote to price the materials for a roof. • Tap a quote to see it, order the materials, or make a proposal for your customer. • Tap a quote to see it or make a proposal for your customer. Your owner, an admin or someone allowed to order places the order. • Each price is held for a set time. After that you can refresh it at today’s prices. • You see the quotes you made. • You see every quote your company made."
  },
  {
   "where": "/portal/systems/",
@@ -259,7 +259,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/customers/",
   "on": "Account owner",
-  "note": "Who on your team looks after this customer. Sales reps see only the customers assigned to them or that they added."
+  "note": "Who on your team looks after this customer. Someone who doesn’t see everyone’s work sees only the customers assigned to them or that they added."
  },
  {
   "where": "/portal/customers/",
@@ -310,6 +310,11 @@ export const HELP_NOTES: HelpNote[] = [
   "where": "/portal/",
   "on": "Open pipeline (tab)",
   "note": "The Value of your open jobs at Lead, Quoted or Won, added up. The small line says how many jobs that is."
+ },
+ {
+  "where": "/portal/",
+  "on": "Open pipeline (tab)",
+  "note": "How many of your jobs are at Lead, Quoted or Won."
  },
  {
   "where": "/portal/",
@@ -389,7 +394,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/",
   "on": "Recent quotes",
-  "note": "Your 5 newest quotes. Tap a quote number to open it. Sales reps see only the quotes they made. • Total: the Crazy Seal materials price after your discount, plus shipping when it’s known. No tax, and no labor. • Open: the price is held, so you can order. At checkout: someone tapped Place order, but it isn’t paid yet. Ordered: the materials are bought. • Price expired, Lost or Cancelled: you can’t order from it now. Open it to see what to do."
+  "note": "Your 5 newest quotes. Tap a quote number to open it. Someone who doesn’t see everyone’s work sees only the quotes they made. • Total: the Crazy Seal materials price after your discount, plus shipping when it’s known. No tax, and no labor. • Open: the price is held, so you can order. At checkout: someone tapped Place order, but it isn’t paid yet. Ordered: the materials are bought. • Price expired, Lost or Cancelled: you can’t order from it now. Open it to see what to do."
  },
  {
   "where": "/portal/",
@@ -404,12 +409,52 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/",
   "on": "This invite",
-  "note": "… asked you to join their team in this portal. • Accept: you join as …. You then work in their portal, and they see the work you do there. • Your own Crazy Seal orders and warranties stay yours either way. • Decline: the invite goes away and nothing else changes. They will see that you said no."
+  "note": "… asked you to join their team in this portal. • Accept: you join as …. You then work in their portal, and they see the work you do there. • What they gave you: …. Their owner can change it later. • Your own Crazy Seal orders and warranties stay yours either way. • Decline: the invite goes away and nothing else changes. They will see that you said no."
  },
  {
   "where": "/portal/",
   "on": "Your home page",
   "note": "Your home page. It shows your own Crazy Seal orders, warranties and rewards. • We find your orders by the email you sign in with. • The tags beside your name show your status. Rewards explains each one."
+ },
+ {
+  "where": "/portal/",
+  "on": "Build a kit (tab)",
+  "note": "Prices the Crazy Seal materials for one roof. • Answer a few questions about the roof: its size and what it’s made of. • You see your price right away, with your discount. • Tap Save to keep it as a quote. You can change it or order it later from My quotes."
+ },
+ {
+  "where": "/portal/",
+  "on": "My quotes (tab)",
+  "note": "Every quote you saved, newest first. • Open a quote to change the roof or the products, or to print a proposal for your customer. • To order, open the quote and tap Place order. • Your company’s owner, or someone they allow, places the order. • An open quote holds its price for a set time. After that you can refresh it at today’s price."
+ },
+ {
+  "where": "/portal/",
+  "on": "Orders (tab)",
+  "note": "Your orders with Crazy Seal and where each one is. • Each order shows whether it’s paid and whether it has shipped. • To order, open a saved quote in My quotes and tap Place order. • To order, open the quote from its job and tap Place order."
+ },
+ {
+  "where": "/portal/",
+  "on": "Warranties (tab)",
+  "note": "The warranties for the roofs you finished. • Tap Register a warranty on the next page when a roof is done. Pick the order the materials came from. • Each warranty shows where it stands: waiting for Crazy Seal’s review, approved, or needing something from you."
+ },
+ {
+  "where": "/portal/",
+  "on": "Learn how (tab)",
+  "note": "Crazy Seal’s training for contractors. • Watch a lesson whenever you have a few minutes. Most questions are answered there. • Still stuck? Tap Ask Crazy Curtis on Home."
+ },
+ {
+  "where": "/portal/",
+  "on": "Ask Crazy Curtis (tab)",
+  "note": "Crazy Curtis, Crazy Seal’s helper. You’ll also find him in the menu. • Ask him a question in writing. He knows the products, your orders and your warranty jobs. • Need a person? He sends your question to our team. Their answers show up on the same page and in your email. / Help from Crazy Seal’s team. You’ll also find it as Crazy Curtis in the menu. • Send a question in writing. Our answer shows up there and in your email."
+ },
+ {
+  "where": "/portal/",
+  "on": "This page",
+  "note": "Your home page, with a big button for each thing you do most. • Tap a button to go there. Tap Home in the menu to come back. • Want every page, like jobs, customers and resources? Tap View all at the top. Tap Simple to come back. Your portal remembers which one you picked. • Stuck? Tap a ? to read what something means, or ask Crazy Curtis. • Stuck? Tap a ? to read what something means."
+ },
+ {
+  "where": "/portal/",
+  "on": "Your newest quotes",
+  "note": "Your … newest quotes. Tap one to open it. • The amount is your Crazy Seal price for the materials, after your discount. No tax and no labor. • Open: the price is held, so you can order it. Ordered: the materials are bought. Price expired: open it to refresh the price."
  },
  {
   "where": "/portal/jobs/",
@@ -609,7 +654,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/projects/",
   "on": "Customer",
-  "note": "Who the job is for. Pick a customer you have, add a new one here, or leave it for later. A new customer is saved to your Customers list too. / Who the job is for. Pick a customer you have, or leave it for later."
+  "note": "Who the job is for. Pick a customer you have, add a new one here, or leave it for later. A new customer is saved to your Customers list too. / Who the job is for. Pick a customer you have, or leave it for later. / Who the job is for. Leave it for later: someone at your company who has Customers can add one."
  },
  {
   "where": "/portal/projects/",
@@ -664,7 +709,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/projects/",
   "on": "Assigned to",
-  "note": "Who on your team owns this job. Sales reps see only the jobs assigned to them or that they added."
+  "note": "Who on your team owns this job. Someone who doesn’t see everyone’s work sees only the jobs assigned to them or that they added."
  },
  {
   "where": "/portal/projects/",
@@ -694,7 +739,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/projects/",
   "on": "your pipeline",
-  "note": "Every roof job you’re working, from the first ask to the finished roof. Each project is one roof job, and it moves through the steps from left to right. • The big number is the Value of all your jobs in Lead, Quoted and Won, added up. • Under it: how many jobs are in those three steps, how many aren’t done yet (every job except Complete and Lost), and how many your crew is installing now. • Use “Move to…” on a job to change its step. Your customer isn’t told. • Quote requests from your Crazy Seal page show up here by themselves, as Leads. • You see only the jobs assigned to you or that you added."
+  "note": "Every roof job you’re working, from the first ask to the finished roof. Each project is one roof job, and it moves through the steps from left to right. • The big number is the Value of all your jobs in Lead, Quoted and Won, added up. • The big number is how many jobs are in Lead, Quoted and Won. • Under it: how many jobs are in those three steps, how many aren’t done yet (every job except Complete and Lost), and how many your crew is installing now. • Use “Move to…” on a job to change its step. Your customer isn’t told. • Quote requests from your Crazy Seal page show up here by themselves, as Leads. • You see only the jobs assigned to you or that you added."
  },
  {
   "where": "/portal/projects/",
@@ -714,7 +759,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/projects/",
   "on": "InfoTip",
-  "note": "• The numbers beside it: how many jobs are in this step, and their Value added up."
+  "note": "• The numbers beside it: how many jobs are in this step, and their Value added up. • The number beside it: how many jobs are in this step."
  },
  {
   "where": "/portal/projects/",
@@ -774,7 +819,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/documents/",
   "on": "Documents",
-  "note": "Files you keep for your buildings, roofs and projects, like warranties, inspection reports, photos and invoices. • Upload document: pick a file, give it a title and a kind, and file it under a roof, building or project. • Photos, PDFs, Word, Excel, PowerPoint, videos and more, up to 100 MB each. • Tap a file’s name to open it. Use the tabs, search and menus to find one. • Your customers don’t see this page. To share a file, download it and send it to them."
+  "note": "Files you keep for your buildings, roofs and projects, like warranties, inspection reports, photos and invoices / and photos. • Upload document: pick a file, give it a title and a kind, and file it under a roof, building or project. • Photos, PDFs, Word, Excel, PowerPoint, videos and more, up to 100 MB each. • Tap a file’s name to open it. Use the tabs, search and menus to find one. • Your customers don’t see this page. To share a file, download it and send it to them."
  },
  {
   "where": "/portal/roofs/documents/",
@@ -909,7 +954,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/portfolio/",
   "on": "Portfolio",
-  "note": "All the buildings you look after, grouped by the customer who owns them. Each building shows its roofs and how they’re holding up. • Tap a roof’s name to open it: its inspections, problems, estimates and files. • The ring by each building is its roofs’ average condition score, 0 to 100. Higher is better. • Add the building first, then add each roof on it. A big roof can be split into sections. • A sales rep only sees buildings and roofs assigned to them or that they added."
+  "note": "All the buildings you look after, grouped by the customer who owns them. Each building shows its roofs and how they’re holding up. • Tap a roof’s name to open it: its inspections, problems, estimates and files. • The ring by each building is its roofs’ average condition score, 0 to 100. Higher is better. • Add the building first, then add each roof on it. A big roof can be split into sections. • Someone who doesn’t see everyone’s work only sees buildings and roofs assigned to them or that they added."
  },
  {
   "where": "/portal/roofs/portfolio/",
@@ -969,7 +1014,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "Roof assets",
-  "note": "Every roof you look after, one row per roof. It starts with the worst roofs at the top and roofs not inspected yet at the bottom. Use the Sort buttons to change the order. • Tap a row to open that roof: its inspections, problems, estimates, plan and files. • The title counts the roofs in the list and adds up their size in square feet. • Add roof puts a new roof on one of your buildings. Add the building in Portfolio first. • A sales rep only sees roofs assigned to them or that they added, and the roofs on their buildings."
+  "note": "Every roof you look after, one row per roof. It starts with the worst roofs at the top and roofs not inspected yet at the bottom. Use the Sort buttons to change the order. • Tap a row to open that roof: its inspections, problems, estimates, plan and files. • The title counts the roofs in the list and adds up their size in square feet. • Add roof puts a new roof on one of your buildings. Add the building in Portfolio first. • Someone who doesn’t see everyone’s work only sees roofs assigned to them or that they added, and the roofs on their buildings."
  },
  {
   "where": "/portal/roofs/",
@@ -1019,7 +1064,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "AssigneeField",
-  "note": "The person on your team in charge of this building. A sales rep sees a building, and all its roofs, when it’s assigned to them or they added it."
+  "note": "The person on your team in charge of this building. Someone who doesn’t see everyone’s work sees a building, and all its roofs, when it’s assigned to them or they added it."
  },
  {
   "where": "/portal/roofs/",
@@ -1074,7 +1119,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "AssigneeField",
-  "note": "The person on your team in charge of this roof. A sales rep sees a roof when it’s assigned to them, they added it, or its building is theirs."
+  "note": "The person on your team in charge of this roof. Someone who doesn’t see everyone’s work sees a roof when it’s assigned to them, they added it, or its building is theirs."
  },
  {
   "where": "/portal/roofs/",
@@ -1124,7 +1169,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "Problems found",
-  "note": "One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open."
+  "note": "One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open. / One line for each leak or damaged spot: what’s wrong, how bad it is and where it is. Each one is saved on the roof as Open."
  },
  {
   "where": "/portal/roofs/",
@@ -1234,12 +1279,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "Kind",
-  "note": "What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details), an invoice, or other. It’s guessed from the file. Change it if it’s wrong."
- },
- {
-  "where": "/portal/roofs/",
-  "on": "Kind",
-  "note": "What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details), an invoice, or other."
+  "note": "… It’s guessed from the file. Change it if it’s wrong."
  },
  {
   "where": "/portal/roofs/",
@@ -1284,7 +1324,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "Responsible",
-  "note": "The person on your team in charge of this roof. Owners, admins, sales managers and operations can change it in Edit roof."
+  "note": "The person on your team in charge of this roof. Owners, admins and anyone who sees everyone’s work can change it in Edit roof."
  },
  {
   "where": "/portal/roofs/",
@@ -1309,7 +1349,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "Documents",
-  "note": "Files for this roof: warranties, inspection reports, photos, specs and invoices. • Upload adds one file of up to 100 MB, like a PDF, a photo or a video. • Tap the pencil on a row to rename the file, file it elsewhere, or delete it."
+  "note": "Files for this roof: warranties, inspection reports, photos, specs and invoices / and specs. • Upload adds one file of up to 100 MB, like a PDF, a photo or a video. • Tap the pencil on a row to rename the file, file it elsewhere, or delete it."
  },
  {
   "where": "/portal/roofs/",
@@ -1329,12 +1369,12 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/roofs/",
   "on": "Materials quotes",
-  "note": "Crazy Seal materials quotes on this job, with each one’s total and status. Tap one to open it. A sales rep sees only the quotes they made."
+  "note": "Crazy Seal materials quotes on this job, with each one’s total and status. Tap one to open it. Someone who doesn’t see everyone’s work sees only the quotes they made."
  },
  {
   "where": "/portal/roofs/",
   "on": "Warranty",
-  "note": "The Crazy Seal warranty registration for this roof. Only owners, admins and operations can see warranties. To link one, use Edit roof."
+  "note": "The Crazy Seal warranty registration for this roof. Only people who have Warranties can see them. To link one, use Edit roof."
  },
  {
   "where": "/portal/roofs/",
@@ -1454,32 +1494,47 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/team/",
   "on": "Role",
-  "note": "What they can see and do in your portal. You can change it later. The Roles box on this page explains each one. / What they can see and do in your portal. You can change it later. Only an owner can make someone an owner."
+  "note": "How much of your portal they get. You can change it later. • Team member: only what you switch on below. Pick this for most people. • Admin: everything, including your team. Admins can’t change owners. • Owner: everything. Owners can change anyone but themselves. • Only an owner can make someone an owner."
  },
  {
   "where": "/portal/team/",
-  "on": "Team",
-  "note": "The people at your company who use this portal, and what each one can do. • Each person signs in with their own email and password, so Activity shows who did what. • A person’s role decides which pages they see and what they can change. • Only an owner or admin can invite people, change roles, or turn access off. • Owners, admins and sales managers can see this page."
+  "on": "What they can do",
+  "note": "What this person can see and do in your portal. Switch on only what they need. • Everyone gets Home, Crazy Curtis (help), training and their own account. • Quotes and ordering show prices, so they turn on See prices too. • See everyone’s work: without it they see only the jobs, customers and quotes they made or were given. • You can change these any time on this page. They can never see your team or change it."
+ },
+ {
+  "where": "/portal/team/",
+  "on": "Your team",
+  "note": "The people at your company who use this portal, and what each one can do. • Each person signs in with their own email and password, so you can see who did what. • Owners and admins can do everything. A Team member gets only what you switch on for them. • Only an owner or admin can invite people, change what they can do, or turn access off. • A Team member never sees this page, and can’t open a page you didn’t give them, even with a link."
  },
  {
   "where": "/portal/team/",
   "on": "Invite someone",
-  "note": "Add someone from your company to this portal. • We email them a link to choose a password. The link works for 20 minutes. • When they open the portal, they tap Accept to join your team. Until then they show as Invited. • Link ran out? Tap Resend invite on their row, or they can use Forgot password when signing in."
+  "note": "Add someone from your company to this portal. • We email them a link to choose a password. The link works for 20 minutes. • When they open the portal, they tap Accept to join your team. Until then they show as Invited. • Link ran out? Tap Resend invite on their row, or they can use Forgot password when signing in. • Changed your mind? Tap Cancel invite on their row."
  },
  {
   "where": "/portal/team/",
   "on": "People",
-  "note": "Everyone on your team, with their role and status. • Status: Active means they can use the portal. Invited means they haven’t joined yet. Access off means they can’t open it. • Last sign-in: the last day they signed in or used the portal. People stay signed in as long as they use it at least every 30 days. • Password: Set means they chose one. Not yet means they’ve only used emailed links, or haven’t opened their invite."
+  "note": "Everyone on your team, with their role and status. • Status: Active means they can use the portal. Invited means they haven’t joined yet. Access off means they can’t open it. • What they can do: for a Team member, the parts of the portal you switched on. A change saves right away and counts from their next click. • Last sign-in: the last day they signed in or used the portal. People stay signed in as long as they use it at least every 30 days. • Password: Set means they chose one. Not yet means they’ve only used emailed links, or haven’t opened their invite."
+ },
+ {
+  "where": "/portal/team/",
+  "on": "Team changes",
+  "note": "The newest changes to your team: who invited, changed or removed whom, and when. • Tap “changed … fields” under a line to see what it was before and after. • For everything your team did, open Activity."
  },
  {
   "where": "/portal/team/",
   "on": "Roles",
-  "note": "What each role can see and do. Tap the ? by a role to see more. • Every role can use the Dashboard, Pipeline, Jobs, Customers, Roofs, Products, Training, Resources, Rewards, Support and Account. • Each person has one role. Nobody can change their own role."
+  "note": "What each role can see and do. Tap the ? by a role to see more. • Each person has one role. Nobody can change their own role. • Pick Team member for most people, then switch on what they need."
+ },
+ {
+  "where": "/portal/team/",
+  "on": "What … can do",
+  "note": "Switch on the parts of the portal … needs. Each change saves right away. / The parts of the portal …’s owner switched on for them. • Everyone gets Home, Crazy Curtis (help), training and their own account. • Quotes and ordering show prices, so See prices stays on while either is on. • Without See everyone’s work, they see only the jobs, customers and quotes they made or were given. • They can never see or change your team."
  },
  {
   "where": "/portal/team/",
   "on": "These buttons",
-  "note": "What you can change for …. A team always keeps at least one active owner. • Role: picking a new one in the Role box changes it right away. • Resend invite: emails them a new link to choose a password. • Turn access on: they can open your portal again. If they never joined, they show as Invited again. • Turn access off: they can’t open your portal until you turn it back on. Nothing is deleted. • Remove: takes them off your team. Their own account stays, and work assigned to them stays assigned. To bring them back, invite them again."
+  "note": "What you can change for …. A team always keeps at least one active owner. / What … did in your portal. • Role: picking a new one in the Role box changes it right away. • Resend invite: emails them a new link to choose a password. • Cancel invite: takes the invite back. The link we emailed them no longer adds them to your team. • Turn access on: they can open your portal again. If they never joined, they show as Invited again. • Turn access off: they can’t open your portal until you turn it back on. Nothing is deleted. • Remove: takes them off your team. Their own account stays, and work assigned to them stays assigned. To bring them back, invite them again. • What they did: everything they did in your portal, newest first."
  },
  {
   "where": "/portal/training/",

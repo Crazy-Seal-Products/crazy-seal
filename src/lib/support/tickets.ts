@@ -1,6 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendEmail } from '@/lib/email/gmail'
 import { siteOrigin } from '@/lib/pro/auth'
+import { isDemoEmail } from '@/lib/contractor/demo'
 
 /**
  * The support queue (support_tickets + support_messages). Everything that
@@ -150,6 +151,9 @@ export async function createTicket(input: {
   /** Staff tickets: where it was filed from (saved once migration 059 adds the column). */
   meta?: Record<string, unknown> | null
 }): Promise<Ticket | null> {
+  // A View as demo's login (src/lib/contractor/demo.ts) never reaches the support queue: its callers
+  // say so first (DEMO_REFUSAL); this is the backstop.
+  if (isDemoEmail(input.contact?.email) || isDemoEmail(input.author.email)) return null
   const supabase = createAdminClient()
   const row: Record<string, unknown> = {
     kind: input.kind,

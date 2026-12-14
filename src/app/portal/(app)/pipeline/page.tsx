@@ -20,5 +20,5 @@ export default async function PipelinePage({ searchParams }: { searchParams: Sea
   const viewer = await requirePortal('projects.view')
   const sp = await searchParams
   const data = await getPipeline(viewer)
-  return <PipelineView data={data} canViewAll={can(viewer.role, 'sales.view_all')} initialWho={sp.who === 'mine' ? 'mine' : 'all'} />
+  return <PipelineView data={data} canViewAll={can(viewer, 'sales.view_all')} initialWho={sp.who === 'mine' ? 'mine' : 'all'} />
 }

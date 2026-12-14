@@ -25,6 +25,7 @@ import {
   DEFICIENCY_STATUSES,
   DOC_ACCEPT,
   DOCUMENT_KINDS,
+  PRICED_DOCUMENT_KINDS,
   ESTIMATE_SCENARIOS,
   INSPECTION_KINDS,
   PLAN_ACTIONS,
@@ -68,6 +69,7 @@ import { InfoTip, type Help } from '../InfoTip'
 import { Field, FormNotice, OPTION_STYLE, teamFor, withCurrent } from '../projects/kit'
 import { RunButton, ScoreRing, SeverityBadge } from './roof-kit'
 import { CONDITION_POINTS, CONDITION_SCORE_HELP, PROBLEM_STATUS_HELP, SEVERITY_SCALE_HELP } from './RoofTables'
+import { useShowPrices } from '../prices'
 
 /**
  * The Roofs forms (each shown in the portal's Modal): building, roof,
@@ -375,7 +377,7 @@ export function FacilityForm({
             options={options}
             current={facility?.assigned_to}
             defaultValue={facility ? (facility.assigned_to ?? '') : (options.me ?? '')}
-            help="The person on your team in charge of this building. A sales rep sees a building, and all its roofs, when it’s assigned to them or they added it."
+            help="The person on your team in charge of this building. Someone who doesn’t see everyone’s work sees a building, and all its roofs, when it’s assigned to them or they added it."
           />
         ) : null}
         <Field label="Notes" className="sm:col-span-2">
@@ -490,7 +492,7 @@ export function RoofForm({
             options={options}
             current={roof?.assigned_to}
             defaultValue={roof ? (roof.assigned_to ?? '') : (options.me ?? '')}
-            help="The person on your team in charge of this roof. A sales rep sees a roof when it’s assigned to them, they added it, or its building is theirs."
+            help="The person on your team in charge of this roof. Someone who doesn’t see everyone’s work sees a roof when it’s assigned to them, they added it, or its building is theirs."
           />
         ) : (
           <div className="hidden sm:block" />
@@ -563,6 +565,8 @@ export function InspectionForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(recordInspection, onDone)
+  // Without See prices there's no cost box (and the server takes none).
+  const prices = useShowPrices()
   // Made once for this form: sent again (a double tap, a retry after a dropped connection), the
   // server answers with the inspection it already saved instead of recording a second one.
   const [requestId] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : ''))
@@ -699,7 +703,9 @@ export function InspectionForm({
         <Legend
           title="Problems found"
           help={{
-            what: 'One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open.',
+            what: prices
+              ? 'One line for each leak or damaged spot: what’s wrong, how bad it is, where it is, and a rough cost to fix it. Each one is saved on the roof as Open.'
+              : 'One line for each leak or damaged spot: what’s wrong, how bad it is and where it is. Each one is saved on the roof as Open.',
             points: pointsOf(SEVERITY_SCALE_HELP),
           }}
         />
@@ -711,7 +717,10 @@ export function InspectionForm({
               initial={{ opacity: 0, y: -6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, ease: EASE_OUT_EXPO }}
-              className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.02] p-2.5 sm:grid-cols-[1.5fr_0.9fr_1.3fr_0.8fr_auto]"
+              className={twMerge(
+                'grid grid-cols-2 gap-2 rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-white/[0.02] p-2.5',
+                prices ? 'sm:grid-cols-[1.5fr_0.9fr_1.3fr_0.8fr_auto]' : 'sm:grid-cols-[1.5fr_0.9fr_1.3fr_auto]',
+              )}
             >
               <input name="def_title" required maxLength={160} aria-label={`Problem ${i + 1}`} placeholder="What’s wrong" className={twMerge(portalInput, 'col-span-2 sm:col-span-1')} />
               <select name="def_severity" defaultValue="medium" aria-label="Severity" className={portalInput}>
@@ -722,7 +731,7 @@ export function InspectionForm({
                 ))}
               </select>
               <input name="def_location" maxLength={200} aria-label="Where" placeholder="Where (NE corner, by the AC unit…)" className={portalInput} />
-              <input name="def_cost" inputMode="decimal" aria-label="Estimated cost" placeholder="Est. $" className={portalInput} />
+              {prices && <input name="def_cost" inputMode="decimal" aria-label="Estimated cost" placeholder="Est. $" className={portalInput} />}
               <button
                 type="button"
                 aria-label="Remove this problem"
@@ -760,6 +769,7 @@ export function DeficiencyForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(saveDeficiency, onDone)
+  const prices = useShowPrices()
   const [roofId, setRoofId] = useState(deficiency?.roof_asset_id ?? fixedRoofId ?? '')
   return (
     <form onSubmit={onSubmit} className="space-y-6">
@@ -784,9 +794,12 @@ export function DeficiencyForm({
             ))}
           </select>
         </Field>
-        <Field label="Estimated cost ($)" help="A rough price to fix it, if you know. An estimate can add up its problems’ costs for you.">
-          <input name="est_cost" inputMode="decimal" type="number" min={0} step="0.01" defaultValue={deficiency?.est_cost ?? ''} className={portalInput} />
-        </Field>
+        {/* Without See prices there's no cost box: saving keeps the problem's cost as it is. */}
+        {prices && (
+          <Field label="Estimated cost ($)" help="A rough price to fix it, if you know. An estimate can add up its problems’ costs for you.">
+            <input name="est_cost" inputMode="decimal" type="number" min={0} step="0.01" defaultValue={deficiency?.est_cost ?? ''} className={portalInput} />
+          </Field>
+        )}
         {deficiency ? (
           <Field
             label="Status"
@@ -1168,12 +1181,20 @@ export function PlanForm({
 
 /* ============================================================ documents */
 
-const DOC_KIND_HELP = 'What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details), an invoice, or other.'
+/** The Kind box's "?": invoices only for someone who sees prices (they're the only ones who can pick it). */
+function docKindHelp(prices: boolean): string {
+  return `What sort of file it is: a warranty, an inspection report, a set of photos, a spec (product or job details)${prices ? ', an invoice,' : ''} or other.`
+}
 
-function guessKind(fileName: string): DocumentKind {
+/** The kinds this person may pick: an invoice is an amount, so it takes See prices. */
+function kindsFor(prices: boolean): readonly DocumentKind[] {
+  return prices ? DOCUMENT_KINDS : DOCUMENT_KINDS.filter((k) => !PRICED_DOCUMENT_KINDS.includes(k))
+}
+
+function guessKind(fileName: string, prices: boolean): DocumentKind {
   const type = docContentType(fileName) ?? ''
   if (type.startsWith('image/') || type.startsWith('video/')) return 'Photo set'
-  if (/invoice/i.test(fileName)) return 'Invoice'
+  if (/invoice/i.test(fileName)) return prices ? 'Invoice' : 'Other'
   if (/warrant/i.test(fileName)) return 'Warranty'
   if (/inspect|report|survey/i.test(fileName)) return 'Inspection report'
   if (/spec|data ?sheet|sds|pds/i.test(fileName)) return 'Spec'
@@ -1301,6 +1322,7 @@ export function DocumentUploadForm({
   const [file, setFile] = useState<File | null>(null)
   const [title, setTitle] = useState('')
   const [kind, setKind] = useState<DocumentKind>('Other')
+  const prices = useShowPrices()
   const [progress, setProgress] = useState<number | null>(null)
   const [state, setState] = useState<PortalResult | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -1316,7 +1338,7 @@ export function DocumentUploadForm({
     setState(null)
     setFile(f)
     setTitle(titleFromFile(f.name))
-    setKind(guessKind(f.name))
+    setKind(guessKind(f.name, prices))
   }
 
   async function upload(e: React.FormEvent) {
@@ -1406,9 +1428,9 @@ export function DocumentUploadForm({
         <Field label="Title *" className="sm:col-span-2" help="The name shown in the list of documents. It starts as the file’s name. Change it to something clearer if you like.">
           <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} className={portalInput} />
         </Field>
-        <Field label="Kind" className="sm:col-span-2" help={`${DOC_KIND_HELP} It’s guessed from the file. Change it if it’s wrong.`}>
+        <Field label="Kind" className="sm:col-span-2" help={`${docKindHelp(prices)} It’s guessed from the file. Change it if it’s wrong.`}>
           <select value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)} className={portalInput}>
-            {DOCUMENT_KINDS.map((k) => (
+            {kindsFor(prices).map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
                 {k}
               </option>
@@ -1439,6 +1461,7 @@ export function DocumentEditForm({
   onCancel?: () => void
 }) {
   const { state, onSubmit, pending } = useSave(updateRoofDocument, onDone)
+  const prices = useShowPrices()
   const links = useDocLinks(roofs, { facilityId: doc.facility_id, roofId: doc.roof_asset_id, projectId: doc.project_id })
   const projectChoices = doc.project_id && !projects.some((p) => p.id === doc.project_id) ? [{ id: doc.project_id, name: doc.project_name ?? 'Current project', stage: '', sqft: null }, ...projects] : projects
   return (
@@ -1448,9 +1471,9 @@ export function DocumentEditForm({
         <Field label="Title *" className="sm:col-span-2">
           <input name="title" defaultValue={doc.title} required maxLength={200} className={portalInput} />
         </Field>
-        <Field label="Kind" className="sm:col-span-2" help={DOC_KIND_HELP}>
+        <Field label="Kind" className="sm:col-span-2" help={docKindHelp(prices)}>
           <select name="kind" defaultValue={doc.kind} className={portalInput}>
-            {DOCUMENT_KINDS.map((k) => (
+            {kindsFor(prices).map((k) => (
               <option key={k} value={k} style={OPTION_STYLE}>
                 {k}
               </option>

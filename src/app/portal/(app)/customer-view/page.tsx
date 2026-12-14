@@ -24,7 +24,7 @@ export default async function CustomerViewPage() {
   const [data, h] = await Promise.all([loadContractorPricing(viewer), headers()])
   const colors = brandColors({ theme: c.theme, primary: c.color_primary, accent: c.color_accent })
   const host = h.get('x-forwarded-host') ?? h.get('host') ?? 'crazyseal.com'
-  const canBrand = can(viewer.role, 'brand.manage')
+  const canBrand = can(viewer, 'brand.manage')
   const help: Help = {
     what: 'What your customers see from you: your page on the Crazy Seal website, and the proposal (your written price for a job) you give them.',
     points: [
@@ -61,7 +61,7 @@ export default async function CustomerViewPage() {
         place={[c.city, c.state].filter(Boolean).join(', ')}
         proposal={sampleProposal(c.segment, data.pricing)}
         canBrand={canBrand}
-        canQuote={can(viewer.role, 'quotes.view')}
+        canQuote={can(viewer, 'quotes.view')}
       />
     </>
   )

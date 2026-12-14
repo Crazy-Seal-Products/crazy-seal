@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { can } from '@/lib/contractor/roles'
 import { notFound } from 'next/navigation'
 import { ArrowLeft } from 'lucide-react'
 import { requirePortal } from '@/lib/contractor/guard'
@@ -9,7 +10,7 @@ import { contractorOrderCount } from '@/lib/pricing/order-count'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { editLock, termsOrderRequested } from '@/lib/quotes/locks'
-import { contractorPriceLabel, getPortalQuote, projectNames, quotableProjects } from '@/lib/quotes/portal'
+import { contractorPriceLabel, getPortalQuote, projectNamesFor, quotableProjects } from '@/lib/quotes/portal'
 import { PortalQuoteBuilder, type QuoteProjectOption } from '@/components/quotes/PortalQuoteBuilder'
 import { portalDiscountName } from '@/components/quotes/portal-quote-rows'
 import { Panel, ViewHeader } from '@/components/portal/ui'
@@ -18,7 +19,7 @@ type Params = Promise<{ id: string }>
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const viewer = await getContractorViewer()
-  const quote = viewer ? await getPortalQuote(viewer, (await params).id) : null
+  const quote = viewer && can(viewer, 'quotes.create') ? await getPortalQuote(viewer, (await params).id) : null
   return { title: quote ? `Edit ${quote.number}` : 'Edit quote' }
 }
 
@@ -87,7 +88,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
   // The project it's on stays in the list even when it's now complete or lost (the builder can keep it).
   let projects: QuoteProjectOption[] = quotable
   if (quote.project_id && !quotable.some((p) => p.id === quote.project_id)) {
-    const name = (await projectNames(viewer.contractor.id, [quote.project_id])).get(quote.project_id)
+    const name = (await projectNamesFor(viewer, [quote.project_id])).get(quote.project_id)
     if (name) projects = [{ id: quote.project_id, name, stage: '', roof_type: null, sqft: null, seams: null, color: null, site: null }, ...quotable]
   }
 

@@ -39,6 +39,7 @@ import { EmptyNote, MiniLabel, Modal, OwnerPill, Pill, STAGE_COLOR, initials, pl
 import { ProjectForm } from './ProjectForm'
 import { ProjectMedia } from './ProjectMedia'
 import { StagePanel } from './StagePanel'
+import { useShowPrices } from '../prices'
 
 export interface ProjectDetailProps {
   project: ProjectListItem
@@ -119,6 +120,7 @@ const listRow = '-mx-3 flex items-center gap-3 rounded-xl px-3 py-3 transition-c
 /** One project: a big header, its progress, details, customer, quotes, orders, warranty and history. */
 export function ProjectDetailView({ project, customer, customerVisible, quotes, orders, warranty, media, activity, people, perms, form }: ProjectDetailProps) {
   const [editing, setEditing] = useState(false)
+  const prices = useShowPrices()
   const site = siteLine(project.site)
   const place = placeLine(project.site)
   const color = STAGE_COLOR[project.stage]
@@ -177,15 +179,19 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
 
           <div className="flex shrink-0 flex-col gap-4 lg:items-end">
             <div className="lg:text-right">
-              <MiniLabel
-                help="The job’s price to your customer, as typed in Edit details. While the job is in Lead, Quoted or Won, it counts in your Pipeline total."
-                className="lg:justify-end"
-              >
-                Project value
-              </MiniLabel>
-              <p className="mt-1 bg-[linear-gradient(120deg,var(--p-ink,#fff)_20%,var(--p-accent,#F9EA1C))] bg-clip-text text-4xl font-black tabular-nums text-transparent md:text-5xl">
-                <CountUp value={Math.round(project.value)} prefix="$" />
-              </p>
+              {prices && (
+                <>
+                  <MiniLabel
+                    help="The job’s price to your customer, as typed in Edit details. While the job is in Lead, Quoted or Won, it counts in your Pipeline total."
+                    className="lg:justify-end"
+                  >
+                    Project value
+                  </MiniLabel>
+                  <p className="mt-1 bg-[linear-gradient(120deg,var(--p-ink,#fff)_20%,var(--p-accent,#F9EA1C))] bg-clip-text text-4xl font-black tabular-nums text-transparent md:text-5xl">
+                    <CountUp value={Math.round(project.value)} prefix="$" />
+                  </p>
+                </>
+              )}
               {project.expected_close && ['lead', 'quoted', 'won'].includes(project.stage) && (
                 <p className="mt-1 text-xs text-[var(--p-muted,#9DA3AB)]">Expected close {day(project.expected_close)}</p>
               )}
@@ -238,7 +244,7 @@ export function ProjectDetailView({ project, customer, customerVisible, quotes, 
               <Titled icon={FileText}>Details</Titled>
             </PanelTitle>
             <dl className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
-              <Detail label="Value">{money0(project.value)}</Detail>
+              {prices && <Detail label="Value">{money0(project.value)}</Detail>}
               <Detail label="Expected close">{day(project.expected_close)}</Detail>
               <Detail label="Assigned to">{project.assignee_name ?? 'Unassigned'}</Detail>
               <Detail label="Roof">{project.roof_type ?? '—'}</Detail>

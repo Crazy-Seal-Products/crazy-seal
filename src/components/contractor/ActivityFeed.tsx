@@ -24,6 +24,7 @@ import { twMerge } from 'tailwind-merge'
 import type { FeedItem } from '@/lib/contractor/dashboard'
 import { INSTALL_STEP_LABEL, PROJECT_STAGE_LABEL, type InstallStep, type ProjectStage } from '@/lib/contractor/types'
 import { ago, dateTime, humanize, money } from '@/lib/portal/admin/format'
+import { ACCESS_INFO, isAccessKey, isContractorRole, ROLE_INFO } from '@/lib/contractor/roles'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { InfoTip, type Help } from './InfoTip'
 import { ChevronSelect, OPTION_STYLE, SearchPill } from './projects/kit'
@@ -78,12 +79,15 @@ const FIELD_LABEL: Record<string, string> = {
   completed_on: 'Completed',
   contact_name: 'Contact',
   zip: 'ZIP',
+  access: 'What they can do',
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function formatValue(field: string, value: unknown, people: Record<string, string>): string {
+  if (field === 'access' && Array.isArray(value)) return value.filter(isAccessKey).map((k) => ACCESS_INFO[k].label).join(', ') || 'Nothing switched on'
   if (value === null || value === undefined || value === '') return '—'
+  if (field === 'role' && isContractorRole(value)) return ROLE_INFO[value].label
   if (field === 'stage' && typeof value === 'string') return PROJECT_STAGE_LABEL[value as ProjectStage] ?? humanize(value)
   if (field === 'install_step' && typeof value === 'string') return INSTALL_STEP_LABEL[value as InstallStep] ?? humanize(value)
   if (field === 'value' && typeof value === 'number') return money(value)
@@ -196,7 +200,7 @@ function FeedRow({ item, people, index }: { item: FeedItem; people: Record<strin
   )
 }
 
-/** A kind-of-activity filter that loads `basePath?param=key` (the Activity page filters on the server). */
+/** A kind-of-activity filter that loads `basePath?param=key` (the Activity page filters on the server). basePath may carry its own query (?person=…). */
 export interface ActivityFilter {
   options: { key: string; label: string }[]
   active: string
@@ -244,7 +248,7 @@ export function ActivityFeed({
               onChange={(e) => {
                 const key = e.target.value
                 const param = filter.param ?? 'entity'
-                startLoading(() => router.push(key ? `${filter.basePath}?${param}=${encodeURIComponent(key)}` : filter.basePath, { scroll: false }))
+                startLoading(() => router.push(key ? `${filter.basePath}${filter.basePath.includes('?') ? '&' : '?'}${param}=${encodeURIComponent(key)}` : filter.basePath, { scroll: false }))
               }}
               wrapperClassName="w-auto"
               className="!w-auto !rounded-full !py-1.5 !pl-3.5 !text-xs font-semibold"

@@ -5,7 +5,7 @@ import { Plus } from 'lucide-react'
 import { requirePortal } from '@/lib/contractor/guard'
 import { can } from '@/lib/contractor/roles'
 import { listContractorQuotes } from '@/lib/quotes/data'
-import { projectNames } from '@/lib/quotes/portal'
+import { projectNamesFor } from '@/lib/quotes/portal'
 import { isExpired, type QuoteRow } from '@/lib/quotes/types'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
@@ -24,12 +24,12 @@ export default async function PortalQuotesPage() {
   // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
   // offers' checkouts after this response, at most once a minute per server.
   sweepEndedCheckoutsSoon()
-  const mine = !can(viewer.role, 'sales.view_all')
+  const mine = !can(viewer, 'sales.view_all')
   const quotes = await listContractorQuotes(viewer.contractor.id, { createdBy: mine ? viewer.proUserId : null })
-  const projects = await projectNames(viewer.contractor.id, quotes.map((q) => q.project_id ?? ''))
+  const projects = await projectNamesFor(viewer, quotes.map((q) => q.project_id ?? ''))
   // Staff in View as get the builder too and save quotes as the account they view.
-  const canCreate = can(viewer.role, 'quotes.create')
-  const canOrder = can(viewer.role, 'orders.create')
+  const canCreate = can(viewer, 'quotes.create')
+  const canOrder = can(viewer, 'orders.create')
   const now = new Date().getTime()
 
   const live = quotes.filter((q) => (q.status === 'open' || q.status === 'checkout') && !isExpired(q, now))
@@ -44,7 +44,7 @@ export default async function PortalQuotesPage() {
         description={
           canOrder
             ? 'Crazy Seal’s price for the materials on each roof, with your discount. Order straight from a quote.'
-            : 'Crazy Seal’s price for the materials on each roof, with your discount. Your owner, an admin or operations can order from a quote.'
+            : 'Crazy Seal’s price for the materials on each roof, with your discount. Your owner, an admin or someone allowed to order can order from a quote.'
         }
         help={{
           what: 'Your price quotes from Crazy Seal for the materials on each roof. The prices are what you pay Crazy Seal, not what your customer pays you.',
@@ -52,7 +52,7 @@ export default async function PortalQuotesPage() {
             ...(canCreate ? ['Tap New quote to price the materials for a roof.'] : []),
             canOrder
               ? 'Tap a quote to see it, order the materials, or make a proposal for your customer.'
-              : 'Tap a quote to see it or make a proposal for your customer. Your owner, an admin or operations places the order.',
+              : 'Tap a quote to see it or make a proposal for your customer. Your owner, an admin or someone allowed to order places the order.',
             'Each price is held for a set time. After that you can refresh it at today’s prices.',
             mine ? 'You see the quotes you made.' : 'You see every quote your company made.',
           ],

@@ -60,10 +60,10 @@ export function DocumentsView({ workspace, projects, perms }: { workspace: RoofW
       <ViewHeader
         kicker="Documents"
         title={documents.length ? `${documents.length} document${documents.length === 1 ? '' : 's'} · ${fileSize(totalBytes)}` : 'Documents'}
-        description="Warranties, inspection reports, photos, specs and invoices, filed under the building, roof or project they belong to."
+        description={`Warranties, inspection reports, photos${perms.prices ? ', specs and invoices' : ' and specs'}, filed under the building, roof or project they belong to.`}
         helpLabel="Documents"
         help={{
-          what: 'Files you keep for your buildings, roofs and projects, like warranties, inspection reports, photos and invoices.',
+          what: `Files you keep for your buildings, roofs and projects, like warranties, inspection reports${perms.prices ? ', photos and invoices' : ' and photos'}.`,
           points: [
             ...(canUpload ? ['Upload document: pick a file, give it a title and a kind, and file it under a roof, building or project.'] : []),
             'Photos, PDFs, Word, Excel, PowerPoint, videos and more, up to 100 MB each.',
@@ -98,7 +98,7 @@ export function DocumentsView({ workspace, projects, perms }: { workspace: RoofW
           }
         >
           {canUpload
-            ? 'Keep the warranty, inspection reports, photo sets, specs and invoices with the roof they’re for, so anyone on the team can find them in a click.'
+            ? `Keep the warranty, inspection reports, photo sets${perms.prices ? ', specs and invoices' : ' and specs'} with the roof they’re for, so anyone on the team can find them in a click.`
             : 'Documents show up here as your team uploads them.'}
         </BigEmpty>
       ) : (

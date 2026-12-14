@@ -33,6 +33,9 @@ export type PlanStatus = (typeof PLAN_STATUSES)[number]
 export const DOCUMENT_KINDS = ['Warranty', 'Inspection report', 'Photo set', 'Spec', 'Invoice', 'Other'] as const
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
 
+/** Documents that are about money: without See prices (prices.view) they're not listed, opened, filed or changed. */
+export const PRICED_DOCUMENT_KINDS: readonly string[] = ['Invoice']
+
 export const ROOF_SLOPES = ['Low slope', 'Steep slope'] as const
 export const ROOF_DECKS = ['Steel', 'Concrete', 'Wood', 'Gypsum', 'Unknown'] as const
 
@@ -358,9 +361,11 @@ export interface DeficiencyItem {
 /** The Crazy Seal materials quote linked to an estimate. */
 export interface LinkedQuote {
   id: string
+  /** The quote's number, or "Linked quote" for one the viewer can't open. */
   number: string
   status: string
-  total: number
+  /** Crazy Seal's materials total; null for a quote the viewer can't open (no Quotes, or someone else's). */
+  total: number | null
   /** The viewer may open it (a sales rep: only quotes they made). */
   visible: boolean
 }
@@ -468,6 +473,12 @@ export interface RoofPerms {
   warranties: boolean
   /** Open customers (customers.view). */
   customers: boolean
+  /**
+   * Sees dollar amounts (prices.view): estimates, budget plans, a problem's
+   * estimated cost. Without it the server sends none of them, and the roof
+   * pages leave out the places they'd show.
+   */
+  prices: boolean
 }
 
 /* --------------------------------------------------------------- helpers */

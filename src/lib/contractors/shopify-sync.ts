@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { isDealerOrderTags, planShopifySync, type MatchAccount, type MatchContractor, type MatchCustomer, type MatchHow } from './shopify-match'
 import { slugify, uniqueSlug } from './slug'
+import { demoContractorIds } from '@/lib/contractor/demo'
 
 /**
  * The Shopify sync, which consolidates the Shopify dealer roster into
@@ -111,9 +112,10 @@ export async function syncShopifyContractors(db: SupabaseClient, { dryRun = fals
   const roster = new Set(customers.filter((c) => c.is_dealer).map((c) => c.shopify_id))
   for (const o of orders) if (!o.cancelled_at && o.customer_shopify_id && isDealerOrderTags(o.tags)) roster.add(o.customer_shopify_id)
 
-  // Pro accounts' automatic companies (src/lib/contractor/provision.ts) never take on new customers.
-  const { data: autoRows } = await db.from('contractors').select('id').like('import_key', 'auto:%')
-  const noNewLinks = new Set(((autoRows ?? []) as { id: string }[]).map((r) => r.id))
+  // Pro accounts' automatic companies (src/lib/contractor/provision.ts) never take on new customers,
+  // nor do staff's View as demos (src/lib/contractor/demo.ts).
+  const [{ data: autoRows }, demoIds] = await Promise.all([db.from('contractors').select('id').like('import_key', 'auto:%'), demoContractorIds()])
+  const noNewLinks = new Set([...((autoRows ?? []) as { id: string }[]).map((r) => r.id), ...demoIds])
   const plan = planShopifySync({ contractors, customers, accounts, roster, noNewLinks })
   const contractorById = new Map(contractors.map((d) => [d.id, d]))
   const customerById = new Map(customers.map((c) => [c.shopify_id, c]))

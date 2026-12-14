@@ -6,7 +6,9 @@ import { createMagicLink, getProUserByEmail, siteOrigin, upsertProUser } from '@
 import { MAGIC_LINK_MINUTES, SUPPORT_PHONE } from '@/lib/pro/config'
 import { sendEmail } from '@/lib/email/gmail'
 import { logContractorActivity } from './activity'
-import { ROLE_INFO, isContractorRole, type ContractorRole } from './roles'
+import { accessSummary, DEFAULT_MEMBER_ACCESS, normalizeAccess, ROLE_INFO, isContractorRole, type ContractorRole } from './roles'
+import { TEAM_MEMBERS_NOT_READY, teamMembersNotReady, teamMembersReady } from './members'
+import { demoCompanyRefusal } from './demo'
 
 /**
  * Putting people on a contractor's portal team, shared by the portal's Team
@@ -58,8 +60,10 @@ function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
 }
 
-async function emailInvite(to: string, opts: { company: string; inviter: string | null; role: ContractorRole; url: string; origin: string }) {
+async function emailInvite(to: string, opts: { company: string; inviter: string | null; role: ContractorRole; access?: string[] | null; url: string; origin: string }) {
   const company = escapeHtml(opts.company)
+  // A Team member is told what their company switched on for them (other roles' emails are unchanged).
+  const can = opts.role === 'member' ? `<p>You can: ${escapeHtml(accessSummary(normalizeAccess(opts.access)))}. Your company’s owner can change this.</p>` : ''
   const who = opts.inviter ? `${escapeHtml(opts.inviter)} added you` : 'You’ve been added'
   const forgot = `${opts.origin.replace(/\/$/, '')}/pro/forgot/?next=${AFTER_INVITE}`
   await sendEmail({
@@ -72,7 +76,7 @@ async function emailInvite(to: string, opts: { company: string; inviter: string 
           <h1 style="margin:8px 0 0;font-size:22px;">${company}</h1>
         </div>
         <div style="border:1px solid #e5e7eb;border-top:none;padding:24px;border-radius:0 0 12px 12px;">
-          <p>${who} to ${company}’s Crazy Seal contractor portal as <strong>${escapeHtml(ROLE_INFO[opts.role].label)}</strong>: ${escapeHtml(ROLE_INFO[opts.role].summary)}</p>
+          <p>${who} to ${company}’s Crazy Seal contractor portal as <strong>${escapeHtml(ROLE_INFO[opts.role].label)}</strong>: ${escapeHtml(ROLE_INFO[opts.role].summary)}</p>${can}
           <p>Choose a password to open it. This link works for ${MAGIC_LINK_MINUTES} minutes.</p>
           <p style="margin:28px 0;">
             <a href="${opts.url}" target="_blank"
@@ -97,11 +101,13 @@ export async function sendInviteLink(opts: {
   company: string
   inviter: string | null
   role: ContractorRole
+  /** A Team member's switches, named in the email. */
+  access?: string[] | null
   origin: string
 }): Promise<{ sent: boolean; cooldown: boolean }> {
   const { token, cooldown } = await createMagicLink(opts.email)
   if (cooldown || !token) return { sent: false, cooldown }
-  await emailInvite(opts.email, { company: opts.company, inviter: opts.inviter, role: opts.role, url: inviteUrl(opts.origin, token), origin: opts.origin })
+  await emailInvite(opts.email, { company: opts.company, inviter: opts.inviter, role: opts.role, access: opts.access, url: inviteUrl(opts.origin, token), origin: opts.origin })
   return { sent: true, cooldown: false }
 }
 
@@ -153,13 +159,18 @@ async function companyName(contractorId: string): Promise<string | null> {
  * Adds someone to a contractor's team as 'invited' and emails their
  * set-password link. Refuses an account that's already on a team (this one
  * or another company's). `invitedBy` is the inviting member's Pro Hub
- * account, or null when Crazy Seal staff add them.
+ * account, or null when Crazy Seal staff add them. A Team member is added
+ * with `access`, the switches their owner picked (the defaults when none
+ * are given). Which roles a caller may give is the caller's check
+ * (assignableRoles on the Team page, TEAM_ROLES for staff).
  */
 export async function inviteMember(input: {
   contractorId: string
   email: string
   name?: string | null
   role: string
+  /** A Team member's switches (ACCESS_KEYS). Ignored for other roles. */
+  access?: readonly string[] | null
   invitedBy: string | null
   /** Shown in the email: "Jordan added you". Null for a neutral line. */
   inviterName: string | null
@@ -170,9 +181,15 @@ export async function inviteMember(input: {
   if (!isContractorRole(input.role)) return { ok: false, error: 'Pick a role.' }
   const role = input.role
   const name = String(input.name ?? '').trim().slice(0, 120) || null
+  const access = role === 'member' ? normalizeAccess(input.access ?? DEFAULT_MEMBER_ACCESS) : null
 
   try {
+    // Before 066 the database can't hold a Team member: say so before making anyone an account.
+    if (role === 'member' && !(await teamMembersReady())) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
     const db = createAdminClient()
+    // A View as demo (src/lib/contractor/demo.ts) emails nobody.
+    const demo = await demoCompanyRefusal(input.contractorId)
+    if (demo) return { ok: false, error: demo }
     const company = await companyName(input.contractorId)
     if (!company) return { ok: false, error: 'This contractor no longer exists.' }
 
@@ -208,9 +225,11 @@ export async function inviteMember(input: {
       role,
       status: 'invited',
       invited_by: input.invitedBy,
+      ...(access ? { access } : {}),
     })
     if (insertError) {
       if (insertError.code === '23505') return { ok: false, error: 'That account was just added to a team. Refresh the page to see it.' }
+      if (role === 'member' && teamMembersNotReady(insertError)) return { ok: false, error: TEAM_MEMBERS_NOT_READY }
       throw new Error(insertError.message)
     }
     // Invited back: their email may link them again (see removeMember).
@@ -218,7 +237,7 @@ export async function inviteMember(input: {
 
     const shown = personName(user.display_name ?? name, email)
     try {
-      const sent = await sendInviteLink({ email, company, inviter: input.inviterName, role, origin: input.origin })
+      const sent = await sendInviteLink({ email, company, inviter: input.inviterName, role, access, origin: input.origin })
       return {
         ok: true,
         proUserId: user.id,
@@ -247,14 +266,16 @@ export async function resendInvite(input: {
   origin: string
 }): Promise<{ ok: true; message: string } | { ok: false; error: string }> {
   try {
+    const demo = await demoCompanyRefusal(input.contractorId)
+    if (demo) return { ok: false, error: demo }
     const db = createAdminClient()
     const [{ data: member }, { data: user }, company] = await Promise.all([
       db
         .from('contractor_members')
-        .select('role, status')
+        .select('*')
         .eq('pro_user_id', input.proUserId)
         .eq('contractor_id', input.contractorId)
-        .maybeSingle<{ role: ContractorRole; status: string }>(),
+        .maybeSingle<{ role: ContractorRole; status: string; access?: string[] | null }>(),
       db.from('pro_users').select('email, password_hash').eq('id', input.proUserId).maybeSingle<{ email: string; password_hash: string | null }>(),
       companyName(input.contractorId),
     ])
@@ -263,7 +284,7 @@ export async function resendInvite(input: {
     if (member.status === 'active' && user.password_hash) {
       return { ok: false, error: 'They’ve already set a password. If they forgot it, they can use Forgot password when signing in.' }
     }
-    const sent = await sendInviteLink({ email: user.email, company, inviter: input.inviterName, role: member.role, origin: input.origin })
+    const sent = await sendInviteLink({ email: user.email, company, inviter: input.inviterName, role: member.role, access: member.access ?? null, origin: input.origin })
     if (sent.cooldown) return { ok: false, error: 'An email went to them less than a minute ago. Try again shortly.' }
     return { ok: true, message: `Invite sent again to ${user.email}` }
   } catch (err) {

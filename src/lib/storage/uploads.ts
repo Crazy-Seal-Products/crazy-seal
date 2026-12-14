@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 /**
@@ -81,6 +81,32 @@ export async function deleteUploadedObject(key: string): Promise<boolean> {
     console.error('[uploads] could not delete', key, (err as { name?: string })?.name ?? err)
     return false
   }
+}
+
+/** The only folders deleteCompanyUploads may empty: one company's job photos, roof documents and logos. */
+const COMPANY_FOLDER = /^(user-uploads\/projects|user-uploads\/roof-docs|site-assets\/contractors)\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/
+
+/**
+ * Deletes every file one company uploaded (its job photos and videos, roof
+ * documents and logos), for a View as demo being reset (src/lib/contractor/
+ * demo.ts). Best effort: returns how many went, logs and carries on when S3
+ * refuses or isn't set up (no AWS key here, as in tests). Only ever the three
+ * per-company folders of a company id, never anything wider.
+ */
+export async function deleteCompanyUploads(contractorId: string): Promise<number> {
+  if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) return 0
+  let deleted = 0
+  for (const folder of ['user-uploads/projects', 'user-uploads/roof-docs', 'site-assets/contractors']) {
+    const prefix = `${folder}/${contractorId}/`
+    if (!COMPANY_FOLDER.test(prefix)) continue
+    try {
+      const listed = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: prefix, MaxKeys: 1000 }))
+      for (const o of listed.Contents ?? []) if (o.Key?.startsWith(prefix) && (await deleteUploadedObject(o.Key))) deleted++
+    } catch (err) {
+      console.error('[uploads] could not list', prefix, (err as { name?: string })?.name ?? err)
+    }
+  }
+  return deleted
 }
 
 // ─── Upload grants ───

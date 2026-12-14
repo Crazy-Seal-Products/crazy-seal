@@ -10,6 +10,7 @@ import { createProject, updateProject } from '@/lib/contractor/project-actions'
 import { CUSTOMER_TYPES, PROJECT_SOURCES, ROOF_COLORS, ROOF_TYPES, type ProjectRow } from '@/lib/contractor/types'
 import { InfoTip, portalButton, portalGhostButton, portalInput, type Help } from '@/components/portal/ui'
 import { Field, FormNotice, OPTION_STYLE, teamFor, withCurrent, type TeamOption } from './kit'
+import { useShowPrices } from '../prices'
 
 type CustomerMode = 'existing' | 'new' | 'none'
 
@@ -68,6 +69,7 @@ export function ProjectForm({
   onDone,
   onCancel,
 }: ProjectFormProps) {
+  const prices = useShowPrices()
   const [state, formAction, pending] = useActionState<PortalResult | null, FormData>(async (prev, fd) => {
     const result = mode === 'create' ? await createProject(prev, fd) : await updateProject(prev, fd)
     if (result.ok && onDone) onDone()
@@ -76,8 +78,9 @@ export function ProjectForm({
 
   const options = currentCustomer && !customers.some((c) => c.id === currentCustomer.id) ? [{ ...currentCustomer, detail: '' }, ...customers] : customers
   const initialCustomer = project?.customer_id ?? (defaultCustomerId && options.some((c) => c.id === defaultCustomerId) ? defaultCustomerId : '')
+  // Someone with no customers to pick (a Team member without Customers) starts on "No customer yet", not an empty list.
   const [customerMode, setCustomerMode] = useState<CustomerMode>(
-    mode === 'edit' ? (project?.customer_id ? 'existing' : 'none') : options.length || !canAddCustomer ? 'existing' : 'new',
+    mode === 'edit' ? (project?.customer_id ? 'existing' : 'none') : options.length ? 'existing' : canAddCustomer ? 'new' : 'none',
   )
   const [customerId, setCustomerId] = useState(initialCustomer)
   const [newName, setNewName] = useState('')
@@ -88,7 +91,7 @@ export function ProjectForm({
   const namePlaceholder = `${customerName || 'Customer'}: ${roofType || 'roof'}`
   const site = project?.site ?? null
   const modes: { key: CustomerMode; label: string }[] = [
-    { key: 'existing', label: 'Existing customer' },
+    ...(options.length ? [{ key: 'existing' as const, label: 'Existing customer' }] : []),
     ...(canAddCustomer ? [{ key: 'new' as const, label: 'New customer' }] : []),
     { key: 'none', label: 'No customer yet' },
   ]
@@ -111,7 +114,9 @@ export function ProjectForm({
         help={
           canAddCustomer
             ? 'Who the job is for. Pick a customer you have, add a new one here, or leave it for later. A new customer is saved to your Customers list too.'
-            : 'Who the job is for. Pick a customer you have, or leave it for later.'
+            : options.length
+              ? 'Who the job is for. Pick a customer you have, or leave it for later.'
+              : 'Who the job is for. Leave it for later: someone at your company who has Customers can add one.'
         }
       >
         {/* A pill row when the form has the room; narrower, equal boxes side by side, so it never wraps into a lumpy pill. */}
@@ -223,13 +228,16 @@ export function ProjectForm({
         <Field label="Seams (ft)" help="How many feet of seams need sealing. A new materials quote for this job starts with it on a flat roof; an RV quote doesn’t ask for seams.">
           <input name="seams" inputMode="numeric" min={0} type="number" defaultValue={project?.seams ?? ''} className={portalInput} />
         </Field>
-        <Field
-          label="Value ($)"
-          hint="The job’s price to your customer. Your Pipeline totals add it up."
-          help="The whole price you’re charging your customer for this job, in dollars. While the job is in Lead, Quoted or Won, it counts in the big number at the top of your Pipeline. Each step’s column adds up its jobs too. Quotes don’t change it."
-        >
-          <input name="value" inputMode="decimal" min={0} step="0.01" type="number" defaultValue={project?.value || ''} className={portalInput} />
-        </Field>
+        {/* Without See prices there's no Value box, and saving keeps the job's value as it is. */}
+        {prices && (
+          <Field
+            label="Value ($)"
+            hint="The job’s price to your customer. Your Pipeline totals add it up."
+            help="The whole price you’re charging your customer for this job, in dollars. While the job is in Lead, Quoted or Won, it counts in the big number at the top of your Pipeline. Each step’s column adds up its jobs too. Quotes don’t change it."
+          >
+            <input name="value" inputMode="decimal" min={0} step="0.01" type="number" defaultValue={project?.value || ''} className={portalInput} />
+          </Field>
+        )}
         <Field label="Expected close" help="The day you expect your customer to say yes. It shows on the job’s card while it’s in Lead, Quoted or Won.">
           <input name="expected_close" type="date" defaultValue={project?.expected_close ?? ''} className={portalInput} />
         </Field>
@@ -246,7 +254,7 @@ export function ProjectForm({
           </select>
         </Field>
         {canAssign ? (
-          <Field label="Assigned to" help="Who on your team owns this job. Sales reps see only the jobs assigned to them or that they added.">
+          <Field label="Assigned to" help="Who on your team owns this job. Someone who doesn’t see everyone’s work sees only the jobs assigned to them or that they added.">
             <select name="assigned_to" defaultValue={mode === 'edit' ? (project?.assigned_to ?? '') : (me ?? '')} className={portalInput}>
               <option value="" style={OPTION_STYLE}>
                 Unassigned

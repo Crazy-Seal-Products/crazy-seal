@@ -168,7 +168,7 @@ export function QuotesEmpty({ canCreate, canOrder, children }: { canCreate: bool
           ? 'Quotes your team makes show here.'
           : canOrder
             ? 'Price a roof, see Crazy Seal’s price with your discount, and order the materials straight from the quote.'
-            : 'Price a roof and see Crazy Seal’s price with your discount. Your owner, an admin or operations can order from the quote.'}
+            : 'Price a roof and see Crazy Seal’s price with your discount. Your owner, an admin or someone allowed to order can order from the quote.'}
       </p>
       {children && <div className="relative mt-5 flex justify-center">{children}</div>}
     </div>

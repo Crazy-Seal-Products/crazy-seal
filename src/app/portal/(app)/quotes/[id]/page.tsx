@@ -12,7 +12,7 @@ import { roofSummary, shippingCopy } from '@/lib/pricing/engine'
 import { discountLabel, MISSING_LABEL, stripCosts, usd } from '@/lib/pricing/types'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { deleteLock, editLock, termsOrderRequested } from '@/lib/quotes/locks'
-import { getPortalQuote, projectNames, proposalPrefill } from '@/lib/quotes/portal'
+import { getPortalQuote, projectNamesFor, proposalPrefill } from '@/lib/quotes/portal'
 import { normalizeProposal } from '@/lib/quotes/proposal'
 import { isExpired } from '@/lib/quotes/types'
 import { DeleteQuoteButton } from '@/components/quotes/DeleteQuote'
@@ -71,14 +71,14 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   // After the sign-in (or the quote) is read, so the page is a request-time one: closes ended
   // offers' checkouts after this response, at most once a minute per server.
   sweepEndedCheckoutsSoon()
-  if (!can(viewer.role, 'quotes.view') && !can(viewer.role, 'orders.create')) notFound()
+  if (!can(viewer, 'quotes.view') && !can(viewer, 'orders.create')) notFound()
   const quote = await getPortalQuote(viewer, (await params).id)
   if (!quote) notFound()
 
-  const seesQuotes = can(viewer.role, 'quotes.view')
+  const seesQuotes = can(viewer, 'quotes.view')
   const [events, projects, prefill] = await Promise.all([
     listQuoteEvents(quote.id, 50),
-    projectNames(viewer.contractor.id, quote.project_id ? [quote.project_id] : []),
+    projectNamesFor(viewer, quote.project_id ? [quote.project_id] : []),
     seesQuotes && !quote.proposal ? proposalPrefill(viewer, quote) : undefined,
   ])
   const proposal = normalizeProposal(quote.proposal, quote.inputs, prefill)
@@ -86,8 +86,8 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
   const now = new Date().getTime()
   const expired = isExpired(quote, now)
   const active = quote.status === 'open' || quote.status === 'checkout'
-  const canEdit = can(viewer.role, 'quotes.create')
-  const canOrder = can(viewer.role, 'orders.create')
+  const canEdit = can(viewer, 'quotes.create')
+  const canOrder = can(viewer, 'orders.create')
   const terms = viewer.contractor.payment_terms === 'terms'
   const termsOrder = events.find((e) => e.kind === 'handoff' && (e.data as { request?: string } | null)?.request === 'terms_order')
   const termsOrdered = termsOrderRequested(events)
@@ -124,7 +124,7 @@ export default async function PortalQuotePage({ params }: { params: Params }) {
           what: 'One price quote from Crazy Seal for the materials on this roof. The revision number goes up each time it is priced again.',
           points: [
             'The white sheet lists each product, how many you need, and your price.',
-            canOrder ? 'Order the materials from the box on the right.' : 'Your owner, an admin or operations can order from the box on the right.',
+            canOrder ? 'Order the materials from the box on the right.' : 'Your owner, an admin or someone allowed to order can order from the box on the right.',
             ...(seesQuotes ? ['Below it, build the proposal you give your customer, with your markup and labor.'] : []),
             ...(canChange ? ['Edit quote changes the roof or ship-to, and prices it again.'] : []),
           ],

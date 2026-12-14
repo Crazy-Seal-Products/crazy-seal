@@ -9,10 +9,12 @@ export function navTourId(label: string | null): string {
 }
 
 /**
- * The contractor portal's welcome tour: what the portal is for, then each
- * group of the side menu (only the ones this person's role shows), then where
- * to get help. Written for a roofer on a phone who doesn't use computers much:
- * roofing words, not computer words.
+ * The contractor portal's welcome tour, for View all: what the portal is for,
+ * then the menu (each group of the side menu this person's access shows), the
+ * Simple switch, then where to get help. Written for a roofer on a phone who
+ * doesn't use computers much: roofing words, not computer words. The simple
+ * portal has no tour: its only introduction is the welcome video (the owner's
+ * word, 2026-12-14), so PortalFrame plays this in View all only.
  */
 export function portalTourSteps({
   firstName,
@@ -53,6 +55,13 @@ export function portalTourSteps({
       target: ['[data-tour="portal-sidebar"]', '[data-tour="portal-nav-mobile"]'],
       title: 'Your menu',
       body: 'This menu takes you to every part of your portal. On a phone it’s the row of buttons at the top: slide it sideways to see more. Let’s look at each group.',
+    },
+    {
+      id: 'view-switch',
+      target: ['[data-tour="portal-view-switch"]'],
+      optional: true,
+      title: 'Back to simple',
+      body: 'You’re seeing every page. Tap Simple for just the main things: build a kit, order it, and warranties. Tap View all to come back. Your portal remembers which one you picked.',
     },
     // Big screens only: the sidebar's group names fold (a phone's row of buttons doesn't).
     ...(groups[0]?.label

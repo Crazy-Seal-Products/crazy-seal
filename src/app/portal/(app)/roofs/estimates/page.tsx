@@ -1,5 +1,7 @@
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
 import { requirePortal } from '@/lib/contractor/guard'
+import { can } from '@/lib/contractor/roles'
 import { loadRoofWorkspace, quotesForProjects, roofFormOptions, roofPerms } from '@/lib/contractor/roofs'
 import { EstimatesView } from '@/components/contractor/roofs/EstimatesView'
 import { RoofsSetup } from '@/components/contractor/roofs/roof-kit'
@@ -13,6 +15,8 @@ export const metadata: Metadata = { title: 'Roof estimates' }
  */
 export default async function RoofEstimatesPage() {
   const viewer = await requirePortal('roofs.view')
+  // All about money: without See prices (a Team member's switch) there's nothing here for them.
+  if (!can(viewer, 'prices.view')) notFound()
   const perms = roofPerms(viewer)
   const loaded = await loadRoofWorkspace(viewer, { estimates: true, deficiencies: true })
   if (!loaded.ready) return <RoofsSetup kicker="Estimates" title="Roof estimates" />

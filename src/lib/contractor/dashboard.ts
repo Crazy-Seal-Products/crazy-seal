@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { dayStartIso, dayKey } from '@/lib/portal/admin/format'
 import type { QuoteStatus } from '@/lib/quotes/types'
 import { quoteStatusPill } from '@/components/quotes/portal-quote-rows'
-import { actorRoleLabel, listActivity } from './activity'
+import { actorRoleLabel, listActivity, withoutAmounts } from './activity'
 import { repFilter } from './customers'
 import { listProjects, type ProjectListItem } from './projects'
 import { can } from './roles'
@@ -71,7 +71,7 @@ async function recentQuotes(viewer: ContractorViewer): Promise<NonNullable<Dashb
     .eq('contractor_id', viewer.contractor.id)
     .order('created_at', { ascending: false })
     .limit(5)
-  if (!can(viewer.role, 'sales.view_all')) q = q.eq('created_by_pro_user', viewer.proUserId)
+  if (!can(viewer, 'sales.view_all')) q = q.eq('created_by_pro_user', viewer.proUserId)
   const { data, error } = await q
   if (error) throw new Error(`quotes: ${error.message}`)
   const now = Date.now()
@@ -91,7 +91,7 @@ async function recentQuotes(viewer: ContractorViewer): Promise<NonNullable<Dashb
   })
 }
 
-async function openQuoteCount(viewer: ContractorViewer): Promise<number> {
+export async function openQuoteCount(viewer: ContractorViewer): Promise<number> {
   const db = createAdminClient()
   const { data, error } = await db
     .from('quotes')
@@ -110,7 +110,8 @@ async function openQuoteCount(viewer: ContractorViewer): Promise<number> {
   return rows.filter((q) => q.created_by_pro_user === viewer.proUserId || (q.project_id && visible.has(q.project_id))).length
 }
 
-async function warrantiesAwaiting(contractorId: string): Promise<number> {
+/** Warranty registrations the company filed that Crazy Seal hasn't reviewed yet. */
+export async function warrantiesAwaiting(contractorId: string): Promise<number> {
   const { count, error } = await createAdminClient()
     .from('warranty_registrations')
     .select('id', { count: 'exact', head: true })
@@ -121,15 +122,14 @@ async function warrantiesAwaiting(contractorId: string): Promise<number> {
 }
 
 export async function getDashboard(viewer: ContractorViewer): Promise<DashboardData> {
-  const role = viewer.role
   const team = await listTeam(viewer.contractor.id)
   const [open, quotes, warranties, activity, customers, latestQuotes] = await Promise.all([
-    can(role, 'projects.view') ? listProjects(viewer, { stages: OPEN_STAGES, team }) : Promise.resolve(null),
-    can(role, 'quotes.view') ? openQuoteCount(viewer) : Promise.resolve(null),
-    can(role, 'warranties.view') ? warrantiesAwaiting(viewer.contractor.id) : Promise.resolve(null),
-    can(role, 'activity.view') ? listActivity(viewer.contractor.id, { limit: 8 }) : Promise.resolve(null),
-    can(role, 'customers.view') ? customerCount(viewer) : Promise.resolve(null),
-    can(role, 'quotes.view') ? recentQuotes(viewer) : Promise.resolve(null),
+    can(viewer, 'projects.view') ? listProjects(viewer, { stages: OPEN_STAGES, team }) : Promise.resolve(null),
+    can(viewer, 'quotes.view') ? openQuoteCount(viewer) : Promise.resolve(null),
+    can(viewer, 'warranties.view') ? warrantiesAwaiting(viewer.contractor.id) : Promise.resolve(null),
+    can(viewer, 'activity.view') ? listActivity(viewer.contractor.id, { limit: 8 }).then((rows) => withoutAmounts(viewer, rows)) : Promise.resolve(null),
+    can(viewer, 'customers.view') ? customerCount(viewer) : Promise.resolve(null),
+    can(viewer, 'quotes.view') ? recentQuotes(viewer) : Promise.resolve(null),
   ])
 
   let pipeline: DashboardData['pipeline'] = null
@@ -156,7 +156,7 @@ export async function getDashboard(viewer: ContractorViewer): Promise<DashboardD
     }) : null,
     underway: open ? open.filter((p) => p.stage === 'in_progress' || p.stage === 'ordered').slice(0, 6) : null,
     customers,
-    team: can(role, 'team.view') ? team.filter((m) => m.status === 'active').length : null,
+    team: can(viewer, 'team.view') ? team.filter((m) => m.status === 'active').length : null,
     recentQuotes: latestQuotes,
     pipeline,
     openQuotes: quotes,

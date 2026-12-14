@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
+import { can } from '@/lib/contractor/roles'
 import { requirePortal } from '@/lib/contractor/guard'
 import { getContractorViewer } from '@/lib/contractor/viewer'
 import { stripCosts } from '@/lib/pricing/types'
@@ -14,7 +15,7 @@ type Params = Promise<{ id: string }>
 /** The browser's "Save as PDF" names the file after the page title. */
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const viewer = await getContractorViewer()
-  const quote = viewer ? await getPortalQuote(viewer, (await params).id) : null
+  const quote = viewer && can(viewer, 'quotes.view') ? await getPortalQuote(viewer, (await params).id) : null
   const customer = quote?.proposal?.customerName
   return {
     title: { absolute: quote && viewer ? `Proposal ${quote.number}${customer ? ` - ${customer}` : ''} - ${viewer.contractorName}` : 'Proposal' },

@@ -86,7 +86,8 @@ const OPEN_PLAN = (p: PlanItem) => p.status !== 'done' && p.status !== 'deferred
 export function RoofRecordView({ data, options, perms, initialTab = 'overview' }: { data: RoofRecordData; options: RoofFormOptions; perms: RoofPerms; initialTab?: RoofTab }) {
   const { roof, facility, workspace, siblings } = data
   const { today, year } = workspace
-  const [tab, setTab] = useState<RoofTab>(initialTab)
+  // Estimates and the plan are prices: without See prices their tabs aren't there (and the server sent none).
+  const [tab, setTab] = useState<RoofTab>(!perms.prices && (initialTab === 'estimates' || initialTab === 'plan') ? 'overview' : initialTab)
   const [modal, setModal] = useState<ModalState>(null)
   const [selected, setSelected] = useState<string[]>([])
   const close = () => setModal(null)
@@ -108,8 +109,12 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
     { id: 'overview', label: 'Overview' },
     { id: 'inspections', label: 'Inspections', count: workspace.inspections.length },
     { id: 'deficiencies', label: 'Problems', count: openDefs.length },
-    { id: 'estimates', label: 'Estimates', count: workspace.estimates.length },
-    { id: 'plan', label: 'Plan', count: plans.filter(OPEN_PLAN).length },
+    ...(perms.prices
+      ? [
+          { id: 'estimates' as const, label: 'Estimates', count: workspace.estimates.length },
+          { id: 'plan' as const, label: 'Plan', count: plans.filter(OPEN_PLAN).length },
+        ]
+      : []),
     { id: 'documents', label: 'Documents', count: workspace.documents.length },
     { id: 'links', label: 'Project & warranty' },
   ]
@@ -256,6 +261,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                   {roof.notes && <p className="mt-4 whitespace-pre-line border-t border-[var(--p-line,rgba(255,255,255,0.06))] pt-3 text-sm text-[var(--p-ink,#F5F1EC)]">{roof.notes}</p>}
                 </Card>
 
+                {perms.prices && (
                 <section
                   className={twMerge(
                     'rounded-2xl border p-4',
@@ -297,6 +303,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                     </>
                   )}
                 </section>
+                )}
               </div>
 
               <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
@@ -368,7 +375,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                 </Card>
                 <Card
                   title="Responsible"
-                  help="The person on your team in charge of this roof. Owners, admins, sales managers and operations can change it in Edit roof."
+                  help="The person on your team in charge of this roof. Owners, admins and anyone who sees everyone’s work can change it in Edit roof."
                 >
                   <OwnerPill name={roof.owner_name} />
                   <p className="mt-3 text-xs text-[var(--p-muted,#9DA3AB)]">Added {dateShort(roof.created_at)} · updated {dateShort(roof.updated_at)}</p>
@@ -461,7 +468,9 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                   points: perms.edit
                     ? [
                         'Log a problem adds one by hand. Recording an inspection can add them too.',
-                        'Tick the boxes by problems marked Open, then tap “Estimate … selected” to price them in one estimate. The others have no box: they’re in an estimate already, or dealt with.',
+                        ...(perms.prices
+                          ? ['Tick the boxes by problems marked Open, then tap “Estimate … selected” to price them in one estimate. The others have no box: they’re in an estimate already, or dealt with.']
+                          : []),
                       ]
                     : [],
                 }}
@@ -531,7 +540,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                   ) : null
                 }
                 help={{
-                  what: 'Files for this roof: warranties, inspection reports, photos, specs and invoices.',
+                  what: `Files for this roof: warranties, inspection reports, photos${perms.prices ? ', specs and invoices' : ' and specs'}.`,
                   points: perms.edit
                     ? ['Upload adds one file of up to 100 MB, like a PDF, a photo or a video.', 'Tap the pencil on a row to rename the file, file it elsewhere, or delete it.']
                     : [],
@@ -540,7 +549,7 @@ export function RoofRecordView({ data, options, perms, initialTab = 'overview' }
                 Documents
               </PanelTitle>
               {workspace.documents.length === 0 ? (
-                <EmptyNote>{perms.edit ? 'No documents yet. Upload the warranty, inspection reports, photos, specs and invoices for this roof.' : 'No documents for this roof yet.'}</EmptyNote>
+                <EmptyNote>{perms.edit ? `No documents yet. Upload the warranty, inspection reports, photos${perms.prices ? ', specs and invoices' : ' and specs'} for this roof.` : 'No documents for this roof yet.'}</EmptyNote>
               ) : (
                 <DocumentTable rows={workspace.documents} facilitiesById={facilitiesById} roofsById={roofsById} perms={perms} onEdit={(doc) => setModal({ kind: 'doc', doc })} />
               )}
@@ -766,7 +775,7 @@ function LinksTab({ data, perms, onEdit }: { data: RoofRecordData; perms: RoofPe
               <div>
                 <MiniLabel
                   className="mb-2"
-                  help="Crazy Seal materials quotes on this job, with each one’s total and status. Tap one to open it. A sales rep sees only the quotes they made."
+                  help="Crazy Seal materials quotes on this job, with each one’s total and status. Tap one to open it. Someone who doesn’t see everyone’s work sees only the quotes they made."
                 >
                   Materials quotes
                 </MiniLabel>
@@ -815,7 +824,7 @@ function LinksTab({ data, perms, onEdit }: { data: RoofRecordData; perms: RoofPe
       <Panel delay={0.05}>
         <PanelTitle
           helpLabel="Warranty"
-          help={`The Crazy Seal warranty registration for this roof. Only owners, admins and operations can see warranties.${perms.edit && perms.warranties ? ' To link one, use Edit roof.' : ''}`}
+          help={`The Crazy Seal warranty registration for this roof. Only people who have Warranties can see them.${perms.edit && perms.warranties ? ' To link one, use Edit roof.' : ''}`}
         >
           <span className="inline-flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-[var(--p-accent,#F9EA1C)]" /> Warranty

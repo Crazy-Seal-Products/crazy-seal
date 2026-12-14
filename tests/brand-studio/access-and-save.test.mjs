@@ -191,11 +191,12 @@ test('a new logo must be one the Upload button made; a logo Crazy Seal set elsew
 })
 
 test('only owners and admins publish the brand', async () => {
-  for (const role of ['sales_manager', 'sales_rep', 'operations']) {
+  // A Team member (wave2/11) never gets brand.manage, whatever is switched on.
+  for (const role of ['sales_manager', 'sales_rep', 'operations', 'member']) {
     const db = await world({ role })
     const r = await saveBrand(brand())
     assert.equal(r.ok, false, role)
-    assert.match(r.error, /role can’t do that/)
+    assert.match(r.error, /don’t have access to that/)
     assert.equal(db.tables.contractors[0].theme, 'seal')
   }
   for (const role of ['owner', 'admin']) {

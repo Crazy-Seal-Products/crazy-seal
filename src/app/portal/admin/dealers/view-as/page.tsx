@@ -10,6 +10,7 @@ import { ViewAsButton } from '@/components/portal/admin/ViewAsButton'
 import { Badge, CellLink, Empty, hrefWith, PageHeader, Pagination, SearchBox, Table, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
 import { PageBox } from '@/components/portal/admin/PageBox'
 import { PagePanel, PanelStat } from '@/components/portal/admin/PagePanel'
+import { DemoButton } from '@/components/portal/admin/DemoButton'
 import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 
 export const metadata: Metadata = { title: 'View as' }
@@ -68,9 +69,12 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
             'Every view is logged with your name, and it ends after 1 hour or when you click “Back to admin”.',
             '“Base view” means they have no login yet, so you see what they would get after signing up: the portal built from their Shopify record.',
             'A contractor’s company portal opens from their page under Contractors.',
+            '“New contractor demo”, top right, opens a brand-new contractor’s portal from the very start, made fresh each time.',
           ],
         }}
         actions={
+          <span className="flex flex-wrap items-center gap-2">
+          <DemoButton />
           <RangeControl
             value={period.key}
             window={log.window}
@@ -87,6 +91,7 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
               ],
             }}
           />
+          </span>
         }
       />
 

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { listActivity } from '@/lib/contractor/activity'
+import { listActivity, withoutAmounts } from '@/lib/contractor/activity'
 import { getCustomer } from '@/lib/contractor/customers'
 import { feedItems, peopleNames } from '@/lib/contractor/dashboard'
 import { requirePortal } from '@/lib/contractor/guard'
@@ -12,7 +12,7 @@ import { CustomerDetailView } from '@/components/contractor/customers/CustomerDe
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const viewer = await getContractorViewer()
-  const row = viewer && can(viewer.role, 'customers.view') ? await getCustomer(viewer, (await params).id) : null
+  const row = viewer && can(viewer, 'customers.view') ? await getCustomer(viewer, (await params).id) : null
   return { title: row?.name ?? 'Customer' }
 }
 
@@ -25,11 +25,11 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
   const team = await listTeam(viewer.contractor.id)
   const [projects, activity] = await Promise.all([
-    can(viewer.role, 'projects.view') ? listProjects(viewer, { customerId: customer.id, includeLost: true, team }) : Promise.resolve([]),
-    listActivity(viewer.contractor.id, { entity: 'customers', entityId: customer.id, limit: 50 }),
+    can(viewer, 'projects.view') ? listProjects(viewer, { customerId: customer.id, includeLost: true, team }) : Promise.resolve([]),
+    listActivity(viewer.contractor.id, { entity: 'customers', entityId: customer.id, limit: 50 }).then((rows) => withoutAmounts(viewer, rows)),
   ])
   const owner = customer.assigned_to ? team.find((m) => m.pro_user_id === customer.assigned_to) : undefined
-  const edit = can(viewer.role, 'customers.edit')
+  const edit = can(viewer, 'customers.edit')
 
   return (
     <CustomerDetailView
@@ -39,8 +39,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
       people={peopleNames(team)}
       perms={{
         edit,
-        newProject: can(viewer.role, 'projects.edit'),
-        canAssign: can(viewer.role, 'sales.view_all'),
+        newProject: can(viewer, 'projects.edit'),
+        canAssign: can(viewer, 'sales.view_all'),
       }}
       team={edit ? teamOptions(team, [customer.assigned_to]) : []}
       me={viewer.hasAccount ? viewer.proUserId : null}

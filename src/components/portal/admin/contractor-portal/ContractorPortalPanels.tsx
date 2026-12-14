@@ -59,6 +59,7 @@ export async function ContractorPortalPanels({ contractorId, name }: { contracto
       <TeamPanel
         contractorId={contractorId}
         members={team}
+        canViewAs={canViewAs}
         suggested={row.email ? { email: row.email.trim().toLowerCase(), name: person } : null}
         actions={
           canViewAs ? (

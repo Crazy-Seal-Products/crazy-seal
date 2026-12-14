@@ -7,7 +7,7 @@ import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listContractorQuotes } from '@/lib/quotes/data'
-import { contractorPriceLabel, projectNames, quotableProjects } from '@/lib/quotes/portal'
+import { contractorPriceLabel, projectNamesFor, quotableProjects } from '@/lib/quotes/portal'
 import { PortalQuoteBuilder } from '@/components/quotes/PortalQuoteBuilder'
 import { PortalQuotesTable } from '@/components/quotes/PortalQuoteParts'
 import { portalDiscountName, quoteListRows } from '@/components/quotes/portal-quote-rows'
@@ -39,8 +39,8 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   const projectParam = typeof sp.project === 'string' ? sp.project : null
   const sqftParam = typeof sp.sqft === 'string' ? Number(sp.sqft) : NaN
   const sqft = Number.isFinite(sqftParam) && sqftParam >= MIN_SQFT && sqftParam <= MAX_SQFT ? Math.round(sqftParam) : null
-  const seesQuotes = can(viewer.role, 'quotes.view')
-  const mine = !can(viewer.role, 'sales.view_all')
+  const seesQuotes = can(viewer, 'quotes.view')
+  const mine = !can(viewer, 'sales.view_all')
 
   const [ctx, orderCount, projects, quotes] = await Promise.all([
     loadPricing().catch((err) => {
@@ -77,7 +77,7 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
 
   const c = viewer.contractor
   const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: c.pricing_tier_id, paymentTerms: c.payment_terms, orderCount })
-  const names = quotes.length ? await projectNames(c.id, quotes.map((q) => q.project_id ?? '')) : new Map<string, string>()
+  const names = quotes.length ? await projectNamesFor(viewer, quotes.map((q) => q.project_id ?? '')) : new Map<string, string>()
 
   // A link to quote a project that's complete, lost or not this viewer's: say so rather than
   // quietly making a quote with no project.

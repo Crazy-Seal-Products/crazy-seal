@@ -18,10 +18,11 @@ description: Recheck the TLA+ model of who owns and belongs to a contractor comp
 | `OffStaysOff` | Someone whose access was turned off doesn't get back on the team until someone turns it on or invites them again. |
 | `ViewAsOpensThePortal` | View as of a contractor opens that contractor's portal (view-as.ts, viewer.ts). |
 | `OwnerMeansTheSame` | "Has an owner" means the same thing everywhere it is checked. |
+| `AdminsNeverChangeOwners` | An admin's change never lands on an owner, even on someone made an owner while the admin's change was on its way (roles.ts `canManageMember`; members.ts filters each write on the role it read). Added 2026-12-08. |
 
 ## Coverage
 
-Last confirmed against the working tree on `chore/nextjs-security-patch` at `81aa14d` on 2026-12-05. Every config is the code as it is; there is no fix yet. Name a newer commit here only after you confirm the model still describes the code.
+Last confirmed against `wave2/11-simple-portal-team` on 2026-12-08 (the Team member tier, 066_simple_portal_team.sql): the tier below owners and admins is one role, Team member (`member`), with switches their owner picks (`contractor_members.access`); the old fixed roles are no longer given. The model invites Ivy as a Team member (`InviteRole`) and has two new team changes: `tomember` (an owner or admin moved to Team member, refused like a demotion while they're the only active owner) and `promote` (someone made an owner, by an owner or staff only). Every team write is now filtered on the role its check read (`WritesChange`, `Fixed`), which `AdminsNeverChangeOwners` checks: without that filter it breaks in 8 steps (Oli is made an admin, Ivy is invited, Oli's change to Ivy is checked, Ann makes Ivy an owner, Oli's change lands on her). Switches change neither role nor status, so they're outside the model; their rules are tested in `tests/security/team-access.test.mjs` and `docs/statecharts/replay/crazy-seal/team-switches.test.mjs`. Rechecked on 2026-12-14 after View as's New contractor demo (`src/lib/contractor/demo.ts`): a staff member's demo company is made with its active owner and deleted whole on the next press, which is outside the model (it has no deletion of a company); invites to a demo company are refused before any read. That deletion is checked in `docs/statecharts/replay/crazy-seal/demo.test.mjs` and on a real Postgres in `scripts/test-migrations.mjs` (050's guard lets a company's own seats go with it). All five configs gave the counts below, no rule breaks; replays 21/21, 35/35 and demo 8/8. Rechecked on 2026-12-10 after See prices and after merging `main` (30ebd31: the admin date control, Quote mode, seams, Brand studio, home screen): neither changed a file the model covers, and all five configs give the counts below with no rule breaks; replays 21/21 (`contractor-team.test.mjs`) and 35/35 (`team-switches.test.mjs`, now with the See prices tests). Before that, confirmed on `chore/nextjs-security-patch` at `81aa14d` on 2026-12-05. Name a newer commit here only after you confirm the model still describes the code.
 
 | Config | Start | Who acts |
 |---|---|---|
@@ -33,7 +34,7 @@ Last confirmed against the working tree on `chore/nextjs-security-patch` at `81a
 
 | Model action | Code |
 |---|---|
-| `ChecksChange(a, t, op)`, `WritesChange(a)` | `changeMemberRole`, `setMemberAccess`, `removeMember` in `src/lib/contractor/members.ts`, from the Team page (`team-actions.ts`: `portalAction('team.manage')`, `findMember`, `canManageMember`) or staff's Contractors page (`contractor-portal-actions.ts`: `findMember`). The check is `lastOwnerProblem` (a count of the other active owners). The write is filtered on `pro_user_id` and `contractor_id` only. Turning access back on writes `active` when the member has `last_login_at` or a password, else `invited` |
+| `ChecksChange(a, t, op)`, `WritesChange(a)` | `changeMemberRole` (`demote` to admin, `tomember` to Team member), `setMemberAccess`, `removeMember` in `src/lib/contractor/members.ts`, from the Team page (`team-actions.ts`: `portalAction('team.manage')`, `findMember`, `canManageMember`) or staff's Contractors page (`contractor-portal-actions.ts`: `findMember`). The check is `lastOwnerProblem` (a count of the other active owners). The write is filtered on `pro_user_id`, `contractor_id` and, since 2026-12-08, the role the check read (a change of role meanwhile makes it "changed meanwhile"); `promote` is `changeMemberRole` to owner (only owners and staff may give it: `assignableRoles`). Turning access back on writes `active` when the member had accepted (`accepted_at`), else `invited`. Not modeled: `cancelTeamInvite` (a `removeMember` filtered on status `invited`, so an accept that lands first wins; replayed in `team-switches.test.mjs`) and `setMemberSwitches` (filtered on role `member`) |
 | `InviteStarts`, `InviteRChecks`, `InviteRDeletes`, `InviteInserts` | `inviteMember` in `src/lib/contractor/invite.ts` (Team page `inviteTeamMember`, staff `addContractorPerson`): reads the account and its seat, `releaseAutoCompany` when it is on an automatic company, then inserts the `invited` row (23505 if they have a row by then) |
 | `MoverStarts(m, "load" / "create")` and the steps after it | `getViewerState` in `src/lib/contractor/viewer.ts`, run by every portal page load and by `portalAction` at the start of every portal write. With no seat: `matchContractor`, then `linkAsOwner` (`link0`) or `provisionCompany`. On an automatic company with a match: `releaseAutoCompany`, then `linkAsOwner`. If the release is refused or the link fails, the viewer keeps the automatic company it read (viewer.ts 135-145). Invited with the contractor's own email: the update filtered on `invited` |
 | `MoverStarts(Sync, "sync")` and after | `syncProAccounts` in `src/lib/contractor/link.ts`, from `syncProAccountsAction` |
@@ -44,7 +45,7 @@ Last confirmed against the working tree on `chore/nextjs-security-patch` at `81a
 | `IvyLoads` | `getViewerState` for an account with no seat and no match: `provisionCompany` reuses its automatic company by `import_key` |
 | `StaffViewsAs` | `contractorView` in `src/lib/pro/view-as.ts` (the earliest owner whose access isn't off, else a base view), then `getViewerState`: an invited member's account gets the personal portal with the invitation |
 
-The model leaves out: more people, contractors or automatic companies; promoting someone to owner; Oli and Ann loading the portal after they are taken off (they would get automatic companies of their own); Ivy's own automatic company in the unclaimed start; `activateContractorOwner` (Forgot password), which the replay runs instead; deleting a Pro account; which tables hold the automatic company's records (one flag); and every portal write's own window between its check and its insert, other than `createProject` into the automatic company. `saveContractorAccount` (pricing tier, rep, payment terms) doesn't touch the team, so it is outside the model.
+The model leaves out: more people, contractors or automatic companies; Oli and Ann loading the portal after they are taken off (they would get automatic companies of their own); Ivy's own automatic company in the unclaimed start; `activateContractorOwner` (Forgot password), which the replay runs instead; deleting a Pro account; which tables hold the automatic company's records (one flag); and every portal write's own window between its check and its insert, other than `createProject` into the automatic company. `saveContractorAccount` (pricing tier, rep, payment terms) doesn't touch the team, so it is outside the model.
 
 ## Check a change
 
@@ -58,23 +59,23 @@ The model leaves out: more people, contractors or automatic companies; promoting
    ```
 
    Run each config once with no `INVARIANT` lines and `-workers auto` to see the whole state space. Then compare with the expected results. The pstack `/statechart` skill can draw charts too, but this model has no `view.mts` yet, and its state spaces are far over the chart budget.
-4. Replay against the real code: from `docs/statecharts/replay/crazy-seal/`, run `node --import ./contractor-team.register.mjs --test contractor-team.test.mjs`. It runs the real `getViewerState`, the Team page and staff actions, `inviteMember`, accept, `createProject`, the sync action, `activateContractorOwner` and View as against a fake database (with row counts), fake browsers that each keep their own cookies (`asBrowser`), a fake staff sign-in and a fake Gmail. A race is played by holding one request's query (`pauseAt`, `meetAt`) until another request has run, in the order of the model's trace. Each test named "breaks" asserts what the code does today, so it fails once that bug is fixed: turn it round to assert the rule. The tests named "holds" assert a rule. All 17 pass on 2026-12-05.
+4. Replay against the real code: from `docs/statecharts/replay/crazy-seal/`, run `node --import ./contractor-team.register.mjs --test contractor-team.test.mjs` and `node --import ./contractor-team.register.mjs --test team-switches.test.mjs` (both are also in `npm test` since 2026-12-08). `team-switches.test.mjs` (33 tests) plays the Team member tier: each person against every page guard and write, server actions and routes refused, invites with switches and accepting them, switch changes racing a role change, cancelling an invite racing an accept, access off and on, the last owner, View as of each role, automatic companies, the simple portal / View all choice, and before 066. It runs the real `getViewerState`, the Team page and staff actions, `inviteMember`, accept, `createProject`, the sync action, `activateContractorOwner` and View as against a fake database (with row counts), fake browsers that each keep their own cookies (`asBrowser`), a fake staff sign-in and a fake Gmail. A race is played by holding one request's query (`pauseAt`, `meetAt`) until another request has run, in the order of the model's trace. Each test named "breaks" asserts what the code does today, so it fails once that bug is fixed: turn it round to assert the rule. The tests named "holds" assert a rule. All 17 pass on 2026-12-05.
 
-Expected results after the fixes of 2026-12-05 (`Fixed = TRUE`: 050_contractor_team_guards.sql and 040's release, with the code that calls them; the header of `ContractorTeam.tla` lists what changed):
+Expected results after the fixes of 2026-12-05 (`Fixed = TRUE`: 050_contractor_team_guards.sql and 040's release, with the code that calls them; the header of `ContractorTeam.tla` lists what changed), with the Team member tier of 2026-12-08 (`tomember`, `promote`, role-filtered writes and `AdminsNeverChangeOwners`; before them the counts were 391,072, 35,952, 2,471,860, 17,458 and 8,156). `today.cfg` now takes about six minutes with `-workers auto`:
 
 | Config | Distinct states | Rules that break |
 |---|---|---|
-| `today.cfg` | 391,072 | none |
-| `today-staff.cfg` | 35,952 | none |
-| `today-unclaimed.cfg` | 2,471,860 | none |
-| `today-unclaimed-tabs.cfg` | 17,458 | none |
-| `today-unclaimed-sync.cfg` | 8,156 | none |
+| `today.cfg` | 47,337,984 | none |
+| `today-staff.cfg` | 845,580 | none |
+| `today-unclaimed.cfg` | 8,298,400 | none |
+| `today-unclaimed-tabs.cfg` | 44,842 | none |
+| `today-unclaimed-sync.cfg` | 20,940 | none |
 
 `OwnerMeansTheSame` holds by construction once fixed: every check uses one definition (an active owner, `hasActiveOwner` in link.ts), so the rule now records that there is one.
 
 `before*.cfg` are the same configs with `Fixed = FALSE` (the code at 81aa14d) and reproduce the morning's shortest breaks: `TeamKeepsAnActiveOwner` (4 steps), `NothingLeftInAutoCompany` (6), `OnlyAcceptingJoins` (8) in `before.cfg`; `OwnerMeansTheSame` (2), `ViewAsOpensThePortal` (3), `ClaimOnlyWhileOwnerless` (6), `OffStaysOff` (10) in `before-unclaimed.cfg`.
 
-The replay (`contractor-team.test.mjs`, 21 tests) plays each old break's path and asserts the rule, with the database guards run as their JavaScript copies (`db-guards.mjs`); `db-guards.sql-check.mjs` (17 cases) runs migrations 039-042 in PGlite against those copies.
+The replay (`contractor-team.test.mjs`, 21 tests, inviting as Team member since 2026-12-08) plays each old break's path and asserts the rule, with the database guards run as their JavaScript copies (`db-guards.mjs`); `db-guards.sql-check.mjs` (17 cases) runs migrations 039-042 in PGlite against those copies.
 
 ## Bug or modeling error?
 

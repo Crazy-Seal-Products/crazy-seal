@@ -1,9 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { dayKey } from '@/lib/portal/admin/format'
-import { listActivity } from './activity'
+import { listActivity, withoutAmounts } from './activity'
 import { customerOptions, isUuid, viewerSees } from './customers'
 import { feedItems, type FeedItem } from './dashboard'
-import { teamOptions } from './projects'
+import { getProjectRow, teamOptions } from './projects'
 import { can, seesRecord } from './roles'
 import type {
   DeficiencyItem,
@@ -20,7 +20,7 @@ import type {
   RoofWarrantyOption,
   RoofWorkspace,
 } from './roof-shared'
-import { isOpenDeficiency } from './roof-shared'
+import { isOpenDeficiency, PRICED_DOCUMENT_KINDS } from './roof-shared'
 import { listTeam, memberName } from './team-data'
 import type { TeamMember } from './types'
 import type { ContractorViewer } from './viewer'
@@ -208,7 +208,7 @@ const LIMIT = 5000
 /* ----------------------------------------------------------------- scope */
 
 function seesAll(viewer: ContractorViewer): boolean {
-  return can(viewer.role, 'sales.view_all')
+  return can(viewer, 'sales.view_all')
 }
 
 function owns(viewer: ContractorViewer, row: { assigned_to: string | null; created_by: string | null }): boolean {
@@ -426,7 +426,11 @@ async function childRows<T extends { roof_asset_id: string }>(
   return ((data ?? []) as T[]).filter((row) => roofIds.has(row.roof_asset_id))
 }
 
-/** The Crazy Seal quotes linked to estimates, with whether the viewer may open each. */
+/**
+ * The Crazy Seal quotes linked to estimates, with whether the viewer may open each. One they can't open
+ * (no Quotes, or someone else's without See everyone's work) shows only that a quote is linked: no number,
+ * no Crazy Seal price.
+ */
 async function linkedQuotes(viewer: ContractorViewer, ids: string[]): Promise<Map<string, LinkedQuote>> {
   const unique = [...new Set(ids.filter(isUuid))]
   if (!unique.length) return new Map()
@@ -436,11 +440,13 @@ async function linkedQuotes(viewer: ContractorViewer, ids: string[]): Promise<Ma
     .eq('contractor_id', viewer.contractor.id)
     .in('id', unique)
   if (error) throw new Error(`quotes: ${error.message}`)
-  const mayOpen = can(viewer.role, 'quotes.view')
+  const mayOpen = can(viewer, 'quotes.view')
   return new Map(
     ((data ?? []) as { id: string; number: string; status: string; total: number | string; created_by_pro_user: string | null }[]).map((q) => [
       q.id,
-      { id: q.id, number: q.number, status: q.status, total: Number(q.total) || 0, visible: mayOpen && seesRecord(viewer, [q.created_by_pro_user]) },
+      mayOpen && seesRecord(viewer, [q.created_by_pro_user])
+        ? { id: q.id, number: q.number, status: q.status, total: Number(q.total) || 0, visible: true }
+        : { id: q.id, number: 'Linked quote', status: q.status, total: null, visible: false },
     ]),
   )
 }
@@ -467,6 +473,9 @@ async function build(viewer: ContractorViewer, parts: WorkspaceParts, roofId?: s
   const scope = await loadScope(viewer)
   const roofIds = new Set(scope.roofs.map((r) => r.id))
   const order = (column: string, ascending = false) => ({ column, ascending })
+  // Estimates and budget plans are prices, and so is a problem's estimated cost: without See prices
+  // (a Team member's switch) none of them is loaded or sent.
+  const prices = can(viewer, 'prices.view')
 
   // Open deficiencies are counted on every page (the roof table and building rows show them).
   const [team, customers, projects, inspections, deficiencies, estimates, plans, documents] = await Promise.all([
@@ -475,15 +484,15 @@ async function build(viewer: ContractorViewer, parts: WorkspaceParts, roofId?: s
     parts.documents ? contractorProjects(cid) : Promise.resolve([] as ProjectLite[]),
     parts.inspections ? childRows<InspectionRow>('roof_inspections', cid, roofIds, order('inspected_on'), roofId) : Promise.resolve([] as InspectionRow[]),
     childRows<DeficiencyRow>('roof_deficiencies', cid, roofIds, order('created_at'), roofId),
-    parts.estimates ? childRows<EstimateRow>('roof_estimates', cid, roofIds, order('created_at'), roofId) : Promise.resolve([] as EstimateRow[]),
-    parts.plans ? childRows<PlanRow>('roof_plans', cid, roofIds, order('year', true), roofId) : Promise.resolve([] as PlanRow[]),
+    parts.estimates && prices ? childRows<EstimateRow>('roof_estimates', cid, roofIds, order('created_at'), roofId) : Promise.resolve([] as EstimateRow[]),
+    parts.plans && prices ? childRows<PlanRow>('roof_plans', cid, roofIds, order('year', true), roofId) : Promise.resolve([] as PlanRow[]),
     parts.documents ? documentRows(viewer, scope, roofId) : Promise.resolve([] as DocumentRow[]),
   ])
 
   const people = names(team)
   const facilityItems = scope.facilities.map((f) => toFacilityItem(f, customers, people, scope.editable.has(f.id)))
   const facilityById = new Map(facilityItems.map((f) => [f.id, f]))
-  const deficiencyItems = deficiencies.map(toDeficiencyItem)
+  const deficiencyItems = deficiencies.map((d) => (prices ? toDeficiencyItem(d) : { ...toDeficiencyItem(d), est_cost: null }))
   const openByRoof = new Map<string, number>()
   for (const d of deficiencyItems) if (isOpenDeficiency(d)) openByRoof.set(d.roof_asset_id, (openByRoof.get(d.roof_asset_id) ?? 0) + 1)
 
@@ -491,7 +500,8 @@ async function build(viewer: ContractorViewer, parts: WorkspaceParts, roofId?: s
     viewer,
     estimates.map((e) => e.quote_id ?? ''),
   )
-  const projectNames = new Map(projects.map((p) => [p.id, p.name]))
+  // A document names its job only for someone who can open that job (Jobs, and theirs unless they see everyone's work).
+  const projectNames = new Map(can(viewer, 'projects.view') ? projects.filter((p) => viewerSees(viewer, p)).map((p) => [p.id, p.name]) : [])
 
   const workspace: RoofWorkspace = {
     today: today(),
@@ -534,6 +544,10 @@ async function documentRows(viewer: ContractorViewer, scope: Scope, roofId?: str
   check(error, 'roof_documents')
   let rows = (data ?? []) as DocumentRow[]
   if (roofId) rows = rows.filter((d) => d.roof_asset_id === roofId || (!d.roof_asset_id && d.facility_id === facilityId))
+  // A document filed only under a job is part of that job: without Jobs, it isn't listed.
+  if (!can(viewer, 'projects.view')) rows = rows.filter((d) => d.roof_asset_id || d.facility_id || !d.project_id)
+  // An invoice is an amount: without See prices, it isn't listed.
+  if (!can(viewer, 'prices.view')) rows = rows.filter((d) => !PRICED_DOCUMENT_KINDS.includes(d.kind))
   if (seesAll(viewer)) return rows
   const roofIds = new Set(scope.roofs.map((r) => r.id))
   const facilityIds = new Set(scope.facilities.map((f) => f.id))
@@ -571,8 +585,9 @@ export async function roofFormOptions(
   return { customers, team: teamOptions(team, opts.keep ?? []), projects, warranties, me }
 }
 
-/** Projects the viewer can see, for linking a roof or a document. */
+/** Projects the viewer can see, for linking a roof or a document. None without Jobs. */
 export async function projectOptions(viewer: ContractorViewer): Promise<RoofProjectOption[]> {
+  if (!can(viewer, 'projects.view')) return []
   const rows = await contractorProjects(viewer.contractor.id)
   return rows.filter((p) => viewerSees(viewer, p)).map((p) => ({ id: p.id, name: p.name, stage: p.stage, sqft: p.sqft }))
 }
@@ -644,11 +659,11 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
         ? db.from('contractor_customers').select('id, name, contact_name, email, phone, assigned_to, created_by').eq('id', facility.customer_id).eq('contractor_id', viewer.contractor.id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       row.project_id ? Promise.resolve(built.projects.find((p) => p.id === row.project_id) ?? null) : Promise.resolve(null),
-      row.warranty_registration_id && can(viewer.role, 'warranties.view')
+      row.warranty_registration_id && can(viewer, 'warranties.view')
         ? db.from('warranty_registrations').select('id, name, status, created_at').eq('id', row.warranty_registration_id).maybeSingle()
         : Promise.resolve({ data: null, error: null }),
       row.project_id ? projectQuoteOptions(viewer, row.project_id) : Promise.resolve([]),
-      listActivity(viewer.contractor.id, { entity: 'roofs', entityId: id, limit: 60 }),
+      listActivity(viewer.contractor.id, { entity: 'roofs', entityId: id, limit: 60 }).then((rows) => withoutAmounts(viewer, rows)),
     ])
     if (customerRes.error) throw new Error(`contractor_customers: ${customerRes.error.message}`)
     if (warranty.error) throw new Error(`warranty_registrations: ${warranty.error.message}`)
@@ -661,11 +676,13 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
       facility,
       siblings: workspace.roofs.filter((r) => r.facility_id === facility.id && r.id !== roof.id),
       customer: c
-        ? { id: c.id, name: c.name, contact_name: c.contact_name, email: c.email, phone: c.phone, visible: can(viewer.role, 'customers.view') && viewerSees(viewer, c) }
+        ? { id: c.id, name: c.name, contact_name: c.contact_name, email: c.email, phone: c.phone, visible: can(viewer, 'customers.view') && viewerSees(viewer, c) }
         : null,
-      project: projectRow
-        ? { id: projectRow.id, name: projectRow.name, stage: projectRow.stage, sqft: projectRow.sqft, visible: can(viewer.role, 'projects.view') && viewerSees(viewer, projectRow) }
-        : null,
+      // The job only for someone who can open it (Jobs, and theirs unless they see everyone's work).
+      project:
+        projectRow && can(viewer, 'projects.view') && viewerSees(viewer, projectRow)
+          ? { id: projectRow.id, name: projectRow.name, stage: projectRow.stage, sqft: projectRow.sqft, visible: true }
+          : null,
       warranty: w ? { id: w.id, name: w.name || 'Warranty registration', status: w.status ?? 'submitted', created_at: w.created_at } : null,
       projectQuotes,
       activity: feedItems(activity),
@@ -676,7 +693,7 @@ export async function getRoofRecord(viewer: ContractorViewer, id: string): Promi
 
 /** A project's materials quotes the viewer may see (a sales rep: the ones they made), newest first. */
 export async function projectQuoteOptions(viewer: ContractorViewer, projectId: string): Promise<LinkedQuote[]> {
-  if (!can(viewer.role, 'quotes.view') || !isUuid(projectId)) return []
+  if (!can(viewer, 'quotes.view') || !isUuid(projectId)) return []
   const { data, error } = await createAdminClient()
     .from('quotes')
     .select('id, number, status, total, created_by_pro_user')
@@ -693,7 +710,7 @@ export async function projectQuoteOptions(viewer: ContractorViewer, projectId: s
 /** Quotes the viewer may see on each of these projects, for linking to estimates (by project id). */
 export async function quotesForProjects(viewer: ContractorViewer, projectIds: Array<string | null | undefined>): Promise<Record<string, LinkedQuote[]>> {
   const ids = [...new Set(projectIds.filter(isUuid))].slice(0, 300)
-  if (!ids.length || !can(viewer.role, 'quotes.view')) return {}
+  if (!ids.length || !can(viewer, 'quotes.view')) return {}
   const { data, error } = await createAdminClient()
     .from('quotes')
     .select('id, number, status, total, created_by_pro_user, project_id')
@@ -758,6 +775,10 @@ export async function documentForWrite(viewer: ContractorViewer, id: unknown): P
   check(error, 'roof_documents')
   const row = data as DocumentRow | null
   if (!row) return null
+  // An invoice is an amount: without See prices, it isn't theirs to open or change.
+  if (PRICED_DOCUMENT_KINDS.includes(row.kind) && !can(viewer, 'prices.view')) return null
+  // Filed only under a job: that job's document, so it takes Jobs (and the job being theirs to open).
+  if (!row.roof_asset_id && !row.facility_id && row.project_id) return (await getProjectRow(viewer, row.project_id)) ? row : null
   if (seesAll(viewer)) return row
   if (row.roof_asset_id) return (await roofForWrite(viewer, row.roof_asset_id)) ? row : null
   if (row.facility_id) {
@@ -770,13 +791,14 @@ export async function documentForWrite(viewer: ContractorViewer, id: unknown): P
 /** The viewer's Roofs permissions. */
 export function roofPerms(viewer: ContractorViewer): RoofPerms {
   return {
-    edit: can(viewer.role, 'roofs.edit'),
-    assign: can(viewer.role, 'sales.view_all'),
-    addCustomer: can(viewer.role, 'customers.edit'),
-    quotes: can(viewer.role, 'quotes.create'),
-    projects: can(viewer.role, 'projects.view'),
-    warranties: can(viewer.role, 'warranties.view'),
-    customers: can(viewer.role, 'customers.view'),
+    edit: can(viewer, 'roofs.edit'),
+    assign: can(viewer, 'sales.view_all'),
+    addCustomer: can(viewer, 'customers.edit'),
+    quotes: can(viewer, 'quotes.create'),
+    projects: can(viewer, 'projects.view'),
+    warranties: can(viewer, 'warranties.view'),
+    customers: can(viewer, 'customers.view'),
+    prices: can(viewer, 'prices.view'),
   }
 }
 

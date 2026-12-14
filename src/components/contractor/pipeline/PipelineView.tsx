@@ -49,6 +49,7 @@ import { QUOTE_STATUS_HELP } from '@/components/quotes/portal-quote-rows'
 import { Segmented } from '../Segmented'
 import { OwnerPill, Pill, STAGE_COLOR, StageDot } from '../projects/kit'
 import { STAGE_HELP } from '../projects/StagePanel'
+import { useShowPrices } from '../prices'
 
 /** The status pill's meanings, after the buttons' (the same words as the quote lists' "?"). */
 const QUOTE_STATUS_HELP_POINTS: readonly string[] = typeof QUOTE_STATUS_HELP === 'string' ? [QUOTE_STATUS_HELP] : (QUOTE_STATUS_HELP.points ?? [])
@@ -92,6 +93,8 @@ const ACTION_GHOST = twMerge(ACTION, 'border border-[var(--p-line,rgba(255,255,2
  */
 export function PipelineView({ data, canViewAll, initialWho }: PipelineViewProps) {
   const [who, setWho] = useState<Who>(canViewAll ? initialWho : 'all')
+  // Without See prices (a Team member's switch) job values come as 0: say nothing about amounts.
+  const prices = useShowPrices()
   const mineOnly = canViewAll && who === 'mine'
   const view = useMemo(() => arrangePipeline(data, mineOnly), [data, mineOnly])
   const quoteById = useMemo(() => new Map((data.quotes ?? []).map((q) => [q.id, q])), [data.quotes])
@@ -156,9 +159,9 @@ export function PipelineView({ data, canViewAll, initialWho }: PipelineViewProps
           icon={Inbox}
           label="Leads"
           count={totals.leads.count}
-          hint={totals.leads.value ? money0(totals.leads.value) : 'Not priced yet'}
-          hintMore={totals.leads.value ? 'in jobs' : undefined}
-          help="People who asked for a price that you haven’t priced yet. The amount adds up the job value typed on each one."
+          hint={!prices ? undefined : totals.leads.value ? money0(totals.leads.value) : 'Not priced yet'}
+          hintMore={prices && totals.leads.value ? 'in jobs' : undefined}
+          help={prices ? 'People who asked for a price that you haven’t priced yet. The amount adds up the job value typed on each one.' : 'People who asked for a price that you haven’t priced yet.'}
           delay={0}
         />
         <Tile
@@ -176,8 +179,8 @@ export function PipelineView({ data, canViewAll, initialWho }: PipelineViewProps
           icon={HardHat}
           label="Jobs"
           count={totals.jobs.count}
-          hint={totals.installing ? `${num(totals.installing)} installing` : totals.jobs.value ? money0(totals.jobs.value) : 'None underway'}
-          hintMore={!totals.installing && totals.jobs.value ? 'in jobs' : undefined}
+          hint={totals.installing ? `${num(totals.installing)} installing` : prices && totals.jobs.value ? money0(totals.jobs.value) : totals.jobs.count ? undefined : 'None underway'}
+          hintMore={!totals.installing && prices && totals.jobs.value ? 'in jobs' : undefined}
           help="Jobs you’ve won that aren’t finished yet: waiting for materials, materials ordered, or your crew installing."
           delay={0.1}
         />
@@ -354,7 +357,8 @@ function Tile({
   icon: LucideIcon
   label: string
   count: number
-  hint: string
+  /** The small line under the count; none when there's nothing to say (no amounts without See prices). */
+  hint?: string
   /** More words after the hint, shown from tablet width up (a phone's tile is narrow). */
   hintMore?: string
   help: Help

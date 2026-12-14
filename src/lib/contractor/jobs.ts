@@ -139,7 +139,7 @@ export async function listJobs(viewer: ContractorViewer): Promise<JobItem[]> {
 
   const [registered, orderCounts] = await Promise.all([
     registeredProjectIds(ids),
-    can(viewer.role, 'orders.view') ? linkedOrderCounts(ids) : Promise.resolve(null),
+    can(viewer, 'orders.view') ? linkedOrderCounts(ids) : Promise.resolve(null),
   ])
   const names = teamNames(team)
 

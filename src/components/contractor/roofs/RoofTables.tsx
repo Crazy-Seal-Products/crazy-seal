@@ -231,7 +231,8 @@ export function DeficiencyTable({
   selected?: string[]
   onToggle?: (d: DeficiencyItem) => void
 }) {
-  const selectable = Boolean(selected && onToggle && perms.edit)
+  // Estimating is pricing: without See prices there's no cost column and nothing to select for an estimate.
+  const selectable = Boolean(selected && onToggle && perms.edit && perms.prices)
   return (
     <DataTable
       minWidth={showRoof ? 980 : 820}
@@ -240,7 +241,7 @@ export function DeficiencyTable({
         { label: 'Severity', help: SEVERITY_SCALE_HELP },
         { label: 'Problem' },
         ...(showRoof ? [{ label: 'Roof' }] : []),
-        { label: 'Est. cost', align: 'right' as const, help: 'A rough price to fix this problem, if one was typed in. It can help you price an estimate.' },
+        ...(perms.prices ? [{ label: 'Est. cost', align: 'right' as const, help: 'A rough price to fix this problem, if one was typed in. It can help you price an estimate.' }] : []),
         { label: 'Status', help: PROBLEM_STATUS_HELP },
         { label: 'Logged' },
         ...(perms.edit
@@ -282,7 +283,7 @@ export function DeficiencyTable({
               <RoofLink roof={roofsById.get(d.roof_asset_id)} />
             </td>
           )}
-          <td className={twMerge(cellCls, 'text-right tabular-nums')}>{d.est_cost ? money0(d.est_cost) : '—'}</td>
+          {perms.prices && <td className={twMerge(cellCls, 'text-right tabular-nums')}>{d.est_cost ? money0(d.est_cost) : '—'}</td>}
           <td className={cellCls}>
             <Pill tone={deficiencyTone(d.status)}>{DEFICIENCY_STATUS_LABEL[d.status]}</Pill>
           </td>

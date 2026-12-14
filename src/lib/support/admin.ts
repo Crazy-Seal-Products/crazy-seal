@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { memo } from '@/lib/portal/admin/cache'
 import { isMissingTable } from '@/lib/portal/admin/permissions'
 import { OPEN_STATUSES, TICKET_KINDS, type Ticket, type TicketKind } from './tickets'
+import { demoLoginIds } from '@/lib/contractor/demo'
 
 /** Reads for the admin's Support inbox and AI review pages. */
 
@@ -203,6 +204,10 @@ export async function causeBreakdown(span: Span): Promise<{ cause: string; count
 export async function recentConversations(opts: { assistant: string; page: number }) {
   let query = createAdminClient().from('ai_conversations').select('*', { count: 'exact' })
   if (opts.assistant !== 'all') query = query.eq('assistant', opts.assistant)
+  // Chats in staff's View as demos (src/lib/contractor/demo.ts) aren't anyone's.
+  // (Can't list them? Show every chat, as before, rather than fail the page.)
+  const demos = (await demoLoginIds().catch(() => [] as string[])).filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+  if (demos.length) query = query.or(`pro_user_id.is.null,pro_user_id.not.in.(${demos.join(',')})`)
   const from = (opts.page - 1) * PAGE_SIZE
   const { data, count } = await query.gt('message_count', 0).order('last_message_at', { ascending: false }).range(from, from + PAGE_SIZE - 1)
   return { rows: data ?? [], total: count ?? 0, pages: Math.max(1, Math.ceil((count ?? 0) / PAGE_SIZE)) }

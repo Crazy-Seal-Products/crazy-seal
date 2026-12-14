@@ -102,7 +102,7 @@ export function resolveAssignee(
   fallback: string | null,
   current?: string | null,
 ): string | null {
-  if (!can(viewer.role, 'sales.view_all')) return viewer.hasAccount ? viewer.proUserId : null
+  if (!can(viewer, 'sales.view_all')) return viewer.hasAccount ? viewer.proUserId : null
   if (!fd.has(key)) return fallback
   const v = raw(fd, key)
   if (!v) return null
@@ -113,12 +113,12 @@ export function resolveAssignee(
 
 /** Whether the viewer may see a customer or project (sales reps: only their own). */
 export function viewerSees(viewer: ContractorViewer, row: { assigned_to: string | null; created_by: string | null }): boolean {
-  return seesRecord({ proUserId: viewer.proUserId, role: viewer.role }, [row.assigned_to, row.created_by])
+  return seesRecord(viewer, [row.assigned_to, row.created_by])
 }
 
 /** The owner filter for a sales rep (PostgREST `or`), or null when the viewer sees everything. */
 export function repFilter(viewer: ContractorViewer): string | null {
-  if (can(viewer.role, 'sales.view_all')) return null
+  if (can(viewer, 'sales.view_all')) return null
   const id = isUuid(viewer.proUserId) ? viewer.proUserId : '00000000-0000-0000-0000-000000000000'
   return `assigned_to.eq.${id},created_by.eq.${id}`
 }
@@ -216,7 +216,8 @@ export async function listCustomers(viewer: ContractorViewer): Promise<CustomerL
 
 /** One customer, if it's the viewer's contractor's and the viewer may see it. */
 export async function getCustomer(viewer: ContractorViewer, id: string): Promise<CustomerRow | null> {
-  if (!isUuid(id)) return null
+  // Customer pages, and picking a customer for a job or a roof, take Customers.
+  if (!isUuid(id) || !can(viewer, 'customers.view')) return null
   const { data, error } = await createAdminClient()
     .from('contractor_customers')
     .select('*')
@@ -235,8 +236,9 @@ export interface CustomerOption {
   detail: string
 }
 
-/** Customers for a picker: name plus contact and town. */
+/** Customers for a picker: name plus contact and town. None without Customers (the job keeps the customer it has). */
 export async function customerOptions(viewer: ContractorViewer): Promise<CustomerOption[]> {
+  if (!can(viewer, 'customers.view')) return []
   let q = createAdminClient()
     .from('contractor_customers')
     .select('id, name, contact_name, city, state, assigned_to, created_by')

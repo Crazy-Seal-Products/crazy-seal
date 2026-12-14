@@ -141,7 +141,7 @@ const HELP = {
     points: [
       'Your customer gets an email with a link to their certificate.',
       'Crazy Seal’s warranty team then checks it. See its status on the Warranties page.',
-      'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Support.',
+      'You can’t change it here after you save. To fix a mistake, ask Crazy Seal through Crazy Curtis, in the menu.',
     ],
   },
   claimProject: 'Pick the job with the problem, if it’s in the portal. The claim is then tied to that job’s warranty.',
@@ -154,7 +154,7 @@ const HELP = {
     points: [
       'Your customer gets an email saying we got it.',
       'See where it’s at on the Warranties page.',
-      'You can’t change it here after you save. To add something, ask Crazy Seal through Support.',
+      'You can’t change it here after you save. To add something, ask Crazy Seal through Crazy Curtis, in the menu.',
     ],
   },
 } satisfies Record<string, Help>

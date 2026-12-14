@@ -23,29 +23,34 @@ import {
   Gift,
   GraduationCap,
   History,
+  House,
   LayoutDashboard,
-  LifeBuoy,
   LogOut,
   Moon,
+  PackagePlus,
   Palette,
-  Phone,
   ShieldCheck,
   ShoppingBag,
   Sun,
   Users,
   UsersRound,
   type LucideIcon,
+  type LucideProps,
 } from 'lucide-react'
-import type { NavGroup, NavIcon } from '@/lib/contractor/nav'
+import type { NavGroup, NavIcon, PortalView } from '@/lib/contractor/nav'
 import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
-import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalCurtis, type PortalCurtisStatus } from './curtis/PortalCurtis'
+import { ProfileMenu, ProfileMenuItem, useCloseProfileMenu } from './ProfileMenu'
+import { PricesProvider } from './prices'
+import { ViewSwitch } from './ViewSwitch'
 import { StaleViewGuard } from './StaleViewGuard'
 import { TourButton, TourProvider } from '@/components/onboarding/tour'
 import { navTourId, portalTourSteps } from '@/components/onboarding/portal-tour'
-import { PortalAccountMenu, PortalHomeScreen } from '@/components/home-screen/portal'
+import { MASCOT_HEAD } from '@/components/onboarding/mascot'
+import { PortalHomeScreen, PortalHomeScreenItem } from '@/components/home-screen/portal'
 import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 
 const CS_LOGO = 'https://media.crazyseal.com/site-assets/wp-media/2019/03/CRAZY-SEAL-LOGO-1000x800-400x320.png'
@@ -53,8 +58,20 @@ const EASE = [0.16, 1, 0.3, 1] as const
 const INTRO_MS = 2900
 const SETTLE_MS = 900
 
+/**
+ * Crazy Curtis's face where a menu icon goes, for the Crazy Curtis item (the help page): the round
+ * head the Tour button has. It stands in for a Lucide icon, so the welcome tour's list of the menu
+ * shows it too; only its size classes matter.
+ */
+function CurtisFace({ className }: LucideProps) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={MASCOT_HEAD} alt="" className={`${className ?? ''} scale-[1.2] rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2]`} />
+}
+
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
+  home: House,
+  build: PackagePlus,
   projects: FolderKanban,
   customers: Users,
   quotes: Calculator,
@@ -76,7 +93,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   team: UsersRound,
   activity: History,
   rewards: Gift,
-  support: LifeBuoy,
+  support: CurtisFace as unknown as LucideIcon,
   account: CircleUserRound,
 }
 
@@ -106,6 +123,8 @@ export interface FrameViewer {
    * (for the training progress its browser keeps).
    */
   curtis: { status: PortalCurtisStatus; unread: number; chatKey: string; proUserId: string }
+  /** Sees dollar amounts (prices.view): false for a Team member without See prices. Missing means yes. */
+  prices?: boolean
 }
 
 type Phase = 'intro' | 'settling' | 'ready'
@@ -173,8 +192,40 @@ function BrandMark({ name, theme, size }: { name: string; theme: PortalTheme; si
   )
 }
 
+/**
+ * Whether this person has opened this portal in this browser before (per login and company, the
+ * intro's key): the intro says "Welcome" the first time, "Welcome back" after. The server can't tell
+ * (signing in stamps last_login_at before the portal loads), and so a real new contractor's first day
+ * and a New contractor demo read the same. Starts as "back" (the server's render), then the browser's
+ * answer, before the line fades in.
+ */
+/** Each portal's answer, read once per page load (so it holds while the intro plays, after it's marked). */
+const firstVisits = new Map<string, boolean>()
+const noFirstVisitChanges = () => () => {}
+
+function firstVisitHere(introKey: string): boolean {
+  const known = firstVisits.get(introKey)
+  if (known !== undefined) return known
+  const key = `cs_portal_been_here_v1:${introKey}`
+  let first = false
+  try {
+    // Someone who closed the welcome tour here (before this key existed) has been here: "Welcome back".
+    first = window.localStorage.getItem(key) === null && window.localStorage.getItem(`cs_tour_v1:portal:${introKey}`) === null
+    if (first) window.localStorage.setItem(key, new Date().toISOString())
+  } catch {
+    // Storage blocked: "Welcome back", as before.
+  }
+  firstVisits.set(introKey, first)
+  return first
+}
+
+function useFirstVisit(introKey: string): boolean {
+  return useSyncExternalStore(noFirstVisitChanges, () => firstVisitHere(introKey), () => false)
+}
+
 function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
   const t = viewer.theme
+  const first = useFirstVisit(viewer.introKey)
   return (
     <motion.div
       className="fixed inset-0 z-[70] flex flex-col items-center justify-center overflow-hidden"
@@ -217,7 +268,7 @@ function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
         animate={{ opacity: 1, y: 0, letterSpacing: '0.4em' }}
         transition={{ duration: 1.1, ease: EASE, delay: 0.6 }}
       >
-        Welcome back, {viewer.firstName}
+        {first ? 'Welcome' : 'Welcome back'}, {viewer.firstName}
       </motion.p>
       <motion.p
         className="absolute bottom-10 flex items-center gap-2 text-[11px] tracking-[0.25em]"
@@ -243,11 +294,14 @@ function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
  */
 export function PortalFrame({
   nav,
+  view,
   viewer,
   playIntro,
   children,
 }: {
   nav: NavGroup[]
+  /** The simple portal (one short menu, the default) or View all (every group). */
+  view: PortalView
   viewer: FrameViewer
   playIntro: boolean
   children: React.ReactNode
@@ -283,7 +337,10 @@ export function PortalFrame({
   // Phones: the welcome tour points at each menu group's first button in the row at the top.
   const groupStarts = new Map(nav.map((g) => [g.items[0]?.href, navTourId(g.label)]))
   // The sidebar's groups this browser folded up (all open until someone folds one).
-  const folded = useFoldedGroups()
+  // (Their own portal reads the folds this browser kept before they were per person; View as doesn't.)
+  // (View as's intro key is its own already, ending in :view.)
+  const foldScope = viewer.introKey
+  const folded = useFoldedGroups(foldScope, !viewer.viewAs)
   // The tour's "fold up the menu" step points at the first group's name.
   const firstGroup = nav.find((g) => g.label)?.label ?? null
   // Menu items a shade lighter than the theme's muted grey-blue, so they read easily.
@@ -306,8 +363,11 @@ export function PortalFrame({
     pillRowMoved.current = true
   }, [current])
 
-  // The welcome tour: opens by itself after the intro on a first visit to the Dashboard, in View as too
-  // (remembered per portal viewed, so staff see it once for each); the Tour button in the top bar replays it.
+  // The welcome tour is View all's alone (the owner's word, 2026-12-14): the simple portal's only
+  // introduction is the welcome video (wave2/10), so there it never opens by itself and there's no Tour
+  // button. In View all it opens by itself the first time this person is on the Dashboard after the intro
+  // (so the first switch to View all, from Home, starts it; from another page, it waits for Home), in View
+  // as too (remembered per portal viewed, so staff see it once for each); the Tour button replays it.
   const tourSteps = useMemo(
     () =>
       portalTourSteps({
@@ -321,6 +381,7 @@ export function PortalFrame({
       }),
     [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav],
   )
+  const { busy: signingOut, signOut } = useSignOut()
 
   return (
     <TourProvider
@@ -328,7 +389,7 @@ export function PortalFrame({
       userKey={viewer.introKey}
       steps={tourSteps}
       home={flatNav.some((i) => i.href === '/portal/') ? '/portal/' : null}
-      autoStart={phase === 'ready'}
+      autoStart={phase === 'ready' && view === 'full'}
     >
     <div className="min-h-screen font-sans antialiased" style={themeStyle(t)}>
       <LayoutGroup id="portal">
@@ -403,6 +464,7 @@ export function PortalFrame({
                     label={group.label}
                     help={group.help ? { what: group.help, points: group.items.map((i) => `${i.label}: ${i.help}`) } : null}
                     folded={folded.includes(id)}
+                    onFold={(fold) => setGroupFolded(foldScope, id, fold, !viewer.viewAs)}
                     hasActive={group.items.some((i) => i.href === current)}
                     visible={showContent}
                     theme={t}
@@ -446,7 +508,7 @@ export function PortalFrame({
                 {viewer.slug ? `crazyseal.com/contractor/${viewer.slug}` : 'crazyseal.com · Pro portal'}
               </p>
               <span data-tour="portal-help" className="contents">
-                <InfoTip label="This portal" help={portalHelp(viewer)} className="-ml-1.5" />
+                <InfoTip label="This portal" help={portalHelp(viewer, view)} className="-ml-1.5" />
               </span>
               <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {viewer.slug && (
@@ -461,22 +523,31 @@ export function PortalFrame({
                     Your page <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
-                <a
-                  href={`tel:${SUPPORT_PHONE_TEL}`}
-                  className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 lg:inline-flex"
-                  style={{ borderColor: m.line, color: m.muted }}
-                >
-                  <Phone className="h-3.5 w-3.5" /> {SUPPORT_PHONE}
-                </a>
-                <TourButton
-                  className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
-                  style={{ borderColor: m.line, color: m.ink }}
-                />
+                {/* Simple portal or View all: remembered for this person (src/lib/contractor/portal-view.ts). */}
+                <ViewSwitch view={view} line={m.line} color={m.ink} />
+                {view === 'full' && (
+                  <TourButton
+                    className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
+                    style={{ borderColor: m.line, color: m.ink }}
+                  />
+                )}
                 <LightToggle light={Boolean(t.content)} line={m.line} color={m.muted} />
-                {/* Phones: the menu with Sign out is hidden, so it sits here too. */}
-                {!viewer.viewAs && <SignOutIconButton line={m.line} color={m.muted} />}
-                {/* Your account, and Add to home screen where this phone or browser can (src/components/home-screen). */}
-                <PortalAccountMenu viewer={viewer} initials={initials(viewer.name)} />
+                {/* The profile menu: their account, simple or View all, and Sign out (on a phone the
+                    sidebar's Sign out is hidden, so this is where it is). Other parts of the portal add
+                    their own items as its children, built with ProfileMenuItem. */}
+                <ProfileMenu
+                  name={viewer.name}
+                  roleLabel={viewer.roleLabel}
+                  companyName={viewer.contractorName}
+                  view={view}
+                  theme={m}
+                  viewAs={Boolean(viewer.viewAs)}
+                  onSignOut={signOut}
+                  signingOut={signingOut}
+                >
+                  {/* Add to home screen, where this phone or browser can (thread 13, src/components/home-screen). */}
+                  <PortalHomeScreenItem viewAs={Boolean(viewer.viewAs)} Item={ProfileMenuItem} useCloseMenu={useCloseProfileMenu} />
+                </ProfileMenu>
               </div>
             </header>
 
@@ -513,7 +584,7 @@ export function PortalFrame({
                 animate={{ opacity: showContent ? 1 : 0, y: showContent ? 0 : 24 }}
                 transition={{ duration: 0.55, ease: EASE, delay: phase === 'settling' ? 0.45 : 0 }}
               >
-                {children}
+                <PricesProvider show={viewer.prices !== false}>{children}</PricesProvider>
               </motion.div>
             </main>
             </div>
@@ -533,25 +604,31 @@ export function PortalFrame({
         />
       </div>
       {/* Add to home screen: the steps the account menu or a ?home-screen=1 link asks for, and the pop-up now and then (src/lib/home-screen/settings.ts). */}
-      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} />
+      <PortalHomeScreen userKey={viewer.introKey} theme={m} paused={phase !== 'ready'} off={Boolean(viewer.viewAs)} afterTour={view === 'full'} />
     </div>
     </TourProvider>
   )
 }
 
 /**
- * Remembers which sidebar groups this browser folded up, as a JSON list of group ids ("roofs",
- * "sell"). Every group starts open, so a new group shows until someone folds it.
+ * Remembers which sidebar groups this person folded up in this browser, as a JSON list of group ids
+ * ("roofs", "sell"), per login and company (the intro's key): a shared computer, or staff's View as of
+ * several portals (a New contractor demo among them), keeps each one's own. Every group starts open,
+ * so a new group shows until someone folds it.
  */
-const FOLDED_KEY = 'cs_portal_folded_groups_v1'
+const foldedKey = (scope: string) => `cs_portal_folded_groups_v2:${scope}`
 const foldedListeners = new Set<() => void>()
 /** Stands in for localStorage when the browser blocks it, so folding still works on this page. */
-let foldedFallback: string | null = null
+const foldedFallback = new Map<string, string>()
 
-function foldedSnapshot(): string | null {
-  if (foldedFallback !== null) return foldedFallback
+/** Before folds were per person, one list for the whole browser: someone's own portal starts from it once. */
+const LEGACY_FOLDED_KEY = 'cs_portal_folded_groups_v1'
+
+function foldedSnapshot(scope: string, legacy = false): string | null {
+  const fallback = foldedFallback.get(scope)
+  if (fallback !== undefined) return fallback
   try {
-    return window.localStorage.getItem(FOLDED_KEY)
+    return window.localStorage.getItem(foldedKey(scope)) ?? (legacy ? window.localStorage.getItem(LEGACY_FOLDED_KEY) : null)
   } catch {
     return null
   }
@@ -561,7 +638,7 @@ function subscribeFolded(onChange: () => void) {
   foldedListeners.add(onChange)
   // Folding in another tab.
   const onStorage = (e: StorageEvent) => {
-    if (e.key === FOLDED_KEY) onChange()
+    if (e.key?.startsWith('cs_portal_folded_groups_v2:')) onChange()
   }
   window.addEventListener('storage', onStorage)
   return () => {
@@ -580,14 +657,14 @@ function parseFolded(raw: string | null): string[] {
   }
 }
 
-function setGroupFolded(id: string, fold: boolean) {
-  const rest = parseFolded(foldedSnapshot()).filter((g) => g !== id)
+function setGroupFolded(scope: string, id: string, fold: boolean, legacy = false) {
+  const rest = parseFolded(foldedSnapshot(scope, legacy)).filter((g) => g !== id)
   const value = JSON.stringify(fold ? [...rest, id] : rest)
   try {
-    window.localStorage.setItem(FOLDED_KEY, value)
-    foldedFallback = null
+    window.localStorage.setItem(foldedKey(scope), value)
+    foldedFallback.delete(scope)
   } catch {
-    foldedFallback = value
+    foldedFallback.set(scope, value)
   }
   foldedListeners.forEach((l) => l())
 }
@@ -596,8 +673,8 @@ function setGroupFolded(id: string, fold: boolean) {
  * The groups folded in this browser. The server can't see localStorage, so it and the hydrating
  * render show every group open; React then swaps in the stored list, so the two renders agree.
  */
-function useFoldedGroups(): string[] {
-  const raw = useSyncExternalStore(subscribeFolded, foldedSnapshot, () => null)
+function useFoldedGroups(scope: string, legacy: boolean): string[] {
+  const raw = useSyncExternalStore(subscribeFolded, () => foldedSnapshot(scope, legacy), () => null)
   return useMemo(() => parseFolded(raw), [raw])
 }
 
@@ -611,6 +688,7 @@ function SideGroup({
   label,
   help,
   folded,
+  onFold,
   hasActive,
   visible,
   theme: t,
@@ -622,6 +700,8 @@ function SideGroup({
   /** What the group holds; its "?" sits beside the name (a button can't hold another). */
   help: Help | null
   folded: boolean
+  /** Fold (true) or open (false) this group, remembered for this person. */
+  onFold: (fold: boolean) => void
   hasActive: boolean
   /** False during the branded intro, while the menu fades in. */
   visible: boolean
@@ -644,7 +724,7 @@ function SideGroup({
           data-tour={tour}
           onClick={() => {
             setAnimated(true)
-            setGroupFolded(id, open)
+            onFold(open)
           }}
           aria-expanded={open}
           aria-controls={open ? `${uid}-panel` : undefined}
@@ -693,25 +773,28 @@ function SideGroup({
 }
 
 /** The top bar's "?": how the portal is laid out, for someone who doesn't use computers much. */
-function portalHelp(viewer: FrameViewer): Help {
+function portalHelp(viewer: FrameViewer, view: PortalView): Help {
   return {
     what: viewer.contractorId
       ? `This is ${viewer.contractorName}’s portal: your private part of the Crazy Seal website. Only you, your team and Crazy Seal can see it.`
       : 'This is your Pro portal: your private part of the Crazy Seal website. Only you and Crazy Seal can see it.',
     points: [
       'The menu takes you to each part. On a big screen it is on the left. On a phone or tablet it is the row of buttons at the top; slide it sideways to see more.',
-      'On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.',
+      view === 'simple'
+        ? 'You’re in the simple portal: just the things most contractors do. Tap View all, at the top, to see every page. Tap Simple to come back. Your portal remembers which one you picked.'
+        : 'You’re seeing every page (View all). Tap Simple, at the top, for just the main things. Your portal remembers which one you picked.',
+      ...(view === 'full' ? ['On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.'] : []),
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
-      'The Tour button, with the seal, walks you through the portal again.',
+      ...(view === 'full' ? ['The Tour button, with the seal, walks you through the portal again.'] : []),
       viewer.viewAs
-        ? 'The round button with the initials opens the account.'
-        : 'The round button with your initials opens your account. It can also put the portal on your phone’s home screen, like an app.',
+        ? 'The round button with the initials opens a menu: the account, and the simple portal or View all.'
+        : 'The round button with your initials opens a menu: your account, the simple portal or View all, putting the portal on your phone’s home screen like an app, and Sign out.',
       viewer.viewAs
         ? 'To leave, click Back to admin in the yellow bar at the top.'
-        : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the door button at the top on a phone or tablet.',
+        : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the round button with your initials at the top.',
       'The round button in the bottom corner sends a message to Crazy Seal, like a question or an idea.',
-      `Need help? Call Crazy Seal at ${SUPPORT_PHONE}.`,
+      'Need help? Ask Crazy Curtis: he’s in the menu.',
       'Anywhere you see a ?, tap it to read what that part means.',
     ],
   }
@@ -760,24 +843,6 @@ function useSignOut() {
     router.replace(CONTRACTOR_SIGN_IN)
   }
   return { busy, signOut }
-}
-
-/** Top bar, phones and tablets only: the sidebar's Sign out isn't shown there. */
-function SignOutIconButton({ line, color }: { line: string; color: string }) {
-  const { busy, signOut } = useSignOut()
-  return (
-    <button
-      type="button"
-      title="Sign out"
-      aria-label="Sign out"
-      disabled={busy}
-      onClick={signOut}
-      className="grid h-8 w-8 shrink-0 place-items-center rounded-full border transition hover:bg-white/5 disabled:opacity-50 lg:hidden"
-      style={{ borderColor: line, color }}
-    >
-      <LogOut className="h-3.5 w-3.5" />
-    </button>
-  )
 }
 
 function SignOutButton({ color }: { color: string }) {

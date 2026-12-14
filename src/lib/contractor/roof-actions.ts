@@ -25,6 +25,7 @@ import {
   ROOF_SLOPES,
   ROOF_SYSTEMS,
   SCENARIO_LABEL,
+  PRICED_DOCUMENT_KINDS,
   SEVERITIES,
   docContentType,
   docProblem,
@@ -110,6 +111,17 @@ function roofName(facility: Pick<FacilityRow, 'name'>, roof: Pick<RoofRow, 'name
   return `“${facility.name} · ${roof.name}”`
 }
 
+/**
+ * Estimates and budget plans are prices, so their writes take See prices as
+ * well as roofs.edit (a Team member with Customers but not See prices never
+ * sees them, so can't change them either).
+ */
+async function pricedRoofAction(): ReturnType<typeof portalAction> {
+  const g = await portalAction('roofs.edit')
+  if (g.ok && !can(g.viewer, 'prices.view')) return { ok: false, error: 'You don’t have access to that. Ask your company’s owner or admin.' }
+  return g
+}
+
 /** Dollars, or null when empty (unlike formMoney's 0). */
 function moneyOrNull(fd: FormData, key: string, label: string): number | null {
   return str(fd, key) ? formMoney(fd, key, label) : null
@@ -117,7 +129,7 @@ function moneyOrNull(fd: FormData, key: string, label: string): number | null {
 
 /** Who a record is assigned to: people who see the whole company pick; others keep it (or get it, when new). */
 function assignee(viewer: ContractorViewer, fd: FormData, team: TeamMember[], before?: { assigned_to: string | null } | null): string | null {
-  if (!can(viewer.role, 'sales.view_all')) return before ? before.assigned_to : me(viewer)
+  if (!can(viewer, 'sales.view_all')) return before ? before.assigned_to : me(viewer)
   return resolveAssignee(viewer, fd, 'assigned_to', team, before ? before.assigned_to : me(viewer), before?.assigned_to)
 }
 
@@ -163,7 +175,7 @@ async function parseOwner(
 ): Promise<{ id: string | null; create?: () => Promise<{ id: string; name: string }> }> {
   const mode = str(fd, 'customer_mode')
   if (mode === 'new') {
-    if (!can(viewer.role, 'customers.edit')) throw new FormError('Your role can’t add customers. Pick an existing customer instead.')
+    if (!can(viewer, 'customers.edit')) throw new FormError('You don’t have access to add customers. Pick an existing customer instead.')
     const input = parseCustomerInput(fd, 'customer_')
     const withTown = { ...input, type: input.type ?? 'Building owner', city: input.city ?? place.city, state: input.state ?? place.state, zip: input.zip ?? place.zip }
     return {
@@ -270,10 +282,10 @@ export async function saveRoof(_prev: PortalResult | null, fd: FormData): Promis
     }
     let warrantyId: string | null = str(fd, 'warranty_registration_id') || null
     if (warrantyId && warrantyId !== before?.warranty_registration_id) {
-      if (!can(viewer.role, 'warranties.view') || !(await isContractorRegistration(viewer.contractor.id, warrantyId))) throw new FormError('Pick a warranty registration from the list.')
+      if (!can(viewer, 'warranties.view') || !(await isContractorRegistration(viewer.contractor.id, warrantyId))) throw new FormError('Pick a warranty registration from the list.')
     }
     // Roles that don't see warranties keep whatever is linked.
-    if (!can(viewer.role, 'warranties.view') && before) warrantyId = before.warranty_registration_id
+    if (!can(viewer, 'warranties.view') && before) warrantyId = before.warranty_registration_id
     if (!fd.has('project_id') && before) projectId = before.project_id
 
     const typedTag = formText(fd, 'tag', 'Asset tag', 40)
@@ -459,7 +471,8 @@ export async function recordInspection(_prev: PortalResult | null, fd: FormData)
     if (next && next <= inspectedOn) throw new FormError('The next inspection has to be after this one.')
     const inspector = teamPick(fd, 'inspector_id', team, 'Inspector')
     const summary = formText(fd, 'summary', 'Findings', 4000)
-    const problems = parseProblems(fd)
+    // Without See prices the form has no cost boxes, and none is taken from it.
+    const problems = can(viewer, 'prices.view') ? parseProblems(fd) : parseProblems(fd).map((p) => ({ ...p, est_cost: null }))
 
     // One transaction for the inspection, its problems and the roof's summary
     // (roof_record_inspection, 044_roof_transactions.sql): all of it is saved or none of it, the
@@ -534,7 +547,8 @@ export async function saveDeficiency(_prev: PortalResult | null, fd: FormData): 
       location: formText(fd, 'location', 'Where', 200),
       severity,
       status: (before ? (formOneOf(fd, 'status', 'Status', DEFICIENCY_STATUSES) ?? before.status) : 'open') as DeficiencyStatus,
-      est_cost: moneyOrNull(fd, 'est_cost', 'Estimated cost'),
+      // Without See prices there's no cost box: a problem keeps the cost it has.
+      est_cost: can(viewer, 'prices.view') ? moneyOrNull(fd, 'est_cost', 'Estimated cost') : before?.est_cost == null ? null : Number(before.est_cost),
       notes: formText(fd, 'notes', 'Notes', 4000),
     }
     const db = createAdminClient()
@@ -678,7 +692,7 @@ async function parseCovered(fd: FormData, contractorId: string, roofId: string):
  * "In an estimate"; ones taken off go back to open.
  */
 export async function saveEstimate(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let result: PortalResult
@@ -779,7 +793,7 @@ const ESTIMATE_MOVES: Record<EstimateStatus, readonly EstimateStatus[]> = {
  * declining puts them back to open; reopening undoes either.
  */
 export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let message = ''
@@ -848,7 +862,7 @@ export async function setEstimateStatus(_prev: PortalResult | null, fd: FormData
 
 /** Links a materials quote on the roof's project to an estimate, or unlinks it (fields: id, quote_id). */
 export async function linkEstimateQuote(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   try {
@@ -885,7 +899,7 @@ export async function linkEstimateQuote(_prev: PortalResult | null, fd: FormData
 
 /** Deletes a draft estimate (field: id); the problems it covered go back to open. */
 export async function deleteEstimate(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   try {
@@ -908,7 +922,7 @@ export async function deleteEstimate(_prev: PortalResult | null, fd: FormData): 
 
 /** Adds an item to a roof's budget plan (roof_id), or changes one (id). */
 export async function savePlanItem(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let result: PortalResult
@@ -959,7 +973,7 @@ export async function savePlanItem(_prev: PortalResult | null, fd: FormData): Pr
 
 /** Moves a plan item to another status (fields: id, status). */
 export async function setPlanStatus(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   let message = ''
@@ -982,7 +996,7 @@ export async function setPlanStatus(_prev: PortalResult | null, fd: FormData): P
 
 /** Removes an item from a roof's plan (field: id). */
 export async function deletePlanItem(_prev: PortalResult | null, fd: FormData): Promise<PortalResult> {
-  const g = await portalAction('roofs.edit')
+  const g = await pricedRoofAction()
   if (!g.ok) return g
   const viewer = g.viewer
   try {
@@ -1105,6 +1119,7 @@ export async function finishRoofDocumentUpload(input: {
     if (!title) throw new FormError('Give the document a title.')
     const kind = DOCUMENT_KINDS.find((k) => k === input.kind)
     if (!kind) throw new FormError('Pick what kind of document it is.')
+    if (PRICED_DOCUMENT_KINDS.includes(kind) && !can(viewer, 'prices.view')) throw new FormError('Invoices take See prices. Ask your company’s owner or admin, or pick another kind.')
     const links = await parseLinks(viewer, { roofId: input.roofId, facilityId: input.facilityId, projectId: input.projectId })
 
     const size = await uploadedSize(key)
@@ -1162,6 +1177,8 @@ export async function updateRoofDocument(_prev: PortalResult | null, fd: FormDat
     if (!before) throw new FormError('That document isn’t available any more. Reload the page.')
     const kind = formOneOf(fd, 'kind', 'Kind', DOCUMENT_KINDS)
     if (!kind) throw new FormError('Pick what kind of document it is.')
+    // An invoice is an amount (and documentForWrite already refused an existing one): no relabelling a file as one.
+    if (PRICED_DOCUMENT_KINDS.includes(kind) && !can(viewer, 'prices.view')) throw new FormError('Invoices take See prices. Ask your company’s owner or admin, or pick another kind.')
     const links = await parseLinks(viewer, { roofId: str(fd, 'roof_id'), facilityId: str(fd, 'facility_id'), projectId: str(fd, 'project_id') }, before)
     const patch = {
       title: formText(fd, 'title', 'Title', 200, true)!,

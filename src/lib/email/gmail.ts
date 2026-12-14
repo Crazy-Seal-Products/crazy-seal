@@ -93,6 +93,10 @@ export async function sendEmail({ to, subject, html, replyTo }: EmailMessage, op
   if (!recipients.length || !recipients.every(isSingleEmailAddress)) {
     throw new UndeliverableEmailError('The recipient is not a single valid email address.')
   }
+  // ".invalid" can never receive mail (RFC 2606): it's what View as demo logins use (src/lib/contractor/demo.ts).
+  if (recipients.some((r) => /\.invalid$/i.test(r.trim()))) {
+    throw new UndeliverableEmailError('The recipient is a demo address, which never receives email.')
+  }
   const toList = recipients.join(', ')
   const safeReplyTo = replyTo && isSingleEmailAddress(replyTo.trim()) ? replyTo.trim() : undefined
   // Line breaks never belong in a subject; nodemailer folds them, this removes them.

@@ -5,6 +5,7 @@ import { PRO_STATUS_LABEL } from '@/lib/pro/config'
 import { createTicket } from '@/lib/support/tickets'
 import { formatKnowledge, searchKnowledge } from './knowledge'
 import type { ChatTool } from './providers'
+import { DEMO_REFUSAL, isDemoEmail } from '@/lib/contractor/demo'
 
 /**
  * Lookups the assistants can run. All read-only except the dealer's
@@ -101,6 +102,8 @@ export function dealerTools(user: ProUser, conversationId: () => string | null):
         const subject = str(input.subject, 200)
         const summary = str(input.summary, 4000)
         if (!subject || !summary) throw new Error('subject and summary are required')
+        // A View as demo (src/lib/contractor/demo.ts): tell the person, rather than queue it for staff.
+        if (isDemoEmail(user.email)) return `Not sent: ${DEMO_REFUSAL}`
         const ticket = await createTicket({
           kind: 'dealer_support',
           subject,

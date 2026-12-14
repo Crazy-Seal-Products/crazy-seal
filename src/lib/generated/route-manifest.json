@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T07:56:57.710Z",
+  "generatedAt": "2026-12-14T09:35:20.009Z",
   "routes": [
     {
       "path": "/",
@@ -513,6 +513,16 @@
     },
     {
       "path": "/portal/admin/projects/[id]/",
+      "dynamic": true,
+      "admin": false
+    },
+    {
+      "path": "/portal/admin/prospects/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/admin/prospects/[id]/",
       "dynamic": true,
       "admin": false
     },

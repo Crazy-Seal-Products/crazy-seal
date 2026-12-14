@@ -14,6 +14,7 @@ import { InfoTip, Panel, ViewHeader, portalButton } from '@/components/portal/ui
 import { DataTable, EmptyNote, INSTALL_COLOR, OwnerPill, STAGE_COLOR, SearchPill, StageDot, StagePill, cellCls, placeLine, rowCls, rowMotion, tint } from './kit'
 import { MoveStageSelect } from './MoveStageSelect'
 import { STAGE_HELP } from './StagePanel'
+import { useShowPrices } from '../prices'
 
 export interface ProjectsViewProps {
   projects: ProjectListItem[]
@@ -47,6 +48,7 @@ type Filters = { view: 'board' | 'list'; who: 'all' | 'mine'; showLost: boolean 
  */
 export function ProjectsView({ projects, view, who, showLost, canEdit, canViewAll, initialQuery }: ProjectsViewProps) {
   const router = useRouter()
+  const prices = useShowPrices()
   const [query, setQuery] = useState(initialQuery)
   const q = query.trim()
   const rows = useMemo(() => projects.filter((p) => matches(p, q)), [projects, q])
@@ -88,16 +90,22 @@ export function ProjectsView({ projects, view, who, showLost, canEdit, canViewAl
       <ViewHeader
         kicker={viewAllNow ? 'Team pipeline' : 'My pipeline'}
         title={
-          <>
-            <CountUp value={Math.round(pipelineValue)} prefix="$" /> open
-          </>
+          prices ? (
+            <>
+              <CountUp value={Math.round(pipelineValue)} prefix="$" /> open
+            </>
+          ) : (
+            <>
+              <CountUp value={pipeline.length} /> open job{pipeline.length === 1 ? '' : 's'}
+            </>
+          )
         }
         description={`${pipeline.length} job${pipeline.length === 1 ? '' : 's'} in Lead, Quoted or Won · ${active} not done yet · ${installing} installing`}
         helpLabel="your pipeline"
         help={{
           what: 'Every roof job you’re working, from the first ask to the finished roof. Each project is one roof job, and it moves through the steps from left to right.',
           points: [
-            'The big number is the Value of all your jobs in Lead, Quoted and Won, added up.',
+            prices ? 'The big number is the Value of all your jobs in Lead, Quoted and Won, added up.' : 'The big number is how many jobs are in Lead, Quoted and Won.',
             'Under it: how many jobs are in those three steps, how many aren’t done yet (every job except Complete and Lost), and how many your crew is installing now.',
             'Use “Move to…” on a job to change its step. Your customer isn’t told.',
             canViewAll
@@ -292,6 +300,7 @@ function ProjectBoard({ rows, canEdit, showLost }: { rows: ProjectListItem[]; ca
 
 function BoardColumn({ stage, items, index, canEdit, intro }: { stage: ProjectStage; items: ProjectListItem[]; index: number; canEdit: boolean; intro: boolean }) {
   const color = STAGE_COLOR[stage]
+  const prices = useShowPrices()
   const total = items.reduce((sum, p) => sum + p.value, 0)
   return (
     <motion.section
@@ -318,13 +327,13 @@ function BoardColumn({ stage, items, index, canEdit, intro }: { stage: ProjectSt
           <span className="truncate">{PROJECT_STAGE_LABEL[stage]}</span>
           <InfoTip
             label={PROJECT_STAGE_LABEL[stage]}
-            help={{ what: STAGE_HELP[stage], points: ['The numbers beside it: how many jobs are in this step, and their Value added up.'] }}
+            help={{ what: STAGE_HELP[stage], points: [prices ? 'The numbers beside it: how many jobs are in this step, and their Value added up.' : 'The number beside it: how many jobs are in this step.'] }}
             size="xs"
             className="-my-1.5 -ml-1.5"
           />
         </h2>
         <span className="shrink-0 text-xs tabular-nums text-[var(--p-muted,#9DA3AB)]">
-          {items.length} · {money0(total)}
+          {prices ? `${items.length} · ${money0(total)}` : items.length}
         </span>
       </header>
       <ul className="relative mt-4 flex-1 space-y-2.5">
@@ -408,6 +417,7 @@ function BoardCard({ p, canEdit, intro, delay }: { p: ProjectListItem; canEdit: 
 /* --------------------------------------------------------------------- list */
 
 function ProjectList({ rows, canEdit }: { rows: ProjectListItem[]; canEdit: boolean }) {
+  const prices = useShowPrices()
   if (!rows.length) {
     return (
       <Panel>
@@ -425,7 +435,7 @@ function ProjectList({ rows, canEdit }: { rows: ProjectListItem[]; canEdit: bool
             label: 'Stage',
             help: 'Where the job is: Lead, Quoted, Won, Materials ordered, Installing, then Complete. Lost means it fell through.',
           },
-          { label: 'Value', align: 'right', help: 'The job’s price to your customer, as typed on the job. Quotes don’t change it.' },
+          ...(prices ? [{ label: 'Value', align: 'right' as const, help: 'The job’s price to your customer, as typed on the job. Quotes don’t change it.' }] : []),
           { label: 'Roof' },
           { label: 'Location' },
           { label: 'Owner', help: 'The person on your team this job is assigned to.' },
@@ -451,7 +461,7 @@ function ProjectList({ rows, canEdit }: { rows: ProjectListItem[]; canEdit: bool
                 </span>
               )}
             </td>
-            <td className={twMerge(cellCls, 'text-right font-semibold tabular-nums')}>{money0(p.value)}</td>
+            {prices && <td className={twMerge(cellCls, 'text-right font-semibold tabular-nums')}>{money0(p.value)}</td>}
             <td className={cellCls}>
               <span className="block">{p.roof_type ?? '—'}</span>
               {p.sqft ? <span className="block text-xs text-[var(--p-muted,#9DA3AB)]">{num(p.sqft)} sq ft</span> : null}

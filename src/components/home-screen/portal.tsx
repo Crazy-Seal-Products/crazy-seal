@@ -314,8 +314,21 @@ function MenuButton({ viewer, initials, avatar, itemLabel }: { viewer: MenuViewe
  * menu's item or a ?home-screen=1 link), all in core.tsx. `theme`: the page's colours. `paused` while
  * the branded intro plays; `off` in View as, where staff are looking at someone else's portal.
  */
-export function PortalHomeScreen({ userKey, theme, paused, off }: { userKey: string; theme: PortalTheme; paused: boolean; off: boolean }) {
-  const popup = useHomeScreenPopup('portal', userKey, { paused, off })
+export function PortalHomeScreen({
+  userKey,
+  theme,
+  paused,
+  off,
+  afterTour = true,
+}: {
+  userKey: string
+  theme: PortalTheme
+  paused: boolean
+  off: boolean
+  /** Wait for the welcome tour first: only where it plays (View all; the simple portal has none). */
+  afterTour?: boolean
+}) {
+  const popup = useHomeScreenPopup('portal', userKey, { paused, off, afterTour })
   return (
     <SheetTheme.Provider value={theme}>
       <HomeScreenPopupView app="portal" skin={PORTAL_SKIN} popup={popup} />

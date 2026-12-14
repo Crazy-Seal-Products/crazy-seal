@@ -9,9 +9,10 @@ import { overLimit } from '@/lib/security/rate-limit'
 import { sameOrigin } from '@/lib/security/origin'
 import { receivedJobs } from '@/lib/warranty/notify'
 import { loadPortalOrders } from '@/lib/contractor/orders'
-import { contractorProject, orderNumberSet, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
+import { viewerProject, orderNumberSet, photoUrls, projectRegistration } from '@/lib/contractor/warranties'
 import { normalizeOrderNumber } from '@/lib/pro/status'
 import { certificateUrl } from '@/lib/warranty/certificate'
+import { demoRefusal } from '@/lib/contractor/demo'
 
 /**
  * Contractor portal: register the 50 year warranty for a job, on behalf of
@@ -36,6 +37,9 @@ export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const g = await accountAction('warranties.edit')
   if (!g.ok) return NextResponse.json({ error: g.error }, { status: 403 })
+  // A View as demo (src/lib/contractor/demo.ts) files nothing: no warranty for Crazy Seal to review, no emails.
+  const demo = demoRefusal({ contractor: g.viewer?.contractor, email: g.account.email })
+  if (demo) return NextResponse.json({ error: demo }, { status: 403 })
   // viewer: the contractor team member, or null for an account on no team (filing for its own orders).
   const { account, viewer } = g
 
@@ -71,7 +75,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Could not save the registration. Try again.' }, { status: 429 })
     }
 
-    const project = body?.project_id && viewer ? await contractorProject(viewer.contractor.id, body.project_id) : null
+    const project = body?.project_id && viewer ? await viewerProject(viewer, body.project_id) : null
     if (body?.project_id && !project) return NextResponse.json({ error: 'That project isn’t one of yours. Refresh the page.' }, { status: 400 })
     if (project && (await projectRegistration(project.id))) return NextResponse.json({ error: ALREADY }, { status: 409 })
 
