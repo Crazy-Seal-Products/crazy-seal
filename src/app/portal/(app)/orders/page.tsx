@@ -31,7 +31,7 @@ export default async function OrdersPage() {
   const quotes = viewer ? allQuotes.map((q) => (q.project && !seen.has(q.project.id) ? { ...q, project: null } : q)) : allQuotes
   const projects = canLink ? visibleProjects : []
   const [{ registrations }, tracked] = await Promise.all([
-    loadPortalWarranties(user, contractor, { orders }),
+    loadPortalWarranties(user, contractor, { orders, canAddInfo: !viewer || can(viewer, 'warranties.edit') }),
     withShipments(orders).catch((err) => {
       console.error('[portal-orders] tracking', err)
       return orders.map((o) => ({ ...o, tracking: null }))

@@ -227,10 +227,17 @@ BEGIN
 END;
 $function$;
 
--- The data step: a 'flagged' from before this migration was Doesn't qualify (see the top). Each
--- becomes not_approved, with its reason from its newest "Doesn’t qualify:" staff note (068) when it
--- has one, and a line on its timeline. Only rows from before the review that were never asked for
--- more, so a re-run (or a registration the review itself put in Needs more info) is left alone.
+-- The data step, for registrations from before the review whose status was 'flagged' and that were
+-- never asked for more (so a re-run, or a registration the review itself put in Needs more info, is
+-- left alone). Before this migration 'flagged' meant different things over time, so:
+--   * one marked Doesn't qualify by the 2026-12-13 review (it has a "Doesn’t qualify:" staff note,
+--     068), or sorted Repairs/Non Warranty, becomes not_approved, its reason from its newest such
+--     note (or 'repair'), with a line on its timeline;
+--   * any other goes back to To review (submitted): nobody decided it doesn't qualify, so its
+--     certificate keeps opening and a rep decides. A line on its timeline says so.
+-- status_before_review keeps 'flagged' either way. And a not_approved set by the app before this
+-- migration (it couldn't store the reason yet) gets its reason, time and reviewer from its newest
+-- "Doesn’t qualify:" note. Approved, submitted and every other row are untouched.
 DO $$
 BEGIN
   IF to_regclass('public.staff_notes') IS NOT NULL THEN
@@ -248,39 +255,72 @@ BEGIN
         ) n ON true
        WHERE r.status = 'flagged' AND r.review_required = false AND r.info_request IS NULL AND r.info_requested_at IS NULL
     ),
+    decided AS (
+      SELECT old.*, (old.note_id IS NOT NULL OR old.reviews_for_marketing = 'Repairs/Non Warranty') AS not_qualified FROM old
+    ),
     changed AS (
       UPDATE public.warranty_registrations t
-         SET status_before_review = COALESCE(t.status_before_review, old.status),
-             status = 'not_approved',
+         SET status_before_review = COALESCE(t.status_before_review, d.status),
+             status = CASE WHEN d.not_qualified THEN 'not_approved' ELSE 'submitted' END,
              not_approved_reason = CASE
-               WHEN old.reason IS NOT NULL AND old.reason <> '' THEN jsonb_build_object('note', old.reason)
-               WHEN old.reviews_for_marketing = 'Repairs/Non Warranty' THEN jsonb_build_object('reason', 'repair')
+               WHEN NOT d.not_qualified THEN t.not_approved_reason
+               WHEN d.reason IS NOT NULL AND d.reason <> '' THEN jsonb_build_object('note', d.reason)
+               WHEN d.reviews_for_marketing = 'Repairs/Non Warranty' THEN jsonb_build_object('reason', 'repair')
              END,
-             not_approved_at = COALESCE(t.not_approved_at, old.noted_at),
-             reviewed_at = COALESCE(old.noted_at, t.reviewed_at),
-             reviewed_by_email = COALESCE(old.author_email, t.reviewed_by_email),
-             reviewed_by_name = COALESCE(NULLIF(old.author_name, ''), t.reviewed_by_name)
-        FROM old
-       WHERE t.id = old.id AND t.status = 'flagged'
-      RETURNING t.id, old.note_id, old.reason, old.author_email, old.author_name, old.noted_at
+             not_approved_at = CASE WHEN d.not_qualified THEN COALESCE(t.not_approved_at, d.noted_at) ELSE t.not_approved_at END,
+             reviewed_at = CASE WHEN d.not_qualified THEN COALESCE(d.noted_at, t.reviewed_at) ELSE t.reviewed_at END,
+             reviewed_by_email = CASE WHEN d.not_qualified THEN COALESCE(d.author_email, t.reviewed_by_email) ELSE t.reviewed_by_email END,
+             reviewed_by_name = CASE WHEN d.not_qualified THEN COALESCE(NULLIF(d.author_name, ''), t.reviewed_by_name) ELSE t.reviewed_by_name END
+        FROM decided d
+       WHERE t.id = d.id AND t.status = 'flagged'
+      RETURNING t.id, d.not_qualified, d.note_id, d.reason, d.author_email, d.author_name, d.noted_at
     )
     INSERT INTO public.warranty_review_events (registration_id, kind, actor_type, actor_email, actor_name, note, detail, created_at)
-    SELECT id, 'not_approved', CASE WHEN author_email IS NULL THEN 'system' ELSE 'staff' END, author_email, NULLIF(author_name, ''), NULLIF(reason, ''),
-           jsonb_build_object('from', 'flagged', 'migrated', '060', 'staff_note_id', note_id),
-           COALESCE(noted_at, NOW())
+    SELECT id,
+           CASE WHEN not_qualified THEN 'not_approved' ELSE 'reopened' END,
+           CASE WHEN not_qualified AND author_email IS NOT NULL THEN 'staff' ELSE 'system' END,
+           CASE WHEN not_qualified THEN author_email END,
+           CASE WHEN not_qualified THEN NULLIF(author_name, '') END,
+           CASE WHEN not_qualified THEN NULLIF(reason, '') ELSE 'Back to To review: flagged before the review, with no reason saved.' END,
+           CASE WHEN not_qualified THEN jsonb_build_object('from', 'flagged', 'migrated', '060', 'staff_note_id', note_id)
+                ELSE jsonb_build_object('from', 'flagged', 'migrated', '060', 'back_to', 'submitted') END,
+           CASE WHEN not_qualified THEN COALESCE(noted_at, NOW()) ELSE NOW() END
       FROM changed;
+
+    -- A Doesn't qualify the app saved before this migration: its reason, time and reviewer from its newest note.
+    WITH notes AS (
+      SELECT DISTINCT ON (s.record_id) s.record_id, btrim(substr(s.body, 18)) AS reason, s.author_email, s.author_name, s.created_at
+        FROM public.staff_notes s
+       WHERE s.record_type = 'warranty'
+         AND (starts_with(s.body, 'Doesn’t qualify: ') OR starts_with(s.body, 'Doesn''t qualify: '))
+       ORDER BY s.record_id, s.created_at DESC
+    )
+    UPDATE public.warranty_registrations t
+       SET not_approved_reason = jsonb_build_object('note', n.reason),
+           not_approved_at = COALESCE(t.not_approved_at, n.created_at),
+           reviewed_at = COALESCE(t.reviewed_at, n.created_at),
+           reviewed_by_email = COALESCE(t.reviewed_by_email, n.author_email),
+           reviewed_by_name = COALESCE(t.reviewed_by_name, NULLIF(n.author_name, ''))
+      FROM notes n
+     WHERE n.record_id = t.id::text AND t.status = 'not_approved' AND t.not_approved_reason IS NULL AND n.reason <> '';
   ELSE
-    -- No staff notes yet (a database built from these files in order: 068 comes later): no reasons to bring.
+    -- No staff notes yet (a database built from these files in order: 068 comes later): no reasons to
+    -- bring. Repairs/Non Warranty is Doesn't qualify; any other old 'flagged' goes back to To review.
     WITH changed AS (
       UPDATE public.warranty_registrations t
          SET status_before_review = COALESCE(t.status_before_review, t.status),
-             status = 'not_approved',
+             status = CASE WHEN t.reviews_for_marketing = 'Repairs/Non Warranty' THEN 'not_approved' ELSE 'submitted' END,
              not_approved_reason = CASE WHEN t.reviews_for_marketing = 'Repairs/Non Warranty' THEN jsonb_build_object('reason', 'repair') END
        WHERE t.status = 'flagged' AND t.review_required = false AND t.info_request IS NULL AND t.info_requested_at IS NULL
-      RETURNING t.id
+      RETURNING t.id, t.status
     )
-    INSERT INTO public.warranty_review_events (registration_id, kind, actor_type, detail)
-    SELECT id, 'not_approved', 'system', jsonb_build_object('from', 'flagged', 'migrated', '060') FROM changed;
+    INSERT INTO public.warranty_review_events (registration_id, kind, actor_type, note, detail)
+    SELECT id,
+           CASE WHEN status = 'not_approved' THEN 'not_approved' ELSE 'reopened' END,
+           'system',
+           CASE WHEN status = 'submitted' THEN 'Back to To review: flagged before the review, with no reason saved.' END,
+           jsonb_build_object('from', 'flagged', 'migrated', '060', 'back_to', status)
+      FROM changed;
   END IF;
 END $$;
 

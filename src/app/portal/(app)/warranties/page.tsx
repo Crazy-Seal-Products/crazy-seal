@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: 'Warranties' }
  */
 export default async function WarrantiesPage() {
   const { account, viewer } = await requireAccount('warranties.view')
-  const { registrations, claims, transfers } = await loadPortalWarranties(account.user, viewer?.contractor ?? null)
+  const { registrations, claims, transfers } = await loadPortalWarranties(account.user, viewer?.contractor ?? null, { canAddInfo: !viewer || can(viewer, 'warranties.edit') })
   return (
     <WarrantiesView
       registrations={registrations}

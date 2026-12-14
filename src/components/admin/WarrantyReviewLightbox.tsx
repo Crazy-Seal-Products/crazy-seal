@@ -22,6 +22,8 @@ export interface ReviewRegistration {
   installer_name?: string | null
   experience_notes: string | null
   rating: number | null
+  /** Filed under the review (060): approving it emails the certificate, so it asks first. Before: approving emails nobody. */
+  review_required?: boolean | null
 }
 
 /** Approve, or Doesn't qualify with the reason. Resolves to an error to show, or null once saved. */
@@ -338,6 +340,9 @@ export function WarrantyReviewLightbox({
   const [decided, setDecided] = useState<Record<string, string>>({})
   // Doesn't qualify asks for the reason before it saves.
   const [denying, setDenying] = useState(false)
+  // An approval that emails the certificate (a registration under the review) takes a second press, as the
+  // registration page asks first: a sent email can't be taken back. Holds the id it was pressed for.
+  const [approving, setApproving] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | null>(null)
   const reasonRef = useRef<HTMLTextAreaElement>(null)
@@ -435,6 +440,19 @@ export function WarrantyReviewLightbox({
     return () => window.removeEventListener('keydown', onKey)
   }, [afterSlides, beforeSlides, compare, denying, onClose, registrations.length, slides, zoom])
 
+  /** Approve, or for one whose approval emails the certificate, the first press asks and the second sends. */
+  function approve() {
+    const entry = currentRef.current
+    if (!entry || savingRef.current) return
+    if (entry.review_required && approving !== entry.id) {
+      setError(null)
+      setApproving(entry.id)
+      return
+    }
+    setApproving(null)
+    void decide('approve')
+  }
+
   /** Saves the decision, then moves to the next registration (or closes after the last). */
   async function decide(decision: 'approve' | 'deny', why?: string) {
     const entry = currentRef.current
@@ -477,10 +495,11 @@ export function WarrantyReviewLightbox({
     currentRef.current = current
     keysRef.current = {
       approve: () => {
-        if (!denying) void decide('approve')
+        if (!denying) approve()
       },
       deny: () => {
         setError(null)
+        setApproving(null)
         setDenying(true)
       },
     }
@@ -819,7 +838,7 @@ export function WarrantyReviewLightbox({
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => void decide('approve')}
+                onClick={approve}
                 aria-pressed={status === 'approved'}
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-500 px-3 text-[14px] font-semibold text-emerald-950 shadow-sm shadow-emerald-950/40 ring-1 ring-inset ring-emerald-300/50 transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
               >
@@ -856,6 +875,11 @@ export function WarrantyReviewLightbox({
             </div>
           )}
 
+          {approving === current.id && !error && (
+            <p role="status" className="mt-2 rounded-lg bg-emerald-500/15 px-3 py-2 text-[12.5px] text-emerald-100 ring-1 ring-inset ring-emerald-400/30">
+              Approving emails the warranty certificate to the customer and the installer, and an email can’t be taken back. Press Approve (or A) again to send it.
+            </p>
+          )}
           {error && (
             <p role="alert" className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-[12px] leading-snug text-rose-200 ring-1 ring-inset ring-rose-400/25">
               {error}

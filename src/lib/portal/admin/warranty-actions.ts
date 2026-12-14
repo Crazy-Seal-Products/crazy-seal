@@ -161,6 +161,21 @@ export async function approveRegistration(id: string): Promise<ActionResult> {
     event: { kind: 'approved', ...actor(admin), detail: { emails: emailsOf(jobs) } },
   })
   if (!step.ok) return stepError(step)
+  // Approved while still waiting on them (Needs more info): a request for more that failed and is
+  // waiting to be tried again would follow "approved" with "we need a little more", so take it back.
+  // Only one that has already failed (tried, or given up): one just queued goes out as normal, first.
+  // (Resubmitted: they answered it, so it went.) One being sent right now still goes.
+  if (reg.status === 'flagged') {
+    const { error: takeBack } = await createAdminClient()
+      .from('outbox')
+      .update({ status: 'dismissed', locked_until: null, updated_at: now, result: { dismissed_by: 'warranty review: approved', dismissed_at: now } })
+      .eq('subject_table', 'warranty_registrations')
+      .eq('subject_id', id)
+      .in('topic', ['warranty.info_request', 'warranty.info_request_installer'])
+      .in('status', ['pending', 'dead'])
+      .gt('attempts', 0)
+    if (takeBack) console.error('[warranty] could not take back a waiting request for more', id, takeBack.message)
+  }
   deliver(step.outboxIds)
   return done(`Approved. The certificate is on its way to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}.`)
 }

@@ -209,7 +209,7 @@ const myOrders: Tool<{ order: string; query: string; limit: number }> = {
   run: async (actor, input) => {
     const { orders, shopifyError } = await loadPortalOrders(actor.account.user, actor.viewer?.contractor ?? null)
     if (!orders.length) return shopifyError ? `Orders can’t be loaded right now (${shopifyError}). Suggest trying again later.` : 'This account has no Crazy Seal orders yet.'
-    const { registrations } = await loadPortalWarranties(actor.account.user, actor.viewer?.contractor ?? null, { orders })
+    const { registrations } = await loadPortalWarranties(actor.account.user, actor.viewer?.contractor ?? null, { orders, canAddInfo: !actor.viewer || can(actor.viewer, 'warranties.edit') })
     const row = (o: (typeof orders)[number]) =>
       compact({
         order: o.name,
@@ -259,7 +259,7 @@ const myWarranties: Tool<{ query: string }> = {
   parse: (raw) => ({ query: str(raw.query, 100) }),
   allowed: account('warranties.view'),
   run: async (actor, input) => {
-    const w = await loadPortalWarranties(actor.account.user, actor.viewer?.contractor ?? null)
+    const w = await loadPortalWarranties(actor.account.user, actor.viewer?.contractor ?? null, { canAddInfo: !actor.viewer || can(actor.viewer, 'warranties.edit') })
     const match = matcher(input.query)
     const registrations = w.registrations.filter((r) => match(r.name, r.orderNumber, r.project?.name))
     const claims = w.claims.filter((c) => match(c.name, c.orderNumber, c.project?.name))

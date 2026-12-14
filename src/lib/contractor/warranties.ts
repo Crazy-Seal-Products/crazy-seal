@@ -356,7 +356,12 @@ export async function warrantyPrefill(contractorId: string, projectId: unknown):
 export async function loadPortalWarranties(
   user: ProUser | null,
   contractor?: OrderContractor | null,
-  opts: { orders?: PortalOrder[]; team?: TeamMember[] } = {},
+  /**
+   * `canAddInfo`: whether this person may add what Crazy Seal asked for (warranties.edit, or the
+   * account's own registrations with no company). Without it the signed add-photos link is left
+   * out on the server, not just its button.
+   */
+  opts: { orders?: PortalOrder[]; team?: TeamMember[]; canAddInfo?: boolean } = {},
 ): Promise<PortalWarranties> {
   const orders = opts.orders ?? (await loadPortalOrders(user, contractor)).orders
   const team = contractor ? (opts.team ?? (await listTeam(contractor.id))) : []
@@ -387,7 +392,8 @@ export async function loadPortalWarranties(
       source: null,
       project: null,
       filedBy: null,
-      ...reviewLinks(r.id, r.status ?? null, reviewOn),
+      // review_required (060): one filed before the review keeps its certificate, as on every other path.
+      ...reviewLinks(r.id, r.status ?? null, reviewOn, r.review_required),
     })
   }
   const claims = new Map(company.claims.map((c) => [c.id, c]))
@@ -406,8 +412,9 @@ export async function loadPortalWarranties(
     })
   }
   const newestFirst = <T extends { createdAt: string | null }>(rows: T[]) => rows.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+  const withLinks = (r: PortalRegistration): PortalRegistration => (opts.canAddInfo ? r : { ...r, moreInfoUrl: null })
   return {
-    registrations: newestFirst([...registrations.values()]),
+    registrations: newestFirst([...registrations.values()].map(withLinks)),
     claims: newestFirst([...claims.values()]),
     transfers: newestFirst(
       jobs.transfers.map((t) => ({

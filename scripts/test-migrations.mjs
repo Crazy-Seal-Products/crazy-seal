@@ -165,24 +165,29 @@ let subj = 'ok'
 try { await db.query(`insert into pricing_log (subject, summary) values ('contractor', 'x')`) } catch (e) { subj = e.message }
 ok(subj === 'ok', "pricing_log takes the 'contractor' subject")
 
-// 060 changes one kind of existing row only: a 'flagged' from before the review was Doesn't qualify
-// (the admin of 2026-12-13), so it becomes not_approved, its old status kept. Approved and submitted
-// rows keep their status (no backfill, no new default, no trigger). This database took 060 before
-// 068's staff notes existed, so no reasons came with it; a re-run below brings a 2026-12-13 reason
-// from its staff note, and never touches a row the review itself put in Needs more info.
+// 060 changes one kind of existing row only: a 'flagged' from before the review. One the 2026-12-13
+// admin marked Doesn't qualify (its staff note) or sorted Repairs/Non Warranty becomes not_approved;
+// any other goes back to To review (submitted), since nobody decided it doesn't qualify. Its old
+// status is kept either way. Approved and submitted rows keep their status (no backfill, no new
+// default, no trigger). This database took 060 before 068's staff notes existed; a re-run below
+// brings a 2026-12-13 reason from its staff note, and never touches a row the review itself put in
+// Needs more info.
 const regs = (await db.query(`select name, status, status_before_review b, review_required r from warranty_registrations where id::text like 'a0000000%' order by id`)).rows
 ok(
-  JSON.stringify(regs.map((r) => [r.status, r.b, r.r])) === JSON.stringify([['submitted', null, false], ['not_approved', 'flagged', false], ['approved', null, false], [null, null, false]]),
-  '060: a flagged (Doesn’t qualify) becomes not_approved with its old status kept; submitted, approved and empty statuses are left alone',
+  JSON.stringify(regs.map((r) => [r.status, r.b, r.r])) === JSON.stringify([['submitted', null, false], ['submitted', 'flagged', false], ['approved', null, false], [null, null, false]]),
+  '060: a flagged with no reason goes back to To review with its old status kept (its certificate keeps opening); submitted, approved and empty statuses are left alone',
   JSON.stringify(regs),
 )
-const firstEvents = (await db.query(`select count(*)::int n from warranty_review_events where registration_id = 'a0000000-0000-4000-8000-000000000002' and kind = 'not_approved'`)).rows[0].n
-ok(firstEvents === 1, '060: the converted registration gets one timeline line', String(firstEvents))
+const firstEvents = (await db.query(`select count(*)::int n from warranty_review_events where registration_id = 'a0000000-0000-4000-8000-000000000002' and kind = 'reopened'`)).rows[0].n
+ok(firstEvents === 1, '060: the registration put back to review gets one timeline line', String(firstEvents))
 await db.query(`insert into warranty_registrations (id, name, email) values ('a0000000-0000-4000-8000-000000000005', 'Old App', 'e@example.com')`)
 await db.query(`insert into warranty_registrations (id, name, email, status, review_required) values ('a0000000-0000-4000-8000-000000000006', 'Under Review', 'f@example.com', 'submitted', true)`)
 await db.query(`insert into warranty_registrations (id, name, email, status, review_required, info_requested_at, info_request) values ('a0000000-0000-4000-8000-000000000007', 'Asked For More', 'g@example.com', 'flagged', true, now(), '{"items":["after_photos"],"note":null}')`)
 await db.query(`insert into warranty_registrations (id, name, email, status) values ('a0000000-0000-4000-8000-000000000008', 'Doesnt Qualify', 'h@example.com', 'flagged')`)
 await db.query(`insert into warranty_registrations (id, name, email, status, reviews_for_marketing) values ('a0000000-0000-4000-8000-000000000009', 'Old Repair', 'i@example.com', 'flagged', 'Repairs/Non Warranty')`)
+// A Doesn't qualify the app saved before 060 (it couldn't store the reason yet): its reason is in its note.
+await db.query(`insert into warranty_registrations (id, name, email, status) values ('a0000000-0000-4000-8000-00000000000a', 'Saved Before', 'j@example.com', 'not_approved')`)
+await db.query(`insert into staff_notes (record_type, record_id, record_label, kind, body, author_email, author_name, source) values ('warranty', 'a0000000-0000-4000-8000-00000000000a', 'Saved Before', 'note', 'Doesn’t qualify: Photos are of another roof', 'bo@crazyseal.com', 'Bo', 'admin')`)
 await db.query(`insert into staff_notes (record_type, record_id, record_label, kind, body, author_email, author_name, source, created_at) values
   ('warranty', 'a0000000-0000-4000-8000-000000000008', 'Doesnt Qualify', 'note', 'Called them about the photos', 'amber@crazyseal.com', 'Amber', 'admin', now() - interval '2 days'),
   ('warranty', 'a0000000-0000-4000-8000-000000000008', 'Doesnt Qualify', 'note', 'Doesn’t qualify: A repair, not a full coating', 'amber@crazyseal.com', 'Amber', 'admin', now() - interval '1 day')`)
@@ -200,9 +205,11 @@ ok(
   JSON.stringify(rerun['8']),
 )
 ok(rerun['9'].status === 'not_approved' && rerun['9'].why?.reason === 'repair', '060: an old Repairs/Non Warranty flag becomes not_approved (repair)', JSON.stringify(rerun['9']))
+ok(rerun['2'].status === 'submitted' && rerun['2'].b === 'flagged', '060 re-run: the one put back to review stays there', JSON.stringify(rerun['2']))
+ok(rerun['a'].status === 'not_approved' && rerun['a'].why?.note === 'Photos are of another roof' && rerun['a'].who === 'bo@crazyseal.com', '060: a Doesn’t qualify saved before it gets its reason and reviewer from its note', JSON.stringify(rerun['a']))
 const lines = (await db.query(`select registration_id::text id, count(*)::int n, max(note) note from warranty_review_events where kind = 'not_approved' group by 1 order by 1`)).rows
 ok(
-  JSON.stringify(lines.map((l) => [l.id.slice(-1), l.n])) === JSON.stringify([['2', 1], ['8', 1], ['9', 1]]) && lines[1].note === 'A repair, not a full coating',
+  JSON.stringify(lines.map((l) => [l.id.slice(-1), l.n])) === JSON.stringify([['8', 1], ['9', 1]]) && lines[0].note === 'A repair, not a full coating',
   '060: one timeline line each, however often it runs',
   JSON.stringify(lines),
 )

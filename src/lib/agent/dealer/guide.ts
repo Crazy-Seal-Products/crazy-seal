@@ -33,8 +33,8 @@ export const PORTAL_TASKS: PortalTask[] = [
     how: [
       'Open Operate › Warranties. Register a warranty for a finished job with its order number and before and after photos.',
       'A claim is for a roof that has a problem after the job. File it from the same page.',
-      'Each registration shows its status: Waiting for review, Approved, or Needs attention. Needs attention means Crazy Seal found a problem: ask through Support to find out what.',
-      'Each registration has a link to its warranty certificate.',
+      'Each registration shows where it is: Pending review (Crazy Seal is checking it), Needs more info (tap Add photos to send what was asked for), Approved, or Doesn’t qualify (ask Crazy Curtis, or your Crazy Seal rep, why).',
+      'The warranty certificate link shows once Crazy Seal approves the registration, and the customer gets it by email then.',
     ],
   },
   {
