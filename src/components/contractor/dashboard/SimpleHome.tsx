@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowRight, ChevronRight, LayoutGrid, Loader2, Phone } from 'lucide-react'
+import { ArrowRight, ChevronRight, LayoutGrid, Loader2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { useSwitchView } from '@/components/contractor/ViewSwitch'
@@ -23,8 +23,6 @@ export interface SimpleHomeProps {
   teamMember: boolean
   /** Their company turned their access off (they have their own account's things only). */
   accessOff: boolean
-  supportPhone: string
-  supportTel: string
   /** Crazy Curtis answers (the support agent is switched on); without him his card offers the team only. */
   curtisOn: boolean
   /** Shown first: a team's invitation waiting for an answer, or another part of the portal's card (onboarding's next step). */
@@ -54,7 +52,7 @@ function plural(n: number, one: string, many = `${one}s`) {
  * all. Laid out for a phone first: one button per row, each easy to hit with a
  * thumb; two or four across on bigger screens.
  */
-export function SimpleHome({ firstName, companyName, data, can, teamMember, accessOff, supportPhone, supportTel, curtisOn, children }: SimpleHomeProps) {
+export function SimpleHome({ firstName, companyName, data, can, teamMember, accessOff, curtisOn, children }: SimpleHomeProps) {
   const actions: Action[] = []
   if (can.buildKit) {
     actions.push({
@@ -149,12 +147,11 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
           points: [
             'Ask him a question in writing. He knows the products, your orders and your warranty jobs.',
             'Need a person? He sends your question to our team. Their answers show up on the same page and in your email.',
-            `Rather talk? Call ${supportPhone}.`,
           ],
         }
       : {
           what: 'Help from Crazy Seal’s team. You’ll also find it as Crazy Curtis in the menu.',
-          points: ['Send a question in writing. Our answer shows up there and in your email.', `Rather talk? Call ${supportPhone}.`],
+          points: ['Send a question in writing. Our answer shows up there and in your email.'],
         },
   })
 
@@ -176,7 +173,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
               points: [
                 'Tap a button to go there. Tap Home in the menu to come back.',
                 'Want every page, like jobs, customers and resources? Tap View all at the top. Tap Simple to come back. Your portal remembers which one you picked.',
-                curtisOn ? `Stuck? Tap a ? to read what something means, ask Crazy Curtis, or call ${supportPhone}.` : `Stuck? Tap a ? to read what something means, or call ${supportPhone}.`,
+                curtisOn ? 'Stuck? Tap a ? to read what something means, or ask Crazy Curtis.' : 'Stuck? Tap a ? to read what something means.',
               ],
             }}
           />
@@ -249,15 +246,7 @@ export function SimpleHome({ firstName, companyName, data, can, teamMember, acce
               : 'View all shows jobs, customers, resources and the rest of your portal. Simple brings you back here.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`tel:${supportTel}`}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-[var(--p-line)] px-4 text-sm font-semibold text-[var(--p-ink)] transition hover:bg-[color-mix(in_srgb,var(--p-ink)_5%,transparent)]"
-          >
-            <Phone className="h-4 w-4" /> {supportPhone}
-          </a>
-          <ViewAllButton />
-        </div>
+        <ViewAllButton />
       </div>
     </div>
   )

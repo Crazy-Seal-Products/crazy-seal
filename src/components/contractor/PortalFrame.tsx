@@ -29,7 +29,6 @@ import {
   Moon,
   PackagePlus,
   Palette,
-  Phone,
   ShieldCheck,
   ShoppingBag,
   Sun,
@@ -41,7 +40,7 @@ import {
 import type { NavGroup, NavIcon, PortalView } from '@/lib/contractor/nav'
 import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
-import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
+import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalFeedbackButton } from './PortalFeedbackButton'
 import { ProfileMenu, ProfileMenuItem, useCloseProfileMenu } from './ProfileMenu'
@@ -485,13 +484,6 @@ export function PortalFrame({
                     Your page <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
-                <a
-                  href={`tel:${SUPPORT_PHONE_TEL}`}
-                  className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 lg:inline-flex"
-                  style={{ borderColor: m.line, color: m.muted }}
-                >
-                  <Phone className="h-3.5 w-3.5" /> {SUPPORT_PHONE}
-                </a>
                 {/* Simple portal or View all: remembered for this person (src/lib/contractor/portal-view.ts). */}
                 <ViewSwitch view={view} line={m.line} color={m.ink} />
                 {view === 'full' && (
@@ -751,7 +743,7 @@ function portalHelp(viewer: FrameViewer, view: PortalView): Help {
         ? 'To leave, click Back to admin in the yellow bar at the top.'
         : 'To sign out, use Sign out at the bottom of the menu on a big screen, or the round button with your initials at the top.',
       'The round button in the bottom corner sends a message to Crazy Seal, like a question or an idea.',
-      `Need help? Call Crazy Seal at ${SUPPORT_PHONE}.`,
+      'Need help? Ask Crazy Curtis: he’s in the menu.',
       'Anywhere you see a ?, tap it to read what that part means.',
     ],
   }

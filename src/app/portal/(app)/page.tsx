@@ -7,7 +7,6 @@ import { getPortalView } from '@/lib/contractor/portal-view'
 import { accessSummary, can, ROLE_INFO } from '@/lib/contractor/roles'
 import { loadSimpleHome } from '@/lib/contractor/simple-home'
 import { getPendingInvitation, getViewerState } from '@/lib/contractor/viewer'
-import { SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { assistantOpen } from '@/lib/ai/config'
 import { DashboardView, type MonthBar } from '@/components/contractor/dashboard/DashboardView'
 import { InvitationBanner } from '@/components/contractor/dashboard/InvitationBanner'
@@ -64,8 +63,6 @@ export default async function PortalDashboardPage() {
         }}
         teamMember={viewer?.role === 'member'}
         accessOff={state.status === 'personal' && state.disabled}
-        supportPhone={SUPPORT_PHONE}
-        supportTel={SUPPORT_PHONE_TEL}
         // Until wave1/3's corner Curtis merges in, he is the support agent's switch. At that merge this must follow
         // his own status instead (curtisFor(...).status.available, src/lib/agent/dealer/status.ts), or Home would
         // offer the team only while he answers in the corner.
