@@ -10,6 +10,8 @@ import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
 import { InfoTip, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { INTRO_VIDEO_TITLE, INTRO_WATCH_SHARE, type PortalIntroVideo } from '@/lib/onboarding/content-shared'
+import type { WelcomeFrame } from '@/lib/onboarding/intro'
+import { StaleViewGuard } from '@/components/contractor/StaleViewGuard'
 import { TrackedVideo, useIntroSave, type VideoProblem, type WatchProgress } from './TrackedVideo'
 
 const HELP: Help = {
@@ -34,8 +36,9 @@ function length(seconds: number | null): string {
  * The welcome page (/portal/welcome/): the welcome video, before the rest of
  * the portal. Continue opens once half of it has been played and saved
  * (finishIntroVideo); a phone that can't play it can carry on. Staff in View
- * as see it as the contractor would, but nothing is saved and Continue is
- * open for them.
+ * as of a real contractor see it as the contractor would, but nothing is
+ * saved and Continue is open for them; in a "New contractor demo" they go
+ * through it as the contractor would. Back to admin ends the view.
  */
 export function WelcomeIntro({
   video,
@@ -44,9 +47,7 @@ export function WelcomeIntro({
   next,
   done,
   watched,
-  back,
-  staffView,
-  demo,
+  frame,
 }: {
   video: PortalIntroVideo
   firstName: string
@@ -57,14 +58,11 @@ export function WelcomeIntro({
   done: boolean
   /** They watched half before (nothing more to save; someone let through because it couldn't play still saves it). */
   watched: boolean
-  /** Staff in View as: where "Back to admin" goes (in place of Sign out). */
-  back: string | null
-  /** Staff in View as of a real contractor: nothing is saved and Continue is open. */
-  staffView: boolean
-  /** Staff in a "New contractor demo": they go through it as the contractor would. */
-  demo: boolean
+  /** Who's looking: the contractor, staff in View as, or staff in a demo (welcomeFrame). */
+  frame: WelcomeFrame
 }) {
   const router = useRouter()
+  const { back, staffView, demo, mark } = frame
   const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration })
   const [problem, setProblem] = useState<VideoProblem>(null)
   // Can't play here, or nothing played for a while after the tap: they may carry on (not held back).
@@ -102,6 +100,7 @@ export function WelcomeIntro({
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-hidden">
+      {mark && <StaleViewGuard mark={mark} />}
       <div aria-hidden="true" className="pointer-events-none absolute -left-40 -top-40 h-[32rem] w-[32rem] rounded-full bg-[var(--p-primary)] opacity-[0.16] blur-[120px]" />
       <div aria-hidden="true" className="pointer-events-none absolute -bottom-48 -right-40 h-[30rem] w-[30rem] rounded-full bg-[var(--p-accent)] opacity-[0.10] blur-[120px]" />
 
@@ -110,9 +109,13 @@ export function WelcomeIntro({
           {contractorName} <span className="hidden font-normal text-[var(--p-muted)] sm:inline">· Crazy Seal dealer portal</span>
         </p>
         {back ? (
-          <a href={back} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
-            <Undo2 className="h-4 w-4" /> Back to admin
-          </a>
+          // Ends the view (logged) and goes back, as the portal's View as banner does.
+          <form action="/api/admin/view-as/exit/" method="post" className="shrink-0">
+            <input type="hidden" name="back" value={back} />
+            <button type="submit" className={`${portalGhostButton} whitespace-nowrap`}>
+              <Undo2 className="h-4 w-4" /> Back to admin
+            </button>
+          </form>
         ) : (
           <button type="button" onClick={signOut} disabled={leaving} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
             <LogOut className="h-4 w-4" /> Sign out
@@ -123,7 +126,7 @@ export function WelcomeIntro({
       <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 sm:px-8">
         {demo && (
           <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
-            This is a demo company: you’re seeing a new contractor’s first day. Watch half the video to go on, as they would. It’s saved in this demo only, and the next demo starts over.
+            This is a demo company: you’re seeing a new contractor’s first day.{done ? '' : ' Watch half the video to go on, as they would.'} It’s saved in this demo only, and the next demo starts over.
           </p>
         )}
         {staffView && (

@@ -51,7 +51,7 @@ export interface OnboardingView {
   gatesDiscounts: boolean
   /** Not Qualified yet, but their discounts apply anyway (they already had one when Pricing ticked it, or staff kept them). They still get started. */
   discountsKept: boolean
-  /** Staff looking in with View as: steps done here don't count. */
+  /** Staff looking in with View as of a real contractor: steps done here don't count (in a demo they do, so this is false). */
   viewAs: boolean
 }
 

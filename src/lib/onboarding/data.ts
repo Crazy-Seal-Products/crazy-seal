@@ -206,11 +206,23 @@ export async function onboardingSummaries(contractorIds: readonly string[]): Pro
 
 /** How many contractors are Qualified, for Admin > Pricing. Null before 065 or when it can't be read. */
 export async function qualifiedCount(): Promise<number | null> {
-  const { count, error } = await createAdminClient().from('contractor_onboarding').select('contractor_id', { count: 'exact', head: true }).not('qualified_at', 'is', null)
+  const db = createAdminClient()
+  const [{ count, error }, demos] = await Promise.all([
+    db.from('contractor_onboarding').select('contractor_id', { count: 'exact', head: true }).not('qualified_at', 'is', null),
+    // Staff's "New contractor demo" companies (import_key 'demo:…', at most one per staff member) aren't contractors.
+    db.from('contractors').select('id').like('import_key', 'demo:%'),
+  ])
   if (missingTable(error)) return null
-  if (error) {
-    console.error('[onboarding] qualified count', error.message)
+  if (error || demos.error) {
+    console.error('[onboarding] qualified count', (error ?? demos.error)?.message)
     return null
   }
-  return count ?? 0
+  const demoIds = ((demos.data ?? []) as { id: string }[]).map((d) => d.id)
+  if (!demoIds.length) return count ?? 0
+  const inDemos = await db.from('contractor_onboarding').select('contractor_id', { count: 'exact', head: true }).not('qualified_at', 'is', null).in('contractor_id', demoIds)
+  if (inDemos.error) {
+    console.error('[onboarding] qualified count', inDemos.error.message)
+    return null
+  }
+  return Math.max(0, (count ?? 0) - (inDemos.count ?? 0))
 }

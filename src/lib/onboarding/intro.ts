@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
 import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { safePortalNext } from '@/lib/contractor/next-path'
+import { VIEW_AS_HOME } from '@/lib/pro/view-as'
 import { getOnboardingContent } from './content'
 import { readOnboarding } from './data'
 import { GET_STARTED } from './steps'
@@ -70,17 +71,20 @@ export async function readIntroView(proUserId: string): Promise<IntroView> {
 }
 
 /**
- * A demo company or login: View as's "New contractor demo" (wave2/11), made
- * so staff can walk through the portal from a contractor's very first day.
- * The same marks as isDemoContractor and isDemoEmail in
- * src/lib/contractor/demo.ts on that branch: an import_key starting 'demo:',
- * or a login on the never-deliverable ".invalid" domain. Use those once the
- * branches are merged.
+ * A demo company: View as's "New contractor demo" (wave2/11), made so staff
+ * can walk through the portal from a contractor's very first day. Told by the
+ * company's import_key alone ('demo:<staff email>', which only the demo
+ * writes), the same as isDemoContractor in src/lib/contractor/demo.ts on that
+ * branch (use it once the branches are merged). Never by a ".invalid" login:
+ * that mark is for refusing things, and a real company with a placeholder
+ * address must never count as a demo here, where it grants something.
  */
+export function isDemoContractor(contractor: { import_key?: string | null } | null | undefined): boolean {
+  return Boolean(contractor?.import_key?.startsWith('demo:'))
+}
+
 export function isDemoViewer(viewer: ContractorViewer): boolean {
-  const key = (viewer.contractor as { import_key?: string | null }).import_key
-  const email = String(viewer.email ?? '').trim().toLowerCase()
-  return Boolean(key?.startsWith('demo:')) || email.endsWith('.invalid')
+  return isDemoContractor(viewer.contractor as { import_key?: string | null })
 }
 
 /**
@@ -93,6 +97,26 @@ export function isDemoViewer(viewer: ContractorViewer): boolean {
  */
 export function onboardingCounts(viewer: ContractorViewer): boolean {
   return !viewer.viewAs || isDemoViewer(viewer)
+}
+
+/** How the welcome page treats who's looking. */
+export interface WelcomeFrame {
+  /** Staff in View as: Back to admin (ending the view) goes here, in place of Sign out. */
+  back: string | null
+  /** Staff in View as of a real contractor: nothing is saved and Continue is open. */
+  staffView: boolean
+  /** Staff in a "New contractor demo": they go through it as the contractor would. */
+  demo: boolean
+  /** The view's tag, so a tab whose view was replaced or ended elsewhere stops (StaleViewGuard). */
+  mark: string | null
+}
+
+export function welcomeFrame(viewer: ContractorViewer): WelcomeFrame {
+  if (!viewer.viewAs) return { back: null, staffView: false, demo: false, mark: null }
+  const demo = isDemoViewer(viewer)
+  // A demo, like the stand-in company of an account on no team, has no admin page: back to where View as started.
+  const back = demo || viewer.contractor.id === PREVIEW_COMPANY_ID ? VIEW_AS_HOME : `/portal/admin/dealers/contractors/${viewer.contractor.id}/`
+  return { back, staffView: !demo, demo, mark: viewer.viewAs.mark ?? null }
 }
 
 /** Whom the welcome page is for: someone on a contractor's team, signed in as themselves, or in a demo. */

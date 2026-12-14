@@ -34,7 +34,9 @@ import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type Onboardi
  *
  * Staff in View as can open every practice screen to coach a contractor, but
  * nothing they do there counts: steps count only when the contractor does
- * them. Staff mark a contractor Qualified on the contractor's admin page.
+ * them. Staff mark a contractor Qualified on the contractor's admin page. The
+ * one exception is a "New contractor demo" (onboardingCounts): there staff go
+ * through it as the new contractor would, all inside the demo.
  */
 
 export type OnboardingResult = { ok: true; message?: string; next?: string; qualified?: boolean } | { ok: false; error: string }
@@ -46,7 +48,7 @@ const TRY_AGAIN = 'That didn’t save. Try again in a minute.'
 
 type Begun = { ok: true; viewer: ContractorViewer; record: OnboardingRecord; content: OnboardingContent; hasVideo: boolean } | { ok: false; error: string }
 
-/** Who may do this step now: the role, not View as, 065 applied, and every step before it done. */
+/** Who may do this step now: the role, not View as (except in a demo), 065 applied, and every step before it done. */
 async function begin(step: OnboardingStep): Promise<Begun> {
   const g = await portalAction(STEP_INFO[step].needs)
   if (!g.ok) return g
@@ -158,7 +160,7 @@ const SLACK = 3
 
 export type IntroResult = { ok: true; message: string; qualified?: boolean } | { ok: false; error: string; retryIn?: number }
 
-/** Notes when this person started the welcome video (the first time counts). Never in View as. Not ok: try again. */
+/** Notes when this person started the welcome video (the first time counts). Never in View as, except in a demo. Not ok: try again. */
 export async function startIntroVideo(): Promise<{ ok: boolean }> {
   const state = await getViewerState()
   // Nothing to note for anyone else: done, not to be tried again.
@@ -365,7 +367,7 @@ export async function registerPracticeWarranty(input: Record<string, unknown> | 
 
 /**
  * Every step is done but Qualified didn't save (a write that failed after the
- * last step): tries again. Not in View as.
+ * last step): tries again. Not in View as, except in a demo.
  */
 export async function finishOnboarding(): Promise<OnboardingResult> {
   const g = await portalAction('dashboard.view')

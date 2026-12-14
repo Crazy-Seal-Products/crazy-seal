@@ -2,13 +2,11 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { portalSignIn } from '@/lib/contractor/guard'
-import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
 import { PORTAL_THEME_COOKIE, portalThemeFor, themeStyle } from '@/lib/contractor/theme'
 import { getViewerState } from '@/lib/contractor/viewer'
 import { getOnboardingContent } from '@/lib/onboarding/content'
 import { portalVideo } from '@/lib/onboarding/content-shared'
-import { afterWelcome, introApplies, isDemoViewer, onboardingCounts, readIntroView } from '@/lib/onboarding/intro'
-import { VIEW_AS_HOME } from '@/lib/pro/view-as'
+import { afterWelcome, introApplies, readIntroView, welcomeFrame } from '@/lib/onboarding/intro'
 import { WelcomeIntro } from '@/components/contractor/onboarding/WelcomeIntro'
 
 export const dynamic = 'force-dynamic'
@@ -42,9 +40,7 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
         next={next}
         done={Boolean(view?.doneAt)}
         watched={view?.outcome === 'watched'}
-        back={viewer.viewAs ? (viewer.contractor.id === PREVIEW_COMPANY_ID || isDemoViewer(viewer) ? VIEW_AS_HOME : `/portal/admin/dealers/contractors/${viewer.contractor.id}/`) : null}
-        staffView={!onboardingCounts(viewer)}
-        demo={Boolean(viewer.viewAs) && isDemoViewer(viewer)}
+        frame={welcomeFrame(viewer)}
       />
     </div>
   )
