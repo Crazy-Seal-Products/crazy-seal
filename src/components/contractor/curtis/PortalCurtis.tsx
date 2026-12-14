@@ -10,6 +10,7 @@ import { MASCOT_HEAD, MASCOT_NAME } from '@/components/onboarding/mascot'
 import { InfoTip } from '../InfoTip'
 import { CurtisChat, type PortalCurtisStatus } from './CurtisChat'
 import { OPEN_PORTAL_CURTIS, PORTAL_UNREAD } from './events'
+import { needsPortalMicReload, policyAllows } from '@/components/curtis/media'
 
 export type { PortalCurtisStatus }
 
@@ -75,6 +76,24 @@ export function PortalCurtis({
     setSeenPath(pathname)
     if (onCurtisPage && open) setOpen(false)
   }
+
+  // The voice button needs the portal's Permissions-Policy (the microphone; see next.config.ts), which
+  // a browser applies to a page as it loads. Arriving here by an in-app navigation from another page
+  // (a public page's sign-in link, the Pro Hub's sign-in) keeps that page's policy, where the
+  // microphone is off: reload once, so this page is loaded as a portal page, as the admin's Curtis
+  // does (CurtisPanel.tsx). This runs once per page load (the button stays mounted across portal
+  // pages) and can't loop.
+  useEffect(() => {
+    let loadedAs: string | null = null
+    try {
+      const entry = performance.getEntriesByType('navigation')[0]
+      loadedAs = entry ? new URL(entry.name).pathname : null
+    } catch {
+      return
+    }
+    const allows = policyAllows(document, 'microphone')
+    if (needsPortalMicReload(loadedAs, window.location.pathname, allows === null ? null : !allows)) window.location.reload()
+  }, [])
 
   // Escape closes the panel, unless a "?" note (or another dialog over it) handled it first.
   useEffect(() => {

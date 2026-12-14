@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-const { recordOptions, platformOf, pickRecorderType, baseType, captureError, bitrateFor, policyAllows, captureBlocked, needsPolicyReload } = await import('@/components/curtis/media')
+const { recordOptions, platformOf, pickRecorderType, baseType, captureError, bitrateFor, policyAllows, captureBlocked, needsPolicyReload, needsPortalMicReload } = await import('@/components/curtis/media')
 
 const supports = (...types) => (t) => types.includes(t)
 const MP4 = 'video/mp4;codecs=avc1.42E01E,mp4a.40.2'
@@ -94,6 +94,18 @@ test('an admin page loaded as another page (signing in) reloads once; a page loa
   assert.equal(needsPolicyReload('/portal/admin/orders/', true), false, 'loaded as an admin page: a reload wouldn’t change anything, so no loop')
   assert.equal(needsPolicyReload('/portal/admin/orders/', null), false)
   assert.equal(needsPolicyReload(null, true), false, 'no navigation entry: leave it')
+})
+
+test('the contractor portal reloads once when it was loaded as a page with the microphone off', () => {
+  assert.equal(needsPortalMicReload('/pro/login/', '/portal/', true), true, 'Chrome, signed in on the Pro Hub page')
+  assert.equal(needsPortalMicReload('/', '/portal/welcome/', null), true, 'Safari, from a public page: it can’t say, so reload to be safe')
+  assert.equal(needsPortalMicReload('/pro/login/', '/portal/', false), false, 'nothing to fix')
+  assert.equal(needsPortalMicReload('/portal/sign-in/', '/portal/', true), false, 'loaded as a portal page: a reload wouldn’t change anything, so no loop')
+  assert.equal(needsPortalMicReload('/portal/admin/contractors/', '/portal/', null), false, 'View as from the admin: its pages allow the microphone too')
+  assert.equal(needsPortalMicReload('/portal', '/portal/brand/', null), false)
+  assert.equal(needsPortalMicReload('/pro/login/', '/pro/dashboard/', true), false, 'not a portal page now: a reload would load it the same way again')
+  assert.equal(needsPortalMicReload('/portalx/', '/portal/', true), true, 'a look-alike path isn’t a portal page')
+  assert.equal(needsPortalMicReload(null, '/portal/', true), false, 'no navigation entry: leave it')
 })
 
 test('blocked by the page itself: reload, not browser settings', () => {

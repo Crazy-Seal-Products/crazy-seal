@@ -163,6 +163,20 @@ export function needsPolicyReload(loadedAs: string | null, blocked: boolean | nu
   return blocked !== false
 }
 
+/**
+ * The contractor portal's needsPolicyReload (PortalCurtis.tsx): every /portal/ page allows the
+ * microphone, for Crazy Curtis's voice button (next.config.ts), but a portal page reached by an
+ * in-app navigation from another page (a public page's link to sign in, the Pro Hub's sign-in)
+ * keeps that page's microphone-off policy until it reloads. `here` is the page's path now: only a
+ * portal page reloads, so after one reload it was loaded as itself and this can't loop. `blocked`
+ * is policyAllows(document, 'microphone') === false, or null when the browser can't say.
+ */
+export function needsPortalMicReload(loadedAs: string | null, here: string, blocked: boolean | null): boolean {
+  const portal = (path: string) => path === '/portal' || path.startsWith('/portal/')
+  if (!loadedAs || portal(loadedAs) || !portal(here)) return false
+  return blocked !== false
+}
+
 /** policyAllows() for every capture feature, as one answer: blocked, allowed, or unknown (null). */
 export function captureBlocked(doc: unknown): boolean | null {
   const answers = CAPTURE_FEATURES.map((f) => policyAllows(doc, f))

@@ -73,7 +73,7 @@ const PAGE_SUGGESTIONS: [RegExp, string[]][] = [
   [/^\/portal\/(catalog|systems|customer-view)\//, ['What’s my price per gallon?', 'Which products go on an EPDM roof?', 'How much coating does a 30 ft RV need?']],
   [/^\/portal\/(rewards|account)\//, ['How close am I to my next rebate?', 'What do my statuses mean?', 'How do I change my password?']],
   [/^\/portal\/team\//, ['How do I invite someone?', 'What can each role do?']],
-  [/^\/portal\/brand\//, ['How do I put my logo on a flyer?', 'How do customers find my page?']],
+  [/^\/portal\/brand\//, ['How do I put my logo on a flyer?', 'How do customers find my page?', 'Can your design team make my page more custom?']],
 ]
 const DEFAULT_SUGGESTIONS = ['What needs my attention today?', 'Where’s my last order?', 'How do I register a warranty?', 'I need help from the Crazy Seal team']
 

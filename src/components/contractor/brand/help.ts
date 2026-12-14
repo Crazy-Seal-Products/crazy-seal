@@ -69,7 +69,7 @@ export const HELP = {
     what: 'Want something the studio can’t do on its own? Crazy Seal’s design team can help.',
     points: [
       'For example: a new or cleaned-up logo, colors to match your trucks or shop, or a piece made just for you.',
-      'Tap the button, tell us what you have in mind and how to reach you, and send it.',
+      'Tap the button, tell us what you have in mind and how to reach you, and send it. Or ask Crazy Curtis: tell him your idea and he sends it to the team for you.',
       'Our design team gets in touch with you. Their replies also show under Crazy Curtis, in the menu.',
     ],
   },

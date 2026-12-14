@@ -1,6 +1,6 @@
 'use client'
 
-/* eslint-disable @next/next/no-img-element -- the sample redesigns (public/brand-studio/custom/) */
+/* eslint-disable @next/next/no-img-element -- the sample redesigns (public/brand-studio/custom/) and Curtis's head */
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -10,6 +10,8 @@ import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { InfoTip, portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
 import { Modal } from '@/components/contractor/projects/kit'
+import { openPortalCurtis } from '@/components/contractor/curtis/events'
+import { MASCOT_HEAD, MASCOT_NAME } from '@/components/onboarding/mascot'
 import { DESIGN_IDEA_MAX, designRequestProblem, designRequestTicket, type DesignRequestDetails } from '@/lib/brand-studio/design-request'
 import type { Segment } from '@/lib/contractors/types'
 import { HELP } from './help'
@@ -20,7 +22,8 @@ import { HELP } from './help'
  * build on it (three sample redesigns of the same page, each a drastically
  * different logo, color scheme and style), and its gold button opens a simple
  * form that sends their idea and how to reach them to the team, as a support
- * ticket (lib/brand-studio/design-request.ts).
+ * ticket (lib/brand-studio/design-request.ts). "Or ask Crazy Curtis" opens his
+ * panel instead: he asks about the idea and sends the same request from the chat.
  */
 
 /**
@@ -121,6 +124,15 @@ export function DesignRequest({
               <Send className="h-4 w-4" /> Talk to our design team
             </button>
             <span className="text-center text-xs text-[var(--p-muted,#9DA3AB)] sm:text-left">Tell us your idea, and we’ll get in touch.</span>
+            {/* The same request through Crazy Curtis: tell him the idea and he sends it to the team (his guide and prompt know the design team). */}
+            <button
+              type="button"
+              onClick={() => openPortalCurtis('chat')}
+              className="mt-1 inline-flex min-h-10 items-center justify-center gap-2 self-center rounded-full px-3 text-sm font-semibold text-[var(--p-ink,#F5F1EC)] underline-offset-4 transition hover:underline sm:-ml-3 sm:self-start"
+            >
+              <img src={MASCOT_HEAD} alt="" className="h-6 w-6 rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2]" />
+              Or ask {MASCOT_NAME}
+            </button>
           </div>
         </div>
       </div>

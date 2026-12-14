@@ -70,9 +70,12 @@ export const PORTAL_TASKS: PortalTask[] = [
   },
   {
     href: '/portal/brand/',
-    keywords: ['brand', 'logo', 'flyer', 'social post', 'marketing', 'my page', 'colors'],
+    keywords: ['brand', 'logo', 'flyer', 'social post', 'marketing', 'my page', 'colors', 'custom', 'customize', 'customization', 'design', 'designer', 'design team', 'redesign', 'custom page', 'new logo'],
     what: 'Posts and flyers with your logo, colors and phone on them, and how your own page for your customers looks.',
-    how: ['Open Grow › Brand studio. Set your logo and colors once; the posts, flyers and your page use them.'],
+    how: [
+      'Open Grow › Brand studio. Set your logo and colors once; the posts, flyers and your page use them.',
+      'Want more than the studio does (a new or cleaned-up logo, colors to match your trucks or shop, a page or piece made just for you)? Crazy Seal’s design team can build it with you. Ask Crazy Curtis and he sends your idea to the team as a request, or press Talk to our design team at the bottom of Your brand. The team gets in touch, and their reply shows under Crazy Curtis.',
+    ],
   },
   {
     href: '/portal/projects/',
