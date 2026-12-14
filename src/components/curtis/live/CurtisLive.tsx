@@ -888,7 +888,7 @@ export function CurtisLive({
           {closed.length > 0 && (
             <select
               aria-label="Reopen a panel"
-              className="w-28 min-w-0 truncate rounded-lg border border-adm-line bg-adm-input p-2 text-sm text-adm-ink sm:w-36"
+              className="w-28 min-w-0 truncate rounded-lg border border-adm-line bg-adm-input p-2 text-base text-adm-ink sm:w-36 sm:text-sm"
               value=""
               onChange={(e) => applyPanel({ panel: 'work', open: true, id: e.target.value })}
             >

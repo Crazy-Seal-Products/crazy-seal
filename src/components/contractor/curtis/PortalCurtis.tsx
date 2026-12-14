@@ -114,7 +114,7 @@ export function PortalCurtis({
         title={`Ask ${MASCOT_NAME}`}
         className={twMerge(
           'group fixed bottom-4 right-4 z-[55] grid h-14 w-14 place-items-center rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2] shadow-[0_10px_28px_-8px_rgb(47_128_216/0.7),0_2px_6px_rgb(0_0_0/0.25)] ring-2 ring-[#F5C542] transition duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#fff] sm:bottom-5 sm:right-5',
-          open && 'max-sm:hidden',
+          open && 'max-sm:hidden [@media(max-height:500px)]:hidden',
         )}
       >
         {open ? (
@@ -143,7 +143,7 @@ export function PortalCurtis({
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
             style={box ?? undefined}
-            className="fixed inset-x-0 top-0 z-[60] flex h-[100dvh] flex-col overflow-hidden border-white/10 bg-[var(--p-raised,#13253d)] text-[var(--p-ink,#F5F1EC)] sm:inset-auto sm:bottom-[5.5rem] sm:right-5 sm:top-auto sm:h-[min(46rem,calc(100dvh-7rem))] sm:w-[26rem] sm:rounded-3xl sm:border sm:shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45)]"
+            className="fixed inset-x-0 top-0 z-[60] flex h-[100dvh] flex-col overflow-hidden border-white/10 bg-[var(--p-raised,#13253d)] text-[var(--p-ink,#F5F1EC)] curtis-float:inset-auto curtis-float:bottom-[5.5rem] curtis-float:right-5 curtis-float:top-auto curtis-float:h-[min(46rem,calc(100dvh-7rem))] curtis-float:w-[26rem] curtis-float:rounded-3xl curtis-float:border curtis-float:shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45)]"
           >
             <header className="flex shrink-0 items-center gap-3 border-b border-white/10 px-3.5 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -175,7 +175,7 @@ export function PortalCurtis({
                 onClick={() => setOpen(false)}
                 aria-label="Open Curtis full screen"
                 title="Open Curtis full screen"
-                className="hidden h-10 w-10 place-items-center rounded-xl text-[var(--p-muted,#9DA3AB)] transition hover:bg-white/10 hover:text-[var(--p-ink,#fff)] sm:grid"
+                className="hidden h-10 w-10 place-items-center rounded-xl text-[var(--p-muted,#9DA3AB)] transition hover:bg-white/10 hover:text-[var(--p-ink,#fff)] curtis-float:grid"
               >
                 <Maximize2 className="h-4.5 w-4.5" />
               </Link>
@@ -193,7 +193,7 @@ export function PortalCurtis({
                 status={status}
                 unread={unread}
                 onNavigate={() => {
-                  if (window.matchMedia('(max-width: 639px)').matches) setOpen(false)
+                  if (window.matchMedia(FULL_SCREEN).matches) setOpen(false)
                 }}
               />
             </div>
@@ -203,6 +203,9 @@ export function PortalCurtis({
     </div>
   )
 }
+
+/** Where the panel fills the screen: a phone held upright or sideways (the curtis-float variant's opposite, globals.css). */
+const FULL_SCREEN = '(max-width: 639px), (max-height: 500px)'
 
 /**
  * On a phone, the part of the screen the keyboard leaves (window.visualViewport), as the panel's
@@ -214,7 +217,7 @@ function useKeyboardBox(open: boolean): { height: number; top: number } | null {
   useEffect(() => {
     const vv = window.visualViewport
     if (!open || !vv) return
-    const narrow = window.matchMedia('(max-width: 639px)')
+    const narrow = window.matchMedia(FULL_SCREEN)
     const update = () => setBox(narrow.matches ? { height: Math.round(vv.height), top: Math.round(vv.offsetTop) } : null)
     update()
     vv.addEventListener('resize', update)

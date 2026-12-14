@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { motion } from 'framer-motion'
-import { ArrowUpRight, EyeOff, FileText, Loader2, Monitor, Palette, Phone, Send, ShieldCheck, Smartphone } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, EyeOff, FileText, Loader2, MapPin, Monitor, Palette, Phone, Send, ShieldCheck, Smartphone } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { SEGMENT_COPY } from '@/lib/contractors/content'
 import { brandStyle } from '@/lib/contractors/theme'
@@ -298,70 +298,69 @@ const BTN = 'inline-flex items-center justify-center gap-2 whitespace-nowrap rou
 
 /**
  * The top of their page in their brand, for a page Crazy Seal hasn't listed
- * yet: the same words, colors and logo the live page uses
- * (ContractorLanding), drawn here rather than framed.
+ * yet: the same words, photo, colors and logo the live page uses
+ * (ContractorLanding), drawn here rather than framed. The photo is a band
+ * above the words in a narrow panel and beside them in a wide one.
  */
 function PagePreview({ name, segment, brand, phone, place }: Pick<CustomerViewProps, 'name' | 'segment' | 'brand' | 'phone' | 'place'>) {
   const copy = SEGMENT_COPY[segment]
+  const trust = place ? [...copy.trust, `Serving ${place}`] : copy.trust
   return (
-    <div style={brandStyle(brand)} className="font-sans text-slate-900" aria-label={`Preview of ${name}’s page`}>
+    <div style={brandStyle(brand)} className="@container font-sans text-slate-900" aria-label={`Preview of ${name}’s page`}>
+      <div className="flex items-center gap-3 border-b border-(--cb-on-primary)/10 bg-(--cb-primary) px-5 py-3.5 text-(--cb-on-primary) @2xl:px-8">
+        <BrandMark name={name} logoUrl={brand.logoUrl} size="sm" />
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-[15px] font-extrabold tracking-tight">{name}</span>
+          {brand.tagline && <span className="line-clamp-2 text-[10.5px] font-semibold leading-snug opacity-70">{brand.tagline}</span>}
+        </span>
+        <span className={twMerge(BTN, 'ml-auto hidden bg-(--cb-accent) px-4 py-2 text-(--cb-on-accent) shadow-md @lg:inline-flex')}>Get a free quote</span>
+      </div>
       <section className="relative isolate overflow-hidden bg-(--cb-primary) text-(--cb-on-primary)">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10">
-          <div className="absolute -right-32 -top-48 h-[30rem] w-[30rem] rounded-full bg-(--cb-accent) opacity-30 blur-[110px]" />
-          <div className="absolute -bottom-48 -left-40 h-[26rem] w-[26rem] rounded-full bg-white opacity-[0.08] blur-[100px]" />
+        <div aria-hidden="true" className="relative h-40 @lg:h-56 @3xl:absolute @3xl:inset-y-0 @3xl:right-0 @3xl:h-auto @3xl:w-[52%]">
+          <img src={copy.heroPhoto} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <div className="absolute inset-0 @3xl:hidden" style={{ backgroundImage: 'linear-gradient(180deg, transparent 40%, var(--cb-primary) 96%)' }} />
+          <div
+            className="absolute inset-0 hidden @3xl:block"
+            style={{ backgroundImage: 'linear-gradient(90deg, var(--cb-primary) 0%, var(--cb-primary) 12%, color-mix(in srgb, var(--cb-primary) 50%, transparent) 40%, transparent 75%)' }}
+          />
         </div>
-        <div className="flex items-center gap-3 px-5 py-4 sm:px-8">
-          <BrandMark name={name} logoUrl={brand.logoUrl} size="sm" />
-          <span className="min-w-0 leading-tight">
-            <span className="block truncate text-[15px] font-extrabold tracking-tight">{name}</span>
-            {brand.tagline && <span className="line-clamp-2 text-[10.5px] font-semibold leading-snug opacity-70">{brand.tagline}</span>}
-          </span>
-          <span className={twMerge(BTN, 'ml-auto hidden bg-(--cb-accent) px-4 py-2 text-(--cb-on-accent) shadow-md sm:inline-flex')}>Get a quote</span>
-        </div>
+        <div aria-hidden="true" className="pointer-events-none absolute -left-40 -top-40 -z-10 h-[26rem] w-[26rem] rounded-full bg-(--cb-accent) opacity-20 blur-[110px]" />
         <motion.div
           initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.8, ease: EASE_OUT_EXPO, delay: 0.15 }}
-          className="grid items-center gap-8 px-5 pb-14 pt-8 sm:px-8 sm:pb-16 sm:pt-10 md:grid-cols-[1.1fr_0.9fr]"
+          className="relative -mt-6 px-5 pb-10 @2xl:px-8 @3xl:mt-0 @3xl:max-w-[54%] @3xl:pb-14 @3xl:pt-12"
         >
-          <div className="min-w-0">
-            <p className="inline-flex max-w-full items-center gap-2 rounded-full border border-current/15 bg-white/[0.06] px-3 py-1.5 text-[12px] font-semibold">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-(--cb-accent)" />
-              <span className="truncate">
-                {copy.eyebrow}
-                {place ? ` · ${place}` : ''}
+          <p className="inline-flex max-w-full items-start gap-2 rounded-2xl bg-(--cb-on-primary)/10 px-3 py-1.5 text-[12px] font-semibold leading-snug ring-1 ring-(--cb-on-primary)/15">
+            <MapPin className="mt-px h-3.5 w-3.5 shrink-0 text-(--cb-accent-on-primary)" />
+            <span className="min-w-0">{place ? `${copy.service} in ${place}` : copy.service}</span>
+          </p>
+          <h3 className="mt-4 font-[family-name:var(--font-display)] text-4xl font-extrabold leading-[1.02] tracking-tight @2xl:text-5xl">
+            <span className="block">{copy.heroLines[0]}</span>
+            <span className="block text-(--cb-accent-on-primary)">{copy.heroLines[1]}</span>
+          </h3>
+          <p className="mt-3 max-w-lg text-sm leading-relaxed opacity-85 @2xl:text-base">{copy.lead(name)}</p>
+          <div className="mt-6 flex flex-wrap gap-2.5">
+            <span className={twMerge(BTN, 'bg-(--cb-accent) text-(--cb-on-accent) shadow-lg shadow-black/20')}>
+              Get a free quote <ArrowRight className="h-4 w-4" />
+            </span>
+            {phone && (
+              <span className={twMerge(BTN, 'border border-(--cb-on-primary)/30 text-(--cb-on-primary)')}>
+                <Phone className="h-4 w-4" /> Call {phone}
               </span>
-            </p>
-            <h3 className="mt-4 max-w-xl font-[family-name:var(--font-display)] text-4xl font-extrabold leading-[1.02] tracking-tight sm:text-5xl">
-              <span className="block">{copy.heroLines[0]}</span>
-              <span className="block text-(--cb-accent)">{copy.heroLines[1]}</span>
-            </h3>
-            <p className="mt-3 max-w-lg text-sm leading-relaxed opacity-80 sm:text-base">{copy.lead(name)}</p>
-            <div className="mt-6 flex flex-wrap gap-2.5">
-              {phone && (
-                <span className={twMerge(BTN, 'bg-(--cb-accent) text-(--cb-on-accent) shadow-lg shadow-black/20')}>
-                  <Phone className="h-4 w-4" /> Call {phone}
-                </span>
-              )}
-              <span className={twMerge(BTN, 'border border-current/25 text-(--cb-on-primary)')}>
-                <Send className="h-4 w-4" /> Request a quote
-              </span>
-            </div>
-            <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold opacity-80">
-              {copy.trust.map((t) => (
-                <li key={t} className="inline-flex items-center gap-1.5">
-                  <ShieldCheck className="h-3.5 w-3.5 text-(--cb-accent)" />
-                  {t}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="relative hidden md:block">
-            <img src={copy.heroShot.after} alt={copy.heroShot.label} className="w-full rounded-3xl object-cover shadow-2xl ring-1 ring-white/15" style={{ aspectRatio: copy.heroShot.aspect }} />
-            <span className="absolute -right-2 -top-3 rounded-full bg-(--cb-accent) px-3.5 py-1.5 text-[11px] font-extrabold text-(--cb-on-accent) shadow-xl">Before → After</span>
+            )}
           </div>
         </motion.div>
       </section>
+      {/* The promises under the top of the page. */}
+      <ul className="flex flex-wrap gap-x-5 gap-y-2 border-b border-slate-200 bg-white px-5 py-4 text-xs font-semibold text-slate-700 @2xl:px-8">
+        {trust.map((t) => (
+          <li key={t} className="inline-flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-(--cb-primary-ink)" />
+            {t}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

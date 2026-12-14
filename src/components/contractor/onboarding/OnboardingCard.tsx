@@ -9,12 +9,12 @@ import { FinishButton } from './FinishButton'
 import { QualifiedBadge } from './QualifiedBadge'
 
 const HELP: Help = {
-  what: 'A few short steps that show you how to use this portal. Finish them and your company is a Qualified Crazy Seal contractor.',
+  what: 'Four short steps that show you how to use this portal. Finish them and your company is a Qualified Crazy Seal contractor.',
   points: [
     'One step at a time: the button opens the screen you use for real, in practice mode.',
     'Practice is pretend: no real quote, order, warranty or email is made, and nothing is charged.',
-    'Anyone on your team can do a step their role allows. Your company’s progress is saved.',
-    'It takes about 15 minutes in all.',
+    'Anyone on your team can do a step their access allows. Your company’s progress is saved.',
+    'It takes about 10 minutes in all.',
   ],
 }
 
@@ -103,7 +103,7 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
         {step ? (
           <div className="min-w-0 rounded-2xl border border-[var(--p-line)] bg-white/[0.04] p-4">
             <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">
-              Next step · {view.steps.filter((s) => s.status !== 'optional').findIndex((s) => s.key === step.key) + 1} of {view.progress.total}
+              Next step · {view.steps.findIndex((s) => s.key === step.key) + 1} of {view.progress.total}
             </p>
             <p className="mt-1 text-lg font-bold text-[var(--p-ink)]">{step.title}</p>
             <p className="mt-1 text-sm text-[var(--p-muted)]">{step.what}</p>
@@ -114,7 +114,7 @@ export function OnboardingCard({ view }: { view: OnboardingView }) {
             )}
             {!step.canDo && !view.viewAs && (
               <p className="mt-3 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-[var(--p-muted)] ring-1 ring-white/[0.06]">
-                Your role can’t do this step. Ask your company’s owner or an admin to do it; it counts for everyone.
+                Your access can’t do this step. Ask {step.whoCan.length ? step.whoCan.join(' or ') : 'your company’s owner or an admin'} to do it; it counts for everyone.
               </p>
             )}
             <div className="mt-4 flex flex-wrap gap-2">

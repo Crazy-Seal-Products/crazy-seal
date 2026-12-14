@@ -28,13 +28,13 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/get-started/order/",
-  "on": "Order your practice kit",
+  "on": "Order your practice quote",
   "note": "Your practice kit as a quote, ready to order. It’s practice: nothing is charged, shipped or sent to your customer. • Change it: back to the quote builder with your answers. • Place practice order: finishes this step."
  },
  {
   "where": "/portal/get-started/warranty/",
   "on": "Register a practice warranty",
-  "note": "The real warranty form, for your practice order. It’s practice: nothing is filed, and no one gets an email. • Fill in each numbered step. The ones with a * are needed. • Add at least one before photo and one after photo. Any pictures will do: they stay on your phone or computer and aren’t uploaded. • Tap Register this warranty at the end."
+  "note": "The real warranty form, for your practice order. It’s practice: nothing is filed, and no one gets an email. • Fill in each numbered step. The ones with a * are needed. • Photos are optional here: add any pictures, or none. They stay on your phone or computer and aren’t uploaded. On a real warranty you need at least one before and one after photo. • Tap Register this warranty at the end."
  },
  {
   "where": "/portal/projects/new/",
@@ -509,7 +509,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: GetStartedView",
   "on": "Get started",
-  "note": "A few short steps that show you how to use this portal: the welcome video, your customer page, then a quote, an order and a warranty. • Take the steps in order. Each button opens the real screen in practice mode. • Practice is pretend: no real quote, order, warranty, email or charge. Nothing goes to your customers. • Anyone on your team can do a step their role allows, and it counts for the whole company. • When every step is done, your company is a Qualified Crazy Seal contractor."
+  "note": "Four short practice steps that show you how to use this portal: build a quote, order it, register its warranty, then see your branding. • Take the steps in order. Each Start button opens the real screen in practice mode. • Practice is pretend: no real quote, order, warranty, email or charge. Nothing goes to your customers. • Anyone on your team can do a step their access allows, and it counts for the whole company. • A new company’s portal opens when every step is done. Until then you can still use Crazy Curtis and your Account. • When every step is done, your company is a Qualified Crazy Seal contractor."
  },
  {
   "where": "shared: GetStartedView",
@@ -534,17 +534,17 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: IntroVideo",
   "on": "Intro video",
-  "note": "Crazy Seal is making a short welcome video for this spot. • Until it’s ready you don’t need to do anything here: carry on with the steps below. • When it’s added, it plays right here and on the Training page."
+  "note": "Crazy Seal is making a short welcome video for this spot. • Until it’s ready you don’t need to do anything here. • When it’s added, it plays when you first open the portal, and right here."
  },
  {
   "where": "shared: IntroVideo",
   "on": "Welcome video",
-  "note": "A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it. • Everyone on your team watches at least half of it once, when they first open the portal. • In getting started, watching half of it finishes the first step. Skipping ahead doesn’t count. • Watch it on a phone or a computer. Tap the picture to play it."
+  "note": "A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it. • Everyone on your team watches at least half of it once, on the welcome page, when they first open the portal. • Watch it again here any time, on a phone or a computer. Tap the picture to play it."
  },
  {
   "where": "shared: OnboardingCard",
   "on": "Get started",
-  "note": "A few short steps that show you how to use this portal. Finish them and your company is a Qualified Crazy Seal contractor. • One step at a time: the button opens the screen you use for real, in practice mode. • Practice is pretend: no real quote, order, warranty or email is made, and nothing is charged. • Anyone on your team can do a step their role allows. Your company’s progress is saved. • It takes about 15 minutes in all."
+  "note": "Four short steps that show you how to use this portal. Finish them and your company is a Qualified Crazy Seal contractor. • One step at a time: the button opens the screen you use for real, in practice mode. • Practice is pretend: no real quote, order, warranty or email is made, and nothing is charged. • Anyone on your team can do a step their access allows. Your company’s progress is saved. • It takes about 10 minutes in all."
  },
  {
   "where": "shared: PracticeBanner",
@@ -574,7 +574,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: WelcomeIntro",
   "on": "Welcome video",
-  "note": "A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it. • Watch at least half of it to open your portal. You only do this once. • Skipping ahead doesn’t count: the bar counts the parts you’ve played. • You can keep watching to the end after your portal opens, or watch it again any time on Training. • If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer."
+  "note": "A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it. • Watch at least half of it to continue. You only do this once. • Skipping ahead doesn’t count: the bar counts the parts you’ve played. • Then a new company does four short practice steps in Get started, and the rest of the portal opens. • You can keep watching to the end, or watch it again any time on Training. • If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer."
  },
  {
   "where": "/portal/orders/",
@@ -1769,7 +1769,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/quotes/",
   "on": "Size / Size and seams",
-  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • Direct to deck: the feet of the RV’s length / the square feet where the old roof comes off down to the wood. The rest is coated over the existing roof. • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft, counting only the direct-to-deck part). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Drag the slider, or type the exact number in the box."
+  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • Direct to deck: the feet of the RV’s length / the square feet where the old roof comes off down to the wood. The rest is coated over the existing roof. • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft, counting only the direct-to-deck part). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Type each number in its box."
  },
  {
   "where": "/portal/quotes/",

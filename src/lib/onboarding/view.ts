@@ -5,12 +5,13 @@ import { contractorOrderCount } from '@/lib/pricing/order-count'
 import type { JobDiscount } from '@/lib/pricing/price-list-2027'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { listTiers } from '@/lib/pricing/tiers'
+import { listTeam, memberName } from '@/lib/contractor/team-data'
 import { getOnboardingContent } from './content'
-import { portalVideo, type IntroVideo, type PortalIntroVideo } from './content-shared'
 import { getOnboarding, QUALIFIED_BY_ONBOARDING, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts, type GatedDiscount, type GateOptions } from './gate'
+import { onboardingHold } from './hold'
 import { onboardingCounts } from './intro'
-import { nextStep, ONBOARDING_STEPS, onboardingProgress, requiredSteps, STEP_INFO, type OnboardingStep } from './steps'
+import { nextStep, ONBOARDING_STEPS, onboardingProgress, STEP_INFO, type OnboardingStep } from './steps'
 
 /**
  * Everything the portal shows about one contractor's onboarding (the
@@ -26,12 +27,14 @@ export interface OnboardingStepView {
   doneHint: string
   minutes: number
   href: string
-  /** done; next (the one to do now); later (after the steps before it); optional (the video before it exists). */
-  status: 'done' | 'next' | 'later' | 'optional'
+  /** done; next (the one to do now); later (after the steps before it). */
+  status: 'done' | 'next' | 'later'
   doneAt: string | null
   doneBy: string | null
   /** This person's role can do the step's real thing (a sales rep can't place orders). */
   canDo: boolean
+  /** When they can't: who on their team can (names, at most three), so they know whom to ask. */
+  whoCan: string[]
 }
 
 export interface OnboardingView {
@@ -40,8 +43,10 @@ export interface OnboardingView {
   qualifiedAt: string | null
   /** Marked Qualified by Crazy Seal staff rather than by finishing. */
   qualifiedByStaff: boolean
-  /** The welcome video, without who saved it. */
-  video: PortalIntroVideo | null
+  /** A welcome video is saved (the introduction on /portal/welcome/, before Get started; not a step). */
+  hasVideo: boolean
+  /** A new contractor held at Get started until every step is done (hold.ts): the rest of the portal waits. */
+  held: boolean
   steps: OnboardingStepView[]
   next: OnboardingStep | null
   progress: { done: number; total: number; minutesLeft: number }
@@ -59,7 +64,10 @@ const EMPTY_RECORD: OnboardingRecord = { available: false, qualifiedAt: null, qu
 
 export function buildOnboardingView(input: {
   record: OnboardingRecord
-  video: IntroVideo | null
+  hasVideo: boolean
+  held?: boolean
+  /** For each step this person can't do: who on their team can. */
+  whoCan?: Partial<Record<OnboardingStep, string[]>>
   gated: readonly GatedDiscount[]
   /** The whole person (role and, for a Team member, their switches): what they may do. */
   grant: Grant
@@ -71,16 +79,15 @@ export function buildOnboardingView(input: {
   offerPct: number
   viewAs: boolean
 }): OnboardingView {
-  const hasVideo = Boolean(input.video)
   const done = stepsDone(input.record)
-  const next = nextStep(done, hasVideo)
-  const required = requiredSteps(hasVideo)
+  const next = nextStep(done)
   const qualified = Boolean(input.record.qualifiedAt)
   const kept = Boolean(input.record.discountsKeptAt)
   const steps = ONBOARDING_STEPS.map((key): OnboardingStepView => {
     const info = STEP_INFO[key]
     const row = input.record.steps[key]
-    const status = row ? 'done' : !required.includes(key) ? 'optional' : key === next ? 'next' : 'later'
+    const status = row ? 'done' : key === next ? 'next' : 'later'
+    const canDo = can(input.grant, info.needs)
     return {
       key,
       title: info.title,
@@ -92,17 +99,19 @@ export function buildOnboardingView(input: {
       status,
       doneAt: row?.at ?? null,
       doneBy: row?.byName ?? null,
-      canDo: can(input.grant, info.needs),
+      canDo,
+      whoCan: canDo ? [] : (input.whoCan?.[key] ?? []).slice(0, 3),
     }
   })
   return {
     available: input.record.available,
     qualifiedAt: input.record.qualifiedAt,
     qualifiedByStaff: qualified && input.record.qualifiedBy !== QUALIFIED_BY_ONBOARDING,
-    video: portalVideo(input.video),
+    hasVideo: input.hasVideo,
+    held: Boolean(input.held),
     steps,
     next,
-    progress: onboardingProgress(done, hasVideo),
+    progress: onboardingProgress(done),
     locked: gateDiscounts({ contractorTierId: input.tierId, orderCount: input.orderCount }, { gated: input.gated, unlocked: qualified || kept, jobLevels: input.jobLevels, tiers: input.tiers, offerPct: input.offerPct }).locked,
     gatesDiscounts: input.gated.length > 0,
     discountsKept: kept && !qualified,
@@ -110,16 +119,35 @@ export function buildOnboardingView(input: {
   }
 }
 
+/**
+ * For each step this person can't do, the active people on their team who
+ * can (their whole grant: a Team member's switches count). Empty when they
+ * can do every step, or the team can't be read.
+ */
+async function teammatesWhoCan(viewer: ContractorViewer): Promise<Partial<Record<OnboardingStep, string[]>>> {
+  const missing = ONBOARDING_STEPS.filter((s) => !can(viewer, STEP_INFO[s].needs))
+  if (!missing.length) return {}
+  try {
+    const team = (await listTeam(viewer.contractor.id)).filter((m) => m.status === 'active' && m.pro_user_id !== viewer.proUserId)
+    return Object.fromEntries(missing.map((s) => [s, team.filter((m) => can(m, STEP_INFO[s].needs)).map((m) => memberName(m))]))
+  } catch (err) {
+    console.error('[onboarding] team', err)
+    return {}
+  }
+}
+
 /** The view for the person looking at their company's portal. View as's stand-in company (an account on no team) has none. */
 export async function loadOnboardingView(viewer: ContractorViewer): Promise<OnboardingView> {
   const standIn = viewer.contractor.id === PREVIEW_COMPANY_ID
-  const [record, content, settings] = await Promise.all([
+  const [record, content, settings, held, whoCan] = await Promise.all([
     standIn ? Promise.resolve({ ...EMPTY_RECORD }) : getOnboarding(viewer.contractor.id),
     getOnboardingContent(),
     getPricingSettings().catch((err) => {
       console.error('[onboarding] pricing settings', err)
       return null
     }),
+    onboardingHold(viewer),
+    standIn ? Promise.resolve({}) : teammatesWhoCan(viewer),
   ])
   const gated = settings?.qualified_discounts ?? []
   // Read only when a discount can be locked: one needs Qualified, they aren't yet, and they don't keep their discounts.
@@ -141,7 +169,9 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
   ])
   return buildOnboardingView({
     record,
-    video: content.video,
+    hasVideo: Boolean(content.video),
+    held,
+    whoCan,
     gated,
     grant: viewer,
     tierId: viewer.contractor.pricing_tier_id,
@@ -154,7 +184,7 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
   })
 }
 
-/** A step's number in the list the contractor sees (the video counts only once there is one). */
+/** A step's number in the list the contractor sees. */
 export function stepNumber(view: Pick<OnboardingView, 'steps'>, key: OnboardingStep): number {
-  return view.steps.filter((s) => s.status !== 'optional').findIndex((s) => s.key === key) + 1
+  return view.steps.findIndex((s) => s.key === key) + 1
 }

@@ -42,7 +42,7 @@ export const HELP = {
     what: 'A live look at the top of your page on the website, and its last line, with your changes, before you publish.',
     points: [
       'The big headline and the words under it come with your page; you can’t change them here.',
-      'The photo is only a sample for this preview. Beside the headline, your page shows a real roof before and after.',
+      'The photo comes with your page: your page shows this same photo at the top.',
     ],
   },
   kitSample: 'One piece of your marketing kit with your changes, so you can see how your colors and logo look on a post.',

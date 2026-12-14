@@ -294,7 +294,9 @@ function Frame({
   return (
     // overflow-clip, not -hidden: it rounds the corners without stopping the title bar from sticking.
     <section id={id} aria-label={typeof title === 'string' ? title : helpLabel} className={twMerge('adm-glass adm-box @container min-w-0 overflow-clip rounded-xl', className)}>
-      <header className="z-20 bg-primary text-white shadow-[0_12px_24px_-20px_rgb(0_0_0/0.8)] sm:sticky sm:top-12">
+      {/* Sticks under the top bar (and the View as bar, --adm-view-bar) from sm up, but not on a phone held
+          sideways: there it would cover most of the screen. */}
+      <header className="top-[calc(3rem+var(--adm-view-bar,0px))] z-20 bg-primary text-white shadow-[0_12px_24px_-20px_rgb(0_0_0/0.8)] [@media(min-width:40rem)_and_(min-height:501px)]:sticky">
         <div className={twMerge('flex flex-wrap items-start gap-x-3 gap-y-2 px-4 pt-4 @lg:px-6', !tabs && 'pb-4')}>
           {icon && <span aria-hidden className="mt-1 shrink-0 text-adm-gold-bright [&>svg]:size-6">{icon}</span>}
           {/* Wide enough for the title; when it isn't, the buttons move under it rather than cutting it off. */}

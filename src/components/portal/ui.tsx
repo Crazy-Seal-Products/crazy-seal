@@ -128,7 +128,7 @@ export function ViewHeader({
           {title}
           {help && <TrailingTip label={helpLabel ?? textOf(title, 'this page')} help={help} size="md" className="-my-1 ml-1.5" />}
         </h1>
-        {description && <p className="mt-2 max-w-2xl text-sm text-[var(--p-muted,#9DA3AB)]">{description}</p>}
+        {description && <p className="mt-2 max-w-2xl break-words text-sm text-[var(--p-muted,#9DA3AB)]">{description}</p>}
       </div>
       {children && <div className="flex flex-wrap items-center gap-2 xl:shrink-0">{children}</div>}
     </motion.header>

@@ -1,7 +1,6 @@
 import Link from 'next/link'
 import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { dateShort } from '@/lib/portal/admin/format'
-import { getOnboardingContent } from '@/lib/onboarding/content'
 import { getOnboarding, KEPT_ALREADY_HAD, QUALIFIED_BY_ONBOARDING, stepsDone } from '@/lib/onboarding/data'
 import { GATED_DISCOUNT_INFO } from '@/lib/onboarding/gate'
 import { onboardingProgress, requiredSteps, STEP_INFO } from '@/lib/onboarding/steps'
@@ -16,7 +15,8 @@ export function onboardingHelp(name: string) {
   return {
     what: `The short getting-started steps ${name} takes in their portal. Finishing them makes them Qualified.`,
     points: [
-      'The steps are practice: a sample kit, a pretend order and a sample warranty. Nothing real is made.',
+      'The four steps are practice: build a quote, a pretend order, a sample warranty, then a look at their branding. Nothing real is made.',
+      'A new contractor (no Crazy Seal orders yet) sees only Get started, Crazy Curtis and Account until the steps are done. Mark Qualified or Keep their discounts opens the rest of their portal.',
       'Steps count only when someone on their team does them. Doing them in View as doesn’t count.',
       'Mark Qualified: their discounts that need Qualified apply from their next quote, for example after a first order by phone.',
       'Take away Qualified: those discounts stop (unless they keep their discounts), and they start the steps again.',
@@ -33,13 +33,12 @@ export function onboardingHelp(name: string) {
  * Qualified. Loads its own data so the page only has to place it.
  */
 export async function ContractorOnboardingPanel({ contractorId, name }: { contractorId: string; name: string }) {
-  const [record, content, settings, canPricing, admin] = await Promise.all([
+  const [record, settings, canPricing, admin] = await Promise.all([
     // A failed read loses this panel only, never the contractor's whole page.
     getOnboarding(contractorId).catch((err) => {
       console.error('[onboarding] admin panel', err)
       return null
     }),
-    getOnboardingContent(),
     getPricingSettings().catch(() => null),
     adminCan('pricing'),
     getPortalAdmin(),
@@ -61,9 +60,8 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
     )
   }
 
-  const hasVideo = Boolean(content.video)
   const done = stepsDone(record)
-  const progress = onboardingProgress(done, hasVideo)
+  const progress = onboardingProgress(done)
   const gated = settings?.qualified_discounts ?? []
   const qualified = Boolean(record.qualifiedAt)
   const meta = qualified
@@ -79,7 +77,7 @@ export async function ContractorOnboardingPanel({ contractorId, name }: { contra
       actions={qualified ? <Badge tone="good">Qualified</Badge> : <Badge tone={progress.done ? 'warn' : 'neutral'}>{progress.done ? 'In progress' : 'Not started'}</Badge>}
     >
       <ol className="divide-y divide-adm-line-soft">
-        {requiredSteps(hasVideo).map((step, i) => {
+        {requiredSteps().map((step, i) => {
           const row = record.steps[step]
           return (
             <li key={step} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-1.5 text-[12.5px] @lg:px-6">

@@ -205,7 +205,9 @@ export function CurtisLauncher({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-            className="adm-glass fixed inset-0 z-50 flex flex-col overflow-hidden bg-adm-bg print:hidden sm:inset-auto sm:bottom-[5.5rem] sm:right-5 sm:h-[min(44rem,calc(100dvh-7rem))] sm:w-[25rem] sm:rounded-2xl sm:shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)] [body:has(.adm-avoid-feedback)_&]:sm:bottom-36"
+            // The whole screen on a phone, held either way; a panel in the corner where there's room for one
+            // (on a phone held sideways it would be a sliver, and pushed off the top above a bottom bar).
+            className="adm-glass fixed inset-0 z-50 flex flex-col overflow-hidden bg-adm-bg print:hidden [@media(min-width:40rem)_and_(min-height:501px)]:inset-auto [@media(min-width:40rem)_and_(min-height:501px)]:bottom-[5.5rem] [@media(min-width:40rem)_and_(min-height:501px)]:right-5 [@media(min-width:40rem)_and_(min-height:501px)]:h-[min(44rem,calc(100dvh-7rem))] [@media(min-width:40rem)_and_(min-height:501px)]:w-[25rem] [@media(min-width:40rem)_and_(min-height:501px)]:rounded-2xl [@media(min-width:40rem)_and_(min-height:501px)]:shadow-[0_30px_80px_-20px_rgb(0_0_0/0.55)] [body:has(.adm-avoid-feedback)_&]:[@media(min-width:40rem)_and_(min-height:501px)]:bottom-36"
           >
             <header className="flex shrink-0 items-center gap-2.5 border-b border-adm-line px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -265,7 +267,7 @@ export function CurtisLauncher({
                 onRetry={() => setFallback(null)}
                 onOpenForm={() => setView('ticket')}
                 onNavigate={() => {
-                  if (window.matchMedia('(max-width: 639px)').matches) setOpen(false)
+                  if (window.matchMedia('(max-width: 639px), (max-height: 500px)').matches) setOpen(false)
                 }}
               />
             </div>

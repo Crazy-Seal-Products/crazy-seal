@@ -18,6 +18,7 @@
 // accounts that aren't on a contractor's team yet. Plain module: the client
 // frame maps icon names.
 
+import { GET_STARTED } from '@/lib/onboarding/steps'
 import { can, type Capability, type Grant } from './roles'
 
 /** The simple portal (the default) or the full one ("View all"). */
@@ -50,6 +51,7 @@ export type NavIcon =
   | 'jobs'
   | 'systems'
   | 'customerview'
+  | 'start'
 
 export interface NavItem {
   href: string
@@ -182,6 +184,20 @@ export function navFor(who: Grant, view: PortalView = 'full'): NavGroup[] {
 /** Whether this person's access lists the item: its capability, and its second one when it has one. */
 export function allows(who: Grant, item: Pick<NavItem, 'needs' | 'alsoNeeds'>): boolean {
   return can(who, item.needs) && (!item.alsoNeeds || can(who, item.alsoNeeds))
+}
+
+/**
+ * The menu while a new contractor is held at Get started (src/lib/onboarding/hold.ts): Get started,
+ * Crazy Curtis for help, and Account. The rest opens when every step is done.
+ */
+export const HELD_NAV: NavItem[] = [
+  { href: GET_STARTED, label: 'Get started', icon: 'start', needs: 'dashboard.view', help: 'Four short practice steps. When they’re done, the rest of your portal opens.' },
+  { href: '/portal/support/', label: 'Crazy Curtis', icon: 'support', needs: 'dashboard.view', help: 'Help from Crazy Seal: ask a question, and see the answers to your past ones.' },
+  { href: '/portal/account/', label: 'Account', icon: 'account', needs: 'dashboard.view', help: 'Your details, your password, and how this portal looks.' },
+]
+
+export function navWhileHeld(who: Grant): NavGroup[] {
+  return [{ label: null, items: HELD_NAV.filter((i) => allows(who, i)) }]
 }
 
 /** The personal portal: a Pro Hub account that isn't on a contractor's team yet. */

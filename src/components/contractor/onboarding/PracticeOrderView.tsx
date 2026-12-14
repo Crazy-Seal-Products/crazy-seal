@@ -32,7 +32,7 @@ const AFTER_HELP: Help = {
 }
 
 /**
- * Getting started's practice order: the practice kit as its material
+ * Getting started's practice order: the practice quote as its material
  * proposal, Change it (back to the builder), and Place practice order, which
  * records the step and nothing else. Then what happens with a real order, and
  * on to the practice warranty.
@@ -44,6 +44,8 @@ export function PracticeOrderView({
   canOrder,
   canQuote,
   viewAs,
+  held = false,
+  whoCan = [],
 }: {
   kit: PracticeKit
   order: PracticeOrder | null
@@ -52,6 +54,10 @@ export function PracticeOrderView({
   /** Their role can build quotes (Change it opens the builder). */
   canQuote: boolean
   viewAs: boolean
+  /** Held at Get started (a new contractor): the rest of the portal (Orders) isn't open yet. */
+  held?: boolean
+  /** When they can't order: who on their team can. */
+  whoCan?: string[]
 }) {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -90,7 +96,7 @@ export function PracticeOrderView({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-      <ProposalSheet brandName={contractorName} preparedFor="Practice kit" subtitle={kit.summary} meta={[order ? `Practice order ${order.number}` : 'Practice quote']} lines={lines} totals={totals} />
+      <ProposalSheet brandName={contractorName} preparedFor="Practice quote" subtitle={kit.summary} meta={[order ? `Practice order ${order.number}` : 'Practice quote']} lines={lines} totals={totals} />
 
       <div className="grid min-w-0 gap-5">
         {order ? (
@@ -112,9 +118,11 @@ export function PracticeOrderView({
               <Link href={`${GET_STARTED}warranty/`} className={portalButton}>
                 Next: register the warranty <ArrowRight className="h-4 w-4" />
               </Link>
-              <Link href="/portal/orders/" className={portalGhostButton}>
-                See Orders
-              </Link>
+              {!held && (
+                <Link href="/portal/orders/" className={portalGhostButton}>
+                  See Orders
+                </Link>
+              )}
             </div>
           </Panel>
         ) : (
@@ -123,7 +131,7 @@ export function PracticeOrderView({
               Order the materials
             </PanelTitle>
             <p className="text-sm text-[var(--p-muted)]">
-              This is your practice kit, as your quote shows it. Want something different? Change it first. When it looks right, place the order.
+              This is your practice quote. Want something different? Change it first. When it looks right, place the order.
             </p>
             {error && (
               <p role="alert" className="mt-3 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-200 ring-1 ring-red-400/30">
@@ -131,7 +139,9 @@ export function PracticeOrderView({
               </p>
             )}
             {viewAs && <p className="mt-3 text-xs text-[var(--p-muted)]">You’re viewing as this contractor: they place the practice order themselves.</p>}
-            {!canOrder && !viewAs && <p className="mt-3 text-xs text-[var(--p-muted)]">Your role can’t place orders. Ask your company’s owner or an admin to do this step.</p>}
+            {!canOrder && !viewAs && (
+              <p className="mt-3 text-xs text-[var(--p-muted)]">Your access can’t place orders. Ask {whoCan.length ? whoCan.join(' or ') : 'your company’s owner or an admin'} to do this step.</p>
+            )}
             <div className="mt-5 flex flex-wrap items-center gap-2">
               {canQuote && (
                 <Link href={`${GET_STARTED}quote/`} className={portalGhostButton}>

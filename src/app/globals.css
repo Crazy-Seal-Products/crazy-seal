@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* The portal's Crazy Curtis panel floats in the corner only where it has room: wide enough (sm) and tall
+   enough. A phone held sideways is wider than sm but under 500px tall, so there it fills the screen as on
+   a phone held upright (src/components/contractor/curtis/PortalCurtis.tsx). */
+@custom-variant curtis-float (@media (min-width: 640px) and (min-height: 501px));
+
 /* Crazy Seal Design System Colors */
 :root {
   /* Brand Colors */
@@ -753,6 +758,21 @@ h1, h2, h3 {
   cursor: auto;
 }
 
+/* iPhones zoom the page into any field under 16px when it's tapped. Phones get 16px fields from their
+   text-base classes, but one held sideways is wide enough for the smaller sm: sizes: on a touch screen
+   that short, fields stay at 16px. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .cs-admin :is(input, select, textarea):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']) {
+    font-size: 16px;
+  }
+}
+
+/* While a bar is stuck to the bottom of the screen (adm-avoid-feedback: the quote builder's live price on a
+   phone, a Save bar), a field scrolled into view as it's focused stops above the bar, not under it. */
+html:has(.adm-avoid-feedback) {
+  scroll-padding-bottom: 6rem;
+}
+
 .cs-admin[data-theme='light'] .adm-glass {
   background: #ffffff;
   box-shadow: 0 1px 2px rgb(15 35 70 / 0.05), 0 10px 26px -20px rgb(15 35 70 / 0.3);
@@ -988,3 +1008,14 @@ h1, h2, h3 {
   --p-muted: #9db0c6;
 }
 .portal-light .portal-own-colors .text-highlight { color: var(--cs-highlight); }
+
+/* A phone held sideways is wider than Tailwind's sm breakpoint, so text fields there drop to their 14-15px
+   desktop size and iOS zooms the page in when one is tapped. A touch screen this short is a phone: keep
+   them at 16px. */
+@media (pointer: coarse) and (max-height: 500px) {
+  input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden']),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}

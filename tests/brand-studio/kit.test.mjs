@@ -5,6 +5,7 @@
 // one-page letter PDF. Pictures come from a fetch the test controls; nothing reaches the CDN.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import path from 'node:path'
 import { PDFDocument } from 'pdf-lib'
 import { setup } from '../helpers.mjs'
@@ -137,8 +138,11 @@ test('the contractor’s page speaks for them: its shared words never name Crazy
       assert.doesNotMatch(src, LETTERED, `${segment}: ${src}`)
       assert.ok(PHOTOS_CHECKED.has(src), `${segment}: ${src} hasn't been checked for Crazy Seal's name, logo or packaging`)
     }
-    const words = [copy.eyebrow, ...copy.heroLines, copy.lead('Acme Roofing'), ...copy.trust, ...copy.marquee, copy.stepsHeading, ...copy.steps.flatMap((x) => [x.title, x.body]), ...copy.traits, copy.galleryHeading, ...copy.faq('Acme Roofing').flatMap((f) => [f.q, f.a]), copy.closing]
+    const words = [copy.eyebrow, copy.service, ...copy.heroLines, copy.lead('Acme Roofing'), ...copy.trust, ...copy.marquee, copy.servicesHeading, ...copy.services.flatMap((x) => [x.title, x.body]), copy.why.heading, ...[copy.why.usual, copy.why.seamless].flatMap((x) => [x.title, ...x.points]), copy.stepsHeading, ...copy.steps.flatMap((x) => [x.title, x.body]), ...copy.traits, copy.galleryHeading, ...copy.faq('Acme Roofing').flatMap((f) => [f.q, f.a]), copy.closing]
     for (const w of words) assert.doesNotMatch(w, /crazy ?seal/i, `${segment}: “${w}”`)
+    // The photo at the top is one made for the brand studio (no brand or lettering), in public/.
+    assert.match(copy.heroPhoto, /^\/brand-studio\/preview\/[\w-]+\.jpg$/, `${segment}: ${copy.heroPhoto}`)
+    assert.ok(fs.existsSync(path.join(root, 'public', copy.heroPhoto)), `${segment}: ${copy.heroPhoto} is in public/`)
   }
 })
 

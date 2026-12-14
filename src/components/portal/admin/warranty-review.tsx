@@ -309,7 +309,8 @@ function Result({ result }: { result: ActionResult | null }) {
   )
 }
 
-const KBD = 'inline-grid h-[18px] min-w-[18px] place-items-center rounded border border-adm-line bg-adm-input px-1 font-mono text-[10px] font-semibold text-adm-soft'
+// Keyboard hints: not on a phone, where there's no keyboard to press them on and the buttons need the room.
+const KBD = 'inline-grid h-[18px] min-w-[18px] place-items-center rounded border border-adm-line bg-adm-input px-1 font-mono text-[10px] font-semibold text-adm-soft max-sm:hidden'
 
 const STATUS_PILL: Record<string, string> = {
   submitted: 'bg-adm-gold/15 text-adm-gold-text',
@@ -433,7 +434,8 @@ export function ReviewDesk(props: DeskProps) {
   }, [])
 
   return (
-    <div className="grid gap-2.5 p-3">
+    // One column that never grows past the box: a long email in a form below would widen it off screen.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2.5 p-3">
       <p className="flex items-center justify-between gap-2 text-[12.5px] text-adm-muted">
         Status
         <span className={twMerge('rounded-full px-2 py-0.5 text-[11.5px] font-semibold', STATUS_PILL[status] ?? 'bg-adm-ink/[0.06] text-adm-text')}>{label}</span>
@@ -626,7 +628,7 @@ export function ReviewDesk(props: DeskProps) {
 
       {denying && canDeny && (
         <form
-          className="grid gap-2 rounded-lg border border-adm-red/30 bg-adm-red/[0.05] p-2.5"
+          className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-adm-red/30 bg-adm-red/[0.05] p-2.5"
           onSubmit={(e) => {
             e.preventDefault()
             deny()
@@ -645,7 +647,7 @@ export function ReviewDesk(props: DeskProps) {
               className={textareaCls}
             />
           </label>
-          <p className="text-[11.5px] text-adm-muted">Saved as a staff note below. Nothing is emailed: let {email} know yourself.</p>
+          <p className="text-[11.5px] text-adm-muted [overflow-wrap:anywhere]">Saved as a staff note below. Nothing is emailed: let {email} know yourself.</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setDenying(false)} disabled={pending} className={BUTTON.default}>
               Cancel
@@ -659,7 +661,7 @@ export function ReviewDesk(props: DeskProps) {
       )}
 
       {asking && canAsk && (
-        <div className="grid gap-2 rounded-lg border border-adm-line bg-adm-input/60 p-2.5">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-2 rounded-lg border border-adm-line bg-adm-input/60 p-2.5">
           <p className="text-[12px] font-semibold text-adm-ink">What’s missing?</p>
           <div className="grid gap-1 sm:grid-cols-2">
             {INFO_ITEMS.map((item) => (
@@ -688,7 +690,7 @@ export function ReviewDesk(props: DeskProps) {
               className={textareaCls}
             />
           </label>
-          <p className="text-[11.5px] leading-snug text-adm-muted">
+          <p className="text-[11.5px] leading-snug text-adm-muted [overflow-wrap:anywhere]">
             Emails {email}
             {props.installerRequestTo ? ` and the installer (${props.installerRequestTo})` : ''} with a link to add photos and details from their phone. It waits in Needs more info until they do.
           </p>
@@ -728,8 +730,8 @@ export function ReviewDesk(props: DeskProps) {
 
       {confirming && (
         <Modal title="Approve this warranty?" icon={<ShieldCheck className="h-4 w-4 text-adm-gold-text" />} onClose={() => setConfirming(false)}>
-          <div className="grid gap-3 p-4 text-[13px] leading-relaxed text-adm-text">
-            <p>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 text-[13px] leading-relaxed text-adm-text">
+            <p className="[overflow-wrap:anywhere]">
               This emails the warranty certificate to <strong className="text-adm-ink">{email}</strong>
               {props.installerCopyTo ? (
                 <>

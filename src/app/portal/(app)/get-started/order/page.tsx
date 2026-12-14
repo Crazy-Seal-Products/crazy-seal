@@ -14,13 +14,13 @@ import { StepGate } from '@/components/contractor/onboarding/StepGate'
 export const metadata: Metadata = { title: 'Practice order' }
 
 /**
- * Getting started's practice order: the practice kit as its quote, Change it,
+ * Getting started's practice order (step 2): the practice quote, Change it,
  * and Place practice order (nothing goes to Shopify, nothing is charged), then
  * what happens with a real order.
  */
 export default async function PracticeOrderPage() {
   const viewer = await requirePortal('dashboard.view')
-  // The practice kit's quote shows real prices: not for a Team member without See prices.
+  // The practice quote shows real prices: not for a Team member without See prices.
   if (!can(viewer, 'prices.view')) notFound()
   const [view, record] = await Promise.all([loadOnboardingView(viewer), getOnboarding(viewer.contractor.id)])
   const step = view.steps.find((s) => s.key === 'order')
@@ -39,7 +39,7 @@ export default async function PracticeOrderPage() {
       {banner}
       <ViewHeader
         kicker="Practice quote"
-        title="Order your practice kit"
+        title="Order your practice quote"
         description="This is how a saved quote looks. On a real one, you open it from your saved quotes (Quote builder in the menu), change it if you need to, then place the order."
         help={{
           what: 'Your practice kit as a quote, ready to order. It’s practice: nothing is charged, shipped or sent to your customer.',
@@ -53,6 +53,8 @@ export default async function PracticeOrderPage() {
         canOrder={can(viewer, STEP_INFO.order.needs)}
         canQuote={can(viewer, STEP_INFO.quote.needs)}
         viewAs={view.viewAs}
+        held={view.held}
+        whoCan={step.whoCan}
       />
     </>
   )

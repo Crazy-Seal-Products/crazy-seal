@@ -518,7 +518,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
                 animate={{ x: 0 }}
                 exit={{ x: '-100%' }}
                 transition={{ type: 'spring', stiffness: 340, damping: 36 }}
-                className="adm-sidebar absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] border-r shadow-2xl"
+                // The drawer scrolls, so its rows needn't shrink to fit like the desktop sidebar's: 40px to tap.
+                className="adm-sidebar absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] border-r shadow-2xl [&_nav_a]:min-h-10 [&_nav_button]:min-h-10"
               >
                 <Sidebar pathname={pathname} admin={admin} sections={sections} badges={badges} collapsed={false} />
                 <button

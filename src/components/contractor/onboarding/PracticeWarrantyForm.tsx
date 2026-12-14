@@ -8,13 +8,14 @@ import { portalButton, portalGhostButton } from '@/components/portal/portal-styl
 import { RegisterWarrantyForm, type PracticeWarrantyForm as Practice } from '@/components/contractor/warranties/WarrantyForms'
 import { registerPracticeWarranty } from '@/lib/onboarding/actions'
 import { PRACTICE_ORDER_NUMBER } from '@/lib/onboarding/practice'
-import { GET_STARTED } from '@/lib/onboarding/steps'
+import { GET_STARTED, STEP_INFO } from '@/lib/onboarding/steps'
 
 /**
- * Getting started's practice warranty, the last step: the real registration
- * form for the practice order. Photos stay on this device and nothing is
- * filed or emailed (registerPracticeWarranty only checks the answers and
- * records the step). Finishing it makes the company Qualified.
+ * Getting started's practice warranty (step 3): the real registration form
+ * for the practice order. Photos are optional and stay on this device, and
+ * nothing is filed or emailed (registerPracticeWarranty only checks the
+ * answers and records the step). Then See your branding; when that was done
+ * before, finishing this makes the company Qualified and their portal opens.
  */
 export function PracticeWarrantyForm({ installer }: { installer: { name: string; phone: string; email: string } }) {
   const [qualified, setQualified] = useState(false)
@@ -37,13 +38,19 @@ export function PracticeWarrantyForm({ installer }: { installer: { name: string;
             Nothing was sent: it was practice. With a real one, your customer gets an email and Crazy Seal’s warranty team checks the photos.
           </p>
           <div className="mt-6 flex flex-wrap justify-center gap-2">
-            <Link href={GET_STARTED} className={portalButton}>
-              {qualified ? 'See your progress' : 'All steps'} <ArrowRight className="h-4 w-4" />
-            </Link>
-            {qualified && (
-              <Link href="/portal/quotes/new/" className={portalGhostButton}>
-                Build a real kit
+            {qualified ? (
+              <Link href="/portal/" className={portalButton}>
+                Go to your portal <ArrowRight className="h-4 w-4" />
               </Link>
+            ) : (
+              <>
+                <Link href={STEP_INFO.page.href} className={portalButton}>
+                  Next: {STEP_INFO.page.title.toLowerCase()} <ArrowRight className="h-4 w-4" />
+                </Link>
+                <Link href={GET_STARTED} className={portalGhostButton}>
+                  All steps
+                </Link>
+              </>
             )}
           </div>
         </Panel>

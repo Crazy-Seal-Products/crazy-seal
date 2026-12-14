@@ -108,6 +108,44 @@ export async function readOnboarding(contractorId: string): Promise<OnboardingRe
 /** The same, once per request (pages). */
 export const getOnboarding = cache(readOnboarding)
 
+/** What qualifying reads: Qualified and the row's last change, then the steps. */
+export interface QualifyRead {
+  /** False before 065. */
+  available: boolean
+  /** The company's row as read, or null when it has none yet. */
+  head: { qualifiedAt: string | null; updatedAt: string | null } | null
+  steps: StepsDone
+}
+
+/**
+ * For making a company Qualified: Qualified first, then the steps, never both
+ * at once. Staff taking Qualified away clear the steps first and Qualified
+ * after (setContractorQualified), so a steps read that comes after a
+ * Qualified read can't see steps that were cleared before it (the bug of
+ * 2026-12-14: steps read before staff cleared them, Qualified read after,
+ * and the company was Qualified again with no steps). The caller writes only
+ * if the row is still as read (its updated_at). Throws on a database error
+ * other than 065 missing.
+ */
+export async function readForQualify(contractorId: string): Promise<QualifyRead> {
+  const db = createAdminClient()
+  const head = await db.from('contractor_onboarding').select('qualified_at, updated_at').eq('contractor_id', contractorId).maybeSingle<{ qualified_at: string | null; updated_at: string | null }>()
+  if (missingTable(head.error)) {
+    warnMissing()
+    return { available: false, head: null, steps: {} }
+  }
+  if (head.error) throw new Error(`contractor_onboarding: ${head.error.message}`)
+  const steps = await db.from('contractor_onboarding_steps').select('step, completed_at, completed_by_name').eq('contractor_id', contractorId).returns<Pick<StepDbRow, 'step' | 'completed_at' | 'completed_by_name'>[]>()
+  if (missingTable(steps.error)) {
+    warnMissing()
+    return { available: false, head: null, steps: {} }
+  }
+  if (steps.error) throw new Error(`contractor_onboarding_steps: ${steps.error.message}`)
+  const done: StepsDone = {}
+  for (const s of steps.data ?? []) if (isOnboardingStep(s.step)) done[s.step] = { at: s.completed_at, byName: s.completed_by_name }
+  return { available: true, head: head.data ? { qualifiedAt: head.data.qualified_at ?? null, updatedAt: head.data.updated_at ?? null } : null, steps: done }
+}
+
 export function stepsDone(record: Pick<OnboardingRecord, 'steps'>): StepsDone {
   const out: StepsDone = {}
   for (const [step, row] of Object.entries(record.steps) as [OnboardingStep, StepRow][]) out[step] = { at: row.at, byName: row.byName }
@@ -154,7 +192,7 @@ export async function unlockedIfGated(contractorId: string, settings: PromiseLik
 export interface OnboardingSummary {
   qualifiedAt: string | null
   qualifiedBy: string | null
-  /** Steps finished (any, including the video). */
+  /** Steps finished (the current steps only: an old video, marketing or quiz row doesn't count). */
   steps: number
   lastStepAt: string | null
 }

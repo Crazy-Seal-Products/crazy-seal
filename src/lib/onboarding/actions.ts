@@ -11,26 +11,29 @@ import { loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import type { ShipTo } from '@/lib/pricing/types'
 import { cleanShipTo } from '@/lib/quotes/public'
-import { readOnboardingContent, type OnboardingContent } from './content'
+import { readOnboardingContent } from './content'
 import { INTRO_WATCH_SHARE } from './content-shared'
-import { discountsUnlocked, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
+import { discountsUnlocked, QUALIFIED_BY_ONBOARDING, readForQualify, readOnboarding, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts } from './gate'
 import { introApplies, noteIntroStarted, onboardingCounts, readIntroView } from './intro'
 import { PRACTICE_ORDER_NUMBER, readPracticeKit, readPracticeOrder, type PracticeKit, type PracticeOrder, type PracticeWarranty } from './practice'
 import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type OnboardingStep } from './steps'
+
+/** Where someone goes once their company is Qualified: their regular portal. */
+const PORTAL_HOME = '/portal/'
 
 /**
  * The contractor's onboarding steps (/portal/get-started/). Each one checks
  * the person may do that step's real thing (their role's capability), that
  * the steps before it are done, and records it for the company
  * (contractor_onboarding_steps, 065). Finishing the last one makes the
- * company Qualified.
+ * company Qualified, and they go on to their regular portal.
  *
  * Practice is only ever recorded here. It never makes a quote, a Shopify
- * draft or order, a warranty, an email, a text or an upload: the practice kit
- * is priced by the engine and kept as the step's record; the practice order
- * is a number; the practice warranty's photos stay in the browser (only how
- * many were picked comes here).
+ * draft or order, a warranty, an email, a text or an upload: the practice
+ * quote is priced by the engine and kept as the step's record; the practice
+ * order is a number; the practice warranty's photos (optional) stay in the
+ * browser (only how many were picked comes here).
  *
  * Staff in View as can open every practice screen to coach a contractor, but
  * nothing they do there counts: steps count only when the contractor does
@@ -43,27 +46,24 @@ export type OnboardingResult = { ok: true; message?: string; next?: string; qual
 
 const VIEW_AS =
   'You’re viewing as this contractor, so this practice step wasn’t saved: steps only count when they do them. To mark them Qualified, use Qualified on their admin page.'
-const NOT_ON = 'Getting started isn’t switched on yet. Try again later, or ask Crazy Seal in Support.'
+const NOT_ON = 'Getting started isn’t switched on yet. Try again later, or ask Crazy Curtis.'
 const TRY_AGAIN = 'That didn’t save. Try again in a minute.'
 
-type Begun = { ok: true; viewer: ContractorViewer; record: OnboardingRecord; content: OnboardingContent; hasVideo: boolean } | { ok: false; error: string }
+type Begun = { ok: true; viewer: ContractorViewer; record: OnboardingRecord } | { ok: false; error: string }
 
 /** Who may do this step now: the role, not View as (except in a demo), 065 applied, and every step before it done. */
 async function begin(step: OnboardingStep): Promise<Begun> {
   const g = await portalAction(STEP_INFO[step].needs)
   if (!g.ok) return g
   if (!onboardingCounts(g.viewer)) return { ok: false, error: VIEW_AS }
-  const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
+  const record = await readOnboarding(g.viewer.contractor.id)
   if (!record.available) return { ok: false, error: NOT_ON }
-  // Whether the video is a step can't be known: don't guess (it could let someone qualify without it).
-  if (content.failed) return { ok: false, error: TRY_AGAIN }
-  const hasVideo = Boolean(content.video)
   const done = stepsDone(record)
-  if (!stepOpen(step, done, hasVideo)) {
-    const next = nextStep(done, hasVideo)
+  if (!stepOpen(step, done)) {
+    const next = nextStep(done)
     return { ok: false, error: next ? `Take the steps in order. First: ${STEP_INFO[next].title.toLowerCase()}.` : 'Take the steps in order.' }
   }
-  return { ok: true, viewer: g.viewer, record, content, hasVideo }
+  return { ok: true, viewer: g.viewer, record }
 }
 
 function revalidate() {
@@ -72,14 +72,14 @@ function revalidate() {
 
 /**
  * Records the step for the company. A step is recorded once (the first time
- * counts), except the practice kit, which keeps the latest kit. Then, if
+ * counts), except the practice quote, which keeps the latest one. Then, if
  * every step is done, the company becomes Qualified.
  */
 async function finish(b: Extract<Begun, { ok: true }>, step: OnboardingStep, data: Record<string, unknown>, opts: { replace?: boolean } = {}): Promise<{ ok: true; qualified: boolean } | { ok: false; error: string }> {
   const { viewer } = b
   const first = !b.record.steps[step]
   const db = createAdminClient()
-  // Practising a done step again keeps who finished it and when; the kit keeps its latest answers.
+  // Practising a done step again keeps who finished it and when; the practice quote keeps its latest answers.
   const { error } = first
     ? await db.from('contractor_onboarding_steps').upsert(
         {
@@ -102,33 +102,48 @@ async function finish(b: Extract<Begun, { ok: true }>, step: OnboardingStep, dat
   if (first) {
     await logActivity(viewer, { entity: 'onboarding', entityId: step, action: 'update', summary: `${viewer.name} finished the getting-started step “${STEP_INFO[step].short}”` })
   }
-  const qualified = await qualifyIfDone(viewer, b.hasVideo)
+  const qualified = await qualifyIfDone(viewer)
   revalidate()
   return { ok: true, qualified }
 }
 
-/** Makes the company Qualified when every step is done and it isn't yet. True when this call did it. */
-async function qualifyIfDone(viewer: ContractorViewer, hasVideo: boolean): Promise<boolean> {
-  const now = await readOnboarding(viewer.contractor.id)
-  if (now.qualifiedAt || !allStepsDone(stepsDone(now), hasVideo)) return false
-  const db = createAdminClient()
-  const at = new Date().toISOString()
-  const { error: rowError } = await db.from('contractor_onboarding').upsert({ contractor_id: viewer.contractor.id }, { onConflict: 'contractor_id', ignoreDuplicates: true })
-  if (rowError) {
-    console.error('[onboarding] qualify row', rowError.message)
+/**
+ * Makes the company Qualified when every step is done and it isn't yet. True
+ * when this call did it. Reads Qualified first, then the steps
+ * (readForQualify), and writes only if the company's row hasn't changed since
+ * it was read (its updated_at, or still no row): staff taking Qualified away
+ * in between (which clears the steps) can never be undone by a member
+ * finishing a step at the same moment, and two last steps finishing at once
+ * qualify it once.
+ */
+async function qualifyIfDone(viewer: ContractorViewer): Promise<boolean> {
+  let read: Awaited<ReturnType<typeof readForQualify>>
+  try {
+    read = await readForQualify(viewer.contractor.id)
+  } catch (err) {
+    console.error('[onboarding] qualify read', err)
     return false
   }
-  // Only while not Qualified yet, so two last steps finishing at once qualify it once.
-  const { data, error } = await db
-    .from('contractor_onboarding')
-    .update({ qualified_at: at, qualified_by: QUALIFIED_BY_ONBOARDING, updated_at: at, updated_by: viewer.name.slice(0, 120) })
-    .eq('contractor_id', viewer.contractor.id)
-    .is('qualified_at', null)
-    .select('contractor_id')
+  if (!read.available || read.head?.qualifiedAt || !allStepsDone(read.steps)) return false
+  const db = createAdminClient()
+  const at = new Date().toISOString()
+  const values = { qualified_at: at, qualified_by: QUALIFIED_BY_ONBOARDING, updated_at: at, updated_by: viewer.name.slice(0, 120) }
+  // No row when read: add it whole, only if there still isn't one (a row added meanwhile wins, and isn't touched).
+  // A row when read: only while it's exactly as read, and not Qualified.
+  let wrote: { data: unknown[] | null; error: { message: string } | null }
+  if (read.head) {
+    let q = db.from('contractor_onboarding').update(values).eq('contractor_id', viewer.contractor.id).is('qualified_at', null)
+    q = read.head.updatedAt ? q.eq('updated_at', read.head.updatedAt) : q.is('updated_at', null)
+    wrote = await q.select('contractor_id')
+  } else {
+    wrote = await db.from('contractor_onboarding').upsert({ contractor_id: viewer.contractor.id, ...values }, { onConflict: 'contractor_id', ignoreDuplicates: true }).select('contractor_id')
+  }
+  const { data, error } = wrote
   if (error) {
     console.error('[onboarding] qualify', error.message)
     return false
   }
+  // Nothing written: the row changed since it was read (staff, or another last step). Finish tries again.
   if (!data?.length) return false
   await logActivity(viewer, { entity: 'onboarding', entityId: 'qualified', action: 'update', summary: `${viewer.name} finished getting started: ${viewer.contractorName} is a Qualified Crazy Seal contractor` })
   return true
@@ -138,10 +153,11 @@ const done = (r: { ok: true; qualified: boolean }, message: string, next: string
   ok: true,
   qualified: r.qualified,
   message: r.qualified ? 'You’re Qualified!' : message,
-  next: r.qualified ? GET_STARTED : next,
+  // Qualified: on to their regular portal.
+  next: r.qualified ? PORTAL_HOME : next,
 })
 
-/** The step done by tapping a button: the customer page. (The video is finished by watching half of it: finishIntroVideo.) */
+/** The step done by tapping a button: See your branding (the customer page), the last step. */
 export async function confirmOnboardingStep(step: unknown): Promise<OnboardingResult> {
   if (step !== 'page') return { ok: false, error: 'That step isn’t done this way.' }
   const b = await begin(step)
@@ -158,7 +174,7 @@ const FASTEST = 2
 /** Slack for clocks and the network, in seconds. */
 const SLACK = 3
 
-export type IntroResult = { ok: true; message: string; qualified?: boolean } | { ok: false; error: string; retryIn?: number }
+export type IntroResult = { ok: true; message: string } | { ok: false; error: string; retryIn?: number }
 
 /** Notes when this person started the welcome video (the first time counts). Never in View as, except in a demo. Not ok: try again. */
 export async function startIntroVideo(): Promise<{ ok: boolean }> {
@@ -173,9 +189,9 @@ export async function startIntroVideo(): Promise<{ ok: boolean }> {
  * least half of it (`watched` seconds, counted by the player from what was
  * actually played, so skipping ahead doesn't count), or their phone couldn't
  * play it (`couldNotPlay`: let through, not held back). Watching it also
- * finishes the company's video step, when their role can do it. The server
  * checks the half against the length saved with the video, and that enough
- * real time has passed since they started it.
+ * real time has passed since they started it. It's the introduction, not a
+ * getting-started step: it saves for this person only.
  */
 export async function finishIntroVideo(input: { watched?: unknown; url?: unknown; couldNotPlay?: unknown } | null): Promise<IntroResult> {
   const state = await getViewerState()
@@ -199,7 +215,7 @@ export async function finishIntroVideo(input: { watched?: unknown; url?: unknown
 
   const view = await readIntroView(viewer.proUserId)
   if (view.failed) return { ok: false, error: TRY_AGAIN }
-  // Before 070 there's nowhere to keep it per person (and nobody is sent to the welcome page): only the company's step.
+  // Before 070 there's nowhere to keep it (and nobody is sent to the welcome page): nothing to save.
   // Saved once; someone let through because their phone couldn't play it is saved again when they do watch it.
   if (view.available && (!view.doneAt || (view.outcome === 'could_not_play' && !couldNotPlay))) {
     if (!couldNotPlay) {
@@ -233,15 +249,10 @@ export async function finishIntroVideo(input: { watched?: unknown; url?: unknown
   }
   revalidate()
   if (couldNotPlay) return { ok: true, message: 'Carry on. You can watch it later on Training.' }
-
-  // The company's step: when their role can do it, and it isn't done yet (finish() records it once).
-  const b = await begin('video')
-  if (!b.ok) return { ok: true, message: 'Saved' }
-  const r = await finish(b, 'video', {})
-  return r.ok ? { ok: true, message: r.qualified ? 'You’re Qualified!' : 'Saved', qualified: r.qualified } : { ok: true, message: 'Saved' }
+  return { ok: true, message: 'Saved' }
 }
 
-/** The engine's price for the practice kit: the contractor's own price, through the onboarding gate, as a real quote is priced. */
+/** The engine's price for the practice quote: the contractor's own price, through the onboarding gate, as a real quote is priced. */
 async function practicePrice(viewer: ContractorViewer, inputs: ReturnType<typeof parseRoofInputs>, shipTo: ShipTo | null) {
   if ('error' in inputs) throw new Error(inputs.error)
   const c = viewer.contractor
@@ -263,8 +274,9 @@ async function practicePrice(viewer: ContractorViewer, inputs: ReturnType<typeof
 }
 
 /**
- * Saves the practice kit: the quote builder's answers, priced by the engine.
- * Nothing goes into Quotes, nothing is emailed, nothing goes to Shopify.
+ * Saves the practice quote (step 1, Build a quote): the quote builder's
+ * answers, priced by the engine. Nothing goes into Quotes, nothing is
+ * emailed, nothing goes to Shopify.
  */
 export async function savePracticeKit(input: { inputs?: unknown; shipTo?: unknown; notes?: unknown; projectId?: unknown } | null): Promise<OnboardingResult> {
   const b = await begin('quote')
@@ -307,30 +319,32 @@ export async function savePracticeKit(input: { inputs?: unknown; shipTo?: unknow
   }
   const saved = await finish(b, 'quote', kit as unknown as Record<string, unknown>, { replace: true })
   if (!saved.ok) return saved
-  // A practice order placed before stays the order of this kit.
+  // A practice order placed before stays the order of this quote.
   if (b.record.steps.order) {
     const order: PracticeOrder = { number: PRACTICE_ORDER_NUMBER, total: kit.total, summary: kit.summary }
     const { error } = await createAdminClient().from('contractor_onboarding_steps').update({ data: order }).eq('contractor_id', b.viewer.contractor.id).eq('step', 'order')
     if (error) console.error('[onboarding] practice order total', error.message)
   }
-  return done(saved, 'Practice kit saved', `${GET_STARTED}order/`)
+  return done(saved, 'Practice quote saved', STEP_INFO.order.href)
 }
 
-/** Places the practice order for the practice kit. Pretend: nothing is charged, shipped or sent to Shopify. */
+/** Places the practice order for the practice quote. Pretend: nothing is charged, shipped or sent to Shopify. */
 export async function placePracticeOrder(): Promise<OnboardingResult> {
   const b = await begin('order')
   if (!b.ok) return b
   const kit = readPracticeKit(b.record.steps.quote?.data)
-  if (!kit) return { ok: false, error: 'Build your practice kit first.' }
+  if (!kit) return { ok: false, error: 'Build your practice quote first.' }
   const order: PracticeOrder = { number: PRACTICE_ORDER_NUMBER, total: kit.total, summary: kit.summary }
   const r = await finish(b, 'order', order as unknown as Record<string, unknown>)
   if (!r.ok) return r
-  return done(r, 'Practice order placed', `${GET_STARTED}order/`)
+  return done(r, 'Practice order placed', STEP_INFO.order.href)
 }
 
 /**
  * The practice warranty: the real form's required answers, checked as the
- * real route checks them, for the practice order. The photos never leave the
+ * real route checks them, for the practice order. Photos are optional here
+ * (the user, 2026-12-14: "they might not have photos to begin with"); the
+ * real form still needs a before and an after. Photos never leave the
  * browser; only how many were picked comes here. The owner's name and email
  * aren't kept.
  */
@@ -343,26 +357,26 @@ export async function registerPracticeWarranty(input: Record<string, unknown> | 
   const name = text(input?.name, 120)
   const email = emailAddress(input?.email)
   const orderNumber = text(input?.order_number, 40).replace(/^#/, '')
-  const before = Number(input?.before_photos)
-  const after = Number(input?.after_photos)
+  const count = (v: unknown) => (Number.isFinite(Number(v)) ? Math.min(50, Math.max(0, Math.floor(Number(v)))) : 0)
+  const before = count(input?.before_photos)
+  const after = count(input?.after_photos)
   const rating = Number(input?.rating)
   if (!name || !email) return { ok: false, error: 'Add the owner’s name and a valid email.' }
   if (!orderNumber) return { ok: false, error: 'Pick the order this job’s Crazy Seal came from.' }
   if (orderNumber !== order.number) return { ok: false, error: `Pick your practice order, ${order.number}.` }
-  if (!(before >= 1) || !(after >= 1)) return { ok: false, error: 'Add at least one before photo and one after photo.' }
   if (!(Number.isInteger(rating) && rating >= 1 && rating <= 5)) return { ok: false, error: 'Rate this Crazy Seal job.' }
   if (input?.warranty_consent !== true) return { ok: false, error: 'Tick the warranty agreement.' }
   const warranty: PracticeWarranty = {
     orderNumber,
     projectType: text(input?.project_type, 40) || null,
-    before: Math.min(50, Math.floor(before)),
-    after: Math.min(50, Math.floor(after)),
+    before,
+    after,
     rating,
   }
   const r = await finish(b, 'warranty', warranty as unknown as Record<string, unknown>)
   if (!r.ok) return r
-  // The last step: finishing it makes the company Qualified (r.qualified), unless it already was.
-  return done(r, 'Practice warranty registered', GET_STARTED)
+  // Finishing it makes the company Qualified (r.qualified) when See your branding was done before.
+  return done(r, 'Practice warranty registered', STEP_INFO.page.href)
 }
 
 /**
@@ -373,13 +387,11 @@ export async function finishOnboarding(): Promise<OnboardingResult> {
   const g = await portalAction('dashboard.view')
   if (!g.ok) return g
   if (!onboardingCounts(g.viewer)) return { ok: false, error: VIEW_AS }
-  const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
+  const record = await readOnboarding(g.viewer.contractor.id)
   if (!record.available) return { ok: false, error: NOT_ON }
-  if (content.failed) return { ok: false, error: TRY_AGAIN }
-  if (record.qualifiedAt) return { ok: true, qualified: false, message: 'Already Qualified', next: GET_STARTED }
-  const hasVideo = Boolean(content.video)
-  if (!allStepsDone(stepsDone(record), hasVideo)) return { ok: false, error: 'Some steps aren’t done yet. Open Get started to see which.' }
-  const qualified = await qualifyIfDone(g.viewer, hasVideo)
+  if (record.qualifiedAt) return { ok: true, qualified: false, message: 'Already Qualified', next: PORTAL_HOME }
+  if (!allStepsDone(stepsDone(record))) return { ok: false, error: 'Some steps aren’t done yet. Open Get started to see which.' }
+  const qualified = await qualifyIfDone(g.viewer)
   revalidate()
-  return qualified ? { ok: true, qualified: true, message: 'You’re Qualified!', next: GET_STARTED } : { ok: false, error: 'That didn’t save. Try again in a minute, or ask Crazy Seal in Support.' }
+  return qualified ? { ok: true, qualified: true, message: 'You’re Qualified!', next: PORTAL_HOME } : { ok: false, error: 'That didn’t save. Try again in a minute, or ask Crazy Curtis.' }
 }

@@ -4,9 +4,9 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { ArrowRight, Check, Loader2, LogOut, Play, RotateCcw, Undo2 } from 'lucide-react'
+import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
-import { MASCOT_NAME, MASCOT_POSES } from '@/components/onboarding/mascot'
 import { InfoTip, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 import { INTRO_VIDEO_TITLE, INTRO_WATCH_SHARE, type PortalIntroVideo } from '@/lib/onboarding/content-shared'
@@ -17,9 +17,10 @@ import { TrackedVideo, useIntroSave, type VideoProblem, type WatchProgress } fro
 const HELP: Help = {
   what: 'A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it.',
   points: [
-    'Watch at least half of it to open your portal. You only do this once.',
+    'Watch at least half of it to continue. You only do this once.',
     'Skipping ahead doesn’t count: the bar counts the parts you’ve played.',
-    'You can keep watching to the end after your portal opens, or watch it again any time on Training.',
+    'Then a new company does four short practice steps in Get started, and the rest of the portal opens.',
+    'You can keep watching to the end, or watch it again any time on Training.',
     'If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer.',
   ],
 }
@@ -32,19 +33,29 @@ function length(seconds: number | null): string {
   return ` It’s about ${minutes} minute${minutes === 1 ? '' : 's'} long.`
 }
 
+/*
+ * Phones held sideways are short: there the page goes side by side (the video on the left, the words and
+ * Continue on the right) so the whole video fits on the screen. The variant is written out in full in each
+ * class (Tailwind reads class names whole): [@media(orientation:landscape)_and_(max-height:540px)].
+ */
+
 /**
- * The welcome page (/portal/welcome/): the welcome video, before the rest of
- * the portal. Continue opens once half of it has been played and saved
- * (finishIntroVideo); a phone that can't play it can carry on. Staff in View
- * as of a real contractor see it as the contractor would, but nothing is
- * saved and Continue is open for them; in a "New contractor demo" they go
- * through it as the contractor would. Back to admin ends the view.
+ * The welcome page (/portal/welcome/): the welcome video on its own page,
+ * before Get started and the rest of the portal. The video sits in a centred
+ * card with soft rounded corners and a shadow; under it, how much has been
+ * watched and the half that opens Continue. Continue opens once half of it
+ * has been played and saved (finishIntroVideo), and goes to Get started for
+ * a new contractor, or their portal; a phone that can't play it can carry on.
+ * Staff in View as of a real contractor see it as the contractor would, but
+ * nothing is saved and Continue is open for them; in a "New contractor demo"
+ * they go through it as the contractor would. Back to admin ends the view.
  */
 export function WelcomeIntro({
   video,
   firstName,
   contractorName,
   next,
+  toGetStarted,
   done,
   watched,
   frame,
@@ -54,6 +65,8 @@ export function WelcomeIntro({
   contractorName: string
   /** Where Continue goes. */
   next: string
+  /** Continue goes to Get started (a new contractor), not their portal. */
+  toGetStarted: boolean
   /** They got through it before (watching it again): Continue is open. */
   done: boolean
   /** They watched half before (nothing more to save; someone let through because it couldn't play still saves it). */
@@ -73,6 +86,10 @@ export function WelcomeIntro({
   const half = Math.round(INTRO_WATCH_SHARE * 100)
   const saved = save.state.status === 'saved'
   const open = done || staffView || saved
+  // As it was when the page opened: saving their watch refreshes the page, which then says "watched".
+  const [before] = useState({ watched, seen: watched || done })
+  const shown = before.watched ? 100 : pct
+  const nextLine = toGetStarted ? 'Next: four short practice steps, then your portal opens.' : 'Next: your portal.'
 
   // If the page doesn't change (a dropped connection), the buttons come back.
   function leave(to: () => void) {
@@ -98,13 +115,94 @@ export function WelcomeIntro({
     }
   }
 
-  return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden">
-      {mark && <StaleViewGuard mark={mark} />}
-      <div aria-hidden="true" className="pointer-events-none absolute -left-40 -top-40 h-[32rem] w-[32rem] rounded-full bg-[var(--p-primary)] opacity-[0.16] blur-[120px]" />
-      <div aria-hidden="true" className="pointer-events-none absolute -bottom-48 -right-40 h-[30rem] w-[30rem] rounded-full bg-[var(--p-accent)] opacity-[0.10] blur-[120px]" />
+  const status = (
+    <span aria-live="polite" className="min-w-0">
+      {problem === 'network' && !open ? (
+        <span className="text-amber-300">The video stopped loading. Check your connection.</span>
+      ) : saved || done ? (
+        <span className="inline-flex items-center gap-1 text-emerald-300">
+          <Check className="h-3.5 w-3.5" /> {before.watched || saved ? 'Watched. You can continue.' : 'You can continue.'}
+        </span>
+      ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
+        <span className="inline-flex items-center gap-1.5">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" /> {save.state.status === 'waiting' ? 'Keep watching a little longer…' : 'Saving…'}
+        </span>
+      ) : staffView ? (
+        'Nothing you watch here is saved.'
+      ) : (
+        <span className="inline-flex items-center gap-1.5">
+          <Play className="h-3.5 w-3.5 shrink-0 text-[var(--p-primary)]" /> Watch at least half to continue
+        </span>
+      )}
+    </span>
+  )
 
-      <header className="relative z-10 flex items-center justify-between gap-3 px-4 py-4 sm:px-8">
+  const progress = (
+    <div>
+      <div className="flex items-center justify-between gap-3 text-xs font-semibold text-[var(--p-muted)]">
+        {status}
+        <span className="shrink-0 tabular-nums">{shown}% watched</span>
+      </div>
+      <div
+        className="relative mt-2 h-2 overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--p-ink)_12%,transparent)]"
+        role="progressbar"
+        aria-label="How much of the video you’ve watched"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={shown}
+      >
+        <div className="h-full rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] transition-[width] duration-500" style={{ width: `${shown}%` }} />
+        {/* The half that opens Continue. */}
+        <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-[var(--p-ink)] opacity-40" style={{ left: `${half}%` }} />
+      </div>
+      {save.state.status === 'failed' && (
+        <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-red-300">
+          {save.state.error}
+          {!failed && (
+            <button type="button" onClick={save.retry} className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
+              <RotateCcw className="h-3.5 w-3.5" /> Try again
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  )
+
+  const action =
+    failed && !open ? (
+      <div className="flex w-full flex-col items-center gap-2 text-center">
+        <p className="text-sm text-[var(--p-muted)]">
+          {problem === 'stuck' ? 'The video isn’t playing.' : 'This video won’t play on this phone or browser.'} Carry on for now; you can watch it later on Training, on a computer.
+        </p>
+        <button
+          type="button"
+          disabled={leaving || save.state.status === 'saving'}
+          onClick={async () => {
+            // Let through, not held back: saved as "couldn't play", then on.
+            if (await save.couldNotPlay()) go()
+          }}
+          className={twMerge(portalButton, 'w-full px-6 py-3 text-base sm:w-auto sm:min-w-64')}
+        >
+          Continue anyway <ArrowRight className="h-4 w-4" />
+        </button>
+      </div>
+    ) : (
+      <div className="flex w-full flex-col items-center gap-2 text-center">
+        <button type="button" disabled={!open || leaving} onClick={go} className={twMerge(portalButton, 'w-full px-6 py-3 text-base sm:w-auto sm:min-w-64')}>
+          {leaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {open ? 'Continue' : `Watch ${half}% to continue`} {open && !leaving && <ArrowRight className="h-4 w-4" />}
+        </button>
+        <p className="text-xs text-[var(--p-muted)]">{nextLine}</p>
+      </div>
+    )
+
+  return (
+    <div className="relative flex min-h-[100svh] flex-col overflow-hidden">
+      {mark && <StaleViewGuard mark={mark} />}
+      {/* A soft glow of the portal's colors behind the card, nothing busy. */}
+      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[38%] h-[28rem] w-[min(60rem,140vw)] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--p-primary)] opacity-[0.10] blur-[120px]" />
+
+      <header className="relative z-10 flex items-center justify-between gap-3 px-4 py-3 sm:px-8 sm:py-4 [@media(orientation:landscape)_and_(max-height:540px)]:py-2">
         <p className="min-w-0 truncate text-sm font-semibold text-[var(--p-ink)]">
           {contractorName} <span className="hidden font-normal text-[var(--p-muted)] sm:inline">· Crazy Seal dealer portal</span>
         </p>
@@ -112,129 +210,77 @@ export function WelcomeIntro({
           // Ends the view (logged) and goes back, as the portal's View as banner does.
           <form action="/api/admin/view-as/exit/" method="post" className="shrink-0">
             <input type="hidden" name="back" value={back} />
-            <button type="submit" className={`${portalGhostButton} whitespace-nowrap`}>
+            <button type="submit" className={twMerge(portalGhostButton, 'whitespace-nowrap px-3 py-2')}>
               <Undo2 className="h-4 w-4" /> Back to admin
             </button>
           </form>
         ) : (
-          <button type="button" onClick={signOut} disabled={leaving} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
+          <button type="button" onClick={signOut} disabled={leaving} className={twMerge(portalGhostButton, 'shrink-0 whitespace-nowrap px-3 py-2')}>
             <LogOut className="h-4 w-4" /> Sign out
           </button>
         )}
       </header>
 
-      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 sm:px-8">
-        {demo && (
-          <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
-            This is a demo company: you’re seeing a new contractor’s first day.{open ? '' : ' Watch half the video to go on, as they would.'} It’s saved in this demo only, and the next demo starts over.
+      <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center px-4 pb-8 pt-2 sm:px-8 sm:pb-12 [@media(orientation:landscape)_and_(max-height:540px)]:pb-3 [@media(orientation:landscape)_and_(max-height:540px)]:pt-0">
+        {(demo || staffView) && (
+          <p className="mb-4 w-full max-w-3xl rounded-2xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-2.5 text-center text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)] [@media(orientation:landscape)_and_(max-height:540px)]:hidden">
+            {demo
+              ? `This is a demo company: you’re seeing a new contractor’s first day.${open ? '' : ' Watch half the video to go on, as they would.'} It’s saved in this demo only.`
+              : `You’re viewing as ${contractorName}. Each person on their team sees this page once, before their portal. Nothing you watch here is saved.`}
           </p>
         )}
-        {staffView && (
-          <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
-            You’re viewing as {contractorName}. Each person on their team sees this page before their portal opens, until they’ve watched half the video. Nothing you watch here is saved.
-          </p>
-        )}
-        <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: EASE_OUT_EXPO }} className="flex items-end gap-4">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={MASCOT_POSES.wave} alt={`${MASCOT_NAME}, Crazy Seal’s mascot`} className="hidden h-24 w-24 shrink-0 object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.35)] sm:block" />
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--p-kicker)]">Welcome{firstName ? `, ${firstName}` : ''}</p>
-            <h1 className="mt-1 flex flex-wrap items-center gap-x-1 text-2xl font-bold text-[var(--p-ink)] md:text-3xl">
+
+        <div className="flex w-full flex-col items-center [@media(orientation:landscape)_and_(max-height:540px)]:flex-row [@media(orientation:landscape)_and_(max-height:540px)]:items-center [@media(orientation:landscape)_and_(max-height:540px)]:gap-5">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, ease: EASE_OUT_EXPO }}
+            className="max-w-2xl text-center [@media(orientation:landscape)_and_(max-height:540px)]:hidden"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[var(--p-kicker)]">Welcome{firstName ? `, ${firstName}` : ''}</p>
+            <h1 className="mt-2 text-2xl font-bold leading-tight text-[var(--p-ink)] sm:text-3xl">
               {video.title || INTRO_VIDEO_TITLE}
-              <InfoTip label="Welcome video" help={HELP} className="-my-1" />
+              <span className="whitespace-nowrap">
+                {'⁠'}
+                <InfoTip label="Welcome video" help={HELP} className="-my-1 ml-1 align-middle" />
+              </span>
             </h1>
-            <p className="mt-1.5 text-sm text-[var(--p-muted)]">
-              {watched
-                ? 'You’ve watched it. Keep watching, or carry on to your portal.'
-                : done
-                  ? 'Your portal is open. Try the video again here, or carry on.'
-                  : `Watch at least half of this short video to open your portal.${length(video.duration)}`}
+            <p className="mx-auto mt-2 max-w-xl text-sm text-[var(--p-muted)] sm:text-base">
+              {before.seen ? 'You’ve seen this before. Watch it again, or continue.' : `Start here: a short video on how you make money with Crazy Seal.${length(video.duration)}`}
             </p>
-          </div>
-        </motion.div>
+          </motion.div>
 
-        <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.1, ease: EASE_OUT_EXPO }} className="mt-6">
-          <TrackedVideo
-            video={video}
-            onStart={save.start}
-            onProgress={(next) => {
-              setP(next)
-              save.progress(next)
-            }}
-            onHalf={save.half}
-            onProblem={setProblem}
-          />
-        </motion.div>
-
-        <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="min-w-0 flex-1">
-            {failed && !open ? (
-              <>
-                <p className="text-sm text-[var(--p-muted)]">
-                  {problem === 'stuck' ? 'The video isn’t playing.' : 'This video won’t play on this phone or browser.'} Carry on for now; you can watch it later on Training, on a computer.
-                </p>
-                {save.state.status === 'failed' && (
-                  <p role="alert" className="mt-2 text-sm text-red-300">
-                    {save.state.error}
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="flex items-center justify-between gap-3 text-xs font-semibold text-[var(--p-muted)]">
-                  <span aria-live="polite">
-                    {problem === 'network' && !open ? (
-                      <span className="text-amber-200">The video stopped loading. Check your connection.</span>
-                    ) : saved || done ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-300">
-                        <Check className="h-3.5 w-3.5" /> {save.state.status === 'saved' && save.state.qualified ? 'Watched. Your company is Qualified!' : watched || saved ? 'Watched. Your portal is open.' : 'Your portal is open.'}
-                      </span>
-                    ) : save.state.status === 'saving' || save.state.status === 'waiting' ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" /> {save.state.status === 'waiting' ? 'Keep watching a little longer…' : 'Saving…'}
-                      </span>
-                    ) : pct > 0 ? (
-                      `${pct}% watched · ${half}% opens your portal`
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5">
-                        <Play className="h-3.5 w-3.5 text-[var(--p-accent)]" /> Tap the video to play it
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div className="relative mt-2 h-2 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-label="How much of the video you’ve watched" aria-valuemin={0} aria-valuemax={100} aria-valuenow={watched ? 100 : pct}>
-                  <div className="h-full rounded-full bg-[image:var(--p-primary-grad)] transition-[width] duration-500" style={{ width: `${watched ? 100 : pct}%` }} />
-                  <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-white/60" style={{ left: `${half}%` }} />
-                </div>
-                {save.state.status === 'failed' && (
-                  <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-red-300">
-                    {save.state.error}
-                    <button type="button" onClick={save.retry} className="inline-flex items-center gap-1 font-semibold underline underline-offset-2">
-                      <RotateCcw className="h-3.5 w-3.5" /> Try again
-                    </button>
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-          {failed && !open ? (
-            <button
-              type="button"
-              disabled={leaving || save.state.status === 'saving'}
-              onClick={async () => {
-                // Let through, not held back: saved as "couldn't play", then on.
-                if (await save.couldNotPlay()) go()
+          {/* The video's card: centred, rounded, with a soft shadow. Never taller than the screen. */}
+          <motion.section
+            aria-label="Welcome video"
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.8, delay: 0.08, ease: EASE_OUT_EXPO }}
+            className="mt-6 w-full max-w-[min(100%,calc((100svh_-_25rem)_*_16_/_9_+_1.5rem))] min-w-[min(100%,18rem)] rounded-[1.75rem] border border-[var(--p-line)] bg-[var(--p-raised)] p-2 shadow-[0_2px_6px_-2px_rgba(0,20,40,0.12),0_40px_80px_-32px_rgba(0,20,40,0.45)] sm:p-3 [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:max-w-[min(62%,calc((100svh_-_5rem)_*_16_/_9_+_1rem))] [@media(orientation:landscape)_and_(max-height:540px)]:p-1.5"
+          >
+            <TrackedVideo
+              video={video}
+              className="rounded-[1.25rem] shadow-none ring-0"
+              onStart={save.start}
+              onProgress={(next) => {
+                setP(next)
+                save.progress(next)
               }}
-              className={portalButton}
-            >
-              Continue anyway <ArrowRight className="h-4 w-4" />
-            </button>
-          ) : (
-            <button type="button" disabled={!open || leaving} onClick={go} className={`${portalButton} sm:min-w-56`}>
-              {leaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {open ? 'Continue to your portal' : `Watch ${half}% to continue`} {open && !leaving && <ArrowRight className="h-4 w-4" />}
-            </button>
-          )}
+              onHalf={save.half}
+              onProblem={setProblem}
+            />
+            <div className="px-2 pb-1.5 pt-3 sm:px-3 [@media(orientation:landscape)_and_(max-height:540px)]:hidden">{progress}</div>
+          </motion.section>
+
+          <div className="mt-6 flex w-full max-w-md flex-col items-center [@media(orientation:landscape)_and_(max-height:540px)]:mt-0 [@media(orientation:landscape)_and_(max-height:540px)]:max-w-xs [@media(orientation:landscape)_and_(max-height:540px)]:flex-1 [@media(orientation:landscape)_and_(max-height:540px)]:gap-3">
+            {/* Sideways on a phone: the title and the bar move beside the video. */}
+            <div className="hidden w-full [@media(orientation:landscape)_and_(max-height:540px)]:block">
+              <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--p-kicker)]">Welcome{firstName ? `, ${firstName}` : ''}</p>
+              <p className="mt-1 text-base font-bold leading-snug text-[var(--p-ink)]">{video.title || INTRO_VIDEO_TITLE}</p>
+              <div className="mt-3">{progress}</div>
+            </div>
+            {action}
+          </div>
         </div>
       </main>
     </div>

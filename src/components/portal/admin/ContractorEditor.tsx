@@ -192,7 +192,7 @@ export function ContractorEditor({ contractor }: { contractor: AdminContractor |
               </span>
               <input
                 id={slugId}
-                className="h-8 min-w-0 flex-1 bg-transparent pr-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:outline-none"
+                className="h-8 min-w-0 flex-1 bg-transparent pr-2.5 text-base text-adm-ink placeholder:text-adm-faint focus:outline-none sm:text-[12.5px]"
                 value={form.slug}
                 placeholder={contractor ? '' : 'made from the company name'}
                 onChange={(e) => {

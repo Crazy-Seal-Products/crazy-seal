@@ -25,6 +25,7 @@ import {
   History,
   House,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Moon,
   PackagePlus,
@@ -95,6 +96,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   rewards: Gift,
   support: CurtisFace as unknown as LucideIcon,
   account: CircleUserRound,
+  start: ListChecks,
 }
 
 export interface FrameViewer {
@@ -125,6 +127,12 @@ export interface FrameViewer {
   curtis: { status: PortalCurtisStatus; unread: number; chatKey: string; proUserId: string }
   /** Sees dollar amounts (prices.view): false for a Team member without See prices. Missing means yes. */
   prices?: boolean
+  /**
+   * A new contractor held at Get started (src/lib/onboarding/hold.ts): the menu is Get started, Crazy
+   * Curtis and Account, with no View all switch until every step is done (the layout passes the simple
+   * view, so there's no tour either).
+   */
+  held?: boolean
 }
 
 type Phase = 'intro' | 'settling' | 'ready'
@@ -406,7 +414,7 @@ export function PortalFrame({
               boxShadow: '20px 0 60px -40px rgba(0,0,0,0.8)',
             }}
           >
-            <div className="flex h-20 items-center">{showContent ? <BrandMark name={viewer.contractorName} theme={t} size="corner" /> : <div className="h-11" />}</div>
+            <div className="flex min-h-20 items-center py-3">{showContent ? <BrandMark name={viewer.contractorName} theme={t} size="corner" /> : <div className="h-11" />}</div>
             <p className="mb-2 mt-1 text-[11px]" style={{ color: t.muted, opacity: showContent ? 1 : 0 }}>
               {viewer.contractorId ? 'Contractor portal' : 'Pro portal'}
             </p>
@@ -523,8 +531,8 @@ export function PortalFrame({
                     Your page <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
-                {/* Simple portal or View all: remembered for this person (src/lib/contractor/portal-view.ts). */}
-                <ViewSwitch view={view} line={m.line} color={m.ink} />
+                {/* Simple portal or View all: remembered for this person (src/lib/contractor/portal-view.ts). Not while held at Get started. */}
+                {!viewer.held && <ViewSwitch view={view} line={m.line} color={m.ink} />}
                 {view === 'full' && (
                   <TourButton
                     className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
@@ -780,9 +788,11 @@ function portalHelp(viewer: FrameViewer, view: PortalView): Help {
       : 'This is your Pro portal: your private part of the Crazy Seal website. Only you and Crazy Seal can see it.',
     points: [
       'The menu takes you to each part. On a big screen it is on the left. On a phone or tablet it is the row of buttons at the top; slide it sideways to see more.',
-      view === 'simple'
-        ? 'You’re in the simple portal: just the things most contractors do. Tap View all, at the top, to see every page. Tap Simple to come back. Your portal remembers which one you picked.'
-        : 'You’re seeing every page (View all). Tap Simple, at the top, for just the main things. Your portal remembers which one you picked.',
+      viewer.held
+        ? 'First, Get started: four short practice steps. When they’re done, the rest of your portal opens. Crazy Curtis and Account are open now.'
+        : view === 'simple'
+          ? 'You’re in the simple portal: just the things most contractors do. Tap View all, at the top, to see every page. Tap Simple to come back. Your portal remembers which one you picked.'
+          : 'You’re seeing every page (View all). Tap Simple, at the top, for just the main things. Your portal remembers which one you picked.',
       ...(view === 'full' ? ['On a big screen, tap a group’s name in the menu to fold its pages away. Tap it again to open it.'] : []),
       ...(viewer.slug ? ['Your page opens the page about your company that customers see on our website.'] : []),
       'The sun or moon button makes the screen light or dark.',
@@ -864,7 +874,7 @@ function ViewAsBanner({ viewer }: { viewer: FrameViewer }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-amber-300 to-amber-400 px-5 py-2 text-xs font-semibold text-[#1d1300] md:px-8">
       <span className="inline-flex items-center gap-2">
-        <Eye className="h-4 w-4" />
+        <Eye className="h-4 w-4 shrink-0" />
         {viewer.viewAs?.adminName} is viewing{' '}
         {viewer.contractorId ? `${viewer.contractorName}’s portal as ${viewer.name} (${viewer.roleLabel})` : `${viewer.name}’s portal`}. Changes
         you make here are saved to their account.

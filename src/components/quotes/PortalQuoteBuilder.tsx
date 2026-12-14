@@ -9,7 +9,7 @@ import { InfoTip, type Help } from '@/components/contractor/InfoTip'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel, ViewHeader } from '@/components/portal/ui'
 import { portalInput } from '@/components/portal/portal-styles'
-import { DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT, hybridText, parseRoofInputs, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
+import { DECK_TWO_GALLON_SQFT, FLAT_KIT_MAX_SQFT, hybridText, parseRoofInputs, ROOF_LIMITS, roofSqft, roofSummary, RV_ROOF_WIDTH_FT, type PriceBasis } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { APPLICATIONS, INSTALL_METHODS, ROOF_COLORS, stripCosts, usd, type Application, type InstallMethod, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { createPortalQuote, updatePortalQuote, type SavedQuote } from '@/lib/quotes/portal-actions'
@@ -24,7 +24,7 @@ import { deckHelp, EMPTY_ROOF, usePricePreview, withMethod, type RoofDraft } fro
  * (/portal/quotes/new/) or a saved one (/portal/quotes/<id>/edit/), laid out
  * like Thermo's quote builder: the roof questions on the left (project,
  * application and install method as toggle cards, size and (a flat roof's)
- * seams as sliders with a number, color swatches, ship-to; an RV isn't asked
+ * seams as big number boxes, color swatches, ship-to; an RV isn't asked
  * for seams, and gets the engine's minimum of Crazy Patch), and on the right the live
  * "Material proposal" (the full price less the contractor's best discount:
  * the live offer, shown as "Sale", their order-count level or their tier)
@@ -140,18 +140,6 @@ const SWATCH: Record<(typeof ROOF_COLORS)[number], string> = {
   Tan: 'linear-gradient(145deg, #E8D8B8 0%, #B89A6A 100%)',
 }
 
-/** Slider ranges per application; the number box takes any size the engine allows. */
-const SIZE_RANGE: Record<Application, { min: number; max: number; step: number }> = {
-  rv: { min: 5, max: 60, step: 1 },
-  residential: { min: 100, max: 8000, step: 50 },
-  commercial: { min: 500, max: 100000, step: 500 },
-}
-const SEAM_RANGE: Record<Application, { min: number; max: number; step: number }> = {
-  rv: { min: 0, max: 200, step: 5 },
-  residential: { min: 0, max: 1500, step: 10 },
-  commercial: { min: 0, max: 6000, step: 25 },
-}
-
 const toNum = (s: string) => {
   const n = Number(s.replace(/,/g, ''))
   return s.trim() && Number.isFinite(n) ? n : null
@@ -168,16 +156,17 @@ function basisLabel(basis: PriceBasis): string {
   return basis.kind === 'retail' ? basis.label.replace('Retail pricing', 'Small-roof price') : basis.label
 }
 
+/** A numbered section of the builder, with a heading big enough to find at a glance. */
 function Step({ n, title, hint, help, children }: { n: number; title: string; hint?: React.ReactNode; help?: Help; children: React.ReactNode }) {
   return (
-    <section className="border-t border-[var(--p-line)] pt-5 first:border-t-0 first:pt-0">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h2 className="flex items-center gap-2.5 text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--p-muted)]">
-          <span className="grid h-6 w-6 place-items-center rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-[11px] font-bold tracking-normal text-[var(--p-primary-ink,#fff)] shadow-[var(--p-glow)]">
+    <section className="border-t border-[var(--p-line)] pt-6 first:border-t-0 first:pt-0">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="flex min-w-0 items-center gap-3 text-lg font-bold leading-tight text-[var(--p-ink)] sm:text-xl">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] text-sm font-bold text-[var(--p-primary-ink,#fff)] shadow-[var(--p-glow)]">
             {n}
           </span>
           {title}
-          {help && <InfoTip label={title} help={help} size="xs" className="-my-1.5 -ml-1.5" />}
+          {help && <InfoTip label={title} help={help} size="sm" className="-my-1.5 -ml-2" />}
         </h2>
         {hint}
       </div>
@@ -211,8 +200,8 @@ function ToggleCard({ on, onClick, icon: Icon, title, sub, stacked = false }: { 
           <Icon className="h-[18px] w-[18px]" />
         </span>
         <span className={twMerge('min-w-0', !stacked && 'pr-5')}>
-          <span className="block text-sm font-semibold leading-snug text-[var(--p-ink)]">{title}</span>
-          {sub && <span className="mt-0.5 block text-[11px] leading-snug text-[var(--p-muted)]">{sub}</span>}
+          <span className="block text-[15px] font-semibold leading-snug text-[var(--p-ink)]">{title}</span>
+          {sub && <span className="mt-0.5 block text-xs leading-snug text-[var(--p-muted)]">{sub}</span>}
         </span>
       </span>
       <AnimatePresence>
@@ -232,90 +221,110 @@ function ToggleCard({ on, onClick, icon: Icon, title, sub, stacked = false }: { 
   )
 }
 
-const RANGE_CLS = [
-  'h-2 w-full cursor-pointer appearance-none rounded-full outline-none',
-  '[&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full',
-  '[&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-[var(--p-primary)]',
-  '[&::-webkit-slider-thumb]:shadow-[0_0_0_5px_color-mix(in_oklab,var(--p-primary)_28%,transparent),0_4px_12px_rgba(0,0,0,0.45)]',
-  '[&::-webkit-slider-thumb]:transition-transform [&::-webkit-slider-thumb]:duration-200 active:[&::-webkit-slider-thumb]:scale-125',
-  '[&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white',
-  '[&::-moz-range-thumb]:bg-[var(--p-primary)] [&::-moz-range-thumb]:shadow-[0_0_0_5px_color-mix(in_oklab,var(--p-primary)_28%,transparent),0_4px_12px_rgba(0,0,0,0.45)]',
-  'focus-visible:[&::-webkit-slider-thumb]:ring-4 focus-visible:[&::-webkit-slider-thumb]:ring-white/40',
-].join(' ')
+/** What's wrong with a typed size, and whether it's already too big (worth saying while they're still typing). */
+type SizeProblem = { text: string; over: boolean } | null
 
-/** A slider with the live number in mono beside the label, and a box to type an exact value. */
-function RangeField({
+/**
+ * A roof size: a clear label, a big box to type the number in (the unit inside it), and the hint on its own
+ * line under it. A number out of range isn't changed: a short message under the box says what it takes (the
+ * engine's limits), once they leave the box, or straight away when it's already too big.
+ */
+function SizeField({
   label,
   unit,
   value,
   onChange,
-  range,
+  check,
   hint,
   placeholder,
   help,
-  closed = false,
 }: {
   label: string
   unit: string
   value: string
   onChange: (v: string) => void
-  range: { min: number; max: number; step: number }
+  /** The message for a number out of range, or null when it's fine. */
+  check: (n: number) => SizeProblem
   hint?: React.ReactNode
   placeholder: string
   /** A "?" beside the label. */
   help?: Help
-  /** The slider's top is the most allowed (a part of the roof), so no "+" after it. */
-  closed?: boolean
 }) {
-  const n = toNum(value)
-  const slider = n == null ? range.min : Math.min(range.max, Math.max(range.min, n))
-  const pct = ((slider - range.min) / (range.max - range.min)) * 100
   const id = React.useId()
+  const [left, setLeft] = useState(false)
+  const n = toNum(value)
+  const problem: SizeProblem = !value.trim() ? null : n == null ? { text: 'Enter a number.', over: false } : check(n)
+  const shown = problem && (left || problem.over) ? problem.text : null
+  const describedBy = [`${id}-unit`, shown ? `${id}-msg` : null, hint ? `${id}-hint` : null].filter(Boolean).join(' ')
+  const cut = label.lastIndexOf(' ')
+  const head = cut > 0 ? label.slice(0, cut) : ''
+  const tail = cut > 0 ? label.slice(cut + 1) : label
   return (
     <div>
-      <div className="mb-2.5 flex items-center justify-between gap-3">
-        <span className="inline-flex items-center gap-0.5">
-          <label htmlFor={id} className="text-xs font-medium text-[var(--p-muted)]">
-            {label}
-          </label>
-          {help && <InfoTip label={label} help={help} size="xs" className="-my-1.5" />}
-        </span>
-        <span className="flex items-center gap-1.5 rounded-xl border border-[var(--p-line)] bg-black/25 py-1 pl-2.5 pr-2.5 shadow-[inset_0_1px_3px_rgba(0,0,0,0.35)] transition focus-within:border-[var(--p-primary)] focus-within:ring-4 focus-within:ring-[color-mix(in_oklab,var(--p-primary)_20%,transparent)]">
-          <input
-            id={id}
-            inputMode="numeric"
-            placeholder={placeholder}
-            value={value}
-            onChange={(e) => onChange(e.target.value.replace(/[^\d,.]/g, ''))}
-            className="w-20 bg-transparent text-right font-mono text-base font-semibold tabular-nums sm:text-sm text-[var(--p-ink)] outline-none placeholder:text-white/25"
-          />
-          <span className="font-mono text-[11px] text-[var(--p-muted)]">{unit}</span>
+      {/* The "?" sits in the label (as in the portal's other fields; it only explains, it doesn't focus the box),
+          kept with the label's last word so it never wraps onto a line of its own on a phone. The box is named
+          by the label's words alone (aria-labelledby), not the "?" too. */}
+      <label htmlFor={id} className="mb-2 block text-base font-semibold leading-snug text-[var(--p-ink)]">
+        {help && head ? (
+          <>
+            <span id={`${id}-head`}>{head}</span>{' '}
+            <span className="whitespace-nowrap">
+              <span id={`${id}-tail`}>{tail}</span>
+              <InfoTip label={label} help={help} size="sm" className="-my-1.5 ml-0.5" />
+            </span>
+          </>
+        ) : (
+          <>
+            <span id={`${id}-tail`}>{label}</span>
+            {help && <InfoTip label={label} help={help} size="sm" className="-my-1.5 ml-0.5" />}
+          </>
+        )}
+      </label>
+      <div className="relative sm:max-w-sm">
+        <input
+          id={id}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder={placeholder}
+          value={value}
+          aria-labelledby={help && head ? `${id}-head ${id}-tail` : `${id}-tail`}
+          aria-invalid={shown ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(e) => onChange(e.target.value.replace(/[^\d,.]/g, ''))}
+          onFocus={() => setLeft(false)}
+          onBlur={() => setLeft(true)}
+          className={twMerge(
+            'h-14 w-full min-w-0 rounded-2xl border border-[var(--p-line)] bg-black/20 pl-4 pr-16 text-xl font-semibold tabular-nums text-[var(--p-ink)] shadow-[inset_0_1px_3px_rgba(0,0,0,0.25)] outline-none transition placeholder:font-medium placeholder:text-white/30',
+            'focus:border-[var(--p-primary)] focus:ring-4 focus:ring-[color-mix(in_oklab,var(--p-primary)_20%,transparent)]',
+            shown && 'border-[var(--p-accent)] focus:border-[var(--p-accent)]',
+          )}
+        />
+        <span id={`${id}-unit`} aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-4 flex items-center text-base font-medium text-[var(--p-muted)]">
+          {unit}
         </span>
       </div>
-      <input
-        type="range"
-        aria-label={`${label} slider`}
-        min={range.min}
-        max={range.max}
-        step={range.step}
-        value={slider}
-        onChange={(e) => onChange(e.target.value)}
-        className={RANGE_CLS}
-        style={{
-          background: `linear-gradient(90deg, var(--p-primary) 0%, var(--p-accent) ${pct}%, rgba(255,255,255,0.1) ${pct}%, rgba(255,255,255,0.1) 100%)`,
-        }}
-      />
-      <div className="mt-1.5 flex justify-between font-mono text-[10px] text-[var(--p-muted)] opacity-70">
-        <span>{range.min.toLocaleString('en-US')}</span>
-        {hint && <span className="text-center font-sans opacity-100">{hint}</span>}
-        <span>
-          {range.max.toLocaleString('en-US')}
-          {closed ? '' : '+'}
-        </span>
+      <div aria-live="polite">
+        {shown && (
+          <p id={`${id}-msg`} className="mt-2 text-sm font-semibold leading-snug text-[var(--p-accent)]">
+            {shown}
+          </p>
+        )}
       </div>
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1.5 text-sm leading-snug text-[var(--p-muted)]">
+          {hint}
+        </p>
+      )}
     </div>
   )
 }
+
+/** The engine's range for a size, as a message when a number is outside it. */
+function inRange(limit: { min: number; max: number }, text: string): (n: number) => SizeProblem {
+  return (n) => (n > limit.max ? { text, over: true } : n < limit.min ? { text, over: false } : null)
+}
+
+const n0 = (n: number) => n.toLocaleString('en-US')
 
 export function PortalQuoteBuilder({
   pricing,
@@ -392,11 +401,18 @@ export function PortalQuoteBuilder({
   const rvLen = toNum(draft.rvLengthFt)
   const rvSqft = isRv && rvLen && rvLen > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: rvLen, seamsFt: 0, color: 'White' }) : null
   const hybrid = draft.installMethod === 'hybrid'
-  // A hybrid's direct-to-deck part runs from 0 to the whole roof (less 1); the split in words once it checks out.
+  // A hybrid's direct-to-deck part is more than 0 and less than the whole roof (rounded, as the engine
+  // does); the split in words once it checks out.
   const whole = isRv ? rvLen : toNum(draft.sqft)
-  // Under 2 (still typing, or too small to split) there's no whole yet: the slider keeps its usual range.
-  const wholeN = whole != null && Math.round(whole) >= 2 ? Math.round(whole) : null
-  const deckRange = app ? { min: 0, max: wholeN ? wholeN - 1 : SIZE_RANGE[app].max, step: isRv ? 1 : SEAM_RANGE[app].step } : null
+  const wholeLimit = isRv ? ROOF_LIMITS.rvLengthFt : ROOF_LIMITS.sqft
+  // Until the whole is a size the engine takes (still typing, or out of range) there's no whole to compare with.
+  const wholeN = whole != null && whole >= wholeLimit.min && whole <= wholeLimit.max ? Math.round(whole) : null
+  const deckCheck = (n: number): SizeProblem => {
+    const part = Math.round(n)
+    if (part <= 0) return { text: 'Enter more than 0.', over: false }
+    if (wholeN != null && part >= wholeN) return { text: `Enter less than the whole ${isRv ? `RV (${wholeN} ft)` : `roof (${n0(wholeN)} sq ft)`}.`, over: true }
+    return null
+  }
   const parsedSplit = hybrid && app ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
   const split = parsedSplit && !('error' in parsedSplit) ? hybridText(parsedSplit) : null
 
@@ -524,7 +540,7 @@ export function PortalQuoteBuilder({
               }}
             >
               <fieldset>
-                <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What are you sealing?</legend>
+                <legend className="mb-2.5 text-base font-semibold text-[var(--p-ink)]">What are you sealing?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {APPLICATIONS.map((a) => (
                     <ToggleCard key={a.key} stacked on={app === a.key} onClick={() => set(a.key === 'rv' && app !== 'rv' ? { application: a.key, seamsFt: '' } : { application: a.key })} icon={APPLICATION_CARD[a.key].icon} title={a.label} sub={APPLICATION_CARD[a.key].sub} />
@@ -532,7 +548,7 @@ export function PortalQuoteBuilder({
                 </div>
               </fieldset>
               <fieldset className="mt-4">
-                <legend className="mb-2 text-xs font-medium text-[var(--p-muted)]">What does it go over?</legend>
+                <legend className="mb-2.5 text-base font-semibold text-[var(--p-ink)]">What does it go over?</legend>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {INSTALL_METHODS.map((m) => (
                     <ToggleCard
@@ -557,7 +573,8 @@ export function PortalQuoteBuilder({
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}
                   transition={{ duration: 0.45, ease: EASE_OUT_EXPO }}
-                  className="space-y-6 overflow-hidden"
+                  // overflow-hidden for the height animation; the side padding keeps the boxes' focus rings inside it.
+                  className="-mx-2 space-y-6 overflow-hidden px-2"
                 >
                   <Step
                     n={3}
@@ -569,45 +586,52 @@ export function PortalQuoteBuilder({
                         isRv
                           ? `No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from ${DECK_TWO_GALLON_SQFT / RV_ROOF_WIDTH_FT} ft${hybrid ? ', counting only the direct-to-deck part' : ''}).`
                           : `Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to ${FLAT_KIT_MAX_SQFT} sq ft still gets its kit’s Crazy Patch, and a bigger one gets none.`,
-                        'Drag the slider, or type the exact number in the box.',
+                        'Type each number in its box.',
                       ],
                     }}
                   >
-                    <div className="space-y-5">
+                    <div className="space-y-6">
                       {isRv ? (
-                        <RangeField
+                        <SizeField
                           label="RV length"
                           unit="ft"
                           placeholder="32"
                           value={draft.rvLengthFt}
                           onChange={(rvLengthFt) => set({ rvLengthFt })}
-                          range={SIZE_RANGE.rv}
+                          check={inRange(ROOF_LIMITS.rvLengthFt, `Enter a length from ${ROOF_LIMITS.rvLengthFt.min} to ${ROOF_LIMITS.rvLengthFt.max} ft.`)}
                           hint={rvSqft ? `≈ ${rvSqft.toLocaleString('en-US')} sq ft at ${RV_ROOF_WIDTH_FT} ft wide` : `Figured at ${RV_ROOF_WIDTH_FT} ft wide`}
                         />
                       ) : (
-                        <RangeField label="Roof area" unit="sq ft" placeholder="2,400" value={draft.sqft} onChange={(sqft) => set({ sqft })} range={SIZE_RANGE[app]} hint="Length × width to coat" />
+                        <SizeField
+                          label="Roof area"
+                          unit="sq ft"
+                          placeholder="2,400"
+                          value={draft.sqft}
+                          onChange={(sqft) => set({ sqft })}
+                          check={inRange(ROOF_LIMITS.sqft, `Enter ${n0(ROOF_LIMITS.sqft.min)} to ${n0(ROOF_LIMITS.sqft.max)} sq ft.`)}
+                          hint="Length × width to coat"
+                        />
                       )}
-                      {hybrid && deckRange && (
-                        <RangeField
+                      {hybrid && (
+                        <SizeField
                           label={isRv ? 'Direct to deck (of the length)' : 'Direct to deck'}
                           unit={isRv ? 'ft' : 'sq ft'}
                           placeholder={isRv ? '8' : '400'}
                           value={(isRv ? draft.deckLengthFt : draft.deckSqft) ?? ''}
                           onChange={(v) => set(isRv ? { deckLengthFt: v } : { deckSqft: v })}
-                          range={deckRange}
-                          closed={wholeN != null}
+                          check={deckCheck}
                           help={deckHelp(isRv)}
                           hint={split ?? 'The rest goes over the existing roof'}
                         />
                       )}
                       {!isRv ? (
-                        <RangeField
+                        <SizeField
                           label="Seams and flashing"
                           unit="ft"
                           placeholder="0"
                           value={draft.seamsFt}
                           onChange={(seamsFt) => set({ seamsFt })}
-                          range={SEAM_RANGE[app]}
+                          check={inRange(ROOF_LIMITS.seamsFt, `Enter up to ${n0(ROOF_LIMITS.seamsFt.max)} ft, or leave it blank.`)}
                           hint="To patch first · optional"
                         />
                       ) : (

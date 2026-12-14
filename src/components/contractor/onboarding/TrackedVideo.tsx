@@ -229,7 +229,7 @@ export function TrackedVideo({
   )
 }
 
-export type SaveState = { status: 'idle' } | { status: 'saving' } | { status: 'waiting' } | { status: 'saved'; message: string; qualified: boolean } | { status: 'failed'; error: string }
+export type SaveState = { status: 'idle' } | { status: 'saving' } | { status: 'waiting' } | { status: 'saved'; message: string } | { status: 'failed'; error: string }
 
 /**
  * Saving that this person got through the welcome video (finishIntroVideo).
@@ -281,7 +281,7 @@ export function useIntroSave({
       }))
       if (!alive.current) return r.ok
       if (r.ok) {
-        setState({ status: 'saved', message: r.message, qualified: Boolean(r.qualified) })
+        setState({ status: 'saved', message: r.message })
         saved.current?.(r)
         return true
       }

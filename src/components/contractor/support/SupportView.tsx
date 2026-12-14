@@ -119,7 +119,7 @@ export function SupportView({
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <section
           aria-label={`Chat with ${MASCOT_NAME}`}
-          className="flex h-[calc(100dvh-13rem)] min-h-[480px] flex-col overflow-hidden rounded-3xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-[image:var(--p-panel,linear-gradient(160deg,rgba(18,95,151,0.3),rgba(3,40,74,0.8)))] shadow-[var(--p-shadow,0_28px_60px_-34px_rgba(0,0,0,0.85))] lg:h-[calc(100dvh-12rem)]"
+          className="flex h-[calc(100dvh-13rem)] min-h-[min(480px,calc(100dvh-5rem))] flex-col overflow-hidden rounded-3xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-[image:var(--p-panel,linear-gradient(160deg,rgba(18,95,151,0.3),rgba(3,40,74,0.8)))] shadow-[var(--p-shadow,0_28px_60px_-34px_rgba(0,0,0,0.85))] lg:h-[calc(100dvh-12rem)]"
         >
           <CurtisChat mode="page" firstName={firstName} chatKey={chatKey} proUserId={proUserId} pageLabel={MASCOT_NAME} status={status} unread={unread} />
         </section>

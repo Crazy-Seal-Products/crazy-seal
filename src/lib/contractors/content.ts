@@ -19,14 +19,32 @@ export interface Transformation {
   aspect: string
 }
 
+/** A card in the page's services section; `icon` names its picture (the page maps it to an icon). */
+export interface ServiceCard {
+  icon: 'roof' | 'seams' | 'surfaces' | 'stages' | 'reflective'
+  title: string
+  body: string
+}
+
 export interface SegmentCopy {
   eyebrow: string
+  /** What they do, for the line over the headline ("… in Boise, ID"). */
+  service: string
   heroLines: [string, string]
   lead: (name: string) => string
   trust: string[]
+  /**
+   * The photo behind the top of the page: made for the brand studio (public/brand-studio/preview/,
+   * the same photo its live preview shows), with no brand, lettering or faces in it.
+   */
+  heroPhoto: string
   heroShot: Transformation
   /** Surfaces it goes over (RV) or a short promise strip (commercial). */
   marquee: string[]
+  servicesHeading: string
+  services: ServiceCard[]
+  /** Why a seamless coating instead of the usual roof: the usual way, then this one. */
+  why: { heading: string; usual: { title: string; points: string[] }; seamless: { title: string; points: string[] } }
   stepsHeading: string
   steps: { title: string; body: string; image: string }[]
   traits: string[]
@@ -52,10 +70,12 @@ const sharedFaq = (name: string) => [
 export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
   rv: {
     eyebrow: 'RV roofing',
+    service: 'RV roof coating and restoration',
     heroLines: ['Your RV roof,', 'sealed for good.'],
     lead: (name) =>
       `${name} installs a seamless, fiber-infused silicone RV roof: one membrane over every seam and penetration, backed by a 50 year product warranty.`,
     trust: ['50 Year Product Warranty', 'Seamless silicone membrane', 'Professionally installed'],
+    heroPhoto: '/brand-studio/preview/rv-hero.jpg',
     heroShot: {
       label: 'Winnebago, full roof',
       before: `${MEDIA}/2019/07/Winnebago-Before-1-1024x1024.jpg`,
@@ -63,6 +83,31 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
       aspect: '1/1',
     },
     marquee: ['TPO', 'EPDM', 'Rubber', 'Vinyl', 'Aluminum', 'Fiberglass'],
+    servicesHeading: 'One seamless roof, end to end',
+    services: [
+      { icon: 'roof', title: 'Full RV roof systems', body: 'A seamless, fiber-infused silicone membrane over the whole roof, backed by a 50 year product warranty.' },
+      { icon: 'seams', title: 'Seams and penetrations', body: 'Vents, skylights, antennas and solar mounts are sealed first, then joined into the same membrane.' },
+      { icon: 'surfaces', title: 'Goes over the roof you have', body: 'TPO, EPDM, rubber, vinyl, aluminum and fiberglass.' },
+    ],
+    why: {
+      heading: 'Why a seamless roof, not another patch job',
+      usual: {
+        title: 'A typical RV roof',
+        points: [
+          'A substrate like rubber or EPDM is laid down first with adhesive.',
+          'Components are screwed, tacked and nailed on top, creating hundreds of potential leak points.',
+          'Only a layer of sealant protects those penetrations, and over time it can rot or deteriorate.',
+        ],
+      },
+      seamless: {
+        title: 'A seamless silicone roof',
+        points: [
+          'Every seam and penetration is sealed first.',
+          'A final membrane goes on top, over the roof you already have.',
+          'It all merges into one seamless membrane, backed by a 50 year product warranty.',
+        ],
+      },
+    },
     stepsHeading: 'Sealed in three steps',
     steps: [
       {
@@ -116,10 +161,12 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
   },
   commercial: {
     eyebrow: 'Commercial roofing',
+    service: 'Commercial roof coating and restoration',
     heroLines: ['Break the', 'repair-replace cycle.'],
     lead: (name) =>
       `${name} installs a seamless, fiber-infused silicone roof that goes over your existing roof, in stages, as budget allows.`,
     trust: ['Seamless silicone membrane', 'Installs over the existing roof', 'Staged to fit your budget'],
+    heroPhoto: '/brand-studio/preview/commercial-hero.jpg',
     heroShot: {
       label: 'Flat roof, full coverage',
       before: `${MEDIA}/2022/01/Center-Full-2-Before-1024x576.jpg`,
@@ -127,6 +174,27 @@ export const SEGMENT_COPY: Record<Segment, SegmentCopy> = {
       aspect: '16/9',
     },
     marquee: ['Over the existing roof', 'Staged installs', 'One permanent membrane', 'Trusted on thousands of roofs nationwide'],
+    servicesHeading: 'Restore the roof you have',
+    services: [
+      { icon: 'roof', title: 'Flat roof restoration', body: 'A seamless, fiber-infused silicone roof that goes over your existing roof. The old roof doesn’t come off.' },
+      { icon: 'stages', title: 'Staged installs', body: 'Install in stages as budget allows. Every stage chemically bonds to the last.' },
+      { icon: 'reflective', title: 'A reflective, tough finish', body: 'Waterproof, highly reflective, scratch resistant and maintenance free.' },
+    ],
+    why: {
+      heading: 'Why a coating, not a roof replacement',
+      usual: {
+        title: 'The repair-replace cycle',
+        points: ['Patch the leaks, then patch them again.', 'Tear off the old roof to replace it.', 'Pay for the whole roof at once.'],
+      },
+      seamless: {
+        title: 'A seamless silicone roof',
+        points: [
+          'Installs over the existing roof.',
+          'Staged installs let you spread the cost across budget years.',
+          'Every repair chemically bonds to the last until the whole roof is one permanent membrane.',
+        ],
+      },
+    },
     stepsHeading: 'A permanent roof, one stage at a time',
     steps: [
       {

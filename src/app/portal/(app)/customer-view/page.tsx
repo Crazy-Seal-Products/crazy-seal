@@ -17,8 +17,9 @@ export const metadata: Metadata = { title: 'Customer view' }
  * Seal lists it, or a preview of its top in their brand when it isn't
  * listed yet; a sample of the proposal they hand customers (ProposalSheet,
  * priced by the quote engine); and their brand, with the way into Brand
- * studio. Opened from getting started (?practice=1) it's the "your customer
- * page" step, with its Done bar on top.
+ * studio. Opened from getting started (?practice=1) it's the last step, "See
+ * your branding", with its Done bar on top (open while a new contractor is
+ * held at Get started).
  */
 export default async function CustomerViewPage({ searchParams }: { searchParams: Promise<{ practice?: string }> }) {
   const viewer = await requirePortal('catalog.view')

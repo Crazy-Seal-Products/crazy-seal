@@ -4694,7 +4694,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: PortalQuoteBuilder",
   "on": "Size / Size and seams",
-  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • Direct to deck: the feet of the RV’s length / the square feet where the old roof comes off down to the wood. The rest is coated over the existing roof. • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft, counting only the direct-to-deck part). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Drag the slider, or type the exact number in the box."
+  "note": "The RV’s length in feet. We figure the roof at … ft wide. / The roof area to coat, in square feet (length × width). • Direct to deck: the feet of the RV’s length / the square feet where the old roof comes off down to the wood. The rest is coated over the existing roof. • No seams for an RV: it gets Crazy Patch the way Crazy Seal’s RV kits do, a gallon (two on bare decking from … ft, counting only the direct-to-deck part). • Seams and flashing: the feet of seams to patch first. They set how much Crazy Patch you need. Left empty, a roof up to … sq ft still gets its kit’s Crazy Patch, and a bigger one gets none. • Type each number in its box."
  },
  {
   "where": "shared: PortalQuoteBuilder",

@@ -2,7 +2,7 @@ import { redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { portalSignIn } from '@/lib/contractor/guard'
 import { importWebsiteLeads } from '@/lib/contractor/leads'
-import { navFor, navForPersonal } from '@/lib/contractor/nav'
+import { navFor, navForPersonal, navWhileHeld } from '@/lib/contractor/nav'
 import { can, ROLE_INFO } from '@/lib/contractor/roles'
 import { getViewerState } from '@/lib/contractor/viewer'
 import { getPortalView } from '@/lib/contractor/portal-view'
@@ -11,6 +11,8 @@ import { VIEW_AS_HOME } from '@/lib/pro/view-as'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { cookies, headers } from 'next/headers'
 import { needsWelcome, welcomeFor } from '@/lib/onboarding/intro'
+import { onboardingHold } from '@/lib/onboarding/hold'
+import { GET_STARTED, openWhileHeld } from '@/lib/onboarding/steps'
 import { PORTAL_INTRO_COOKIE, PORTAL_THEME_COOKIE, portalThemeFor } from '@/lib/contractor/theme'
 import { PortalFrame } from '@/components/contractor/PortalFrame'
 import { curtisFor } from '@/lib/agent/dealer/status'
@@ -25,7 +27,9 @@ export const dynamic = 'force-dynamic'
  * team gets the personal portal (orders, warranties, rewards, support,
  * training). Everyone starts on the simple portal; View all, at the top
  * right, shows every page (src/lib/contractor/portal-view.ts). Signed-out
- * visitors go to sign in.
+ * visitors go to sign in. On a team: first the welcome video (once per
+ * person), then, for a new contractor, Get started until every step is done
+ * (src/lib/onboarding/hold.ts), with a menu of only what they can open.
  */
 export default async function ContractorPortalLayout({ children }: { children: React.ReactNode }) {
   const state = await getViewerState()
@@ -70,8 +74,13 @@ export default async function ContractorPortalLayout({ children }: { children: R
   }
 
   const { viewer } = state
+  const asked = (await headers()).get('x-cs-portal-path')
   // Each person on a team watches half the welcome video before the rest of the portal (src/lib/onboarding/intro.ts).
-  if (await needsWelcome(viewer)) redirect(welcomeFor((await headers()).get('x-cs-portal-path')))
+  if (await needsWelcome(viewer)) redirect(welcomeFor(asked))
+  // Then a new contractor finishes Get started before the rest. Each page's guard checks it too: this
+  // layout doesn't run again when they move between pages.
+  const held = await onboardingHold(viewer)
+  if (held && asked && !openWhileHeld(asked)) redirect(GET_STARTED)
   // Quote requests from the contractor's Crazy Seal page become customers and projects. Not on a View as
   // page load (opening a view changes nothing by itself); the contractor's next visit does it.
   if (!viewer.viewAs && can(viewer, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)
@@ -81,8 +90,8 @@ export default async function ContractorPortalLayout({ children }: { children: R
   const view = await getPortalView(viewer, viewer.contractor.id)
   return (
     <PortalFrame
-      nav={navFor(viewer, view)}
-      view={view}
+      nav={held ? navWhileHeld(viewer) : navFor(viewer, view)}
+      view={held ? 'simple' : view}
       playIntro={intro.playIntro}
       viewer={{
         name: viewer.name,
@@ -107,6 +116,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
         introKey: intro.introKey,
         curtis,
         prices: can(viewer, 'prices.view'),
+        held,
       }}
     >
       {children}

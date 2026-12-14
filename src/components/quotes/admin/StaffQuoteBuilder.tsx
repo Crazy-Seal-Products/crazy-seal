@@ -157,7 +157,8 @@ function Field({ label, hint, help, children, className }: { label: React.ReactN
   )
 }
 
-const BIG_INPUT = twMerge(inputCls, 'h-10 rounded-lg text-[14px] sm:text-[13.5px]')
+// 16px on phones (text-base from inputCls), or iPhones zoom in when a field is tapped.
+const BIG_INPUT = twMerge(inputCls, 'h-10 rounded-lg sm:text-[13.5px]')
 
 function Note({ icon, tone = 'info', children }: { icon: React.ReactNode; tone?: 'info' | 'warn'; children: React.ReactNode }) {
   return (
@@ -729,10 +730,11 @@ export function StaffQuoteBuilder({
               Change
             </button>
           </p>
-          <div className="mt-4 flex items-end justify-center gap-3">
+          {/* A big total and a long tier name don't fit side by side on a phone: the discount goes under it. */}
+          <div className="mt-4 flex flex-wrap items-end justify-center gap-x-3 gap-y-1">
             <AnimatedUsd value={result.total} className="text-5xl font-black tracking-tight text-adm-ink sm:text-[3.4rem]" />
             {result.discount_total > 0 && (
-              <span className="pb-1.5 text-left">
+              <span className="max-w-full pb-1.5 text-left">
                 <span className="block text-sm font-semibold text-adm-faint line-through tabular-nums">{money(result.subtotal_full)}</span>
                 <span className="mt-0.5 inline-block rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-extrabold text-adm-green">{discountLabel(result.tier_name, result.discount_pct)}</span>
               </span>
@@ -885,7 +887,7 @@ export function StaffQuoteBuilder({
           </fieldset>
 
           <Field label="Notes" hint="staff only" help="Anything other staff should know about this quote. The customer never sees it.">
-            <textarea className={twMerge(textareaCls, 'rounded-lg text-[13.5px]')} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Call before delivery, gate code…" />
+            <textarea className={twMerge(textareaCls, 'rounded-lg sm:text-[13.5px]')} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Call before delivery, gate code…" />
           </Field>
         </div>
 

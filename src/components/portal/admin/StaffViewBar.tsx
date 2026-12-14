@@ -1,5 +1,6 @@
 'use client'
 
+import { useLayoutEffect, useRef } from 'react'
 import { Eye, Undo2 } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { InfoTip } from './InfoTip'
@@ -33,8 +34,24 @@ export function StaffViewExit({ label, className }: { label: string; className?:
  * sight as the page scrolls.
  */
 export function StaffViewBar({ viewing }: { viewing: StaffViewing }) {
+  const bar = useRef<HTMLElement>(null)
+  // Its height, as --adm-view-bar on the admin: the boxes' title bars that stick under the top bar
+  // (PageBox, Pricing) stick under this bar too, instead of sliding beneath it.
+  useLayoutEffect(() => {
+    const el = bar.current
+    const shell = el?.closest<HTMLElement>('.cs-admin')
+    if (!el || !shell) return
+    const measure = () => shell.style.setProperty('--adm-view-bar', `${el.offsetHeight}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      shell.style.removeProperty('--adm-view-bar')
+    }
+  }, [])
   return (
-    <section aria-label="View as" className="sticky top-12 z-20 border-b border-adm-gold/45 bg-adm-gold/15 px-3 py-1.5 backdrop-blur-xl sm:px-4 lg:px-5">
+    <section ref={bar} aria-label="View as" className="sticky top-12 z-20 border-b border-adm-gold/45 bg-adm-gold/15 px-3 py-1.5 backdrop-blur-xl sm:px-4 lg:px-5">
       <div className="mx-auto flex w-full max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1.5 text-[12px] leading-snug text-adm-gold-text">
         <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {viewing.ended ? (

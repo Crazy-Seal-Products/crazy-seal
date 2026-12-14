@@ -34,7 +34,7 @@ export function ContractorLinkForm({ action }: { action: (email: string) => Prom
         value={email}
         onChange={(e) => setEmail(e.target.value)}
         placeholder="email on their Shopify record"
-        className="h-8 w-64 max-w-full rounded-md border border-adm-line bg-adm-input px-2.5 text-[12.5px] text-adm-ink placeholder:text-adm-faint focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25"
+        className="h-8 w-64 max-w-full rounded-md border border-adm-line bg-adm-input px-2.5 text-base text-adm-ink sm:text-[12.5px] placeholder:text-adm-faint focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25"
       />
       <button type="submit" disabled={pending} className={twMerge(BUTTON.default)}>
         {pending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}

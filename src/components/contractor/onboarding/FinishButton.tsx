@@ -6,7 +6,7 @@ import { BadgeCheck, Loader2 } from 'lucide-react'
 import { portalButton } from '@/components/portal/portal-styles'
 import { finishOnboarding } from '@/lib/onboarding/actions'
 
-/** Every step is done but Qualified didn't save: finish it (finishOnboarding). */
+/** Every step is done but Qualified didn't save: finish it (finishOnboarding), then on to their portal. */
 export function FinishButton() {
   const router = useRouter()
   const [pending, start] = useTransition()
@@ -22,7 +22,8 @@ export function FinishButton() {
             setError(null)
             const r = await finishOnboarding()
             if (!r.ok) return setError(r.error)
-            router.refresh()
+            if (r.next) router.push(r.next)
+            else router.refresh()
           })
         }
       >

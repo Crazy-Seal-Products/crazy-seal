@@ -200,7 +200,7 @@ export function CurtisChat({
 
   useEffect(() => {
     // Not on a phone: focusing the box there pops the keyboard up over the chat as it opens.
-    if (window.matchMedia('(min-width: 640px)').matches) box.current?.focus({ preventScroll: true })
+    if (window.matchMedia('(min-width: 640px) and (min-height: 501px)').matches) box.current?.focus({ preventScroll: true })
   }, [])
 
   const newChat = () => {

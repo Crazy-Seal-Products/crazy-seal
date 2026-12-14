@@ -79,6 +79,13 @@ export const QUOTE_HANDLES: readonly string[] = PRODUCT_KEYS.map((k) => QUOTE_PR
 /** Usable roof width of an RV, in feet. */
 export const RV_ROOF_WIDTH_FT = 8
 
+/** The sizes parseRoofInputs takes: an RV's length in feet, a flat roof's area in square feet, and its seams in feet. */
+export const ROOF_LIMITS = {
+  rvLengthFt: { min: 5, max: 60 },
+  sqft: { min: 10, max: 2_000_000 },
+  seamsFt: { min: 0, max: 100_000 },
+} as const
+
 /**
  * The least Crazy Patch a kit-sized roof gets, in gallons. Every Crazy Seal kit ships at least a gallon, for
  * the flashing, caps and penetrations every roof has. The builders don't ask an RV for seams (the old website
@@ -135,12 +142,13 @@ export function parseRoofInputs(raw: unknown): RoofInputs | { error: string } {
   if (!color) return { error: 'Choose a color.' }
   const num = (v: unknown) => (v === '' || v == null ? NaN : Number(String(v).replace(/,/g, '')))
   const seams = r.seamsFt === '' || r.seamsFt == null ? 0 : num(r.seamsFt)
-  if (!Number.isFinite(seams) || seams < 0 || seams > 100_000) return { error: 'Enter the seams in feet, or leave it blank.' }
+  if (!Number.isFinite(seams) || seams < ROOF_LIMITS.seamsFt.min || seams > ROOF_LIMITS.seamsFt.max) return { error: 'Enter the seams in feet, or leave it blank.' }
   const roofType = typeof r.roofType === 'string' && r.roofType.trim() ? r.roofType.trim().slice(0, 60) : null
 
   if (application === 'rv') {
     const len = num(r.rvLengthFt)
-    if (!Number.isFinite(len) || len < 5 || len > 60) return { error: 'Enter the RV’s length in feet (5 to 60).' }
+    const { min, max } = ROOF_LIMITS.rvLengthFt
+    if (!Number.isFinite(len) || len < min || len > max) return { error: `Enter the RV’s length in feet (${min} to ${max}).` }
     const rvLengthFt = Math.round(len)
     if (installMethod !== 'hybrid') return { application, installMethod, color, sqft: null, rvLengthFt, seamsFt: Math.round(seams), roofType }
     const deck = deckPart(num(r.deckLengthFt), rvLengthFt, true)
@@ -148,7 +156,7 @@ export function parseRoofInputs(raw: unknown): RoofInputs | { error: string } {
     return { application, installMethod, color, sqft: null, rvLengthFt, deckLengthFt: deck, seamsFt: Math.round(seams), roofType }
   }
   const sqft = num(r.sqft)
-  if (!Number.isFinite(sqft) || sqft < 10 || sqft > 2_000_000) return { error: 'Enter the roof size in square feet.' }
+  if (!Number.isFinite(sqft) || sqft < ROOF_LIMITS.sqft.min || sqft > ROOF_LIMITS.sqft.max) return { error: 'Enter the roof size in square feet.' }
   if (installMethod !== 'hybrid') return { application, installMethod, color, sqft: Math.round(sqft), rvLengthFt: null, seamsFt: Math.round(seams), roofType }
   const deck = deckPart(num(r.deckSqft), Math.round(sqft), false)
   if (typeof deck !== 'number') return deck

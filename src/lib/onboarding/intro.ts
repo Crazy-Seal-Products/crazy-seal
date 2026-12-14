@@ -5,8 +5,8 @@ import type { ContractorViewer } from '@/lib/contractor/viewer'
 import { safePortalNext } from '@/lib/contractor/next-path'
 import { VIEW_AS_HOME } from '@/lib/pro/view-as-shared'
 import { getOnboardingContent } from './content'
-import { readOnboarding } from './data'
-import { GET_STARTED } from './steps'
+import { onboardingHold } from './hold'
+import { GET_STARTED, openWhileHeld } from './steps'
 
 /**
  * The portal's welcome page (/portal/welcome/): before the rest of the
@@ -17,8 +17,9 @@ import { GET_STARTED } from './steps'
  * simple portal gives (the menu tour is for View all).
  *
  * Saved per person (contractor_intro_views, 070), so it stays with them when
- * their account moves company. Watching it also finishes the company's
- * "watch the welcome video" step of getting started.
+ * their account moves company. It's the introduction, before Get started,
+ * not one of its steps (the user, 2026-12-14): a new contractor goes on from
+ * here to Get started, everyone else to their portal.
  *
  * Nobody is held back by something going wrong: no video yet, the table not
  * there yet (before 070), or a read that fails all let them straight in; a
@@ -142,18 +143,15 @@ export function welcomeFor(asked: string | null): string {
 }
 
 /**
- * Where Continue goes: the page they asked for, else getting started while
- * the company isn't Qualified (it starts with this video), else the home page.
+ * Where Continue goes. A new contractor held at Get started (hold.ts): Get
+ * started, unless they asked for a page they can open while held. Anyone
+ * else: the page they asked for, else their portal's home.
  */
 export async function afterWelcome(viewer: ContractorViewer, asked: unknown): Promise<string> {
   const next = safePortalNext(asked)
-  if (next && next !== '/portal/' && !next.startsWith(WELCOME)) return next
-  try {
-    const record = await readOnboarding(viewer.contractor.id)
-    return record.available && !record.qualifiedAt ? GET_STARTED : '/portal/'
-  } catch {
-    return '/portal/'
-  }
+  const wanted = next && next !== '/portal/' && !next.startsWith(WELCOME) ? next : null
+  if (await onboardingHold(viewer)) return wanted && openWhileHeld(wanted) ? wanted : GET_STARTED
+  return wanted ?? '/portal/'
 }
 
 /**

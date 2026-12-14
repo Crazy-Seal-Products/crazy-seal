@@ -1,5 +1,6 @@
 import { headers } from 'next/headers'
 import { notFound, redirect } from 'next/navigation'
+import { sendHeldToGetStarted } from '@/lib/onboarding/hold'
 import { CONTRACTOR_SIGN_IN, safePortalNext } from './next-path'
 import { PREVIEW_COMPANY_ID } from './provision'
 import { can, type Capability } from './roles'
@@ -12,6 +13,8 @@ import { getViewerState, type AccountViewer, type ContractorViewer } from './vie
  * write calls portalAction(capability), so what a role can do through the
  * server matches what its screen shows (src/lib/contractor/roles.ts). View as
  * works like the account it shows: staff can make every change its role can.
+ * A new contractor held at Get started (src/lib/onboarding/hold.ts) is sent
+ * there from every page but the few they can open while held.
  */
 
 /**
@@ -36,6 +39,7 @@ export async function requirePortal(capability?: Capability): Promise<Contractor
   if (state.status === 'signed_out') redirect(await portalSignIn())
   if (state.status === 'personal') redirect('/portal/')
   if (capability && !can(state.viewer, capability)) notFound()
+  await sendHeldToGetStarted(state.viewer)
   return state.viewer
 }
 
@@ -48,6 +52,7 @@ export async function requireAccount(capability?: Capability): Promise<{ account
   if (state.status === 'signed_out') redirect(await portalSignIn())
   if (state.status === 'personal') return { account: state.account, viewer: null }
   if (capability && !can(state.viewer, capability)) notFound()
+  await sendHeldToGetStarted(state.viewer)
   return { account: state.viewer, viewer: state.viewer }
 }
 

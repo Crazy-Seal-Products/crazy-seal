@@ -7,7 +7,6 @@ import { STEP_INFO } from '@/lib/onboarding/steps'
 import { loadOnboardingView, stepNumber } from '@/lib/onboarding/view'
 import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
-import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { contractorPriceLabel } from '@/lib/quotes/portal'
 import { portalDiscountName } from '@/components/quotes/portal-quote-rows'
 import { Panel } from '@/components/portal/ui'
@@ -16,13 +15,14 @@ import { PracticeBanner } from '@/components/contractor/onboarding/PracticeBanne
 import { PracticeKitBuilder } from '@/components/contractor/onboarding/PracticeKitBuilder'
 import { StepGate } from '@/components/contractor/onboarding/StepGate'
 
-export const metadata: Metadata = { title: 'Practice kit' }
+export const metadata: Metadata = { title: 'Build a quote' }
 
 /**
- * Getting started's practice kit: the real quote builder at this contractor's
- * own prices (through the onboarding gate, as a real quote), whose Save keeps
- * the answers as practice and goes on to the practice order. Nothing is saved
- * to the saved quotes list. Opens with the last practice kit's answers when there is one.
+ * Getting started's first step, Build a quote: the real quote builder at this
+ * contractor's own prices (through the onboarding gate, as a real quote),
+ * whose Save keeps the answers as practice and goes on to the practice order.
+ * Nothing is saved to the saved quotes list. Opens with the last practice
+ * quote's answers when there is one.
  */
 export default async function PracticeKitPage() {
   const viewer = await requirePortal('dashboard.view')
@@ -56,7 +56,7 @@ export default async function PracticeKitPage() {
       <>
         {banner(false)}
         <Panel>
-          <p className="text-sm text-[var(--p-muted)]">Your role can’t build quotes. Ask your company’s owner or an admin to do this step; it counts for everyone.</p>
+          <p className="text-sm text-[var(--p-muted)]">Your access can’t build quotes. Ask {step.whoCan.length ? step.whoCan.join(' or ') : 'your company’s owner or an admin'} to do this step; it counts for everyone.</p>
         </Panel>
       </>
     )
@@ -66,7 +66,7 @@ export default async function PracticeKitPage() {
       <>
         {banner(false)}
         <Panel>
-          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
+          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or ask Crazy Curtis.</p>
         </Panel>
       </>
     )

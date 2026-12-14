@@ -33,6 +33,8 @@ const { getPortalAdmin } = await import('@/lib/portal/admin/auth')
 const { clearAdminCache } = await import('@/lib/portal/admin/cache')
 const { normalizeSettings } = await import('@/lib/pricing/settings')
 const intro = await import('@/lib/onboarding/intro')
+const { onboardingHold } = await import('@/lib/onboarding/hold')
+const { requirePortal, requireAccount } = await import('@/lib/contractor/guard')
 const { isDemoContractor } = await import('@/lib/contractor/demo')
 const { getViewerState } = await import('@/lib/contractor/viewer')
 
@@ -127,24 +129,60 @@ function nothingReal(db) {
 
 const KIT = { inputs: { application: 'rv', installMethod: 'over-existing', rvLengthFt: 30, seamsFt: 20, color: 'White' }, shipTo: { street: '1 Main St', city: 'Mobile', state: 'AL', zip: '36602' } }
 const WARRANTY = { order_number: 'PRACTICE-1001', name: 'Pat Owner', email: 'pat@example.com', project_type: 'RV Roof', before_photos: 2, after_photos: 1, rating: 5, warranty_consent: true }
+/** A redirect() thrown by a guard: where it sends them, or null when it let them through. */
+const redirected = async (fn) => {
+  try {
+    await fn()
+    return null
+  } catch (err) {
+    if (err?.redirectTo) return err.redirectTo
+    throw err
+  }
+}
+/** The portal page being asked for, as src/proxy.ts passes it on. */
+const asking = (path) => globalThis.__cs.headers.set('x-cs-portal-path', path)
+/** A real Crazy Seal order by the owner's verified Shopify customer. */
+const REAL_ORDER = {
+  shopify_customers: [{ shopify_id: 'cust-1', email: 'chase@roadsiderv.com', verified_email: true, deleted_at: null }],
+  shopify_orders: [{ shopify_id: 'ord-1', customer_shopify_id: 'cust-1', deleted_at: null, cancelled_at: null, test: false }],
+}
 
 // ─── the rules, plain ───
 
-test('the steps go in order; the video counts only once staff added one', () => {
-  assert.deepEqual(steps.requiredSteps(false), ['page', 'quote', 'order', 'warranty'], 'no quiz and no marketing step: they learn by doing')
-  assert.deepEqual(steps.requiredSteps(true), ['video', 'page', 'quote', 'order', 'warranty'])
+test('four steps in order: build a quote, order it, register its warranty, see your branding; the video isn’t a step', () => {
+  assert.deepEqual(steps.requiredSteps(), ['quote', 'order', 'warranty', 'page'], 'the user’s order of 2026-12-14')
+  assert.deepEqual([...steps.ONBOARDING_STEPS], ['quote', 'order', 'warranty', 'page'])
+  assert.equal(steps.isOnboardingStep('video'), false, 'the welcome video is the introduction now, not a step')
   assert.equal(steps.isOnboardingStep('marketing'), false, 'marketing isn’t a step any more')
+  assert.equal(steps.STEP_INFO.quote.title, 'Build a quote')
+  assert.equal(steps.STEP_INFO.page.title, 'See your branding')
   const now = { at: '2026-12-08', byName: 'Chase' }
-  assert.equal(steps.nextStep({}, false), 'page')
-  assert.equal(steps.nextStep({}, true), 'video')
-  assert.equal(steps.stepOpen('quote', {}, false), false)
-  assert.equal(steps.stepOpen('quote', { page: now }, false), true)
-  assert.equal(steps.stepOpen('quote', { page: now }, true), false, 'with a video, it comes first')
-  const all = Object.fromEntries(steps.requiredSteps(false).map((s) => [s, now]))
-  assert.equal(steps.allStepsDone(all, false), true)
-  assert.equal(steps.allStepsDone(all, true), false)
-  assert.deepEqual(steps.onboardingProgress({ page: now }, false), { done: 1, total: 4, minutesLeft: 7 })
-  assert.deepEqual(steps.onboardingProgress({ marketing: now }, false), { done: 0, total: 4, minutesLeft: 9 }, 'an old marketing step doesn’t count')
+  assert.equal(steps.nextStep({}), 'quote')
+  assert.equal(steps.stepOpen('quote', {}), true)
+  assert.equal(steps.stepOpen('order', {}), false)
+  assert.equal(steps.stepOpen('page', { quote: now, order: now }), false, 'branding comes last')
+  assert.equal(steps.stepOpen('page', { quote: now, order: now, warranty: now }), true)
+  // A company part-way through under the old order (video, page, quote…) keeps what it did.
+  const before = { video: now, page: now, quote: now }
+  assert.equal(steps.nextStep(before), 'order')
+  assert.equal(steps.stepOpen('page', before), true, 'a step done before can be practised again')
+  assert.deepEqual(steps.onboardingProgress(before), { done: 2, total: 4, minutesLeft: 4 }, 'the old video row doesn’t count')
+  const all = Object.fromEntries(steps.requiredSteps().map((s) => [s, now]))
+  assert.equal(steps.allStepsDone(all), true)
+  assert.equal(steps.allStepsDone({ ...before, order: now }), false)
+  assert.deepEqual(steps.onboardingProgress({}), { done: 0, total: 4, minutesLeft: 9 })
+  assert.deepEqual(steps.onboardingProgress({ marketing: now }), { done: 0, total: 4, minutesLeft: 9 }, 'an old marketing step doesn’t count')
+})
+
+test('a held contractor can open Get started and its screens, See your branding, the welcome page, Account and Crazy Curtis; nothing else', () => {
+  for (const open of ['/portal/get-started/', '/portal/get-started/quote/', '/portal/get-started/warranty/?x=1', '/portal/customer-view/?practice=1', '/portal/welcome/?next=%2Fportal%2F', '/portal/account/', '/portal/support/', '/portal/support'])
+    assert.equal(steps.openWhileHeld(open), true, open)
+  for (const shut of ['/portal/', '/portal/orders/', '/portal/quotes/new/', '/portal/training/', '/portal/warranties/', '/portal/get-started/../orders/', '/portal/get-startedx/', '/portal/admin/', '', null])
+    assert.equal(steps.openWhileHeld(shut), false, String(shut))
+  assert.equal(steps.canDoEveryStep({ role: 'owner' }), true)
+  assert.equal(steps.canDoEveryStep({ role: 'member', access: ['quotes', 'warranties', 'prices'] }), false, 'a Team member without ordering')
+  assert.equal(steps.canDoEveryStep({ role: 'member', access: ['orders', 'warranties'] }), true, 'ordering brings quotes and prices')
+  assert.equal(steps.canDoEveryStep({ role: 'sales_rep' }), false)
 })
 
 test('the gate leaves out only the picked discounts, only until Qualified, and promises only what would apply', () => {
@@ -195,27 +233,31 @@ test('a welcome video is a secure video file (the portal counts what was played)
 
 test('the portal’s view never carries who saved the video, and mentions a refresh only when a discount needs Qualified', () => {
   const record = { available: true, qualifiedAt: '2026-12-08T00:00:00Z', qualifiedBy: 'onboarding', note: null, updatedAt: null, updatedBy: null, steps: {} }
-  const video = { url: 'https://media.crazyseal.com/welcome.mp4', title: 'Welcome', poster: null, duration: 100, updatedAt: '2026-12-08T00:00:00Z', updatedBy: 'staff@crazyseal.com' }
-  const input = { record, video, gated: [], grant: { role: 'owner' }, tierId: null, orderCount: null, jobLevels: [], tiers: [], offerPct: 10, viewAs: false }
+  const input = { record, hasVideo: true, gated: [], grant: { role: 'owner' }, tierId: null, orderCount: null, jobLevels: [], tiers: [], offerPct: 10, viewAs: false }
   const view = buildOnboardingView(input)
-  assert.deepEqual(view.video, { url: 'https://media.crazyseal.com/welcome.mp4', title: 'Welcome', poster: null, duration: 100 })
+  assert.equal(view.hasVideo, true)
   assert.equal(JSON.stringify(view).includes('staff@crazyseal.com'), false)
+  assert.deepEqual(view.steps.map((s) => s.key), ['quote', 'order', 'warranty', 'page'])
   assert.equal(view.gatesDiscounts, false)
   assert.equal(buildOnboardingView({ ...input, gated: ['tier'] }).gatesDiscounts, true)
+  // Someone whose access can't do a step is told who can.
+  const member = buildOnboardingView({ ...input, grant: { role: 'member', access: ['quotes', 'prices'] }, whoCan: { order: ['Chase Stiver'], warranty: ['Chase Stiver', 'Olive Ops'] } })
+  assert.deepEqual(member.steps.find((s) => s.key === 'order').whoCan, ['Chase Stiver'])
+  assert.deepEqual(member.steps.find((s) => s.key === 'quote').whoCan, [], 'nothing to ask for a step they can do')
 })
 
 // ─── the practice steps ───
 
 test('the owner works through every step in order and the company becomes Qualified, with nothing real made', async () => {
   const db = await world()
-  assert.match((await actions.savePracticeKit(KIT)).error ?? '', /in order/i, 'the kit comes after the page step')
+  assert.match((await actions.confirmOnboardingStep('page')).error ?? '', /in order/i, 'See your branding comes last')
   assert.match((await actions.confirmOnboardingStep('marketing')).error ?? '', /isn’t done this way/, 'marketing isn’t a step any more')
-  assert.equal((await actions.confirmOnboardingStep('page')).ok, true)
-  assert.match((await actions.confirmOnboardingStep('video')).error ?? '', /isn’t done this way/, 'the video is finished by watching half of it, never by a tap')
+  assert.match((await actions.confirmOnboardingStep('video')).error ?? '', /isn’t done this way/, 'the video isn’t a step')
 
   const kit = await actions.savePracticeKit(KIT)
   assert.equal(kit.ok, true, kit.error)
   assert.equal(kit.next, '/portal/get-started/order/')
+  assert.equal(kit.message, 'Practice quote saved')
   const saved = db.tables.contractor_onboarding_steps.find((s) => s.step === 'quote')
   assert.equal(saved.data.summary.includes('30'), true)
   assert.ok(saved.data.total > 0, 'priced by the engine')
@@ -224,37 +266,63 @@ test('the owner works through every step in order and the company becomes Qualif
   assert.match((await actions.registerPracticeWarranty(WARRANTY)).error ?? '', /in order/i, 'the warranty comes after the order')
   assert.equal((await actions.placePracticeOrder()).ok, true)
   assert.match((await actions.registerPracticeWarranty({ ...WARRANTY, order_number: '4412' })).error, /practice order/)
-  assert.match((await actions.registerPracticeWarranty({ ...WARRANTY, after_photos: 0 })).error, /after photo/)
   assert.match((await actions.registerPracticeWarranty({ ...WARRANTY, warranty_consent: false })).error, /agreement/)
-  assert.equal(db.tables.contractor_onboarding.length, 0, 'not Qualified before the last step')
-  const last = await actions.registerPracticeWarranty(WARRANTY)
-  assert.equal(last.ok, true, last.error)
-  assert.equal(last.qualified, true, 'the practice warranty is the last step: no quiz')
-  assert.equal(last.message, 'You’re Qualified!')
+  // No photos: fine in practice (they might not have any yet).
+  const warrantyDone = await actions.registerPracticeWarranty({ ...WARRANTY, before_photos: 0, after_photos: undefined })
+  assert.equal(warrantyDone.ok, true, warrantyDone.error)
+  assert.equal(warrantyDone.qualified, false, 'See your branding is still to do')
+  assert.equal(warrantyDone.next, '/portal/customer-view/?practice=1', 'on to the last step')
   const warranty = db.tables.contractor_onboarding_steps.find((s) => s.step === 'warranty')
-  assert.deepEqual(warranty.data, { orderNumber: 'PRACTICE-1001', projectType: 'RV Roof', before: 2, after: 1, rating: 5 }, 'the owner’s name and email are not kept')
+  assert.deepEqual(warranty.data, { orderNumber: 'PRACTICE-1001', projectType: 'RV Roof', before: 0, after: 0, rating: 5 }, 'the owner’s name and email are not kept')
+  assert.equal(db.tables.contractor_onboarding.length, 0, 'not Qualified before the last step')
+
+  const last = await actions.confirmOnboardingStep('page')
+  assert.equal(last.ok, true, last.error)
+  assert.equal(last.qualified, true, 'See your branding is the last step')
+  assert.equal(last.message, 'You’re Qualified!')
+  assert.equal(last.next, '/portal/', 'then their regular portal')
   const row = db.tables.contractor_onboarding[0]
   assert.ok(row.qualified_at)
   assert.equal(row.qualified_by, 'onboarding')
-  assert.equal(db.tables.contractor_onboarding_steps.length, 4, 'page, kit, order and warranty')
+  assert.equal(db.tables.contractor_onboarding_steps.length, 4, 'quote, order, warranty and branding')
   assert.ok(db.tables.contractor_activity.some((a) => /Qualified Crazy Seal contractor/.test(a.summary)), 'the company’s Activity says so')
 
-  // Practicing the warranty again changes nothing and qualifies nobody twice.
+  // Practicing again changes nothing and qualifies nobody twice.
   const again = await actions.registerPracticeWarranty(WARRANTY)
   assert.equal(again.qualified, false)
+  assert.equal((await actions.confirmOnboardingStep('page')).qualified, false)
   assert.equal(db.tables.contractor_activity.filter((a) => a.entity_id === 'qualified').length, 1)
   nothingReal(db)
 })
 
-test('a team member does the steps their role allows; a sales rep can’t place the practice order', async () => {
+test('a company part-way through keeps the steps it did; an old video row changes nothing', async () => {
   const at = '2026-12-08T00:00:00Z'
   const done = (step, data = {}) => ({ contractor_id: US, step, completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data })
-  const db = await world({ as: 'pro-rep', tables: { contractor_onboarding_steps: [done('page')] } })
-  assert.equal((await actions.savePracticeKit(KIT)).ok, true, 'a sales rep builds kits')
+  const db = await world({ tables: { contractor_onboarding_steps: [done('video'), done('page')] } })
+  const view = await loadOnboardingView(await signedIn())
+  assert.equal(view.next, 'quote')
+  assert.deepEqual(view.progress, { done: 1, total: 4, minutesLeft: 7 })
+  assert.equal(view.steps.find((s) => s.key === 'page').status, 'done', 'their customer page step still counts')
+  assert.equal((await actions.confirmOnboardingStep('page')).ok, true, 'practising a done step again is fine')
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true)
+  assert.equal((await actions.placePracticeOrder()).ok, true)
+  const last = await actions.registerPracticeWarranty(WARRANTY)
+  assert.equal(last.qualified, true, 'with branding done before, the warranty finishes it')
+  assert.equal(last.next, '/portal/')
+  nothingReal(db)
+})
+
+test('a team member does the steps their role allows; a sales rep can’t place the practice order', async () => {
+  const db = await world({ as: 'pro-rep' })
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true, 'a sales rep builds quotes')
   const order = await actions.placePracticeOrder()
   assert.equal(order.ok, false)
   assert.match(order.error, /access/, 'the guard says they don’t have access (wave2/11’s words)')
   assert.equal(db.tables.contractor_onboarding_steps.some((s) => s.step === 'order'), false)
+  // Get started tells them who on their team can.
+  const view = await loadOnboardingView(await signedIn())
+  assert.deepEqual(view.steps.find((s) => s.key === 'order').whoCan, ['Chase Stiver', 'Olive Ops'])
+  assert.deepEqual(view.steps.find((s) => s.key === 'quote').whoCan, [])
 
   // Operations can order and file warranties, and it counts for the whole company.
   globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-ops'))
@@ -286,10 +354,9 @@ test('staff in View as can open practice but nothing they do counts', async () =
 
 // ─── the welcome page: half the video, once per person, before the portal ───
 
-test('each person watches half the welcome video once, before the portal; it finishes the company’s first step', async () => {
+test('each person watches half the welcome video once, before the portal; it’s the introduction, not a step', async () => {
   const db = await world({ video: VIDEO })
   assert.equal(await intro.needsWelcome(await signedIn()), true, 'the owner goes to the welcome page first')
-  assert.match((await actions.confirmOnboardingStep('page')).error, /watch the welcome video/i)
   assert.match((await actions.confirmOnboardingStep('video')).error, /isn’t done this way/, 'no tapping past it')
 
   assert.match((await actions.finishIntroVideo({ watched: 30 })).error, /half/, 'less than half')
@@ -310,18 +377,16 @@ test('each person watches half the welcome video once, before the portal; it fin
   assert.equal(row.contractor_id, US)
   assert.ok(row.done_at)
   assert.equal(await intro.needsWelcome(await signedIn()), false, 'saved: not asked again')
-  assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video')?.completed_by_name, 'Chase Stiver', 'the company’s video step is done')
-  assert.equal((await actions.confirmOnboardingStep('page')).ok, true, 'so the next step opens')
-  assert.ok(db.tables.contractor_activity.some((a) => /Welcome video/.test(a.summary)))
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'no getting-started step: Get started starts with Build a quote')
+  assert.equal(await intro.afterWelcome(await signedIn(), null), '/portal/get-started/', 'a new contractor goes on to Get started')
 
-  // Each person once: the operations member watches it too; the company's step stays as the owner did it.
+  // Each person once: the operations member watches it too.
   globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-ops'))
   assert.equal(await intro.needsWelcome(await signedIn()), true, 'everyone on the team, once each')
   db.tables.contractor_intro_views.push({ pro_user_id: 'pro-ops', contractor_id: US, started_at: ago(60), done_at: null, outcome: null })
   assert.equal((await actions.finishIntroVideo({ watched: 60 })).ok, true)
   assert.equal(await intro.needsWelcome(await signedIn()), false)
-  assert.equal(db.tables.contractor_onboarding_steps.filter((s) => s.step === 'video').length, 1)
-  assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video').completed_by_name, 'Chase Stiver')
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
   nothingReal(db)
 })
 
@@ -343,18 +408,24 @@ test('in a “New contractor demo”, staff in View as go through it as the new 
   assert.ok(frame.mark, 'the stale-tab guard knows the view')
   assert.equal((await loadOnboardingView(demo)).viewAs, false, 'the getting-started screens act as for the contractor')
 
+  // Intro, then the steps, then the portal.
   assert.equal(await intro.needsWelcome(demo), true, 'the welcome page comes first, as on a real first day')
   assert.equal((await actions.startIntroVideo()).ok, true)
   db.tables.contractor_intro_views[0].started_at = ago(60)
   assert.equal((await actions.finishIntroVideo({ watched: 55 })).ok, true)
   assert.equal(await intro.needsWelcome(await signedIn()), false)
-  assert.ok(db.tables.contractor_onboarding_steps.some((s) => s.step === 'video'), 'and the getting-started steps count')
-  assert.equal((await actions.confirmOnboardingStep('page')).ok, true)
+  assert.equal(await onboardingHold(await signedIn()), true, 'then held at Get started, as a new contractor is')
+  assert.equal(await intro.afterWelcome(await signedIn(), null), '/portal/get-started/')
+  asking('/portal/quotes/')
+  assert.equal(await redirected(() => requirePortal('quotes.view')), '/portal/get-started/')
   assert.equal((await actions.savePracticeKit(KIT)).ok, true)
   assert.equal((await actions.placePracticeOrder()).ok, true)
-  const last = await actions.registerPracticeWarranty(WARRANTY)
+  assert.equal((await actions.registerPracticeWarranty(WARRANTY)).ok, true)
+  const last = await actions.confirmOnboardingStep('page')
   assert.equal(last.ok, true, last.error)
   assert.equal(last.qualified, true, 'the demo becomes Qualified')
+  assert.equal(await onboardingHold(await signedIn()), false, 'and its portal opens')
+  assert.equal(await redirected(() => requirePortal('quotes.view')), null)
   assert.equal((await actions.finishOnboarding()).ok, true)
   nothingReal(db)
   // Admin > Pricing's count of Qualified contractors leaves demos out, and counts the real ones.
@@ -399,12 +470,11 @@ test('a phone that can’t play the video lets them carry on, and watching it la
   assert.equal(row.outcome, 'could_not_play')
   assert.equal(row.watched_seconds, null)
   assert.equal(await intro.needsWelcome(await signedIn()), false, 'not held back')
-  assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'but the company’s step waits for a real watch')
 
   row.started_at = ago(120)
   assert.equal((await actions.finishIntroVideo({ watched: 55 })).ok, true)
   assert.equal(db.tables.contractor_intro_views[0].outcome, 'watched')
-  assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video')?.completed_by_name, 'Chase Stiver')
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'the video is no getting-started step')
 })
 
 test('nobody is sent to the welcome page in View as, without a video, before 070 or when the check fails', async () => {
@@ -423,14 +493,14 @@ test('nobody is sent to the welcome page in View as, without a video, before 070
   assert.equal(db.tables.contractor_intro_views.length, 0)
   assert.equal(db.tables.contractor_onboarding_steps.length, 0)
 
-  // Before 070: nobody is sent there, and watching still finishes the company's step.
+  // Before 070: nobody is sent there, and nothing is saved.
   db = await world({ video: VIDEO })
   db.hooks.before.push(({ table, query }) => {
     if (table === 'contractor_intro_views') query.failWith = { code: 'PGRST205', message: "Could not find the table 'public.contractor_intro_views' in the schema cache" }
   })
   assert.equal(await intro.needsWelcome(await signedIn()), false)
   assert.equal((await actions.finishIntroVideo({ watched: 50 })).ok, true)
-  assert.equal(db.tables.contractor_onboarding_steps.find((s) => s.step === 'video')?.completed_by_name, 'Chase Stiver')
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
 
   // A read that fails lets them in rather than locking them out.
   db = await world({ video: VIDEO })
@@ -500,14 +570,17 @@ test('staff save the welcome video only as an uploaded file with its length', as
   assert.equal(db.tables.accelerator_program[0].intro_video, null)
 })
 
-test('the welcome page keeps the page they asked for, and otherwise goes on to getting started', async () => {
+test('the welcome page goes on to Get started for a new contractor, otherwise to the page they asked for or their portal', async () => {
   assert.equal(intro.welcomeFor('/portal/orders/1234/'), '/portal/welcome/?next=%2Fportal%2Forders%2F1234%2F')
   for (const plain of [null, '/portal/', '/portal/admin/', 'https://evil.example/portal/', '/portal/welcome/?next=/portal/x/']) assert.equal(intro.welcomeFor(plain), intro.WELCOME, String(plain))
   const db = await world({ video: VIDEO })
-  const viewer = await signedIn()
-  assert.equal(await intro.afterWelcome(viewer, '/portal/orders/1234/'), '/portal/orders/1234/')
-  assert.equal(await intro.afterWelcome(viewer, '//evil.example/'), '/portal/get-started/', 'not Qualified yet: getting started, which starts with this video')
+  let viewer = await signedIn()
+  assert.equal(await intro.afterWelcome(viewer, '/portal/orders/1234/'), '/portal/get-started/', 'held: their orders wait until Get started is done')
+  assert.equal(await intro.afterWelcome(viewer, '/portal/support/'), '/portal/support/', 'a page they can open while held')
+  assert.equal(await intro.afterWelcome(viewer, '//evil.example/'), '/portal/get-started/')
   db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: '2026-12-08T00:00:00Z', qualified_by: 'onboarding' })
+  viewer = await signedIn()
+  assert.equal(await intro.afterWelcome(viewer, '/portal/orders/1234/'), '/portal/orders/1234/')
   assert.equal(await intro.afterWelcome(viewer, null), '/portal/')
 })
 
@@ -516,10 +589,11 @@ test('before 065 the steps answer “not switched on yet” and write nothing', 
   db.hooks.before.push(({ table, query }) => {
     if (table === 'contractor_onboarding' || table === 'contractor_onboarding_steps') query.failWith = { code: 'PGRST205', message: `Could not find the table 'public.${table}' in the schema cache` }
   })
-  const r = await actions.confirmOnboardingStep('page')
+  const r = await actions.savePracticeKit(KIT)
   assert.equal(r.ok, false)
   assert.match(r.error, /isn’t switched on yet/)
   assert.equal((await readOnboarding(US)).available, false)
+  assert.equal(await onboardingHold(await signedIn()), false, 'nobody is held while it’s off')
   assert.equal(db.tables.contractor_activity.length, 0)
 })
 
@@ -701,18 +775,13 @@ test('re-saving the practice kit keeps the practice order in step; Finish qualif
   assert.equal(db.tables.contractor_onboarding[0].note, 'Took it away: wrong company', 'staff’s last note stays when they qualify on their own')
 })
 
-test('when the welcome video can’t be read, a step waits rather than skipping the video', async () => {
+test('when the welcome video can’t be read, the steps go on: the video isn’t one of them', async () => {
   const db = await world({ video: VIDEO })
   db.hooks.before.push(({ table, query }) => {
     if (table === 'accelerator_program') query.failWith = { code: '08006', message: 'fake: lost the connection' }
   })
-  const r = await actions.confirmOnboardingStep('page')
-  assert.equal(r.ok, false)
-  assert.match(r.error, /Try again/)
-  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
-  const f = await actions.finishOnboarding()
-  assert.equal(f.ok, false)
-  assert.equal(db.tables.contractor_onboarding.length, 0, 'nobody qualifies without knowing whether the video is a step')
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true)
+  assert.equal(db.tables.contractor_onboarding_steps.length, 1)
 })
 
 test('the Contractors list reads each contractor’s Qualified and steps', async () => {
@@ -781,11 +850,11 @@ test('ticking the tier keeps it for the contractors who already have it; they st
   // The portal: steps as usual, no locked note, and a line that their discounts apply.
   const view = buildOnboardingView({
     record: { available: true, qualifiedAt: null, qualifiedBy: null, note: null, discountsKeptAt: kept.discounts_kept_at, discountsKeptBy: 'already_had', updatedAt: null, updatedBy: null, steps: {} },
-    video: null, gated: ['tier'], grant: { role: 'owner' }, tierId: TIER, orderCount: 0, jobLevels: [], tiers: db.tables.pricing_tiers, offerPct: 10, viewAs: false,
+    hasVideo: false, gated: ['tier'], grant: { role: 'owner' }, tierId: TIER, orderCount: 0, jobLevels: [], tiers: db.tables.pricing_tiers, offerPct: 10, viewAs: false,
   })
   assert.equal(view.discountsKept, true)
   assert.deepEqual(view.locked, [])
-  assert.equal(view.next, 'page', 'getting started is still theirs to do')
+  assert.equal(view.next, 'quote', 'getting started is still theirs to do')
 
   // Ticking another box later leaves the ones already kept as they were.
   const first = kept.discounts_kept_at
@@ -888,7 +957,7 @@ test('the staff sync moves an account off its automatic company with its onboard
       contractor_member_removals: [],
       pro_magic_links: [{ id: 1, email: 'solo@example.com', used_at: at }],
       contractor_onboarding: [{ contractor_id: AUTO, qualified_at: at, qualified_by: 'onboarding', discounts_kept_at: null, discounts_kept_by: null }],
-      contractor_onboarding_steps: ['video', 'page'].map((step) => ({ contractor_id: AUTO, step, completed_at: at, completed_by: 'pro-solo', completed_by_name: 'Sam Solo', data: {} })),
+      contractor_onboarding_steps: ['quote', 'page'].map((step) => ({ contractor_id: AUTO, step, completed_at: at, completed_by: 'pro-solo', completed_by_name: 'Sam Solo', data: {} })),
     },
   })
   // As in Postgres (051 and 065): releasing deletes the automatic company, and its onboarding with it.
@@ -909,7 +978,7 @@ test('the staff sync moves an account off its automatic company with its onboard
   const report = await syncProAccounts('Sam Admin')
   assert.deepEqual(report.linked.map((l) => l.contractorId), [REAL])
   assert.equal(db.tables.contractors.some((c) => c.id === AUTO), false, 'the automatic company is gone')
-  assert.deepEqual(db.tables.contractor_onboarding_steps.filter((r) => r.contractor_id === REAL).map((r) => r.step).sort(), ['page', 'video'])
+  assert.deepEqual(db.tables.contractor_onboarding_steps.filter((r) => r.contractor_id === REAL).map((r) => r.step).sort(), ['page', 'quote'])
   assert.equal(db.tables.contractor_onboarding.find((r) => r.contractor_id === REAL)?.qualified_at, at, 'Qualified came along')
 })
 
@@ -927,4 +996,186 @@ test('a quote priced while its discount was locked can be refreshed early once P
   })
   assert.equal(await unlockedIfGated(US, Promise.resolve({ qualified_discounts: [] })), true, 'nothing ticked: no read')
   assert.equal(await unlockedIfGated(US, Promise.resolve({ qualified_discounts: ['tier'] })), false, 'ticked: read (and a failed read is locked)')
+})
+
+// ─── new contractors are held at Get started (the user, 2026-12-14) ───
+
+test('a new contractor is held at Get started; every other page sends them there, the few open ones don’t', async () => {
+  const db = await world()
+  const owner = await signedIn()
+  assert.equal(await onboardingHold(owner), true, 'no real order, not Qualified, steps to do')
+  for (const [path, run] of [
+    ['/portal/', () => requireAccount('dashboard.view')],
+    ['/portal/orders/', () => requireAccount('orders.view')],
+    ['/portal/quotes/new/', () => requirePortal('quotes.create')],
+    ['/portal/training/', () => requireAccount('training.view')],
+  ]) {
+    asking(path)
+    assert.equal(await redirected(run), '/portal/get-started/', path)
+  }
+  for (const [path, run] of [
+    ['/portal/get-started/', () => requirePortal('dashboard.view')],
+    ['/portal/get-started/warranty/', () => requirePortal('dashboard.view')],
+    ['/portal/customer-view/?practice=1', () => requirePortal('catalog.view')],
+    ['/portal/account/', () => requireAccount()],
+    ['/portal/support/', () => requireAccount()],
+  ]) {
+    asking(path)
+    assert.equal(await redirected(run), null, path)
+  }
+  assert.equal((await loadOnboardingView(owner)).held, true)
+
+  // Finishing the steps opens the portal.
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true)
+  assert.equal((await actions.placePracticeOrder()).ok, true)
+  assert.equal((await actions.registerPracticeWarranty(WARRANTY)).ok, true)
+  assert.equal((await actions.confirmOnboardingStep('page')).qualified, true)
+  asking('/portal/orders/')
+  assert.equal(await redirected(() => requireAccount('orders.view')), null)
+  assert.equal(await onboardingHold(await signedIn()), false)
+  nothingReal(db)
+})
+
+test('never held: a real order, Qualified, kept discounts, every step done, or a read that fails', async () => {
+  // A real Crazy Seal order, counted as the portal and its order-count discount count them.
+  await world({ tables: REAL_ORDER })
+  assert.equal(await onboardingHold(await signedIn()), false, 'a contractor who has ordered is treated as done')
+  asking('/portal/orders/')
+  assert.equal(await redirected(() => requireAccount('orders.view')), null)
+
+  // A cancelled or test order isn't a real order.
+  await world({ tables: { ...REAL_ORDER, shopify_orders: [{ ...REAL_ORDER.shopify_orders[0], cancelled_at: '2026-12-01T00:00:00Z' }] } })
+  assert.equal(await onboardingHold(await signedIn()), true)
+
+  await world({ tables: { contractor_onboarding: [{ contractor_id: US, qualified_at: '2026-12-08T00:00:00Z', qualified_by: 'sam@crazyseal.com' }] } })
+  assert.equal(await onboardingHold(await signedIn()), false, 'Qualified (by staff)')
+
+  await world({ tables: { contractor_onboarding: [{ contractor_id: US, qualified_at: null, discounts_kept_at: '2026-12-08T00:00:00Z', discounts_kept_by: 'already_had' }] } })
+  assert.equal(await onboardingHold(await signedIn()), false, 'staff kept their discounts')
+
+  const at = '2026-12-08T00:00:00Z'
+  const all = ['quote', 'order', 'warranty', 'page'].map((step) => ({ contractor_id: US, step, completed_at: at, completed_by: null, completed_by_name: 'Chase', data: {} }))
+  await world({ tables: { contractor_onboarding_steps: all } })
+  assert.equal(await onboardingHold(await signedIn()), false, 'every step done but Qualified didn’t save: not held (Finish is on Get started)')
+
+  let db = await world({ tables: REAL_ORDER })
+  db.hooks.before.push(({ table, query }) => {
+    if (table === 'shopify_orders') query.failWith = { code: '08006', message: 'fake: lost the connection' }
+  })
+  assert.equal(await onboardingHold(await signedIn()), false, 'the order count can’t be read: let in')
+  db = await world()
+  db.hooks.before.push(({ table, query }) => {
+    if (table === 'contractor_onboarding') query.failWith = { code: '08006', message: 'fake: lost the connection' }
+  })
+  assert.equal(await onboardingHold(await signedIn()), false, 'onboarding can’t be read: let in')
+})
+
+test('a Team member who can’t do every step is never held, and Get started says who can; one who can is held', async () => {
+  const db = await world({ as: null })
+  db.tables.pro_users.push({ id: 'pro-mem', email: 'mem@roadsiderv.com', display_name: 'Max Member', shopify_customer_id: null })
+  db.tables.contractor_members.push({ pro_user_id: 'pro-mem', contractor_id: US, role: 'member', status: 'active', access: ['quotes', 'warranties', 'prices'] })
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-mem'))
+  const member = await signedIn()
+  assert.equal(await onboardingHold(member), false, 'can’t order: they’d wait on someone else for ever')
+  asking('/portal/quotes/')
+  assert.equal(await redirected(() => requirePortal('quotes.view')), null, 'their own pages stay open')
+  const view = await loadOnboardingView(member)
+  assert.equal(view.held, false)
+  assert.deepEqual(view.steps.find((s) => s.key === 'order').whoCan, ['Chase Stiver', 'Olive Ops'], 'whom to ask')
+
+  // With ordering switched on they can finish it all themselves: held like the owner.
+  db.tables.contractor_members.find((m) => m.pro_user_id === 'pro-mem').access = ['orders', 'warranties']
+  assert.equal(await onboardingHold(await signedIn()), true)
+  // A sales rep (an old fixed role) can't order either.
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession('pro-rep'))
+  assert.equal(await onboardingHold(await signedIn()), false)
+})
+
+test('staff in View as of a new contractor see what the contractor sees: held, with their way back', async () => {
+  const db = await world({ as: null })
+  db.tables.staff.push({ id: 'staff-dev', auth_user_id: 'auth-dev', name: 'Dana Dev', email: 'dana@crazyseal.com', role: 'developer', is_active: true })
+  globalThis.__cs.staffUserId = 'auth-dev'
+  assert.ok(await startViewAs(await getPortalAdmin(), { contractorId: US }))
+  const staff = await signedIn()
+  assert.ok(staff.viewAs)
+  assert.equal(await onboardingHold(staff), true)
+  asking('/portal/orders/')
+  assert.equal(await redirected(() => requireAccount('orders.view')), '/portal/get-started/')
+  // Staff's steps don't count, so marking them Qualified on the admin page is what opens it.
+  assert.match((await actions.savePracticeKit(KIT)).error, /viewing as/i)
+  assert.equal((await admin.setContractorQualified(US, true)).ok, true)
+  assert.equal(await onboardingHold(await signedIn()), false)
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
+})
+
+test('Qualified taken away by staff never comes back from a step finishing at the same moment', async () => {
+  const at = '2026-12-08T00:00:00Z'
+  const all = () => ['quote', 'order', 'warranty', 'page'].map((step) => ({ contractor_id: US, step, completed_at: at, completed_by: 'pro-owner', completed_by_name: 'Chase', data: step === 'order' ? { number: 'PRACTICE-1001', total: 1, summary: 'x' } : {} }))
+  const takeAway = async () => {
+    // As staff do it on the contractor's admin page (setContractorQualified): the steps first, then Qualified.
+    globalThis.__cs.staffUserId = 'auth-admin'
+    assert.equal((await admin.setContractorQualified(US, false)).ok, true)
+  }
+
+  // 1. The member's Finish reads the steps, staff take Qualified away (clearing the steps), then it reads Qualified.
+  let db = await world({ tables: { contractor_onboarding: [{ contractor_id: US, qualified_at: at, qualified_by: 'onboarding', updated_at: at }], contractor_onboarding_steps: all() } })
+  signInAdmin(db)
+  let heads = 0
+  let stepReads = 0
+  let stepsRead
+  const stepsSeen = new Promise((r) => (stepsRead = r))
+  db.hooks.after.push(({ table, op }) => {
+    // Qualifying's read of the steps (the second: the first is the step's own check).
+    if (table === 'contractor_onboarding_steps' && op === 'select' && ++stepReads === 2) stepsRead()
+  })
+  db.hooks.before.push(async ({ table, op }) => {
+    if (table !== 'contractor_onboarding' || op !== 'select' || ++heads !== 2) return
+    // Qualifying's read of Qualified: let its read of the steps go first, when it reads them at the same time.
+    await Promise.race([stepsSeen, new Promise((r) => setTimeout(r, 50))])
+    await takeAway()
+  })
+  const r1 = await actions.registerPracticeWarranty(WARRANTY)
+  assert.equal(r1.ok, true, r1.error)
+  assert.equal(r1.qualified, false)
+  assert.equal(db.tables.contractor_onboarding[0].qualified_at, null, 'still taken away')
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0, 'and the steps start again')
+
+  // 2. Qualifying reads Qualified (not yet) and every step; staff mark Qualified and take it away again
+  // (the steps cleared) before it writes: the row changed since it was read, so nothing is written.
+  db = await world({ tables: { contractor_onboarding: [{ contractor_id: US, qualified_at: null, qualified_by: null, updated_at: at }], contractor_onboarding_steps: all() } })
+  signInAdmin(db)
+  stepReads = 0
+  let busy = false
+  db.hooks.after.push(async ({ table, op }) => {
+    if (table !== 'contractor_onboarding_steps' || op !== 'select' || busy || ++stepReads !== 2) return
+    busy = true
+    globalThis.__cs.staffUserId = 'auth-admin'
+    assert.equal((await admin.setContractorQualified(US, true)).ok, true)
+    await takeAway()
+  })
+  const r2 = await actions.finishOnboarding()
+  assert.equal(r2.ok, false, 'not Qualified')
+  assert.equal(db.tables.contractor_onboarding[0].qualified_at, null)
+  assert.equal(db.tables.contractor_onboarding_steps.length, 0)
+
+  // 3. No row yet when read: one added meanwhile (staff took Qualified away) wins.
+  db = await world({ tables: { contractor_onboarding_steps: all() } })
+  signInAdmin(db)
+  stepReads = 0
+  busy = false
+  db.hooks.after.push(async ({ table, op }) => {
+    if (table !== 'contractor_onboarding_steps' || op !== 'select' || busy || ++stepReads !== 2) return
+    busy = true
+    globalThis.__cs.staffUserId = 'auth-admin'
+    assert.equal((await admin.setContractorQualified(US, true)).ok, true)
+    await takeAway()
+  })
+  assert.equal((await actions.finishOnboarding()).ok, false)
+  assert.equal(db.tables.contractor_onboarding.length, 1)
+  assert.equal(db.tables.contractor_onboarding[0].qualified_at, null)
+
+  // And with nobody in the way, Finish still qualifies (the row as read).
+  db = await world({ tables: { contractor_onboarding: [{ contractor_id: US, qualified_at: null, qualified_by: null, updated_at: at }], contractor_onboarding_steps: all() } })
+  assert.equal((await actions.finishOnboarding()).qualified, true)
+  assert.ok(db.tables.contractor_onboarding[0].qualified_at)
 })

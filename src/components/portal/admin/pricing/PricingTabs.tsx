@@ -99,7 +99,8 @@ export function PricingTabs({ views, panels }: { views: PricingView[]; panels: P
     <ViewContext.Provider value={view.id}>
       {/* overflow-clip, not -hidden: it rounds the corners without stopping the title bar and Save rows from sticking. */}
       <section ref={box} aria-label="Pricing" className="adm-glass @container min-w-0 overflow-clip rounded-xl">
-        <header className="sticky top-12 z-20 bg-primary text-white shadow-[0_12px_24px_-20px_rgb(0_0_0/0.8)]">
+        {/* Not stuck on a phone held sideways, where it would cover half the screen. */}
+        <header className="top-[calc(3rem+var(--adm-view-bar,0px))] z-20 bg-primary text-white shadow-[0_12px_24px_-20px_rgb(0_0_0/0.8)] [@media(min-height:501px)]:sticky">
           <div className="flex items-start gap-3 px-4 pt-4 @lg:px-6">
             <Icon aria-hidden className="mt-1 size-6 shrink-0 text-adm-gold-bright" />
             <div className="min-w-0 flex-1">

@@ -22,7 +22,9 @@ import { ProjectPhotoPicker } from './ProjectPhotoPicker'
  * photos for a claim) come pre-picked (ProjectPhotoPicker), so nothing is
  * uploaded twice. With `practice` (getting started's practice warranty) the
  * registration form uploads nothing and files nothing: practice.submit gets
- * the answers, with how many photos were picked.
+ * the answers, with how many photos were picked, and photos are optional
+ * (a new contractor may have none yet). The real form needs a before and an
+ * after.
  */
 
 export interface ProjectChoice {
@@ -95,6 +97,13 @@ const REGISTER_STEPS: StepDef[] = [
   { id: 'confirm', title: 'Confirm', hint: 'Terms and photo use', icon: ShieldCheck, help: 'Two boxes to tick before you save. The first one is a must.' },
 ]
 
+/** The practice warranty's steps: photos are optional there (the user, 2026-12-14: "they might not have photos to begin with"). */
+const PRACTICE_REGISTER_STEPS: StepDef[] = REGISTER_STEPS.map((s) =>
+  s.id === 'photos'
+    ? { ...s, optional: true, hint: 'Optional in practice', help: 'The roof before you started, and after you finished. In practice they’re optional: add any pictures, or none. On a real warranty you need at least one of each, and Crazy Seal’s warranty team reviews them.' }
+    : s,
+)
+
 const CLAIM_STEPS: StepDef[] = [
   {
     id: 'job',
@@ -133,6 +142,7 @@ const HELP = {
   afterFromProject: 'After photos already saved on this job. They’re all picked to start: tap a photo to leave it out.',
   before: 'Photos of the roof before you started. You need at least one. Clear photos of the whole roof help it get approved without a request for more.',
   after: 'Photos of the finished roof. You need at least one. Add close-ups of the edges, seams and vents too.',
+  practicePhotos: 'Optional in practice: add any pictures, or none. They stay on your phone or computer. On a real warranty you need at least one before and one after photo.',
   rating: 'How did this Crazy Seal job go? 1 star is bad, 5 is great.',
   experienceNotes: 'A sentence or two on how the job and the products went.',
   contractorNotes: 'Not a must. Anything else you want Crazy Seal to know about this job.',
@@ -448,7 +458,10 @@ export function RegisterWarrantyForm({
   const afterChosen = fromProject ? afterPicked : []
   const hasBefore = beforeFiles.length + beforeChosen.length > 0
   const hasAfter = afterFiles.length + afterChosen.length > 0
-  const extra: Record<string, boolean> = { photos: hasBefore && hasAfter, review: rating > 0 }
+  // Practice: photos are optional (none picked is fine); the real form needs a before and an after.
+  const photosNeeded = !practice
+  const steps = practice ? PRACTICE_REGISTER_STEPS : REGISTER_STEPS
+  const extra: Record<string, boolean> = { photos: photosNeeded ? hasBefore && hasAfter : hasBefore || hasAfter, review: rating > 0 }
   const isDone = (id: string) => Boolean(valid[id]) && (extra[id] ?? true)
   const disabled = submitting || !orderNumber
 
@@ -456,7 +469,7 @@ export function RegisterWarrantyForm({
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     setError(null)
-    if (!hasBefore || !hasAfter) return setError('Add at least one before photo and one after photo.')
+    if (photosNeeded && (!hasBefore || !hasAfter)) return setError('Add at least one before photo and one after photo.')
     if (!rating) return setError('Rate this Crazy Seal job.')
     setSubmitting(true)
     try {
@@ -528,8 +541,8 @@ export function RegisterWarrantyForm({
       {submitting ? 'Registering…' : 'Register this warranty'}
     </button>
   )
-  const s = (id: string) => REGISTER_STEPS.find((x) => x.id === id) as StepDef
-  const n = (id: string) => REGISTER_STEPS.findIndex((x) => x.id === id) + 1
+  const s = (id: string) => steps.find((x) => x.id === id) as StepDef
+  const n = (id: string) => steps.findIndex((x) => x.id === id) + 1
 
   return (
     <form ref={formRef} onSubmit={submit} onChange={schedule} className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -555,7 +568,7 @@ export function RegisterWarrantyForm({
         </motion.p>
 
         <div className="xl:hidden">
-          <Rail steps={REGISTER_STEPS} isDone={isDone} />
+          <Rail steps={steps} isDone={isDone} />
         </div>
 
         <StepPanel n={n('job')} step={s('job')} done={isDone('job')} delay={0.05}>
@@ -652,7 +665,7 @@ export function RegisterWarrantyForm({
                 />
               )}
               <PhotoUploadField
-                label={fromProject?.before.length ? photoLabel('Add more before photos') : photoLabel('Before photos', true, HELP.before)}
+                label={fromProject?.before.length ? photoLabel('Add more before photos') : photoLabel('Before photos', photosNeeded, photosNeeded ? HELP.before : HELP.practicePhotos)}
                 hint="The roof before Crazy Seal"
                 inputLabel="Upload before photos"
                 folder={practice ? undefined : 'warranty'}
@@ -670,7 +683,7 @@ export function RegisterWarrantyForm({
                 />
               )}
               <PhotoUploadField
-                label={fromProject?.after.length ? photoLabel('Add more after photos') : photoLabel('After photos', true, HELP.after)}
+                label={fromProject?.after.length ? photoLabel('Add more after photos') : photoLabel('After photos', photosNeeded, photosNeeded ? HELP.after : HELP.practicePhotos)}
                 hint="The finished roof"
                 inputLabel="Upload after photos"
                 folder={practice ? undefined : 'warranty'}
@@ -746,7 +759,7 @@ export function RegisterWarrantyForm({
       </div>
 
       <aside className="hidden xl:sticky xl:top-24 xl:block">
-        <Rail steps={REGISTER_STEPS} isDone={isDone}>
+        <Rail steps={steps} isDone={isDone}>
           {submitButton}
           {!orderNumber && <p className="mt-2 text-center text-[11px] text-[var(--p-muted)]">Choose the order first.</p>}
         </Rail>

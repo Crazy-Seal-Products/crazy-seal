@@ -641,11 +641,11 @@ export function WarrantyReviewLightbox({
         </div>
       </header>
 
-      {/* On a phone or tablet the photos and the job scroll together and the decision stays pinned at the bottom of the screen; on a computer the photos sit beside the job, with the decision under it. */}
-      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_356px] lg:grid-rows-[minmax(0,1fr)_auto] lg:overflow-hidden">
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:contents">
+      {/* On a phone or tablet the photos and the job scroll together and the decision stays pinned at the bottom of the screen; on a computer the photos sit beside the job, with the decision under it. So does a phone held sideways, where a pinned decision would leave the photos a sliver. */}
+      <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_356px] lg:grid-rows-[minmax(0,1fr)_auto] lg:overflow-hidden [@media(min-width:40rem)_and_(max-height:500px)]:grid [@media(min-width:40rem)_and_(max-height:500px)]:grid-cols-[minmax(0,1fr)_356px] [@media(min-width:40rem)_and_(max-height:500px)]:grid-rows-[minmax(0,1fr)_minmax(0,auto)] [@media(min-width:40rem)_and_(max-height:500px)]:overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:contents [@media(min-width:40rem)_and_(max-height:500px)]:contents">
           {/* Photos */}
-          <section className="flex min-w-0 flex-col gap-2.5 p-2.5 sm:p-3 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:min-h-0">
+          <section className="flex min-w-0 flex-col gap-2.5 p-2.5 sm:p-3 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:min-h-0 [@media(min-width:40rem)_and_(max-height:500px)]:col-start-1 [@media(min-width:40rem)_and_(max-height:500px)]:row-span-2 [@media(min-width:40rem)_and_(max-height:500px)]:row-start-1 [@media(min-width:40rem)_and_(max-height:500px)]:min-h-0 [@media(min-width:40rem)_and_(max-height:500px)]:overflow-y-auto [@media(min-width:40rem)_and_(max-height:500px)]:overscroll-contain">
             {compare ? (
               <div
                 className={twMerge(
@@ -732,7 +732,7 @@ export function WarrantyReviewLightbox({
           </section>
 
           {/* The job and what they said. */}
-          <aside className="space-y-4 border-t border-white/[0.06] bg-white/[0.015] p-3.5 lg:col-start-2 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0">
+          <aside className="space-y-4 border-t border-white/[0.06] bg-white/[0.015] p-3.5 lg:col-start-2 lg:row-start-1 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-t-0 [@media(min-width:40rem)_and_(max-height:500px)]:col-start-2 [@media(min-width:40rem)_and_(max-height:500px)]:row-start-1 [@media(min-width:40rem)_and_(max-height:500px)]:min-h-0 [@media(min-width:40rem)_and_(max-height:500px)]:overflow-y-auto [@media(min-width:40rem)_and_(max-height:500px)]:border-l [@media(min-width:40rem)_and_(max-height:500px)]:border-t-0">
             {current.photo_display_consent === false && (
               <p className="flex items-start gap-2 rounded-xl bg-amber-400/[0.08] px-3 py-2 text-[12px] leading-snug text-amber-200 ring-1 ring-inset ring-amber-300/20">
                 <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" />
@@ -770,7 +770,7 @@ export function WarrantyReviewLightbox({
         </div>
 
         {/* The decision: always on screen. */}
-        <div className="shrink-0 space-y-2.5 border-t border-white/[0.08] bg-[#0d1016] p-3 lg:col-start-2 lg:row-start-2 lg:border-l lg:border-l-white/[0.06]">
+        <div className="shrink-0 space-y-2.5 border-t border-white/[0.08] bg-[#0d1016] p-3 lg:col-start-2 lg:row-start-2 lg:border-l lg:border-l-white/[0.06] [@media(min-width:40rem)_and_(max-height:500px)]:col-start-2 [@media(min-width:40rem)_and_(max-height:500px)]:row-start-2 [@media(min-width:40rem)_and_(max-height:500px)]:min-h-0 [@media(min-width:40rem)_and_(max-height:500px)]:overflow-y-auto [@media(min-width:40rem)_and_(max-height:500px)]:border-l [@media(min-width:40rem)_and_(max-height:500px)]:border-l-white/[0.06]">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Warranty review</h3>
             <span
@@ -813,7 +813,8 @@ export function WarrantyReviewLightbox({
                 maxLength={1000}
                 disabled={saving}
                 placeholder="For example: it was a repair, not a full coating."
-                className="block w-full resize-none rounded-lg bg-black/40 px-2.5 py-2 text-[13px] leading-snug text-white placeholder:text-zinc-500 ring-1 ring-inset ring-white/15 focus:outline-none focus:ring-2 focus:ring-rose-300/70"
+                // 16px on phones, or iPhones zoom in when it's tapped.
+                className="block w-full resize-none rounded-lg bg-black/40 px-2.5 py-2 text-base leading-snug sm:text-[13px] pointer-coarse:text-base text-white placeholder:text-zinc-500 ring-1 ring-inset ring-white/15 focus:outline-none focus:ring-2 focus:ring-rose-300/70"
               />
               <p className="text-[11px] leading-snug text-rose-100/60">Saved as a staff note on this registration. Nothing is emailed.</p>
               <div className="flex gap-2">

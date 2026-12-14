@@ -3,8 +3,9 @@
 /* eslint-disable @next/next/no-img-element -- the contractor's own logo, and the preview's photo */
 
 import { motion } from 'framer-motion'
-import { Check, Lock, Phone, Send } from 'lucide-react'
+import { ArrowRight, Check, Lock, MapPin, Phone } from 'lucide-react'
 import { SEGMENT_COPY } from '@/lib/contractors/content'
+import { contrastRatio } from '@/lib/contractors/theme'
 import type { Segment } from '@/lib/contractors/types'
 import { POWERED_BY, type StudioBrand } from '@/lib/brand-studio/brand'
 import { rgba } from '@/lib/brand-studio/templates'
@@ -13,8 +14,8 @@ import { useLogoAspect } from './DesignPreview'
 /**
  * The photo in the preview's hero, by kind of roofs: photos made for the studio (Codex's image
  * generation, 2026-12-10; public/brand-studio/preview/), with no brand, lettering or faces in them,
- * never Crazy Seal's own. It stands in for the page's before-and-after beside the headline, and the
- * "?" note says so (HELP.preview). Null shows the preview's own gradient instead.
+ * never Crazy Seal's own. Their page's top shows the same photo (SEGMENT_COPY's heroPhoto). Null
+ * shows the preview's own gradient instead.
  */
 export const PREVIEW_PHOTOS: Record<Segment, string | null> = {
   rv: '/brand-studio/preview/rv-hero.jpg',
@@ -24,8 +25,8 @@ export const PREVIEW_PHOTOS: Record<Segment, string | null> = {
 /**
  * Thermo's live preview, made to sell: the contractor's page (ContractorLanding) as a real site in
  * a browser window, every color easing to each change. It has what their page has, worded as it
- * is: the bar (logo, name, tagline, phone, Get a quote), the hero (eyebrow, headline, lead, Call
- * and Request a quote, the promises) and the footer line; only the photo is the preview's own.
+ * is: the bar (logo, name, tagline, phone, Get a free quote), the hero (the line over the headline,
+ * headline, lead, Get a free quote and Call, the promises, the same photo) and the footer line.
  * The words always sit on their solid main color, so they read whatever the photo and colors: the
  * photo is a band above them in a narrow preview (the two-column studio's, and phones'), and beside
  * them from 672px (the one-column studio on a tablet or small laptop). White-label: Crazy Seal is
@@ -37,7 +38,9 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
   const onP = (alpha: number) => rgba(brand.onPrimary === '#ffffff' ? '#ffffff' : '#0b1220', alpha)
   const address = brand.pageLabel ?? `${host.replace(/^www\./, '')}/contractor/… (not public yet)`
   const photo = PREVIEW_PHOTOS[brand.segment]
-  const eyebrow = [copy.eyebrow, brand.place].filter(Boolean).join(' · ')
+  const eyebrow = brand.place ? `${copy.service} in ${brand.place}` : copy.service
+  // As on their page: the headline's second line in the accent, unless it would vanish on the main color.
+  const accentOnPrimary = contrastRatio(brand.accent, brand.primary) >= 3 ? brand.accent : brand.onPrimary
   const ease = { duration: 0.45 }
   return (
     <div className="@container portal-own-colors overflow-hidden rounded-2xl border border-black/10 bg-[#fff] shadow-[0_30px_80px_-30px_rgba(0,0,0,0.55)]" role="img" aria-label="Preview of your page">
@@ -82,7 +85,7 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
             </span>
           )}
           <motion.span className="hidden shrink-0 rounded-full px-3 py-1.5 text-[11px] font-bold @sm:inline-flex" initial={false} animate={{ backgroundColor: brand.accent, color: brand.onAccent }}>
-            Get a quote
+            Get a free quote
           </motion.span>
         </div>
 
@@ -119,12 +122,12 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
           )}
           <div className={`relative px-5 pb-7 @md:px-7 @md:pb-9 ${photo ? 'pt-1 @2xl:max-w-[56%] @2xl:pt-8' : 'pt-6 @md:pt-8'}`}>
             <span className="inline-flex max-w-full items-center gap-2 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold" style={{ borderColor: onP(0.2), background: onP(0.08), color: brand.onPrimary }}>
-              <motion.span className="h-1.5 w-1.5 shrink-0 rounded-full" initial={false} animate={{ backgroundColor: brand.accent }} />
+              <MapPin className="h-3 w-3 shrink-0" style={{ color: accentOnPrimary }} />
               <span className="truncate">{eyebrow}</span>
             </span>
             <h3 className="mt-3 max-w-[22rem] font-[family-name:var(--font-display)] text-[1.7rem] font-black leading-[1.05] @lg:text-[2rem]" style={{ color: brand.onPrimary }}>
               {copy.heroLines[0]}
-              <motion.span className="block" initial={false} animate={{ color: brand.accent }}>
+              <motion.span className="block" initial={false} animate={{ color: accentOnPrimary }}>
                 {copy.heroLines[1]}
               </motion.span>
             </h3>
@@ -132,14 +135,14 @@ export function LivePreview({ brand, host }: { brand: StudioBrand; host: string 
               {copy.lead(brand.name)}
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
+              <motion.span className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[12px] font-bold shadow-lg" initial={false} animate={{ backgroundColor: brand.accent, color: brand.onAccent }}>
+                Get a free quote <ArrowRight className="h-3.5 w-3.5" />
+              </motion.span>
               {brand.phone && (
-                <motion.span className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[12px] font-bold shadow-lg" initial={false} animate={{ backgroundColor: brand.accent, color: brand.onAccent }}>
+                <span className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[12px] font-bold" style={{ borderColor: onP(0.35), color: brand.onPrimary }}>
                   <Phone className="h-3.5 w-3.5" /> Call {brand.phone}
-                </motion.span>
+                </span>
               )}
-              <span className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-[12px] font-bold" style={{ borderColor: onP(0.35), color: brand.onPrimary }}>
-                <Send className="h-3.5 w-3.5" /> Request a quote
-              </span>
             </div>
             <ul className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] font-semibold" style={{ color: onP(0.9) }}>
               {copy.trust.map((t) => (

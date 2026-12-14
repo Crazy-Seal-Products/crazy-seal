@@ -71,7 +71,38 @@ export function brandColors(brand: Pick<ContractorBrand, 'theme' | 'primary' | '
   return { primary, accent, onPrimary: readableOn(primary), onAccent: readableOn(accent) }
 }
 
-/** The CSS variables a contractor page sets on its root element. */
+/** WCAG contrast ratio of two #rrggbb colors (1 to 21). */
+export function contrastRatio(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)]
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+/** `hex` mixed toward black by `t` (0 to 1). */
+function darken(hex: string, t: number): string {
+  return `#${[1, 3, 5]
+    .map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - t)).toString(16).padStart(2, '0'))
+    .join('')}`
+}
+
+/**
+ * The color itself when it reads on white (at least `min`:1), else the same hue darkened just
+ * enough: so a very light brand color still gives readable headings and icons on the page's white
+ * sections.
+ */
+export function inkOnWhite(hex: string, min = 4.5): string {
+  for (let t = 0; t <= 1; t += 0.05) {
+    const c = darken(hex, t)
+    if (contrastRatio(c, '#ffffff') >= min) return c
+  }
+  return '#0b1220'
+}
+
+/**
+ * The CSS variables a contractor page sets on its root element: the two colors and the text on each
+ * (--cb-primary, --cb-on-primary, --cb-accent, --cb-on-accent), plus --cb-primary-ink and
+ * --cb-accent-ink (each color, darkened when it's too light to read on white) and
+ * --cb-accent-on-primary (the accent, or the text color when the accent would vanish on the main color).
+ */
 export function brandStyle(brand: Pick<ContractorBrand, 'theme' | 'primary' | 'accent'>): CSSProperties {
   const c = brandColors(brand)
   return {
@@ -79,6 +110,9 @@ export function brandStyle(brand: Pick<ContractorBrand, 'theme' | 'primary' | 'a
     '--cb-on-primary': c.onPrimary,
     '--cb-accent': c.accent,
     '--cb-on-accent': c.onAccent,
+    '--cb-primary-ink': inkOnWhite(c.primary),
+    '--cb-accent-ink': inkOnWhite(c.accent, 3),
+    '--cb-accent-on-primary': contrastRatio(c.accent, c.primary) >= 3 ? c.accent : c.onPrimary,
   } as CSSProperties
 }
 

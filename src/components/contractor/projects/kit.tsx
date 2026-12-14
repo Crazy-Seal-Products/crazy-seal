@@ -445,7 +445,7 @@ export function DataTable({
   minWidth?: number
 }) {
   return (
-    <div className="-mx-5 overflow-x-auto overflow-y-hidden px-5 [color-scheme:dark] md:-mx-6 md:px-6">
+    <div className="relative -mx-5 overflow-x-auto overflow-y-hidden px-5 [color-scheme:dark] md:-mx-6 md:px-6">
       <table className="w-full text-left text-sm text-[var(--p-ink,#F5F1EC)]" style={{ minWidth }}>
         <thead>
           <tr className="text-[11px] uppercase tracking-[0.14em] text-[var(--p-muted,#9DA3AB)]">

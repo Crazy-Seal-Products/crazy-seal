@@ -1,25 +1,28 @@
-import type { Capability } from '@/lib/contractor/roles'
+import { can, type Capability, type Grant } from '@/lib/contractor/roles'
 
 /**
  * Contractor onboarding (/portal/get-started/): the steps a contractor works
  * through, in order, to become a Qualified Crazy Seal contractor. The order is
- * Jordan's from the 2026-12-08 meeting: the welcome video, their
- * customer-facing page, then build a quote, order it and file the warranty
- * (docs/meetings/contractor-core-actions.md). No marketing step: the user,
- * 2026-12-13, "we won't need to emphasize that for now" (the video only says
- * Crazy Seal has material and can help). No quiz: the user wants them to
- * learn by doing each thing, and to watch the video. Finishing the warranty,
- * the last step, makes the company Qualified. A done row for a step no longer
- * listed (an old "marketing" or "quiz") is ignored.
+ * the user's of 2026-12-14: build a quote, place a practice order, register a
+ * practice warranty, then see your branding (the customer page, moved to the
+ * end). The welcome video isn't a step any more: it's the introduction, on
+ * its own page before Get started (src/lib/onboarding/intro.ts), watched once
+ * by each person. No marketing step and no quiz: they learn by doing each
+ * thing. Finishing the last step makes the company Qualified. A done row for
+ * a step no longer listed (an old "video", "marketing" or "quiz") is ignored.
  *
- * The kit, order and warranty are practice: they open the real screens, but
+ * The quote, order and warranty are practice: they open the real screens, but
  * nothing real is made (src/lib/onboarding/actions.ts). Progress belongs to
  * the company (contractor_onboarding_steps, 065): any active member whose role
- * can do a step can finish it. Plain module: the portal's client components
- * use it too.
+ * can do a step can finish it. A company part-way through keeps what it did:
+ * a step done before still counts, wherever it now sits in the list.
+ *
+ * New contractors are held at Get started until every step is done
+ * (src/lib/onboarding/hold.ts); OPEN_WHILE_HELD is what they can still open.
+ * Plain module: the portal's client components use it too.
  */
 
-export const ONBOARDING_STEPS = ['video', 'page', 'quote', 'order', 'warranty'] as const
+export const ONBOARDING_STEPS = ['quote', 'order', 'warranty', 'page'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 
 export function isOnboardingStep(value: unknown): value is OnboardingStep {
@@ -30,9 +33,9 @@ export function isOnboardingStep(value: unknown): value is OnboardingStep {
 export const GET_STARTED = '/portal/get-started/'
 
 export interface StepInfo {
-  /** "Build a practice kit" */
+  /** "Build a quote" */
   title: string
-  /** "Practice kit", for small spaces */
+  /** "Practice quote", for small spaces */
   short: string
   /** One plain line on what they do. */
   what: string
@@ -46,27 +49,9 @@ export interface StepInfo {
 }
 
 export const STEP_INFO: Record<OnboardingStep, StepInfo> = {
-  video: {
-    title: 'Watch the welcome video',
-    short: 'Welcome video',
-    what: 'A short video on how you make money with Crazy Seal, and how this portal helps you do it.',
-    done: 'Play at least half of the video. Skipping ahead doesn’t count.',
-    minutes: 2,
-    href: `${GET_STARTED}#welcome-video`,
-    needs: 'training.view',
-  },
-  page: {
-    title: 'Check your customer page',
-    short: 'Your customer page',
-    what: 'Your page on the Crazy Seal website, and the proposal your customers get from you.',
-    done: 'Open it, check your name and phone number, then tap Done at the top of that page.',
-    minutes: 2,
-    href: '/portal/customer-view/?practice=1',
-    needs: 'catalog.view',
-  },
   quote: {
-    title: 'Build a practice kit',
-    short: 'Practice kit',
+    title: 'Build a quote',
+    short: 'Practice quote',
     what: 'Price the Crazy Seal materials for a roof in the quote builder.',
     done: 'Answer the roof questions, then tap Save quote. It’s kept as practice, not as a real quote.',
     minutes: 3,
@@ -76,7 +61,7 @@ export const STEP_INFO: Record<OnboardingStep, StepInfo> = {
   order: {
     title: 'Place a practice order',
     short: 'Practice order',
-    what: 'Order the kit you just built. It’s pretend: nothing is charged or shipped.',
+    what: 'Order the quote you just built. It’s pretend: nothing is charged or shipped.',
     done: 'Tap Place practice order.',
     minutes: 1,
     href: `${GET_STARTED}order/`,
@@ -85,11 +70,20 @@ export const STEP_INFO: Record<OnboardingStep, StepInfo> = {
   warranty: {
     title: 'Register a practice warranty',
     short: 'Practice warranty',
-    what: 'Fill in the warranty form for your practice order, with before and after photos.',
-    done: 'Fill in each step, add a before and an after photo, then tap Register this warranty.',
+    what: 'Fill in the warranty form for your practice order. Photos are optional here.',
+    done: 'Fill in each step, then tap Register this warranty.',
     minutes: 3,
     href: `${GET_STARTED}warranty/`,
     needs: 'warranties.edit',
+  },
+  page: {
+    title: 'See your branding',
+    short: 'Your branding',
+    what: 'Your page on the Crazy Seal website, and the proposal your customers get from you, with your name and logo.',
+    done: 'Look it over, then tap Done at the top of that page.',
+    minutes: 2,
+    href: '/portal/customer-view/?practice=1',
+    needs: 'catalog.view',
   },
 }
 
@@ -101,30 +95,54 @@ export interface StepDone {
 
 export type StepsDone = Partial<Record<OnboardingStep, StepDone>>
 
-/** The steps a contractor must finish, in order. The video counts only once staff have added one. */
-export function requiredSteps(hasVideo: boolean): OnboardingStep[] {
-  return ONBOARDING_STEPS.filter((s) => s !== 'video' || hasVideo)
+/** The steps a contractor must finish, in order. */
+export function requiredSteps(): OnboardingStep[] {
+  return [...ONBOARDING_STEPS]
 }
 
-/** The first required step that isn't done, or null when they're all done. */
-export function nextStep(done: StepsDone, hasVideo: boolean): OnboardingStep | null {
-  return requiredSteps(hasVideo).find((s) => !done[s]) ?? null
+/** The first step that isn't done, or null when they're all done. */
+export function nextStep(done: StepsDone): OnboardingStep | null {
+  return ONBOARDING_STEPS.find((s) => !done[s]) ?? null
 }
 
-/** Whether a step can be done now: every required step before it is done. Steps are done in order. */
-export function stepOpen(step: OnboardingStep, done: StepsDone, hasVideo: boolean): boolean {
-  const steps = requiredSteps(hasVideo)
-  const at = steps.indexOf(step)
-  if (at < 0) return step === 'video'
-  return steps.slice(0, at).every((s) => Boolean(done[s]))
+/**
+ * Whether a step can be done now: it's done already (practising it again), or
+ * every step before it is done. Steps are done in order.
+ */
+export function stepOpen(step: OnboardingStep, done: StepsDone): boolean {
+  const at = ONBOARDING_STEPS.indexOf(step)
+  if (at < 0) return false
+  return Boolean(done[step]) || ONBOARDING_STEPS.slice(0, at).every((s) => Boolean(done[s]))
 }
 
-export function onboardingProgress(done: StepsDone, hasVideo: boolean): { done: number; total: number; minutesLeft: number } {
-  const steps = requiredSteps(hasVideo)
-  const left = steps.filter((s) => !done[s])
-  return { done: steps.length - left.length, total: steps.length, minutesLeft: left.reduce((n, s) => n + STEP_INFO[s].minutes, 0) }
+export function onboardingProgress(done: StepsDone): { done: number; total: number; minutesLeft: number } {
+  const left = ONBOARDING_STEPS.filter((s) => !done[s])
+  return { done: ONBOARDING_STEPS.length - left.length, total: ONBOARDING_STEPS.length, minutesLeft: left.reduce((n, s) => n + STEP_INFO[s].minutes, 0) }
 }
 
-export function allStepsDone(done: StepsDone, hasVideo: boolean): boolean {
-  return nextStep(done, hasVideo) === null
+export function allStepsDone(done: StepsDone): boolean {
+  return nextStep(done) === null
+}
+
+/** Whether this person (their whole grant: a Team member's switches count) can do every step themselves. */
+export function canDoEveryStep(who: Grant): boolean {
+  return ONBOARDING_STEPS.every((s) => can(who, STEP_INFO[s].needs))
+}
+
+/**
+ * What someone held at Get started can still open: Get started and its
+ * practice screens, the "See your branding" screen, the welcome page,
+ * Account (password, sign out) and Crazy Curtis (the Support page). The
+ * corner Curtis button is on every page, so it's there too.
+ */
+export const OPEN_WHILE_HELD = [GET_STARTED, '/portal/customer-view/', '/portal/welcome/', '/portal/account/', '/portal/support/'] as const
+
+/** Whether a portal address (a path, maybe with ?query) is one a held contractor can open. */
+export function openWhileHeld(path: string | null | undefined): boolean {
+  if (!path) return false
+  let p = path.split(/[?#]/)[0] ?? ''
+  if (!p.endsWith('/')) p = `${p}/`
+  // "/portal/get-started/../orders/" isn't Get started.
+  if (p.includes('/../') || p.includes('/./') || p.includes('//')) return false
+  return OPEN_WHILE_HELD.some((base) => p === base || p.startsWith(base))
 }
