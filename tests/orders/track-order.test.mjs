@@ -4,7 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setup, post } from '../helpers.mjs'
-import { orderNode, orderRowFor, ORDER_ID } from './fixtures.mjs'
+import { lineItemRowsFor, orderNode, orderRowFor, ORDER_ID } from './fixtures.mjs'
 
 process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
 process.env.PDF_SECRET = 'test-pdf-secret'
@@ -12,15 +12,25 @@ process.env.TURNSTILE_SECRET_KEY = 'x'
 
 const { POST } = await import('@/app/api/orders/track/route')
 const { verifyOrderPageToken } = await import('@/lib/orders/links')
-const { contactMatches, parseOrderNumber, phoneKey, NO_MATCH_ANSWER } = await import('@/lib/orders/lookup')
+const { contactMatches, parseOrderNumber, phoneKey, NO_MATCH_ANSWER, NO_MATCH_PHONE_ANSWER } = await import('@/lib/orders/lookup')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
 const { resetPublishedContacts } = await import('@/lib/orders/lookup')
 
 function world() {
   resetLocalRateLimits()
   resetPublishedContacts()
-  const other = { ...orderRowFor(orderNode({ email: 'sam@example.com' })), shopify_id: 'gid://shopify/Order/2', legacy_resource_id: '2', number: 7174, name: '#7174' }
-  return setup({ tables: { shopify_orders: [orderRowFor(orderNode()), other], rate_limits: [] } })
+  const node = orderNode()
+  const sam = orderRowFor(orderNode({ email: 'sam@example.com', phone: '+12125550111' }))
+  const other = {
+    ...sam,
+    shopify_id: 'gid://shopify/Order/2',
+    legacy_resource_id: '2',
+    number: 7174,
+    name: '#7174',
+    shipping_address: { ...sam.shipping_address, phone: '212-555-0111' },
+    billing_address: { ...sam.billing_address, phone: '212-555-0111' },
+  }
+  return setup({ tables: { shopify_orders: [orderRowFor(node), other], shopify_order_line_items: lineItemRowsFor(node), rate_limits: [] } })
 }
 
 const track = (body, opts) => post(POST, '/api/orders/track/', { turnstile_token: 'ok', ...body }, opts)
@@ -197,4 +207,66 @@ test('order numbers, phone numbers and contact matching', () => {
   assert.ok(!contactMatches(order, { email: '' }))
   assert.ok(!contactMatches(order, { phone: '0142' }))
   assert.ok(!contactMatches({ ...order, email: null, customer_email: null }, { email: '' }), 'an order with no email never matches an empty one')
+})
+
+// Crazy Curtis's "Track my order" (the site chat) uses the same check, with the email or the phone
+// on the order, and asks for the order in short (`detail`) to show it right in the chat.
+
+test('Curtis: the phone on the order works too, and the order card has the boxes but no prices, address, email or phone', async () => {
+  world()
+  for (const phone of ['(805) 555-0142', '813.555.0199']) {
+    const res = await track({ order: '#7173', phone, detail: true })
+    assert.equal(res.status, 200, phone)
+    const body = await res.json()
+    assert.equal(body.found, true, phone)
+    assert.equal(new URL(body.url, 'https://crazyseal.com').pathname, `/order-status/${ORDER_ID}/`)
+    assert.equal(body.order.order, '#7173')
+    assert.equal(body.order.boxes, 2)
+    assert.deepEqual(
+      body.order.shipments.map((s) => s.tracking.map((t) => t.number)),
+      [['549519423899'], ['549519423903']],
+    )
+    assert.ok(body.order.separate_boxes_notice, 'two boxes: the separate-boxes notice')
+    const text = JSON.stringify(body.order)
+    // (A carrier scan can name a town, as on the order page; the street, the name and the contact details never show.)
+    for (const secret of ['dana', 'Dana', 'Lopez', '12 Bay', '93065', '555-0142', '555-0199', '455.17', '300.00', '28.17']) {
+      assert.ok(!text.includes(secret), `the card leaves out ${secret}`)
+    }
+  }
+})
+
+test('Curtis: without `detail` the answer is only the page address, as on /track-order/', async () => {
+  world()
+  const body = await (await track({ order: '7173', email: 'dana.lopez@example.com' })).json()
+  assert.deepEqual(Object.keys(body).sort(), ['found', 'url'])
+})
+
+test('Curtis: a wrong phone, a number that doesn’t exist and someone else’s order all get one phone "no match"', async () => {
+  world()
+  const answers = []
+  for (const body of [
+    { order: '7173', phone: '(805) 555-0100' },
+    { order: '9999', phone: '(805) 555-0142' },
+    { order: '7174', phone: '(805) 555-0142', detail: true },
+  ]) {
+    const res = await track(body)
+    answers.push({ status: res.status, body: await res.text() })
+  }
+  assert.ok(answers.every((a) => a.status === 200))
+  assert.equal(new Set(answers.map((a) => a.body)).size, 1)
+  assert.deepEqual(JSON.parse(answers[0].body), { found: false, message: NO_MATCH_PHONE_ANSWER })
+  // The bot's answer is the same as anyone's.
+  const bot = await track({ order: '7173', phone: '(805) 555-0142', website: 'spam.example' })
+  assert.deepEqual(await bot.json(), { found: false, message: NO_MATCH_PHONE_ANSWER })
+})
+
+test('Curtis: a phone number too short or made up to identify anyone is asked for again, and costs no tries', async () => {
+  world()
+  for (const phone of ['555-0142', '(555) 555-5555', '', 'call me']) {
+    const res = await track({ order: '7173', phone })
+    assert.equal(res.status, 400, phone)
+    assert.match((await res.json()).error, /email address or phone number/)
+  }
+  const ok = await track({ order: '7173', phone: '805-555-0142' })
+  assert.equal((await ok.json()).found, true)
 })

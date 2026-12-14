@@ -1,17 +1,26 @@
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, Loader2, MessageCircle, RotateCcw, UserRound, X } from 'lucide-react'
+import { ArrowLeft, Calculator, Loader2, MapPin, Package, PackageX, RotateCcw, ShieldCheck, UserRound, X } from 'lucide-react'
 import type { TurnstileInstance } from '@marsidev/react-turnstile'
 import { FormTurnstile } from '@/components/forms/FormTurnstile'
+import { MASCOT_HEAD, MASCOT_NAME } from '@/components/onboarding/mascot'
 import { ASSISTANT_SWITCHED_ON } from '@/lib/ai/config'
+import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '@/lib/pro/config'
 import { ChatThread, type ChatMessage } from './ChatThread'
+import { CurtisOrderLookup } from './CurtisOrderLookup'
 
 /**
- * The customer chat on crazyseal.com: a button in the corner that opens the
- * assistant. "Talk to a person" sends the chat to the support team. The chat
- * id and its token stay in this browser so a returning visitor sees the
- * chat, and any reply from the team, when they reopen it.
+ * Crazy Curtis, the customer support helper on crazyseal.com: his round face
+ * in the bottom-right corner of every public page opens the chat. He answers
+ * from the website (products, installing, how much to buy, shipping, returns,
+ * warranty), and from the chat a customer can also:
+ *   - Track my order: the order number and the email or phone on the order
+ *     show the order right in the chat (CurtisOrderLookup);
+ *   - Talk to a person: a ticket for the support team, who reply by email and
+ *     here.
+ * The chat id and its token stay in this browser so a returning visitor sees
+ * the chat, and any reply from the team, when they reopen it.
  */
 
 const STORE_KEY = 'cs_site_chat'
@@ -85,9 +94,20 @@ export function SiteChatGate() {
   return show ? <SiteChatWidget /> : null
 }
 
+type Mode = 'chat' | 'track' | 'handoff' | 'sent'
+
+const SUBTITLE: Record<Mode, string> = {
+  chat: 'Crazy Seal’s AI helper · a person is a tap away',
+  track: 'Track my order',
+  handoff: 'Talk to a person',
+  sent: 'Talk to a person',
+}
+
 export function SiteChatWidget() {
   const [open, setOpen] = useState(wasOpen)
-  const [mode, setMode] = useState<'chat' | 'handoff' | 'sent'>('chat')
+  const [mode, setMode] = useState<Mode>('chat')
+  /** What "Talk to a person" starts with (e.g. the order number, from the order card). */
+  const [handoffDraft, setHandoffDraft] = useState('')
   const [saved, setSaved] = useState<Saved | null>(load)
   const [initial, setInitial] = useState<ChatMessage[]>([])
   const [replies, setReplies] = useState<Reply[]>([])
@@ -150,36 +170,46 @@ export function SiteChatWidget() {
 
   const verified = Boolean(saved) || Boolean(turnstile)
 
+  const talkToPerson = (draft = '') => {
+    setHandoffDraft(draft)
+    setMode('handoff')
+  }
+
   return (
     <>
       {!open && (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="fixed bottom-[88px] right-4 z-40 flex items-center gap-2 rounded-full bg-[#003365] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_30px_-8px_rgba(0,32,67,0.55)] transition hover:bg-[#002347] md:bottom-6 md:right-6"
-          aria-label="Open chat with Crazy Seal"
+          className="group fixed bottom-[88px] right-4 z-40 flex items-center gap-2 rounded-full bg-[#003365] py-1 pl-1 pr-4 text-sm font-semibold text-white shadow-[0_10px_30px_-8px_rgba(0,32,67,0.55)] ring-2 ring-[#F9EA1C] transition hover:-translate-y-0.5 hover:bg-[#002347] focus-visible:outline-none focus-visible:ring-4 md:bottom-6 md:right-6"
+          aria-label={`Ask ${MASCOT_NAME}, Crazy Seal’s helper: questions, your order, or a person`}
         >
-          <MessageCircle className="h-5 w-5 text-[#F9EA1C]" />
-          <span>Questions? Chat</span>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a small fixed drawing; next/image adds nothing here */}
+          <img src={MASCOT_HEAD} alt="" width={44} height={44} className="h-11 w-11 rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2] object-cover transition-transform duration-200 group-hover:scale-105" draggable={false} />
+          <span className="leading-tight">
+            Ask Curtis
+            <span className="hidden text-[11px] font-medium text-white/70 sm:block">Questions · your order</span>
+          </span>
         </button>
       )}
 
       {open && (
         <div
           role="dialog"
-          aria-label="Crazy Seal chat"
-          className="fixed inset-x-2 bottom-2 top-16 z-50 flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 shadow-2xl md:inset-auto md:bottom-6 md:right-6 md:h-[620px] md:max-h-[calc(100vh-48px)] md:w-[400px]"
+          aria-label={`${MASCOT_NAME}, Crazy Seal support`}
+          className="fixed inset-x-2 bottom-2 top-16 z-50 flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 shadow-2xl md:inset-auto md:bottom-6 md:right-6 md:h-[640px] md:max-h-[calc(100vh-48px)] md:w-[400px]"
         >
           <header className="flex items-center gap-2 bg-[#003365] px-3 py-2.5 text-white">
-            {mode === 'handoff' && (
+            {(mode === 'handoff' || mode === 'track') && (
               <button type="button" onClick={() => setMode('chat')} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10" aria-label="Back to chat">
                 <ArrowLeft className="h-4 w-4" />
               </button>
             )}
-            <div className="grid h-8 w-8 place-items-center rounded-md bg-[#F9EA1C] text-[11px] font-bold text-[#003365]">CS</div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={MASCOT_HEAD} alt="" width={36} height={36} className="h-9 w-9 shrink-0 rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2] ring-2 ring-[#F9EA1C]" draggable={false} />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold leading-tight">Crazy Seal</p>
-              <p className="text-[11px] text-white/70">{mode === 'chat' ? 'AI assistant · a person is a tap away' : 'Talk to a person'}</p>
+              <p className="text-sm font-bold leading-tight">{MASCOT_NAME}</p>
+              <p className="truncate text-[11px] text-white/70">{SUBTITLE[mode]}</p>
             </div>
             {saved && mode === 'chat' && (
               <button type="button" onClick={startOver} className="grid h-8 w-8 place-items-center rounded-full hover:bg-white/10" aria-label="Start a new chat" title="Start a new chat">
@@ -191,7 +221,22 @@ export function SiteChatWidget() {
             </button>
           </header>
 
-          {!loaded ? (
+          {mode === 'track' ? (
+            <CurtisOrderLookup
+              onOpenPage={(url) => {
+                setOpen(false)
+                try {
+                  sessionStorage.setItem(OPEN_KEY, '0')
+                } catch {
+                  /* ignore */
+                }
+                // A whole new page load, so no tag script on this page ever sees the order's private address.
+                window.location.assign(url)
+              }}
+              onTalkToPerson={talkToPerson}
+              onBackToChat={() => setMode('chat')}
+            />
+          ) : !loaded ? (
             <div className="grid flex-1 place-items-center text-gray-400">
               <Loader2 className="h-5 w-5 animate-spin" />
             </div>
@@ -203,7 +248,7 @@ export function SiteChatWidget() {
               conversationId={saved?.id ?? null}
               initialMessages={initial}
               autoFocus
-              placeholder={verified || !needsVerify ? 'Ask about products, installs, warranty…' : 'Please finish the check below first'}
+              placeholder={verified || !needsVerify ? 'Ask Curtis anything…' : 'Please finish the check below first'}
               extraBody={extraBody}
               onConversation={(id, token) => {
                 if (!token) return
@@ -219,17 +264,8 @@ export function SiteChatWidget() {
                 }
                 return false
               }}
-              empty={
-                <div className="space-y-3 px-1 pt-2 text-[14px] text-gray-700">
-                  <p className="rounded-2xl rounded-bl-md border border-gray-200 bg-white px-3.5 py-2.5">
-                    Hi! I can answer questions about Crazy Seal products, installation, warranty, shipping and ordering. What are you working on?
-                  </p>
-                  <p className="px-1 text-[12.5px] text-gray-500">
-                    Try: “Will it work on my RV roof?” · “How long is the warranty?” · “How much do I need?”
-                  </p>
-                </div>
-              }
-              footer={
+              empty={(ask) => <Welcome ask={ask} onTrack={() => setMode('track')} onPerson={() => talkToPerson()} />}
+              footer={(started) => (
                 <div className="space-y-2 px-3 pb-2">
                   {replies.map((r, i) => (
                     <div key={i} className="rounded-xl border border-[#F9EA1C] bg-[#FFFBD6] px-3 py-2 text-[13.5px] text-gray-900">
@@ -239,26 +275,39 @@ export function SiteChatWidget() {
                   ))}
                   {/* Usually invisible; shows a checkbox only if Cloudflare wants one. */}
                   {!saved && <FormTurnstile id="site-chat-turnstile" turnstileRef={turnstileRef} onToken={setTurnstile} appearance="interaction-only" />}
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] leading-snug text-gray-500">AI answers can be wrong. Chats may be reviewed to improve service.</p>
-                    {handoffNumber ? (
-                      <span className="shrink-0 text-[12px] font-semibold text-[#003365]">Request #{handoffNumber} sent</span>
-                    ) : (
+                  {/* Before the first message, Curtis's welcome has these buttons. */}
+                  {(started || handoffNumber) && (
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setMode('handoff')}
-                        className="flex shrink-0 items-center gap-1.5 rounded-full border border-[#003365]/25 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#003365] hover:bg-[#003365]/5"
+                        onClick={() => setMode('track')}
+                        className="flex items-center gap-1.5 rounded-full border border-[#003365]/25 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#003365] hover:bg-[#003365]/5"
                       >
-                        <UserRound className="h-3.5 w-3.5" />
-                        Talk to a person
+                        <Package className="h-3.5 w-3.5" />
+                        Track my order
                       </button>
-                    )}
-                  </div>
+                      {handoffNumber ? (
+                        <span className="text-[12px] font-semibold text-[#003365]">Request #{handoffNumber} sent</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => talkToPerson()}
+                          className="flex items-center gap-1.5 rounded-full border border-[#003365]/25 bg-white px-3 py-1.5 text-[12.5px] font-semibold text-[#003365] hover:bg-[#003365]/5"
+                        >
+                          <UserRound className="h-3.5 w-3.5" />
+                          Talk to a person
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <p className="text-[11px] leading-snug text-gray-500">Curtis is an AI and can be wrong. Chats may be reviewed to improve service.</p>
                 </div>
-              }
+              )}
             />
           ) : (
             <HandoffForm
+              key={handoffDraft}
+              initialMessage={handoffDraft}
               saved={saved}
               onSent={(number, conversation) => {
                 setHandoffNumber(number)
@@ -279,13 +328,68 @@ export function SiteChatWidget() {
   )
 }
 
+/** What Curtis says first, with the most asked-for help one tap away. */
+function Welcome({ ask, onTrack, onPerson }: { ask: (text: string) => void; onTrack: () => void; onPerson: () => void }) {
+  const pick = 'flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-left text-[13px] font-semibold leading-tight text-[#003365] transition hover:border-[#003365]/40 hover:bg-[#003365]/[0.03]'
+  return (
+    <div className="space-y-3 px-1 pt-1">
+      <div className="flex items-start gap-2.5">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={MASCOT_HEAD} alt="" width={36} height={36} className="mt-0.5 h-9 w-9 shrink-0 rounded-full bg-gradient-to-b from-[#e3f1ff] to-[#9cc8f2]" draggable={false} />
+        <p className="rounded-2xl rounded-tl-md border border-gray-200 bg-white px-3.5 py-2.5 text-[14px] leading-relaxed text-gray-800">
+          Hi, I’m {MASCOT_NAME}! Ask me anything about Crazy Seal: which products you need, how to put it on, shipping, returns or your warranty. I can look up your order too.
+        </p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" onClick={onTrack} className={pick}>
+          <Package className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Where’s my order?
+        </button>
+        <button type="button" onClick={() => ask('How much Crazy Seal do I need for my roof?')} className={pick}>
+          <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
+          How much do I need?
+        </button>
+        <button type="button" onClick={() => ask('How do I register my warranty, and what does it cover?')} className={pick}>
+          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          My warranty
+        </button>
+        <button type="button" onClick={() => ask('Part of my order arrived damaged or I want to return something. What do I do?')} className={pick}>
+          <PackageX className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Returns or damage
+        </button>
+        <button type="button" onClick={() => ask('Can someone install it for me? How do I find an installer near me?')} className={pick}>
+          <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Find an installer
+        </button>
+        <button type="button" onClick={onPerson} className={pick}>
+          <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Talk to a person
+        </button>
+      </div>
+      <p className="px-1 text-[12.5px] leading-relaxed text-gray-500">
+        Rather call?{' '}
+        <a href={`tel:${SUPPORT_PHONE_TEL}`} className="font-semibold text-[#003365] underline-offset-2 hover:underline">
+          {SUPPORT_PHONE}
+        </a>
+        , Mon–Fri 9AM–6PM EST, or email{' '}
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="font-semibold text-[#003365] underline-offset-2 hover:underline">
+          {SUPPORT_EMAIL}
+        </a>
+        .
+      </p>
+    </div>
+  )
+}
+
 function HandoffForm({
+  initialMessage = '',
   saved,
   onSent,
   sent,
   number,
   onBack,
 }: {
+  initialMessage?: string
   saved: Saved | null
   onSent: (number: number, conversation: Saved | null) => void
   sent: boolean
@@ -295,7 +399,7 @@ function HandoffForm({
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(initialMessage)
   const [website, setWebsite] = useState('')
   const [token, setToken] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -310,7 +414,7 @@ function HandoffForm({
         </div>
         <p className="text-base font-bold text-[#003365]">Sent{number ? ` (request #${number})` : ''}</p>
         <p className="text-sm text-gray-600">A member of the Crazy Seal team will reply by email, usually within one business day. Replies also show up here.</p>
-        <p className="text-sm text-gray-600">Urgent? Call (800) 963-0131, Mon–Fri 9AM–6PM EST.</p>
+        <p className="text-sm text-gray-600">Urgent? Call {SUPPORT_PHONE}, Mon–Fri 9AM–6PM EST.</p>
         <button type="button" onClick={onBack} className="mt-2 text-sm font-semibold text-[#003365] underline">
           Back to chat
         </button>

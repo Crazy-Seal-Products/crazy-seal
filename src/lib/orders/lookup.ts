@@ -221,3 +221,6 @@ export async function lookupOverLimit(callers: string[], orderNumber: number | n
 
 /** What "no match" says, every time, whatever the reason. */
 export const NO_MATCH_ANSWER = `We couldn’t find an order with that order number and email. Check both (use the email you checked out with) and try again, or call us at ${SUPPORT_PHONE}. Ordered as a dealer or contractor? Your orders and tracking are in your Pro Portal.`
+
+/** The same, when the customer gave a phone number (Crazy Curtis's "Track my order" takes either). */
+export const NO_MATCH_PHONE_ANSWER = `We couldn’t find an order with that order number and phone number. Check both (use the phone number on the order, or try your email instead), or call us at ${SUPPORT_PHONE}. Ordered as a dealer or contractor? Your orders and tracking are in your Pro Portal.`

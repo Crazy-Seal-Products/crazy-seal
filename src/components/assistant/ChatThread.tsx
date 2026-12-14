@@ -28,6 +28,8 @@ const TOOL_LABEL: Record<string, string> = {
   find_customers: 'Searching customers…',
   find_orders: 'Searching orders…',
   find_warranties: 'Searching warranties…',
+  look_up_order: 'Looking up your order…',
+  track_my_order: 'Looking up your order…',
 }
 
 const STYLE: Record<ChatVariant, { user: string; bot: string; failed: string; input: string; send: string; muted: string; prose: string }> = {
@@ -75,8 +77,8 @@ export interface ChatThreadProps {
   conversationId: string | null
   initialMessages?: ChatMessage[]
   placeholder?: string
-  /** Shown when there are no messages yet. */
-  empty?: React.ReactNode
+  /** Shown when there are no messages yet. As a function, it gets `ask`, which sends a question (e.g. a suggestion button). */
+  empty?: React.ReactNode | ((ask: (text: string) => void) => React.ReactNode)
   /** Extra fields for each POST (e.g. the site chat's token and Turnstile token). */
   extraBody?: () => Record<string, unknown>
   /** Called with the chat id (and the site chat's token) when the server starts a chat. */
@@ -87,8 +89,8 @@ export interface ChatThreadProps {
   onRequestError?: (status: number, body: { error?: string; verify?: boolean }) => boolean
   /** Shown instead of the input box (read-only views). */
   disabledReason?: string | null
-  /** Rendered under the messages, above the input (e.g. "Talk to a person"). */
-  footer?: React.ReactNode
+  /** Rendered under the messages, above the input (e.g. "Talk to a person"). As a function, it gets whether the chat has started. */
+  footer?: React.ReactNode | ((started: boolean) => React.ReactNode)
   className?: string
   autoFocus?: boolean
 }
@@ -212,7 +214,7 @@ export function ChatThread({
   return (
     <div className={twMerge('flex min-h-0 flex-1 flex-col', className)}>
       <div ref={scroller} className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3" aria-live="polite">
-        {messages.length === 0 && empty}
+        {messages.length === 0 && (typeof empty === 'function' ? empty((text) => void send(text)) : empty)}
         {messages.map((m, i) =>
           m.role === 'assistant' && !m.content ? null : (
             <div key={i} className={twMerge('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
@@ -243,7 +245,7 @@ export function ChatThread({
         )}
       </div>
 
-      {footer}
+      {typeof footer === 'function' ? footer(messages.length > 0) : footer}
 
       {disabledReason ? (
         <p className={twMerge('border-t px-3 py-3 text-[13px]', variant === 'admin' ? 'border-adm-line' : variant === 'portal' ? 'border-white/10' : 'border-gray-200', s.muted)}>{disabledReason}</p>

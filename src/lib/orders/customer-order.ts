@@ -206,12 +206,44 @@ const day = (value: string | null) => {
   return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'America/New_York' })
 }
 
+/** One box in the order's short status (orderStatusForAssistant). */
+export interface OrderStatusBox {
+  box: number
+  status: string
+  carrier: string | null
+  tracking: { number: string; link: string | null }[]
+  /** Why there's no live tracking: no number on file, or no update for a month. */
+  tracking_note?: string
+  shipped: string | null
+  expected: string | null
+  delivered: string | null
+  latest_scan: string | null
+  items: string[]
+}
+
+/** The order in short (orderStatusForAssistant): what Crazy Curtis answers from, and what his "Track my order" card shows. */
+export interface OrderStatusSummary {
+  order: string
+  placed: string | null
+  status: string
+  status_detail: string
+  payment: string
+  boxes: number
+  boxes_delivered: number
+  more_to_ship: boolean
+  expected_by: string | null
+  shipments: OrderStatusBox[]
+  still_to_ship: string[]
+  order_page: string | null
+  separate_boxes_notice?: string
+}
+
 /**
- * The order in short, for the website assistant to answer from: status,
- * each box with its tracking link, and the order page link. No prices,
- * addresses, emails or phone numbers.
+ * The order in short, for the website assistant to answer from and for the
+ * order card in the site chat: status, each box with its tracking link, and
+ * the order page link. No prices, addresses, emails or phone numbers.
  */
-export function orderStatusForAssistant(view: CustomerOrderView): Record<string, unknown> {
+export function orderStatusForAssistant(view: CustomerOrderView): OrderStatusSummary {
   const summary = view.summary
   return {
     order: view.name,
