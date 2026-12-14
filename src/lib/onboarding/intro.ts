@@ -20,8 +20,9 @@ import { GET_STARTED } from './steps'
  *
  * Nobody is held back by something going wrong: no video yet, the table not
  * there yet (before 070), or a read that fails all let them straight in; a
- * phone that can't play the file lets them carry on. Staff in View as are
- * never sent here (they can open it to see it; nothing is saved). Server only.
+ * phone that can't play the file lets them carry on. Staff in View as of a
+ * real contractor are never sent here (they can open it to see it; nothing is
+ * saved); in a demo they are, as a new contractor would be. Server only.
  */
 
 export const WELCOME = '/portal/welcome/'
@@ -68,9 +69,35 @@ export async function readIntroView(proUserId: string): Promise<IntroView> {
   return { available: true, startedAt: data?.started_at ?? null, doneAt: data?.done_at ?? null, outcome }
 }
 
-/** Whom the welcome page is for: someone on a contractor's team, signed in as themselves (not staff in View as). */
+/**
+ * A demo company or login: View as's "New contractor demo" (wave2/11), made
+ * so staff can walk through the portal from a contractor's very first day.
+ * The same marks as isDemoContractor and isDemoEmail in
+ * src/lib/contractor/demo.ts on that branch: an import_key starting 'demo:',
+ * or a login on the never-deliverable ".invalid" domain. Use those once the
+ * branches are merged.
+ */
+export function isDemoViewer(viewer: ContractorViewer): boolean {
+  const key = (viewer.contractor as { import_key?: string | null }).import_key
+  const email = String(viewer.email ?? '').trim().toLowerCase()
+  return Boolean(key?.startsWith('demo:')) || email.endsWith('.invalid')
+}
+
+/**
+ * Whether what this viewer does in onboarding counts: the contractor
+ * themself, or anyone in a demo. Staff in View as of a real contractor never
+ * count. In a demo they go through it as the contractor would (the welcome
+ * page, the practice steps, Qualified), because it all stays inside the
+ * demo, which the next demo deletes. Nothing in onboarding emails, notifies
+ * staff or touches Shopify.
+ */
+export function onboardingCounts(viewer: ContractorViewer): boolean {
+  return !viewer.viewAs || isDemoViewer(viewer)
+}
+
+/** Whom the welcome page is for: someone on a contractor's team, signed in as themselves, or in a demo. */
 export function introApplies(viewer: ContractorViewer): boolean {
-  return !viewer.viewAs && viewer.hasAccount && viewer.contractor.id !== PREVIEW_COMPANY_ID
+  return onboardingCounts(viewer) && viewer.hasAccount && viewer.contractor.id !== PREVIEW_COMPANY_ID
 }
 
 /** Whether to send this person to the welcome page before the rest of the portal. Anything unknown lets them in. */

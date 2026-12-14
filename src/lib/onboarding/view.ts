@@ -9,6 +9,7 @@ import { getOnboardingContent } from './content'
 import { portalVideo, type IntroVideo, type PortalIntroVideo } from './content-shared'
 import { getOnboarding, QUALIFIED_BY_ONBOARDING, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts, type GatedDiscount, type GateOptions } from './gate'
+import { onboardingCounts } from './intro'
 import { nextStep, ONBOARDING_STEPS, onboardingProgress, requiredSteps, STEP_INFO, type OnboardingStep } from './steps'
 
 /**
@@ -147,7 +148,8 @@ export async function loadOnboardingView(viewer: ContractorViewer): Promise<Onbo
     jobLevels: settings?.job_discounts ?? [],
     tiers,
     offerPct: settings?.offer_discount_pct ?? 0,
-    viewAs: Boolean(viewer.viewAs),
+    // In a demo, staff go through it as the contractor would (onboardingCounts).
+    viewAs: !onboardingCounts(viewer),
   })
 }
 

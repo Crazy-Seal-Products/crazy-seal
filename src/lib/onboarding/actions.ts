@@ -15,7 +15,7 @@ import { readOnboardingContent, type OnboardingContent } from './content'
 import { INTRO_WATCH_SHARE } from './content-shared'
 import { discountsUnlocked, QUALIFIED_BY_ONBOARDING, readOnboarding, stepsDone, type OnboardingRecord } from './data'
 import { gateDiscounts } from './gate'
-import { introApplies, noteIntroStarted, readIntroView } from './intro'
+import { introApplies, noteIntroStarted, onboardingCounts, readIntroView } from './intro'
 import { PRACTICE_ORDER_NUMBER, readPracticeKit, readPracticeOrder, type PracticeKit, type PracticeOrder, type PracticeWarranty } from './practice'
 import { allStepsDone, GET_STARTED, nextStep, STEP_INFO, stepOpen, type OnboardingStep } from './steps'
 
@@ -50,7 +50,7 @@ type Begun = { ok: true; viewer: ContractorViewer; record: OnboardingRecord; con
 async function begin(step: OnboardingStep): Promise<Begun> {
   const g = await portalAction(STEP_INFO[step].needs)
   if (!g.ok) return g
-  if (g.viewer.viewAs) return { ok: false, error: VIEW_AS }
+  if (!onboardingCounts(g.viewer)) return { ok: false, error: VIEW_AS }
   const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
   if (!record.available) return { ok: false, error: NOT_ON }
   // Whether the video is a step can't be known: don't guess (it could let someone qualify without it).
@@ -180,7 +180,7 @@ export async function finishIntroVideo(input: { watched?: unknown; url?: unknown
   if (state.status === 'signed_out') return { ok: false, error: 'Your session ended. Sign in again.' }
   if (state.status !== 'ok') return { ok: true, message: 'Nothing to save' }
   const viewer = state.viewer
-  if (viewer.viewAs) return { ok: false, error: 'You’re viewing as this contractor, so this wasn’t saved: they watch it themselves.' }
+  if (!onboardingCounts(viewer)) return { ok: false, error: 'You’re viewing as this contractor, so this wasn’t saved: they watch it themselves.' }
   if (!introApplies(viewer)) return { ok: true, message: 'Nothing to save' }
   const content = await readOnboardingContent()
   if (content.failed) return { ok: false, error: TRY_AGAIN }
@@ -370,7 +370,7 @@ export async function registerPracticeWarranty(input: Record<string, unknown> | 
 export async function finishOnboarding(): Promise<OnboardingResult> {
   const g = await portalAction('dashboard.view')
   if (!g.ok) return g
-  if (g.viewer.viewAs) return { ok: false, error: VIEW_AS }
+  if (!onboardingCounts(g.viewer)) return { ok: false, error: VIEW_AS }
   const [record, content] = await Promise.all([readOnboarding(g.viewer.contractor.id), readOnboardingContent()])
   if (!record.available) return { ok: false, error: NOT_ON }
   if (content.failed) return { ok: false, error: TRY_AGAIN }

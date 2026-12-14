@@ -44,7 +44,9 @@ export function WelcomeIntro({
   next,
   done,
   watched,
-  viewAs,
+  back,
+  staffView,
+  demo,
 }: {
   video: PortalIntroVideo
   firstName: string
@@ -55,8 +57,12 @@ export function WelcomeIntro({
   done: boolean
   /** They watched half before (nothing more to save; someone let through because it couldn't play still saves it). */
   watched: boolean
-  /** Staff in View as: where "Back to admin" goes. */
-  viewAs: { back: string } | null
+  /** Staff in View as: where "Back to admin" goes (in place of Sign out). */
+  back: string | null
+  /** Staff in View as of a real contractor: nothing is saved and Continue is open. */
+  staffView: boolean
+  /** Staff in a "New contractor demo": they go through it as the contractor would. */
+  demo: boolean
 }) {
   const router = useRouter()
   const [p, setP] = useState<WatchProgress>({ watched: 0, duration: video.duration })
@@ -64,11 +70,11 @@ export function WelcomeIntro({
   // Can't play here, or nothing played for a while after the tap: they may carry on (not held back).
   const failed = problem === 'unsupported' || problem === 'stuck'
   const [leaving, setLeaving] = useState(false)
-  const save = useIntroSave({ url: video.url, skip: Boolean(viewAs) || watched })
+  const save = useIntroSave({ url: video.url, skip: staffView || watched })
   const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
   const half = Math.round(INTRO_WATCH_SHARE * 100)
   const saved = save.state.status === 'saved'
-  const open = done || Boolean(viewAs) || saved
+  const open = done || staffView || saved
 
   // If the page doesn't change (a dropped connection), the buttons come back.
   function leave(to: () => void) {
@@ -103,8 +109,8 @@ export function WelcomeIntro({
         <p className="min-w-0 truncate text-sm font-semibold text-[var(--p-ink)]">
           {contractorName} <span className="hidden font-normal text-[var(--p-muted)] sm:inline">· Crazy Seal dealer portal</span>
         </p>
-        {viewAs ? (
-          <a href={viewAs.back} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
+        {back ? (
+          <a href={back} className={`${portalGhostButton} shrink-0 whitespace-nowrap`}>
             <Undo2 className="h-4 w-4" /> Back to admin
           </a>
         ) : (
@@ -115,7 +121,12 @@ export function WelcomeIntro({
       </header>
 
       <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 sm:px-8">
-        {viewAs && (
+        {demo && (
+          <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
+            This is a demo company: you’re seeing a new contractor’s first day. Watch half the video to go on, as they would. It’s saved in this demo only, and the next demo starts over.
+          </p>
+        )}
+        {staffView && (
           <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
             You’re viewing as {contractorName}. Each person on their team sees this page before their portal opens, until they’ve watched half the video. Nothing you watch here is saved.
           </p>

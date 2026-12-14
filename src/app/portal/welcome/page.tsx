@@ -7,7 +7,7 @@ import { PORTAL_THEME_COOKIE, portalThemeFor, themeStyle } from '@/lib/contracto
 import { getViewerState } from '@/lib/contractor/viewer'
 import { getOnboardingContent } from '@/lib/onboarding/content'
 import { portalVideo } from '@/lib/onboarding/content-shared'
-import { afterWelcome, introApplies, readIntroView } from '@/lib/onboarding/intro'
+import { afterWelcome, introApplies, isDemoViewer, onboardingCounts, readIntroView } from '@/lib/onboarding/intro'
 import { VIEW_AS_HOME } from '@/lib/pro/view-as'
 import { WelcomeIntro } from '@/components/contractor/onboarding/WelcomeIntro'
 
@@ -42,9 +42,9 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
         next={next}
         done={Boolean(view?.doneAt)}
         watched={view?.outcome === 'watched'}
-        viewAs={
-          viewer.viewAs ? { back: viewer.contractor.id === PREVIEW_COMPANY_ID ? VIEW_AS_HOME : `/portal/admin/dealers/contractors/${viewer.contractor.id}/` } : null
-        }
+        back={viewer.viewAs ? (viewer.contractor.id === PREVIEW_COMPANY_ID || isDemoViewer(viewer) ? VIEW_AS_HOME : `/portal/admin/dealers/contractors/${viewer.contractor.id}/`) : null}
+        staffView={!onboardingCounts(viewer)}
+        demo={Boolean(viewer.viewAs) && isDemoViewer(viewer)}
       />
     </div>
   )

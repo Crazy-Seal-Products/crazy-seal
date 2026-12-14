@@ -324,6 +324,36 @@ test('each person watches half the welcome video once, before the portal; it fin
   nothingReal(db)
 })
 
+test('in a “New contractor demo”, staff in View as go through it as the new contractor would; a real contractor’s View as still never counts', async () => {
+  const db = await world({ as: null, video: VIDEO })
+  // A demo, marked as wave2/11's demo.ts marks one: the company's import_key and a login on demo.crazyseal.invalid.
+  db.tables.contractors[0].import_key = 'demo:dana@crazyseal.com'
+  db.tables.pro_users.find((u) => u.id === 'pro-owner').email = 'a1b2c3d4e5-sam@demo.crazyseal.invalid'
+  db.tables.staff.push({ id: 'staff-dev', auth_user_id: 'auth-dev', name: 'Dana Dev', email: 'dana@crazyseal.com', role: 'developer', is_active: true })
+  globalThis.__cs.staffUserId = 'auth-dev'
+  assert.ok(await startViewAs(await getPortalAdmin(), { contractorId: US }))
+  const demo = await signedIn()
+  assert.ok(demo.viewAs, 'staff, in View as')
+  assert.equal(intro.isDemoViewer(demo), true)
+  assert.equal(await intro.needsWelcome(demo), true, 'the welcome page comes first, as on a real first day')
+  assert.equal((await actions.startIntroVideo()).ok, true)
+  db.tables.contractor_intro_views[0].started_at = ago(60)
+  assert.equal((await actions.finishIntroVideo({ watched: 55 })).ok, true)
+  assert.equal(await intro.needsWelcome(await signedIn()), false)
+  assert.ok(db.tables.contractor_onboarding_steps.some((s) => s.step === 'video'), 'and the getting-started steps count')
+  assert.equal((await actions.confirmOnboardingStep('page')).ok, true)
+  assert.equal((await actions.savePracticeKit(KIT)).ok, true)
+  nothingReal(db)
+
+  // The same staff member viewing a real contractor: not sent to the welcome page, and nothing counts.
+  db.tables.contractors[0].import_key = null
+  db.tables.pro_users.find((u) => u.id === 'pro-owner').email = 'chase@roadsiderv.com'
+  const real = await signedIn()
+  assert.equal(intro.isDemoViewer(real), false)
+  assert.equal(await intro.needsWelcome(real), false)
+  assert.match((await actions.confirmOnboardingStep('page')).error, /viewing as/i)
+})
+
 test('a phone that can’t play the video lets them carry on, and watching it later still counts', async () => {
   const db = await world({ video: VIDEO })
   const r = await actions.finishIntroVideo({ couldNotPlay: true })
