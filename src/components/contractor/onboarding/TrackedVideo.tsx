@@ -14,13 +14,13 @@ export interface WatchProgress {
 /**
  * What's wrong with playing it, if anything:
  * - 'unsupported': this phone or browser can't play the file (it never will here);
- * - 'stuck': tapped, but nothing has played for a while (it may never start);
- * - 'network': it stopped loading (a connection drop; tapping play again may carry on).
+ * - 'stuck': it should be playing, but nothing has moved for a while;
+ * - 'network': it stopped loading (a connection drop): Try again on the video reloads it.
  * Null once it plays again.
  */
 export type VideoProblem = 'unsupported' | 'stuck' | 'network' | null
 
-/** Nothing new played this long after a tap or a stall (and not paused by them): offer a way on rather than hold them there. */
+/** Nothing moved this long after a tap, a stall or a dropped connection (and not paused by them): offer a way on. */
 const STUCK_AFTER_MS = 20_000
 
 /**
@@ -29,12 +29,13 @@ const STUCK_AFTER_MS = 20_000
  * counts once. It says when half has been played (`onHalf`, once), against
  * the length saved with the video when the file doesn't report its own.
  *
- * Problems (`onProblem`): a file this phone can't play; nothing new played
- * 20 s after a tap, a stall or a dropped connection (the watchdog, re-armed
- * each time, never while they've paused it themselves); and a dropped
- * connection, which shows Try again on the video: it reloads the file where
- * they were, keeping what they had already played. A problem clears only when
- * more of the video plays.
+ * Problems (`onProblem`): a file this phone can't play; nothing moving 20 s
+ * after a tap, a stall, a dropped connection or Try again (the watchdog,
+ * re-armed each time, never while they've paused it themselves, and not when
+ * they're re-watching a part); and a dropped connection, which shows Try
+ * again on the video until it's tapped or the video plays on: it reloads the
+ * file where they were, keeping what they had already played. A problem
+ * clears only when more of the video plays.
  */
 export function TrackedVideo({
   video,
@@ -59,6 +60,10 @@ export function TrackedVideo({
   const problem = useRef<{ kind: VideoProblem; at: number }>({ kind: null, at: 0 })
   const [network, setNetwork] = useState(false)
   const watchdog = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // The file loaded on this page once: a later "can't play this" is the connection, not the file.
+  const loadedOnce = useRef(false)
+  // Try again is reloading it: the player says "paused" while it does, but they didn't pause it.
+  const retrying = useRef(false)
   useEffect(
     () => () => {
       if (watchdog.current) clearTimeout(watchdog.current)
@@ -70,9 +75,11 @@ export function TrackedVideo({
 
   const report = useCallback(
     (kind: VideoProblem) => {
+      // Try again shows for a dropped connection until it's tapped or the video plays on (not when it's also stuck).
+      if (kind === 'network') setNetwork(true)
+      if (kind === null) setNetwork(false)
       if (problem.current.kind === kind) return
       problem.current = { kind, at: watchedNow() }
-      setNetwork(kind === 'network')
       onProblem?.(kind)
     },
     [onProblem, watchedNow],
@@ -82,12 +89,14 @@ export function TrackedVideo({
   const arm = useCallback(() => {
     if (watchdog.current) clearTimeout(watchdog.current)
     const from = watchedNow()
+    const fromTime = ref.current?.currentTime ?? 0
     watchdog.current = setTimeout(() => {
       const v = ref.current
       if (!v || problem.current.kind === 'unsupported') return
-      // Paused by them (not by an error): they're not stuck, they're away.
-      if (v.paused && !v.error) return
-      if (watchedNow() <= from + 0.5) report('stuck')
+      // Paused by them (not by an error, and not Try again reloading it): they're not stuck, they're away.
+      if (v.paused && !v.error && !retrying.current) return
+      // Nothing new played and the picture hasn't moved either (re-watching a part moves it).
+      if (watchedNow() <= from + 0.5 && Math.abs(v.currentTime - fromTime) < 0.5) report('stuck')
     }, STUCK_AFTER_MS)
   }, [report, watchedNow])
 
@@ -112,6 +121,7 @@ export function TrackedVideo({
     const at = v.currentTime
     earlier.current = [...earlier.current, ...rangesOf(v.played)]
     setNetwork(false)
+    retrying.current = true
     v.load()
     v.addEventListener(
       'loadedmetadata',
@@ -140,20 +150,26 @@ export function TrackedVideo({
           started.current = true
           onStart?.()
         }}
+        onPlaying={() => {
+          retrying.current = false
+        }}
         onWaiting={arm}
         onStalled={arm}
         onTimeUpdate={check}
         onPause={check}
         onEnded={check}
-        onLoadedMetadata={check}
+        onLoadedMetadata={() => {
+          loadedOnce.current = true
+          check()
+        }}
         onError={(e) => {
           const code = e.currentTarget.error?.code
-          // 3: can't decode it, 4: can't play this file or format; 2: the connection dropped; 1: stopped on purpose.
-          if (code === 3 || code === 4) report('unsupported')
-          else if (code === 2) {
+          // 2: the connection dropped. 3: can't decode it. 4: can't fetch or play this file: once it has loaded
+          // on this page, that's the connection (a reload while still offline), not the file. 1: stopped on purpose.
+          if (code === 2 || (code === 4 && loadedOnce.current)) {
             report('network')
             arm()
-          }
+          } else if (code === 3 || code === 4) report('unsupported')
         }}
         className="absolute inset-0 h-full w-full"
       >

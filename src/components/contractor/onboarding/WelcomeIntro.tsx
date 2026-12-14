@@ -83,9 +83,13 @@ export function WelcomeIntro({
 
   async function signOut() {
     setLeaving(true)
-    // A request that hangs gives up after 8 s, so the buttons always come back.
-    await fetch('/api/pro/auth/logout/', { method: 'POST', signal: AbortSignal.timeout(8000) }).catch(() => null)
-    leave(() => router.replace(CONTRACTOR_SIGN_IN))
+    try {
+      // A request that hangs gives up after 8 s (where the browser can), so the buttons always come back.
+      const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8000) : undefined
+      await fetch('/api/pro/auth/logout/', { method: 'POST', signal }).catch(() => null)
+    } finally {
+      leave(() => router.replace(CONTRACTOR_SIGN_IN))
+    }
   }
 
   return (
@@ -151,7 +155,7 @@ export function WelcomeIntro({
             {failed && !open ? (
               <>
                 <p className="text-sm text-[var(--p-muted)]">
-                  {problem === 'stuck' ? 'The video hasn’t started playing.' : 'This video won’t play on this phone or browser.'} Carry on for now; you can watch it later on Training, on a computer.
+                  {problem === 'stuck' ? 'The video isn’t playing.' : 'This video won’t play on this phone or browser.'} Carry on for now; you can watch it later on Training, on a computer.
                 </p>
                 {save.state.status === 'failed' && (
                   <p role="alert" className="mt-2 text-sm text-red-300">

@@ -388,6 +388,18 @@ test('the welcome save keeps when they started, never goes from watched back to 
   assert.equal(db.tables.contractor_intro_views[0].watched_seconds, 60)
 })
 
+test('a start time that can’t be saved says so, rather than “keep watching” for ever', async () => {
+  const db = await world({ video: VIDEO })
+  db.hooks.before.push(({ table, query }) => {
+    if (table === 'contractor_intro_views' && query.op === 'upsert') query.failWith = { code: '08006', message: 'fake: lost the connection' }
+  })
+  assert.equal((await actions.startIntroVideo()).ok, false, 'the page tries the start again')
+  const r = await actions.finishIntroVideo({ watched: 60 })
+  assert.equal(r.ok, false)
+  assert.match(r.error, /Try again/)
+  assert.equal(r.retryIn, undefined)
+})
+
 test('a video without a length is never used; an account on no team gets its own company, so it watches too', async () => {
   // A saved file whose length couldn't be read: "coming soon", nobody is sent to the welcome page.
   let db = await world({ video: { url: VIDEO.url, title: 'Welcome' } })

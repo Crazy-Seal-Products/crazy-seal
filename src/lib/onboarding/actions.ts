@@ -203,7 +203,8 @@ export async function finishIntroVideo(input: { watched?: unknown; url?: unknown
     if (!couldNotPlay) {
       const least = (duration * INTRO_WATCH_SHARE) / FASTEST - SLACK
       if (!view.startedAt) {
-        await noteIntroStarted(viewer)
+        // Couldn't even note the start: say so, rather than "keep watching" for ever.
+        if (!(await noteIntroStarted(viewer))) return { ok: false, error: TRY_AGAIN }
         return { ok: false, error: 'Keep watching a little longer.', retryIn: Math.max(1, Math.ceil(least)) }
       }
       const elapsed = (Date.now() - Date.parse(view.startedAt)) / 1000
