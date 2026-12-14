@@ -4,6 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { twMerge } from 'tailwind-merge'
 import { finishIntroVideo, startIntroVideo, type IntroResult } from '@/lib/onboarding/actions'
 import { INTRO_WATCH_SHARE, playedSeconds, rangesOf, type PortalIntroVideo } from '@/lib/onboarding/content-shared'
+import { VIEW_AS_MARK_COOKIE } from '@/lib/pro/view-as-shared'
+
+/** Whether this tab's View as (its mark) is no longer the browser's open view: ended or replaced in another tab. */
+function viewGone(mark: string | null | undefined): boolean {
+  if (!mark) return false
+  const hit = document.cookie.split('; ').find((c) => c.startsWith(`${VIEW_AS_MARK_COOKIE}=`))
+  return (hit ? decodeURIComponent(hit.slice(VIEW_AS_MARK_COOKIE.length + 1)) : null) !== mark
+}
 
 /** How far through the welcome video someone is: seconds actually played, and its length. */
 export interface WatchProgress {
@@ -230,7 +238,18 @@ export type SaveState = { status: 'idle' } | { status: 'saving' } | { status: 'w
  * progress until it's saved. `skip` (View as, or already watched) saves
  * nothing.
  */
-export function useIntroSave({ url, skip = false, onSaved }: { url: string; skip?: boolean; onSaved?: (r: Extract<IntroResult, { ok: true }>) => void }) {
+export function useIntroSave({
+  url,
+  skip = false,
+  mark = null,
+  onSaved,
+}: {
+  url: string
+  skip?: boolean
+  /** In a demo (View as): the view's tag. A tab whose view has ended or been replaced saves nothing. */
+  mark?: string | null
+  onSaved?: (r: Extract<IntroResult, { ok: true }>) => void
+}) {
   const [state, setState] = useState<SaveState>({ status: 'idle' })
   const latest = useRef<WatchProgress>({ watched: 0, duration: 0 })
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -253,6 +272,8 @@ export function useIntroSave({ url, skip = false, onSaved }: { url: string; skip
     sendRef.current = async (input) => {
       if (skip) return true
       if (timer.current) clearTimeout(timer.current)
+      // The video kept playing in a tab whose view ended elsewhere: never save into whoever is signed in now.
+      if (viewGone(mark)) return false
       setState({ status: 'saving' })
       const r: IntroResult = await finishIntroVideo({ watched: latest.current.watched, url, ...input }).catch(() => ({
         ok: false as const,
@@ -272,7 +293,7 @@ export function useIntroSave({ url, skip = false, onSaved }: { url: string; skip
       setState({ status: 'failed', error: r.error })
       return false
     }
-  }, [skip, url])
+  }, [skip, url, mark])
 
   return {
     state,
@@ -281,7 +302,7 @@ export function useIntroSave({ url, skip = false, onSaved }: { url: string; skip
     },
     /** Notes the start; a dropped request is tried twice more, so an honest watcher doesn't wait longer at the half. */
     start: () => {
-      if (skip) return
+      if (skip || viewGone(mark)) return
       void (async () => {
         for (let attempt = 0; attempt < 3 && alive.current; attempt++) {
           if (await startIntroVideo().then((r) => r.ok, () => false)) return

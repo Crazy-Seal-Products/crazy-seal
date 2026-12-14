@@ -356,8 +356,11 @@ test('in a “New contractor demo”, staff in View as go through it as the new 
   assert.equal(last.qualified, true, 'the demo becomes Qualified')
   assert.equal((await actions.finishOnboarding()).ok, true)
   nothingReal(db)
-  // Admin > Pricing's count of Qualified contractors leaves demos out.
+  // Admin > Pricing's count of Qualified contractors leaves demos out, and counts the real ones.
   assert.equal(await qualifiedCount(), 0)
+  db.tables.contractors.push({ id: 'real-co', name: 'Real Roofing', import_key: 'rv:42', status: 'active' })
+  db.tables.contractor_onboarding.push({ contractor_id: 'real-co', qualified_at: '2026-12-08T00:00:00Z', qualified_by: 'onboarding' })
+  assert.equal(await qualifiedCount(), 1)
 })
 
 test('only the demo company’s own mark makes a demo; a real contractor’s View as never counts, whatever its emails', async () => {

@@ -68,7 +68,7 @@ export function WelcomeIntro({
   // Can't play here, or nothing played for a while after the tap: they may carry on (not held back).
   const failed = problem === 'unsupported' || problem === 'stuck'
   const [leaving, setLeaving] = useState(false)
-  const save = useIntroSave({ url: video.url, skip: staffView || watched })
+  const save = useIntroSave({ url: video.url, skip: staffView || watched, mark })
   const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
   const half = Math.round(INTRO_WATCH_SHARE * 100)
   const saved = save.state.status === 'saved'
@@ -126,7 +126,7 @@ export function WelcomeIntro({
       <main className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col px-4 pb-10 sm:px-8">
         {demo && (
           <p className="mb-4 rounded-xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-3 text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)]">
-            This is a demo company: you’re seeing a new contractor’s first day.{done ? '' : ' Watch half the video to go on, as they would.'} It’s saved in this demo only, and the next demo starts over.
+            This is a demo company: you’re seeing a new contractor’s first day.{open ? '' : ' Watch half the video to go on, as they would.'} It’s saved in this demo only, and the next demo starts over.
           </p>
         )}
         {staffView && (
