@@ -480,6 +480,38 @@ test('holds: the same answers make no new revision, so saving again doesn’t re
   assert.equal((await getQuote(q.id)).expires_at, q.expires_at)
 })
 
+// A hybrid (2026-12-08): part direct to deck, part over the existing roof. Its split is saved with the
+// quote, so a reprice prices the same materials, and only a different split is a change.
+test('holds: a hybrid quote keeps its split: a reprice prices the same materials, the same answers make no new revision', async () => {
+  setup()
+  contractor('card')
+  const HYBRID = { application: 'rv', installMethod: 'hybrid', sqft: null, rvLengthFt: 38, deckLengthFt: 8, seamsFt: 40, color: 'White' }
+  const made = await portal.createPortalQuote({ inputs: HYBRID })
+  assert.equal(made.ok, true, made.error)
+  const q = await getQuote(made.id)
+  assert.equal(q.inputs.deckLengthFt, 8)
+  const qty = (lines) => lines.map((l) => `${l.variant_title} x${l.quantity}`).join(', ')
+  // 304 sq ft: 64 direct to deck at 75 and 240 over at 100 = 3.25 gallons a coat, so 4 x 2 coats = 8 (5 + 3).
+  assert.equal(qty(q.lines), '5 Gallon / White x1, 3 Gallon / White x1, 1 Gallon / White x1, 1 Tube / White x1, 1 Gallon / Clear x1')
+  assert.equal((await admin.repriceQuoteAsStaff(q.id)).ok, true)
+  const repriced = await getQuote(q.id)
+  assert.equal(repriced.revision, 2)
+  assert.deepEqual(repriced.inputs, q.inputs, 'the split is kept')
+  assert.equal(qty(repriced.lines), qty(q.lines))
+  assert.equal(repriced.total, q.total)
+  // Saving the same hybrid answers changes nothing; a bigger direct-to-deck part is a new revision.
+  const same = await portal.updatePortalQuote(q.id, { inputs: HYBRID, revision: 2 })
+  assert.equal(same.quote.revision, 2)
+  const more = await portal.updatePortalQuote(q.id, { inputs: { ...HYBRID, deckLengthFt: 37 }, revision: 2 })
+  assert.equal(more.ok, true, more.error)
+  assert.equal(more.quote.revision, 3)
+  const after = await getQuote(q.id)
+  assert.equal(after.inputs.deckLengthFt, 37)
+  // 296 at 75 and 8 at 100 = 4.03 a coat, so 5 x 2 = 10 gallons (5 + 5).
+  assert.match(qty(after.lines), /^5 Gallon \/ White x2, /)
+  assert.ok(after.total > q.total)
+})
+
 test('DeletedQuotesCantBePaid holds: Delete quote closes its open checkout first, so the invoice can’t be paid', async () => {
   setup()
   contractor('card')

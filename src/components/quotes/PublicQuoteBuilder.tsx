@@ -34,8 +34,9 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * ship-to address from capture_address_at, either way. A visitor signed in
  * to their Crazy Seal account has their details filled in and the quote
  * saved to the account. /quote/#rep starts on "Speak to a sales rep".
- * A flat roof is asked for its seams (optional); an RV isn't (roofStepsFor
- * in ./QuoteFlow).
+ * A flat roof is asked for its seams (optional); an RV isn't. A hybrid is
+ * also asked how much goes direct to deck, after the size (roofStepsFor in
+ * ./QuoteFlow).
  */
 
 export interface QuoteAccount {
@@ -207,6 +208,7 @@ export function PublicQuoteBuilder({ pricing, preview, account = null }: { prici
       case 'application':
       case 'method':
       case 'size':
+      case 'deck':
       case 'seams':
       case 'color':
         return (

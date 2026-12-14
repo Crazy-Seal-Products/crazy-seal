@@ -8,10 +8,21 @@
 //        patch gallons   = ceil(seams ft / patchFtPerGallon), at least
 //                          minPatchGallons: what Crazy Seal's kits ship for
 //                          an RV or a flat roof up to 500 sq ft (1; 2 direct
-//                          to deck from 240 sq ft), none for a bigger flat roof
+//                          to deck from 240 sq ft, a hybrid's deck part
+//                          counted alone), none for a bigger flat roof
 //        caulk tubes     = ceil(sqft / caulkSqftPerTube)
 //        cleaner gallons = ceil(sqft / cleanSqftPerGallon)
-//      An RV's roof is its length x RV_ROOF_WIDTH_FT.
+//      An RV's roof is its length x RV_ROOF_WIDTH_FT. A hybrid is part direct
+//      to deck (deckLengthFt of an RV, deckSqft of a flat roof) and the rest
+//      over the existing roof; each part takes its own method's rate and is
+//      rounded up on its own, per coat (decided 2026-12-10):
+//        sealant gallons = (ceil(deck sqft / deck rate)
+//                           + ceil(rest / over rate)) x coats
+//      so a hybrid never needs less than all over the existing roof, and at
+//      most a gallon a coat more than all direct to deck (a 30 ft RV with 29
+//      ft direct to deck: 4 + 1 a coat, 10 gallons; all of it: 8). Caulk and
+//      cleaner are for the whole roof, and seams for Crazy Patch are asked as
+//      for any roof of its kind (not for an RV, optional for a flat roof).
 //   2. Containers: each product's sizes for the colour, fewest first (5 / 3
 //      / 1 gallon pails). From price_list.tote.gallons (275) of Crazy Seal,
 //      whole totes and pails for the rest.
@@ -40,6 +51,7 @@ import {
   APPLICATIONS,
   INSTALL_METHODS,
   ROOF_COLORS,
+  type BaseInstallMethod,
   type Coverage,
   type Application,
   type Handoff,
@@ -85,12 +97,15 @@ export const FLAT_KIT_MAX_SQFT = 500
 /**
  * The floor under a roof's Crazy Patch, matching the old website: what Crazy Seal's kits ship for an RV or a
  * flat roof up to 500 sq ft, and nothing for a bigger flat roof, whose Crazy Patch comes from its seams.
- * Seams raise it once they need more: a gallon per patchFtPerGallon (70 ft).
+ * Seams raise it once they need more: a gallon per patchFtPerGallon (70 ft). A hybrid's direct-to-deck part
+ * (`deckSqft`) counts as a Direct-to-Deck kit of its own size: 2 gallons once that part alone is 240 sq ft;
+ * the whole roof still decides whether it's kit-sized at all.
  */
-export function minPatchGallons(application: Application, installMethod: InstallMethod, sqft: number): number {
+export function minPatchGallons(application: Application, installMethod: InstallMethod, sqft: number, deckSqft = 0): number {
   if (!(sqft > 0)) return 0
   if (application !== 'rv' && sqft > FLAT_KIT_MAX_SQFT) return 0
-  return installMethod === 'direct-to-deck' && sqft >= DECK_TWO_GALLON_SQFT ? 2 : MIN_PATCH_GALLONS
+  const deck = installMethod === 'direct-to-deck' ? sqft : installMethod === 'hybrid' ? deckSqft : 0
+  return deck >= DECK_TWO_GALLON_SQFT ? 2 : MIN_PATCH_GALLONS
 }
 
 /** Gallons of Crazy Patch the seams alone need. */
@@ -126,11 +141,37 @@ export function parseRoofInputs(raw: unknown): RoofInputs | { error: string } {
   if (application === 'rv') {
     const len = num(r.rvLengthFt)
     if (!Number.isFinite(len) || len < 5 || len > 60) return { error: 'Enter the RV’s length in feet (5 to 60).' }
-    return { application, installMethod, color, sqft: null, rvLengthFt: Math.round(len), seamsFt: Math.round(seams), roofType }
+    const rvLengthFt = Math.round(len)
+    if (installMethod !== 'hybrid') return { application, installMethod, color, sqft: null, rvLengthFt, seamsFt: Math.round(seams), roofType }
+    const deck = deckPart(num(r.deckLengthFt), rvLengthFt, true)
+    if (typeof deck !== 'number') return deck
+    return { application, installMethod, color, sqft: null, rvLengthFt, deckLengthFt: deck, seamsFt: Math.round(seams), roofType }
   }
   const sqft = num(r.sqft)
   if (!Number.isFinite(sqft) || sqft < 10 || sqft > 2_000_000) return { error: 'Enter the roof size in square feet.' }
-  return { application, installMethod, color, sqft: Math.round(sqft), rvLengthFt: null, seamsFt: Math.round(seams), roofType }
+  if (installMethod !== 'hybrid') return { application, installMethod, color, sqft: Math.round(sqft), rvLengthFt: null, seamsFt: Math.round(seams), roofType }
+  const deck = deckPart(num(r.deckSqft), Math.round(sqft), false)
+  if (typeof deck !== 'number') return deck
+  return { application, installMethod, color, sqft: Math.round(sqft), rvLengthFt: null, deckSqft: deck, seamsFt: Math.round(seams), roofType }
+}
+
+/**
+ * A hybrid's direct-to-deck part, in the whole roof's unit (feet of an RV's
+ * length, or square feet), rounded like the whole: more than 0 and less than
+ * the whole. None of it, or all of it, is one of the other two methods, so
+ * the message says which to choose instead.
+ */
+function deckPart(n: number, whole: number, rv: boolean): number | { error: string } {
+  const part = Number.isFinite(n) ? Math.round(n) : NaN
+  if (!Number.isFinite(part) || part <= 0) {
+    return { error: `${rv ? 'Enter how many feet of the RV go direct to deck' : 'Enter how many square feet go direct to deck'}. If none of it does, choose “An existing roof”.` }
+  }
+  if (part >= whole) {
+    return {
+      error: `${rv ? `The direct-to-deck part must be shorter than the whole RV (${whole} ft)` : `The direct-to-deck part must be smaller than the whole roof (${whole.toLocaleString('en-US')} sq ft)`}. If all of it goes direct to deck, choose “Bare wood decking”.`,
+    }
+  }
+  return part
 }
 
 export function roofSqft(inputs: RoofInputs): number {
@@ -138,9 +179,39 @@ export function roofSqft(inputs: RoofInputs): number {
   return Math.max(0, Math.round(inputs.sqft ?? 0))
 }
 
+/**
+ * A hybrid's two parts in square feet: direct to deck, and the rest over the
+ * existing roof (an RV's in feet of its length too). The part is kept within
+ * the roof, so a saved row with an odd value still adds up. Null for the
+ * other methods.
+ */
+export function hybridSplit(inputs: RoofInputs): { deckSqft: number; overSqft: number; deckFt: number | null; overFt: number | null } | null {
+  if (inputs.installMethod !== 'hybrid') return null
+  const whole = roofSqft(inputs)
+  if (inputs.application === 'rv') {
+    const len = Math.max(0, Math.round(inputs.rvLengthFt ?? 0))
+    const deckFt = Math.min(len, Math.max(0, Math.round(inputs.deckLengthFt ?? 0)))
+    const deckSqft = Math.min(whole, Math.ceil(deckFt * RV_ROOF_WIDTH_FT))
+    return { deckSqft, overSqft: whole - deckSqft, deckFt, overFt: len - deckFt }
+  }
+  const deckSqft = Math.min(whole, Math.max(0, Math.round(inputs.deckSqft ?? 0)))
+  return { deckSqft, overSqft: whole - deckSqft, deckFt: null, overFt: null }
+}
+
+/** A hybrid's split in words, "8 ft direct to deck, 30 ft over the existing roof"; null for the other methods. */
+export function hybridText(inputs: RoofInputs): string | null {
+  const s = hybridSplit(inputs)
+  if (!s) return null
+  const n = (v: number) => v.toLocaleString('en-US')
+  return s.deckFt != null && s.overFt != null
+    ? `${n(s.deckFt)} ft direct to deck, ${n(s.overFt)} ft over the existing roof`
+    : `${n(s.deckSqft)} sq ft direct to deck, ${n(s.overSqft)} sq ft over the existing roof`
+}
+
 export function roofSummary(inputs: RoofInputs): string {
   const size = inputs.application === 'rv' ? `${inputs.rvLengthFt} ft RV (${roofSqft(inputs).toLocaleString('en-US')} sq ft)` : `${roofSqft(inputs).toLocaleString('en-US')} sq ft`
-  const method = inputs.installMethod === 'direct-to-deck' ? 'direct to deck' : 'over existing roof'
+  const hybrid = hybridText(inputs)
+  const method = hybrid ? `hybrid: ${hybrid}` : inputs.installMethod === 'direct-to-deck' ? 'direct to deck' : 'over existing roof'
   const seams = inputs.seamsFt ? `, ${inputs.seamsFt.toLocaleString('en-US')} ft of seams` : ''
   return `${size}, ${method}, ${inputs.color}${seams}`
 }
@@ -155,14 +226,25 @@ export interface Materials {
   cleanGallons: number
 }
 
+/** Crazy Seal's coverage for one method, in sq ft per gallon per coat. */
+export function sealRate(method: BaseInstallMethod, coverage: Coverage): number {
+  return coverage.sealSqftPerGallonPerCoat[method] || 100
+}
+
+/** Gallons of Crazy Seal for one coat: each part of a hybrid at its own method's rate, rounded up on its own. */
+function sealGallonsPerCoat(inputs: RoofInputs, sqft: number, coverage: Coverage): number {
+  const split = hybridSplit(inputs)
+  if (!split) return Math.ceil(sqft / sealRate(inputs.installMethod as BaseInstallMethod, coverage))
+  return Math.ceil(split.deckSqft / sealRate('direct-to-deck', coverage)) + Math.ceil(split.overSqft / sealRate('over-existing', coverage))
+}
+
 export function materialsFor(inputs: RoofInputs, coverage: Coverage): Materials {
   const sqft = roofSqft(inputs)
-  const rate = coverage.sealSqftPerGallonPerCoat[inputs.installMethod] || 100
   const coats = Math.max(1, Math.round(coverage.coats || 2))
   return {
     sqft,
-    sealGallons: sqft > 0 ? Math.ceil(sqft / rate) * coats : 0,
-    patchGallons: sqft > 0 ? Math.max(minPatchGallons(inputs.application, inputs.installMethod, sqft), seamPatchGallons(inputs.seamsFt, coverage)) : 0,
+    sealGallons: sqft > 0 ? sealGallonsPerCoat(inputs, sqft, coverage) * coats : 0,
+    patchGallons: sqft > 0 ? Math.max(minPatchGallons(inputs.application, inputs.installMethod, sqft, hybridSplit(inputs)?.deckSqft ?? 0), seamPatchGallons(inputs.seamsFt, coverage)) : 0,
     caulkTubes: sqft > 0 ? Math.ceil(sqft / (coverage.caulkSqftPerTube || 400)) : 0,
     cleanGallons: sqft > 0 ? Math.ceil(sqft / (coverage.cleanSqftPerGallon || 1000)) : 0,
   }
@@ -336,8 +418,10 @@ function pickMaterials(inputs: RoofInputs, coverage: Coverage, catalog: KitBuild
   const picks: MaterialPick[] = []
   const unavailable: string[] = []
   const coats = Math.max(1, Math.round(coverage.coats || 2))
-  const rate = coverage.sealSqftPerGallonPerCoat[inputs.installMethod] || 100
-  const coatsText = `${plural(coats, 'coat')} at ${rate} sq ft per gallon`
+  const split = hybridSplit(inputs)
+  const coatsText = split
+    ? `${plural(coats, 'coat')}, ${split.deckSqft.toLocaleString('en-US')} sq ft of deck at ${sealRate('direct-to-deck', coverage)} sq ft per gallon and ${split.overSqft.toLocaleString('en-US')} sq ft of existing roof at ${sealRate('over-existing', coverage)}`
+    : `${plural(coats, 'coat')} at ${sealRate(inputs.installMethod as BaseInstallMethod, coverage)} sq ft per gallon`
   const sealDetail = `${plural(m.sealGallons, 'gallon')}: ${coatsText}`
 
   // Crazy Seal: whole totes from a tote's worth (when the store has one in this colour), pails for the rest.

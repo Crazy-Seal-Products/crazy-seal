@@ -9,7 +9,7 @@
 
 import { TAPE_ROLL_FT, type ProductKey } from '@/lib/pricing/price-list-2027'
 import { predictSeams } from '@/lib/pricing/seam-prediction'
-import type { Application, InstallMethod, RoofInputs } from '@/lib/pricing/types'
+import type { Application, BaseInstallMethod, RoofInputs } from '@/lib/pricing/types'
 import { NEW_TPO_SHORT } from '@/lib/warranty/new-tpo'
 
 const MEDIA = 'https://media.crazyseal.com/site-assets/wp-media'
@@ -33,9 +33,9 @@ export interface RoofSystem {
   id: string
   name: string
   family: SystemFamily
-  /** How quotes price it (the quote builder's answers). */
+  /** How quotes price it (the quote builder's answers). A hybrid is a mix of two systems, priced in the quote builder. */
   application: Application
-  installMethod: InstallMethod
+  installMethod: BaseInstallMethod
   summary: string
   /** Surfaces it goes over. */
   roofTypes: string[]

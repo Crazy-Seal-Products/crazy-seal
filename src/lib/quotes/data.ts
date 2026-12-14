@@ -29,11 +29,14 @@ export function normalizeInputs(raw: unknown): RoofInputs {
   const method = str(r.installMethod, r.install_method, r.method).toLowerCase()
   const color = str(r.color, r.colour).toLowerCase()
   const len = numOrNull(r.rvLengthFt ?? r.rv_length ?? r.length)
+  const installMethod = INSTALL_METHODS.find((m) => m.key === method)?.key ?? 'over-existing'
   return {
     application: APPLICATIONS.find((a) => a.key === app)?.key ?? (len ? 'rv' : 'commercial'),
-    installMethod: INSTALL_METHODS.find((m) => m.key === method)?.key ?? 'over-existing',
+    installMethod,
     sqft: numOrNull(r.sqft ?? r.square_feet ?? r.squareFeet),
     rvLengthFt: len,
+    // A hybrid's direct-to-deck part (the engine keeps it within the roof). Other quotes have none, as before.
+    ...(installMethod === 'hybrid' ? { deckLengthFt: numOrNull(r.deckLengthFt), deckSqft: numOrNull(r.deckSqft) } : {}),
     seamsFt: num(r.seamsFt ?? r.seams ?? r.seams_ft),
     color: ROOF_COLORS.find((c) => c.toLowerCase() === color) ?? 'White',
     roofType: str(r.roofType, r.roof_type) || null,

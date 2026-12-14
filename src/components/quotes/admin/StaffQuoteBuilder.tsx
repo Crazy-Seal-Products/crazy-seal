@@ -33,6 +33,7 @@ import {
   RoofQuestionScreen,
   roofChoices,
   roofStepAnswered,
+  roofStepApplies,
   StepScreens,
   useChoiceKeys,
   type RoofStepKey,
@@ -65,8 +66,10 @@ type Buyer = { name: string; email: string; phone: string; company: string }
 type StaffPrice = { discountPct: string; freight: string; reason: string }
 
 const ORDER: Step[] = ['customer', ...ROOF_STEPS, 'kit', 'send']
+/** The steps for this roof: a hybrid is also asked how much goes direct to deck (wave2/7). */
+const orderFor = (d: Pick<RoofDraft, 'installMethod'>): Step[] => ORDER.filter((s) => s === 'customer' || s === 'kit' || s === 'send' || roofStepApplies(s as RoofStepKey, d))
 /** The answers that make a roof (and its price). */
-const ROOF_KEYS = ['application', 'installMethod', 'sqft', 'rvLengthFt', 'seamsFt', 'color'] as const
+const ROOF_KEYS = ['application', 'installMethod', 'sqft', 'rvLengthFt', 'deckLengthFt', 'deckSqft', 'seamsFt', 'color'] as const
 const EMPTY_BUYER: Buyer = { name: '', email: '', phone: '', company: '' }
 const EMPTY_SHIP: ShipTo = { street: '', city: '', state: '', zip: '' }
 const NO_PRICE: StaffPrice = { discountPct: '', freight: '', reason: '' }
@@ -77,6 +80,7 @@ const STEP_LABEL: Record<Exclude<Step, 'sent'>, string> = {
   application: 'Sealing',
   method: 'Goes over',
   size: 'Size',
+  deck: 'To deck',
   seams: 'Seams',
   color: 'Color',
   kit: 'The kit',
@@ -272,8 +276,10 @@ export function StaffQuoteBuilder({
   const closesPayLink = Boolean(editing) && (priceWillChange || detailsWillChange || lockEnded)
 
   const customerReady = who === 'details' && Boolean(buyer.name.trim()) && EMAIL_RE.test(buyer.email.trim()) && (isCustomer || Boolean(picked))
-  const answered = (s: RoofStepKey, d = draft, chosen = colorChosen, seenNow = seen) => seenNow.has(s) && roofStepAnswered(s, d, chosen)
+  // A step this roof isn't asked (a non-hybrid's direct-to-deck) counts as answered.
+  const answered = (s: RoofStepKey, d = draft, chosen = colorChosen, seenNow = seen) => !roofStepApplies(s, d) || (seenNow.has(s) && roofStepAnswered(s, d, chosen))
   const roofReady = ROOF_STEPS.every((s) => answered(s))
+  const order = orderFor(draft)
   const pricingLabel = isCustomer ? 'Customer price · our website’s' : c ? `Contractor · ${c.priceLabel}` : 'Contractor price'
 
   // Keep the card in view as it changes: a long kit can leave its top above the screen.
@@ -296,8 +302,9 @@ export function StaffQuoteBuilder({
 
   /** After a step: the next one still to answer, or the kit when the roof is done. */
   function nextAfter(from: Step, d = draft, chosen = colorChosen, seenNow = seen): Step {
-    const i = ORDER.indexOf(from)
-    for (const s of ORDER.slice(i + 1)) {
+    const steps = orderFor(d)
+    const i = steps.indexOf(from)
+    for (const s of steps.slice(i + 1)) {
       if (s === 'kit' || s === 'send') return 'kit'
       if (s === 'customer') continue
       if (!answered(s as RoofStepKey, d, chosen, seenNow)) return s
@@ -307,8 +314,8 @@ export function StaffQuoteBuilder({
 
   function back() {
     if (step === 'customer' && who === 'details' && !isEdit) return setWho('search')
-    const i = ORDER.indexOf(step)
-    if (i > 0) go(ORDER[i - 1])
+    const i = order.indexOf(step)
+    if (i > 0) go(order[i - 1])
   }
 
   /** A choice answers its question: show it picked, then slide on. */
@@ -535,10 +542,11 @@ export function StaffQuoteBuilder({
     application: APPLICATION_TILES.find((t) => t.key === draft.application)?.title ?? null,
     method: METHOD_TILES.find((t) => t.key === draft.installMethod)?.title ?? null,
     size: answered('size') ? (draft.application === 'rv' ? `${draft.rvLengthFt} ft` : `${draft.sqft} sq ft`) : null,
+    deck: draft.installMethod === 'hybrid' && answered('deck') && answered('size') ? (draft.application === 'rv' ? `${draft.deckLengthFt} ft` : `${draft.deckSqft} sq ft`) : null,
     seams: answered('seams') && answered('size') ? (draft.seamsFt ? `${draft.seamsFt} ft` : 'Not given') : null,
     color: colorChosen ? draft.color : null,
   }
-  const railSteps: RailStep[] = ORDER.map((s) => {
+  const railSteps: RailStep[] = order.map((s) => {
     const i = ORDER.indexOf(s)
     const roofBefore = ROOF_STEPS.filter((r) => ORDER.indexOf(r) < i)
     if (s === 'customer') return { key: s, label: STEP_LABEL[s], value: buyer.name.trim() || null, done: customerReady, reachable: true }
@@ -552,8 +560,8 @@ export function StaffQuoteBuilder({
     if (target?.reachable && step !== 'sent') go(key as Step)
   }
 
-  const stepNo = step === 'sent' ? ORDER.length : ORDER.indexOf(step) + 1
-  const progress = step === 'sent' ? 100 : (stepNo / (ORDER.length + 1)) * 100
+  const stepNo = step === 'sent' ? order.length : order.indexOf(step) + 1
+  const progress = step === 'sent' ? 100 : (stepNo / (order.length + 1)) * 100
   const focusTitle = nav.moved
 
   // ─── Screens ─────────────────────────────────────────────────────────
@@ -1057,6 +1065,7 @@ export function StaffQuoteBuilder({
       case 'application':
       case 'method':
       case 'size':
+      case 'deck':
       case 'seams':
       case 'color':
         return (
@@ -1098,8 +1107,8 @@ export function StaffQuoteBuilder({
     current: step,
     onJump: jump,
   }
-  const stepLabel = step === 'sent' ? 'Done' : `Step ${stepNo} of ${ORDER.length} · ${STEP_LABEL[step]}`
-  const shortLabel = step === 'sent' ? 'Done' : `${stepNo}/${ORDER.length} · ${STEP_LABEL[step]}`
+  const stepLabel = step === 'sent' ? 'Done' : `Step ${stepNo} of ${order.length} · ${STEP_LABEL[step]}`
+  const shortLabel = step === 'sent' ? 'Done' : `${stepNo}/${order.length} · ${STEP_LABEL[step]}`
   const showBack = step !== 'sent' && !(step === 'customer' && (who === 'search' || isEdit))
 
   return (

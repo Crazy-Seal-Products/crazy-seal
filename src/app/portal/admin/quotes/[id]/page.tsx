@@ -10,7 +10,7 @@ import { dateTime, money, pct } from '@/lib/portal/admin/format'
 import { one, type SearchParams } from '@/lib/portal/admin/params'
 import { getRepRoster, repForAdmin } from '@/lib/portal/admin/reps'
 import { canDeleteQuotes } from '@/lib/portal/admin/sections'
-import { minPatchGallons, roofSqft, roofSummary } from '@/lib/pricing/engine'
+import { hybridSplit, minPatchGallons, roofSqft, roofSummary } from '@/lib/pricing/engine'
 import { discountLabel, HANDOFF_LABEL, MISSING_LABEL, type RoofInputs } from '@/lib/pricing/types'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getQuote } from '@/lib/quotes/data'
@@ -28,7 +28,7 @@ import { QuoteSendPanel } from '@/components/quotes/admin/QuoteSendPanel'
 /** So a rep knows to ask: a quote with no seams has only its kit's Crazy Patch, or none on a flat roof over 500 sq ft. */
 function noSeamsNote(inputs: RoofInputs): string {
   if (inputs.seamsFt > 0) return ''
-  return minPatchGallons(inputs.application, inputs.installMethod, roofSqft(inputs)) > 0 ? ' · no seams given, so Crazy Patch is the kit amount' : ' · no seams given, so no Crazy Patch'
+  return minPatchGallons(inputs.application, inputs.installMethod, roofSqft(inputs), hybridSplit(inputs)?.deckSqft ?? 0) > 0 ? ' · no seams given, so Crazy Patch is the kit amount' : ' · no seams given, so no Crazy Patch'
 }
 
 type Params = Promise<{ id: string }>

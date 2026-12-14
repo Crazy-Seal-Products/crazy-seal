@@ -2,13 +2,13 @@
 
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { animate, AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion'
-import { ArrowRight, Caravan, Check, CornerDownLeft, Hammer, House, Layers, Warehouse } from 'lucide-react'
+import { ArrowRight, Caravan, Check, CornerDownLeft, Hammer, House, Layers, SquareSplitHorizontal, Warehouse } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { REP_GOLD } from '@/components/store/SpeakToRep'
-import { FLAT_KIT_MAX_SQFT, parseRoofInputs, roofSqft, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
+import { FLAT_KIT_MAX_SQFT, hybridText, parseRoofInputs, roofSqft, RV_ROOF_WIDTH_FT } from '@/lib/pricing/engine'
 import { ROOF_COLORS, usd, type Application, type InstallMethod, type RoofColor } from '@/lib/pricing/types'
-import type { RoofDraft } from './RoofQuestions'
+import { withMethod, type RoofDraft } from './RoofQuestions'
 
 /**
  * The step-by-step quote flow, shared by the public builder (/quote/,
@@ -35,9 +35,15 @@ export function FlowSkinProvider({ skin, children }: { skin: FlowSkin; children:
 
 export const useFlowSkin = () => useContext(SkinContext)
 
-/** The roof questions, in the order both builders ask them. */
-export const ROOF_STEPS = ['application', 'method', 'size', 'seams', 'color'] as const
+/**
+ * The roof questions, in the order both builders ask them. 'deck' (how much
+ * goes direct to deck) is asked only of a hybrid (wave2/7), right after the size.
+ */
+export const ROOF_STEPS = ['application', 'method', 'size', 'deck', 'seams', 'color'] as const
 export type RoofStepKey = (typeof ROOF_STEPS)[number]
+
+/** Whether this roof is asked the step at all: only a hybrid is asked how much goes direct to deck. */
+export const roofStepApplies = (step: RoofStepKey, draft: Pick<RoofDraft, 'installMethod'>) => step !== 'deck' || draft.installMethod === 'hybrid'
 
 /**
  * The roof questions the public builder asks for this roof. Seams are optional
@@ -48,7 +54,7 @@ export type RoofStepKey = (typeof ROOF_STEPS)[number]
  * knows them.
  */
 export function roofStepsFor(draft: RoofDraft): RoofStepKey[] {
-  return draft.application === 'rv' ? ROOF_STEPS.filter((s) => s !== 'seams') : [...ROOF_STEPS]
+  return ROOF_STEPS.filter((s) => roofStepApplies(s, draft) && !(s === 'seams' && draft.application === 'rv'))
 }
 
 export const APPLICATION_TILES: { key: Application; title: string; sub: string; icon: typeof Caravan }[] = [
@@ -59,6 +65,7 @@ export const APPLICATION_TILES: { key: Application; title: string; sub: string; 
 export const METHOD_TILES: { key: InstallMethod; title: string; sub: string; icon: typeof Caravan }[] = [
   { key: 'over-existing', title: 'An existing roof', sub: 'Seal right over the roof you have', icon: Layers },
   { key: 'direct-to-deck', title: 'Bare wood decking', sub: 'New, or stripped down to the wood', icon: Hammer },
+  { key: 'hybrid', title: 'Hybrid: part of each', sub: 'For a repair where only some of the roof comes off', icon: SquareSplitHorizontal },
 ]
 export const SWATCH: Record<RoofColor, string> = { White: '#f8fafc', Gray: '#9ca3af', Tan: '#d6c3a0' }
 
@@ -69,9 +76,11 @@ export const GOLD_BTN = twMerge(
   'inline-flex cursor-pointer items-center justify-center gap-2 rounded-full px-7 font-extrabold transition duration-300 hover:-translate-y-0.5 active:translate-y-0 disabled:pointer-events-none disabled:opacity-60',
 )
 
-/** The size or seams question's error, checking only what's been asked so far. */
-export function roofError(draft: RoofDraft, upTo: 'size' | 'seams'): string | null {
-  const parsed = parseRoofInputs(upTo === 'size' ? { ...draft, seamsFt: '' } : draft)
+/** The size, direct-to-deck or seams question's error, checking only what's been asked so far. */
+export function roofError(draft: RoofDraft, upTo: 'size' | 'deck' | 'seams'): string | null {
+  // At the size question a hybrid's direct-to-deck part isn't asked yet: check the size alone.
+  const asked = upTo === 'size' ? { ...draft, installMethod: 'over-existing' as const, seamsFt: '' } : upTo === 'deck' ? { ...draft, seamsFt: '' } : draft
+  const parsed = parseRoofInputs(asked)
   return 'error' in parsed ? parsed.error : null
 }
 
@@ -84,6 +93,8 @@ export function roofStepAnswered(step: RoofStepKey, draft: RoofDraft, colorChose
       return Boolean(draft.installMethod)
     case 'size':
       return Boolean(draft.application) && !roofError(draft, 'size')
+    case 'deck':
+      return !roofStepApplies('deck', draft) || (Boolean(draft.application) && !roofError(draft, 'deck'))
     case 'seams':
       return Boolean(draft.application) && !roofError(draft, 'seams')
     case 'color':
@@ -476,6 +487,9 @@ export function RoofQuestionScreen({
   const keys = voice === 'staff'
   const isRv = draft.application === 'rv'
   const rvSqft = isRv && Number(draft.rvLengthFt) > 0 ? roofSqft({ application: 'rv', installMethod: 'over-existing', sqft: null, rvLengthFt: Number(draft.rvLengthFt), seamsFt: 0, color: 'White' }) : null
+  // A hybrid's split in words once both numbers check out: "8 ft direct to deck, 30 ft over the existing roof".
+  const deckChecked = draft.installMethod === 'hybrid' && draft.application ? parseRoofInputs({ ...draft, seamsFt: '' }) : null
+  const split = deckChecked && !('error' in deckChecked) ? hybridText(deckChecked) : null
 
   switch (step) {
     case 'application':
@@ -500,12 +514,13 @@ export function RoofQuestionScreen({
     case 'method':
       return (
         <Ask eyebrow={v.eyebrow} title="What does it go over?" sub={v.methodSub} focusTitle={focusTitle}>
-          <div className="mx-auto grid max-w-md gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
             {METHOD_TILES.map((t, i) => (
               <Tile
                 key={t.key}
                 selected={draft.installMethod === t.key}
-                onClick={() => onChoose({ installMethod: t.key })}
+                // Moving off a hybrid clears its direct-to-deck part (withMethod).
+                onClick={() => onChoose(methodPatch(draft, t.key))}
                 title={t.title}
                 sub={t.sub}
                 hotkey={keys ? String(i + 1) : undefined}
@@ -536,6 +551,37 @@ export function RoofQuestionScreen({
             error={stepError}
             onNext={() => {
               const err = roofError(draft, 'size')
+              if (err) setStepError(err)
+              else onAdvance()
+            }}
+          />
+        </Ask>
+      )
+    case 'deck':
+      return (
+        <Ask
+          eyebrow={v.eyebrow}
+          title="How much goes direct to deck?"
+          sub={
+            isRv
+              ? `The feet of ${draft.rvLengthFt ? `${keys ? 'the' : 'your'} ${draft.rvLengthFt} ft RV` : keys ? 'the RV' : 'your RV'} where the old roof comes off down to the wood. The rest goes over the existing roof.`
+              : 'The square feet where the old roof comes off down to the wood. The rest goes over the existing roof.'
+          }
+          focusTitle={false}
+        >
+          <NumberAsk
+            label={isRv ? 'Feet of the RV direct to deck' : 'Square feet direct to deck'}
+            value={(isRv ? draft.deckLengthFt : draft.deckSqft) ?? ''}
+            onChange={(val) => {
+              setStepError(null)
+              setDraft((d) => (isRv ? { ...d, deckLengthFt: val.replace(/[^\d.]/g, '') } : { ...d, deckSqft: val.replace(/[^\d,]/g, '') }))
+            }}
+            unit={isRv ? 'ft' : 'sq ft'}
+            placeholder={isRv ? '8' : '400'}
+            hint={split ? `${split[0].toUpperCase()}${split.slice(1)}.` : 'Bare wood takes more Crazy Seal, so we work out each part on its own.'}
+            error={stepError}
+            onNext={() => {
+              const err = roofError(draft, 'deck')
               if (err) setStepError(err)
               else onAdvance()
             }}
@@ -609,6 +655,12 @@ export function RoofQuestionScreen({
   }
 }
 
+/** The answer a method tile gives: the method, and off a hybrid, no direct-to-deck part (withMethod). */
+function methodPatch(draft: RoofDraft, installMethod: InstallMethod): Partial<RoofDraft> {
+  const next = withMethod(draft, installMethod)
+  return { installMethod: next.installMethod, deckLengthFt: next.deckLengthFt, deckSqft: next.deckSqft }
+}
+
 /**
  * Number keys pick a choice on a roof question's screen (1, 2, 3, in the
  * order shown), unless someone is typing in a field. Staff builder only.
@@ -637,7 +689,7 @@ export function useChoiceKeys(step: string, choose: (index: number) => void, ena
 /** The choices on a roof question's screen, in the order shown (for useChoiceKeys). */
 export function roofChoices(step: string): Partial<RoofDraft>[] {
   if (step === 'application') return APPLICATION_TILES.map((t) => ({ application: t.key }))
-  if (step === 'method') return METHOD_TILES.map((t) => ({ installMethod: t.key }))
+  if (step === 'method') return METHOD_TILES.map((t) => (t.key === 'hybrid' ? { installMethod: t.key } : { installMethod: t.key, deckLengthFt: '', deckSqft: '' }))
   if (step === 'color') return ROOF_COLORS.map((c) => ({ color: c }))
   return []
 }

@@ -193,7 +193,7 @@ export async function createPortalQuote(input: PortalQuoteInput): Promise<QuoteA
 
 /** The saved answers are the same as these (jsonb keeps no key order, so field by field). */
 function sameAnswers(q: QuoteRow, a: Answers, projectId: string | null): boolean {
-  const keys = ['application', 'installMethod', 'sqft', 'rvLengthFt', 'seamsFt', 'color'] as const
+  const keys = ['application', 'installMethod', 'sqft', 'rvLengthFt', 'deckLengthFt', 'deckSqft', 'seamsFt', 'color'] as const
   return (
     keys.every((k) => (q.inputs[k] ?? null) === (a.inputs[k] ?? null)) &&
     (q.inputs.roofType ?? null) === (a.inputs.roofType ?? null) &&
