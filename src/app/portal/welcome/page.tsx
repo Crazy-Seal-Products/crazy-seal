@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: 'Welcome' }
  * the portal (src/lib/onboarding/intro.ts). Its own full page, outside the
  * portal's frame on purpose, so there's no menu to leave by; the portal's
  * layout sends each person on a contractor's team here until they've watched
- * half of it. Continue goes to Get started for a new contractor, otherwise
+ * a quarter of it. Continue goes to Get started for a new contractor, otherwise
  * to the portal. Anyone else (no video yet, an account on no team) goes on.
  * In the portal's look: the light look's white pages, or the dark ones.
  */

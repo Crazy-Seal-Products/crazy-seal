@@ -12,8 +12,8 @@ import { BUTTON, inputCls, labelCls } from '../styles'
 /**
  * The contractor portal's welcome video (Contractors > Training): upload a
  * video file (or paste a video file's link), then Save. Only a file: the
- * portal counts how much of it each person played, and half of it opens
- * their portal (the welcome page). It shows there, at the start of getting
+ * portal counts how much of it each person played, and a quarter of it
+ * opens their portal (the welcome page). It shows there, at the start of getting
  * started and on the portal's Training page at once; until there's one,
  * contractors see "Intro video coming soon" and no welcome page.
  */
@@ -26,7 +26,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
   const [upload, setUpload] = useState<{ name: string; pct: number } | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const source = introVideoFile(url)
-  // The file's length, read here (the browser loads only its header): the server checks half of it was played.
+  // The file's length, read here (the browser loads only its header): the server checks a quarter of it was played.
   const [length, setLength] = useState<{ url: string; seconds: number | null } | null>(initial ? { url: initial.url, seconds: initial.duration } : null)
   const seconds = length?.url === url ? length.seconds : null
   const dirty = url !== (initial?.url ?? '') || title !== (initial?.title ?? INTRO_VIDEO_TITLE) || poster !== (initial?.poster ?? '') || (Boolean(source) && seconds !== (initial?.duration ?? null))
@@ -76,7 +76,7 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
       }}
     >
       <label className={labelCls}>
-        <HelpLabel help="Upload the video file below, and its link fills in here (or paste a link that ends in .mp4 or .webm). YouTube and Vimeo links can’t be used: the portal has to see how much of it each person watched. Everyone on a contractor’s team watches at least half of it once, on a welcome page, before their portal opens. Leave it empty and save to go back to “coming soon” (and no welcome page).">
+        <HelpLabel help="Upload the video file below, and its link fills in here (or paste a link that ends in .mp4 or .webm). YouTube and Vimeo links can’t be used: the portal has to see how much of it each person watched. Everyone on a contractor’s team watches at least a quarter of it once, on a welcome page, before their portal opens. Leave it empty and save to go back to “coming soon” (and no welcome page).">
           Video file link
         </HelpLabel>
         <input className={inputCls} value={url} onChange={(e) => {
@@ -88,9 +88,9 @@ export function IntroVideoForm({ initial, available }: { initial: IntroVideo | n
       {source && (
         <p className="text-[11.5px] text-adm-muted">
           {seconds
-            ? `A video file, ${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s long. Contractors watch at least half of it.`
+            ? `A video file, ${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s long. Contractors watch at least a quarter of it.`
             : length?.url === url
-              ? 'Its length couldn’t be read, so it can’t be saved: contractors would never reach the half. Export it as an MP4 (H.264) and upload it again.'
+              ? 'Its length couldn’t be read, so it can’t be saved: contractors would never reach the quarter they must watch. Export it as an MP4 (H.264) and upload it again.'
               : 'A video file. Reading its length…'}
           {/* Reads only the file's header, for its length. */}
           {length?.url !== url && (

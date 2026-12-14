@@ -34,8 +34,9 @@ const STUCK_AFTER_MS = 20_000
 /**
  * The welcome video's player (an uploaded file). It counts only what was
  * actually played: skipping ahead doesn't count, and a part watched twice
- * counts once. It says when half has been played (`onHalf`, once), against
- * the length saved with the video when the file doesn't report its own.
+ * counts once. It says when a quarter has been played (`onEnough`, once;
+ * INTRO_WATCH_SHARE), against the length saved with the video when the file
+ * doesn't report its own.
  *
  * Problems (`onProblem`): a file this phone can't play; nothing moving 20 s
  * after a tap, a stall, a dropped connection or Try again (the watchdog,
@@ -48,20 +49,20 @@ const STUCK_AFTER_MS = 20_000
 export function TrackedVideo({
   video,
   onProgress,
-  onHalf,
+  onEnough,
   onProblem,
   onStart,
   className,
 }: {
   video: PortalIntroVideo
   onProgress?: (p: WatchProgress) => void
-  onHalf?: (p: WatchProgress) => void
+  onEnough?: (p: WatchProgress) => void
   onProblem?: (problem: VideoProblem) => void
   onStart?: () => void
   className?: string
 }) {
   const ref = useRef<HTMLVideoElement>(null)
-  const halfSent = useRef(false)
+  const enoughSent = useRef(false)
   const started = useRef(false)
   // Played ranges from before a reload (Try again): a reload clears the player's own.
   const earlier = useRef<[number, number][]>([])
@@ -144,11 +145,11 @@ export function TrackedVideo({
     onProgress?.(p)
     // More of it played since the problem: it's over (a file that can't be played never plays more).
     if (problem.current.kind && problem.current.kind !== 'unsupported' && p.watched > problem.current.at + 0.25) report(null)
-    if (!halfSent.current && duration > 0 && p.watched >= duration * INTRO_WATCH_SHARE) {
-      halfSent.current = true
-      onHalf?.(p)
+    if (!enoughSent.current && duration > 0 && p.watched >= duration * INTRO_WATCH_SHARE) {
+      enoughSent.current = true
+      onEnough?.(p)
     }
-  }, [onHalf, onProgress, report, video.duration, watchedNow])
+  }, [onEnough, onProgress, report, video.duration, watchedNow])
 
   /** After a dropped connection: reload the file, back to where they were, keeping what they'd played. */
   function tryAgain() {
@@ -233,7 +234,7 @@ export type SaveState = { status: 'idle' } | { status: 'saving' } | { status: 'w
 
 /**
  * Saving that this person got through the welcome video (finishIntroVideo).
- * Notes the start once (trying again if that fails), sends the half when it's
+ * Notes the start once (trying again if that fails), sends the quarter when it's
  * reached, and when the server says it's too soon, keeps sending the latest
  * progress until it's saved. `skip` (View as, or already watched) saves
  * nothing.
@@ -300,7 +301,7 @@ export function useIntroSave({
     progress: (p: WatchProgress) => {
       latest.current = p
     },
-    /** Notes the start; a dropped request is tried twice more, so an honest watcher doesn't wait longer at the half. */
+    /** Notes the start; a dropped request is tried twice more, so an honest watcher doesn't wait longer at the quarter. */
     start: () => {
       if (skip || viewGone(mark)) return
       void (async () => {
@@ -310,7 +311,7 @@ export function useIntroSave({
         }
       })()
     },
-    half: (p: WatchProgress) => {
+    enough: (p: WatchProgress) => {
       latest.current = p
       void sendRef.current({})
     },

@@ -171,7 +171,7 @@ export function ProfileMenu({
         aria-label={`${name}: your account, the portal view and sign out`}
         title={`${name} · ${roleLabel}`}
         onClick={() => setOpen((o) => !o)}
-        className="grid h-9 w-9 place-items-center rounded-full text-xs font-bold shadow-[0_8px_20px_-8px_rgba(249,234,28,0.7)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)] focus-visible:ring-offset-2"
+        className="tap-target grid h-9 w-9 place-items-center rounded-full text-xs font-bold shadow-[0_8px_20px_-8px_rgba(249,234,28,0.7)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--p-primary)] focus-visible:ring-offset-2"
         style={{ background: '#F9EA1C', color: '#001428' }}
       >
         {initials(name)}

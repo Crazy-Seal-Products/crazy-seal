@@ -9,9 +9,9 @@
 /**
  * The welcome video staff uploaded. Null: "coming soon". Only a video file
  * (an upload) with its length, never a YouTube or Vimeo link: the portal has
- * to see how much of it each person played, since half of it opens their
- * portal (src/lib/onboarding/intro.ts), and the server checks that half
- * against the length saved here. A file whose length couldn't be read isn't
+ * to see how much of it each person played, since a quarter of it opens
+ * their portal (src/lib/onboarding/intro.ts), and the server checks that
+ * quarter against the length saved here. A file whose length couldn't be read isn't
  * used (admin can't save one), so nobody can be held on the welcome page by a
  * player that never knows the length.
  */
@@ -35,8 +35,13 @@ export function portalVideo(video: IntroVideo | null): PortalIntroVideo | null {
 
 export const INTRO_VIDEO_TITLE = 'Welcome to the Crazy Seal dealer portal'
 
-/** Half of the video, played (not skipped past), opens the portal. */
-export const INTRO_WATCH_SHARE = 0.5
+/**
+ * A quarter of the video, played (not skipped past), opens the portal. The
+ * user, 2026-12-14: "I think they'll get the point by 25%" (it was half).
+ * The player (TrackedVideo), the welcome page's bar and the server's check
+ * (finishIntroVideo) all read this one number.
+ */
+export const INTRO_WATCH_SHARE = 0.25
 
 /** A video length the portal believes: 5 seconds to 2 hours. */
 export function introDuration(raw: unknown): number | null {

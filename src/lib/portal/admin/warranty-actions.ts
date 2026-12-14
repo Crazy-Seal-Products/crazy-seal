@@ -17,6 +17,7 @@ import {
   CERTIFICATE_TOPICS,
   certificateOpens,
   emailsOf,
+  lastChange,
   latestApproval,
   mailInputOf,
   outboxIdsOf,
@@ -25,15 +26,32 @@ import {
   requestAsks,
   reviewEvents,
   reviewIsOn,
+  readChangeRow,
   reviewStep,
   undoBlocker,
+  type ChangeRow,
   type StepResult,
 } from '@/lib/warranty/review'
-import { IN_REVIEW, INFO_NOTE_MAX, isInfoItem, isReviewStatus, NOT_QUALIFY_MAX, REVIEW_STATUS_LABEL, REVIEWABLE, type InfoItem, type ReviewStatus } from '@/lib/warranty/review-shared'
+import {
+  changeSentence,
+  decisionLands,
+  IN_REVIEW,
+  INFO_NOTE_MAX,
+  isInfoItem,
+  isReviewStatus,
+  NOT_QUALIFY_MAX,
+  REVIEW_STATUS_LABEL,
+  REVIEWABLE,
+  type InfoItem,
+  type ReviewDecisionKind,
+  type ReviewResult,
+  type ReviewStatus,
+  type SeenCheck,
+} from '@/lib/warranty/review-shared'
 import type { ActionResult } from '@/components/portal/admin/controls'
 import { requirePortalAdmin, type PortalAdmin } from './auth'
 import { clearAdminCache } from './cache'
-import { CLAIM_STATUSES, getRegistration, photosOf, REGISTRATION_STATUSES, TRANSFER_STATUSES, type Registration } from './warranty'
+import { CLAIM_STATUSES, getRegistration, photosOf, REGISTRATION_STATUSES, statusOf, TRANSFER_STATUSES, type Registration } from './warranty'
 
 const EMAIL_RE = /^[^\s@",()]+@[^\s@",()]+\.[^\s@",()]+$/
 
@@ -68,7 +86,9 @@ function actor(admin: PortalAdmin) {
   return { actor_type: 'staff' as const, actor_email: admin.email, actor_name: admin.name }
 }
 
-function stepError(r: Exclude<StepResult, { ok: true }>): ActionResult {
+type StepFailure = Exclude<StepResult, { ok: true }>
+
+function stepError(r: StepFailure): ActionResult {
   if (r.reason === 'off') return { ok: false, error: OFF }
   if (r.reason === 'status') {
     clearAdminCache()
@@ -83,6 +103,57 @@ function stepError(r: Exclude<StepResult, { ok: true }>): ActionResult {
 /** Delivers what a step queued after the response, as the forms do (src/lib/outbox). */
 function deliver(ids: string[]) {
   if (ids.length) after(() => flush({ queued: true, ids }))
+}
+
+// ─── Changed since you opened it (the owner's decision of 2026-12-14: "they can approve anyway") ───
+//
+// Each decision takes what the person was shown (SeenCheck in review-shared.ts): the photo viewer,
+// the registration's page and Curtis Live send the status they showed. When someone else changed it
+// since, nothing happens: the answer says who changed it, to what, when, and the reason or note, and
+// the person may go ahead anyway (the same call again, with the status they were told about as
+// `seen`, and `anyway`). The step itself is from that status only, so a change that lands after the
+// read is caught the same way. Without `seen` (an older caller), a decision acts as it always did.
+
+/** The status the person was shown, when they sent one. */
+function seenOf(check: SeenCheck | null | undefined): ReviewStatus | null {
+  return check && isReviewStatus(check.seen) ? check.seen : null
+}
+
+/** Changed since they were shown it? (As the admin shows a status: before 060 a "flagged" shows as Doesn't qualify.) */
+function movedSince(status: string | null | undefined, seen: ReviewStatus | null, reviewOn: boolean): boolean {
+  return !!seen && statusOf({ status: status ?? '' }, reviewOn) !== seen
+}
+
+/** A step's statuses to move from, narrowed to the one it was read in (when the person sent what they saw). */
+function fromSeen(from: ReviewStatus[], seen: ReviewStatus | null, read: string): ReviewStatus[] {
+  return seen ? from.filter((s) => s === read) : from
+}
+
+/** On the timeline line: they went ahead after being told someone else had changed it. */
+function anywayOf(check: SeenCheck | null | undefined, seen: ReviewStatus | null): { anyway?: true } {
+  return seen && check?.anyway === true ? { anyway: true } : {}
+}
+
+/** Refused: it changed since the person was shown it. Who, to what, when, why, and whether they can still go ahead. */
+async function changedSince(reg: ChangeRow, admin: PortalAdmin, decision: ReviewDecisionKind, reviewOn: boolean): Promise<ReviewResult> {
+  clearAdminCache()
+  revalidatePath('/portal/admin/warranties', 'layout')
+  const change = await lastChange(reg, admin.email)
+  const underReview = reviewOn && reg.review_required === true
+  return {
+    ok: false,
+    error: changeSentence(change),
+    changed: { ...change, label: REVIEW_STATUS_LABEL[change.status], canGoAhead: decisionLands(decision, change.status, underReview) },
+  }
+}
+
+/** A refused step: with what the person saw, a change since is told as one; otherwise as before. */
+async function refused(r: StepFailure, admin: PortalAdmin, decision: ReviewDecisionKind, seen: ReviewStatus | null, id: string, reviewOn: boolean): Promise<ReviewResult> {
+  if (seen && r.reason === 'status') {
+    const now = await readChangeRow(id)
+    if (now && movedSince(now.status, seen, reviewOn)) return changedSince(now, admin, decision, reviewOn)
+  }
+  return stepError(r)
 }
 
 /**
@@ -118,10 +189,10 @@ const BEFORE_REVIEW_FROM: ReviewStatus[] = ['submitted', 'flagged', 'resubmitted
  * A plain status change for a registration from before the review (or any, before 060): nobody is
  * emailed. With the review on it's still one step (locked, from the status it was in), on the timeline.
  */
-async function quietStep(reg: Registration, reviewOn: boolean, from: ReviewStatus[], patch: Record<string, unknown>, event: Parameters<typeof reviewStep>[0]['event']): Promise<ActionResult | null> {
+async function quietStep(reg: Registration, reviewOn: boolean, from: ReviewStatus[], patch: Record<string, unknown>, event: Parameters<typeof reviewStep>[0]['event']): Promise<StepFailure | null> {
   if (reviewOn) {
     const step = await reviewStep({ id: reg.id, from, patch, event })
-    return step.ok ? null : stepError(step)
+    return step.ok ? null : step
   }
   const { data, error } = await createAdminClient()
     .from('warranty_registrations')
@@ -129,8 +200,8 @@ async function quietStep(reg: Registration, reviewOn: boolean, from: ReviewStatu
     .eq('id', reg.id)
     .in('status', from)
     .select('id')
-  if (error) return { ok: false, error: 'Could not save' }
-  if (!data?.length) return stepError({ ok: false, reason: 'status' })
+  if (error) return { ok: false, reason: 'error' }
+  if (!data?.length) return { ok: false, reason: 'status' }
   return null
 }
 
@@ -139,23 +210,26 @@ async function quietStep(reg: Registration, reviewOn: boolean, from: ReviewStatu
  * the certificate, and the installer a copy (a contractor who filed it in the portal too: decided
  * 2026-12-10). Only from To review, Resubmitted, Needs more info or Doesn't qualify, so two reviewers
  * approving at once send one certificate. From before the review: only the status changes (its
- * certificate went out when it came in).
+ * certificate went out when it came in). `check`: what the person was shown (see changedSince).
  */
-export async function approveRegistration(id: string): Promise<ActionResult> {
+export async function approveRegistration(id: string, check?: SeenCheck | null): Promise<ReviewResult> {
   const admin = await requirePortalAdmin('warranties')
   const found = await forReview(id)
   if ('error' in found) return { ok: false, error: found.error }
   const { reg, reviewOn, underReview } = found
+  const seen = seenOf(check)
+  if (movedSince(reg.status, seen, reviewOn)) return changedSince(reg, admin, 'approve', reviewOn)
   if (reg.status === 'approved') return { ok: false, error: 'This warranty is already approved.' }
   const now = new Date().toISOString()
+  const anyway = anywayOf(check, seen)
 
   if (!underReview) {
-    const failed = await quietStep(reg, reviewOn, BEFORE_REVIEW_FROM, { status: 'approved', approved_at: now, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name }, {
+    const failed = await quietStep(reg, reviewOn, fromSeen(BEFORE_REVIEW_FROM, seen, reg.status), { status: 'approved', approved_at: now, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name }, {
       kind: 'approved',
       ...actor(admin),
-      detail: { before_review: true, emails: [] },
+      detail: { before_review: true, emails: [], ...anyway },
     })
-    return failed ?? done('Approved. Its certificate was emailed when it came in, so nothing was sent.')
+    return failed ? refused(failed, admin, 'approve', seen, id, reviewOn) : done('Approved. Its certificate was emailed when it came in, so nothing was sent.')
   }
 
   const demo = await demoBlock(reg)
@@ -163,12 +237,12 @@ export async function approveRegistration(id: string): Promise<ActionResult> {
   const jobs = approvedJobs(id, { ...mailInputOf(reg), certificate_url: certificateUrl(id) }, randomUUID().slice(0, 8), { portal: reg.source === 'portal' })
   const step = await reviewStep({
     id,
-    from: REVIEWABLE,
+    from: fromSeen(REVIEWABLE, seen, reg.status),
     patch: { status: 'approved', approved_at: now, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name },
     jobs,
-    event: { kind: 'approved', ...actor(admin), detail: { emails: emailsOf(jobs) } },
+    event: { kind: 'approved', ...actor(admin), detail: { emails: emailsOf(jobs), ...anyway } },
   })
-  if (!step.ok) return stepError(step)
+  if (!step.ok) return refused(step, admin, 'approve', seen, id, reviewOn)
   // A request for more that hasn't gone yet would follow "approved" with "we need a little more", so
   // take it back: one that failed and waits to be tried again, and one just queued whose own send
   // hasn't run (a request made a moment ago, or whose server stopped before sending: the approval's
@@ -193,7 +267,7 @@ export async function approveRegistration(id: string): Promise<ActionResult> {
  * more info until they do. Asking again (while it waits) sends a new request. Only for a
  * registration under the review: one from before it already has its certificate.
  */
-export async function requestMoreInfo(id: string, input: { items: string[]; note?: string | null }): Promise<ActionResult> {
+export async function requestMoreInfo(id: string, input: { items: string[]; note?: string | null }, check?: SeenCheck | null): Promise<ReviewResult> {
   const admin = await requirePortalAdmin('warranties')
   const items = [...new Set((input?.items ?? []).filter(isInfoItem))] as InfoItem[]
   const note = String(input?.note ?? '').trim().slice(0, INFO_NOTE_MAX) || null
@@ -204,6 +278,8 @@ export async function requestMoreInfo(id: string, input: { items: string[]; note
   const { reg, reviewOn, underReview } = found
   if (!reviewOn) return { ok: false, error: OFF }
   if (!underReview) return { ok: false, error: BEFORE_REVIEW }
+  const seen = seenOf(check)
+  if (movedSince(reg.status, seen, reviewOn)) return changedSince(reg, admin, 'ask', reviewOn)
   if (reg.status === 'approved') return { ok: false, error: 'This warranty is already approved, and its certificate has gone out.' }
   if (!isSendableCustomerEmail(reg.email)) return { ok: false, error: 'This registration has no email address we can send to. Call the customer instead.' }
   const demo = await demoBlock(reg)
@@ -214,12 +290,12 @@ export async function requestMoreInfo(id: string, input: { items: string[]; note
   const jobs = infoRequestJobs(id, mailInputOf(reg), { asks: requestAsks(request), note, link: moreInfoUrl(id) }, randomUUID().slice(0, 8))
   const step = await reviewStep({
     id,
-    from: REVIEWABLE,
+    from: fromSeen(REVIEWABLE, seen, reg.status),
     patch: { status: 'flagged', info_requested_at: now, info_request: request, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name },
     jobs,
-    event: { kind: 'info_requested', ...actor(admin), note, detail: { items, emails: emailsOf(jobs) } },
+    event: { kind: 'info_requested', ...actor(admin), note, detail: { items, emails: emailsOf(jobs), ...anywayOf(check, seen) } },
   })
-  if (!step.ok) return stepError(step)
+  if (!step.ok) return refused(step, admin, 'ask', seen, id, reviewOn)
   deliver(step.outboxIds)
   return done(`Sent to ${reg.email}${jobs.length > 1 ? ' and the installer' : ''}. It waits in Needs more info until they add it.`)
 }
@@ -232,7 +308,7 @@ export async function requestMoreInfo(id: string, input: { items: string[]; note
  * Staff notes never show to the customer or a contractor, and nothing is emailed: the sales rep
  * tells the customer. It can still be approved, or asked for more, later.
  */
-export async function markNotApproved(id: string, reason: string, via: 'admin' | 'curtis_live' = 'admin'): Promise<ActionResult> {
+export async function markNotApproved(id: string, reason: string, via: 'admin' | 'curtis_live' = 'admin', check?: SeenCheck | null): Promise<ReviewResult> {
   const admin = await requirePortalAdmin('warranties')
   const why = typeof reason === 'string' ? reason.trim() : ''
   if (!why) return { ok: false, error: 'Say why it doesn’t qualify.' }
@@ -240,6 +316,8 @@ export async function markNotApproved(id: string, reason: string, via: 'admin' |
   const found = await forReview(id)
   if ('error' in found) return { ok: false, error: found.error }
   const { reg, reviewOn, underReview } = found
+  const seen = seenOf(check)
+  if (movedSince(reg.status, seen, reviewOn)) return changedSince(reg, admin, 'deny', reviewOn)
   if (reg.status === 'not_approved') return { ok: false, error: 'This registration is already marked Doesn’t qualify.' }
   // Under the review, once approved the customer has their certificate: that stands.
   if (underReview && reg.status === 'approved') return { ok: false, error: 'This warranty is already approved, and its certificate has gone out.' }
@@ -261,13 +339,13 @@ export async function markNotApproved(id: string, reason: string, via: 'admin' |
   const failed = await quietStep(
     reg,
     reviewOn,
-    underReview ? IN_REVIEW : ['submitted', 'flagged', 'resubmitted', 'approved'],
+    fromSeen(underReview ? IN_REVIEW : ['submitted', 'flagged', 'resubmitted', 'approved'], seen, reg.status),
     { status: 'not_approved', not_approved_at: now, not_approved_reason: { note: why }, reviewed_at: now, reviewed_by_email: admin.email, reviewed_by_name: admin.name },
-    { kind: 'not_approved', ...actor(admin), note: why, detail: { via, staff_note_id: note.note.id } },
+    { kind: 'not_approved', ...actor(admin), note: why, detail: { via, staff_note_id: note.note.id, ...anywayOf(check, seen) } },
   )
   if (failed) {
     await db.from('staff_notes').delete().eq('id', note.note.id)
-    return failed
+    return refused(failed, admin, 'deny', seen, id, reviewOn)
   }
   // An email that hasn't gone yet (waiting for a retry, say) is taken back: a request for more would
   // ask them for photos the add-photos page no longer takes, and the certificate (a resend, or one
@@ -290,11 +368,13 @@ export async function markNotApproved(id: string, reason: string, via: 'admin' |
  * more info or Resubmitted; one from before the review, To review). Nothing is emailed. The staff
  * note with the reason stays, as the record of what was decided.
  */
-export async function reopenRegistration(id: string): Promise<ActionResult> {
+export async function reopenRegistration(id: string, check?: SeenCheck | null): Promise<ReviewResult> {
   const admin = await requirePortalAdmin('warranties')
   const found = await forReview(id)
   if ('error' in found) return { ok: false, error: found.error }
   const { reg, reviewOn, underReview } = found
+  const seen = seenOf(check)
+  if (movedSince(reg.status, seen, reviewOn)) return changedSince(reg, admin, 'reopen', reviewOn)
   if (reg.status !== 'not_approved') return { ok: false, error: 'This registration isn’t marked Doesn’t qualify.' }
   let back: (typeof IN_REVIEW)[number] = 'submitted'
   if (underReview) {
@@ -302,8 +382,8 @@ export async function reopenRegistration(id: string): Promise<ActionResult> {
     const from = [...(events ?? [])].reverse().find((e) => e.kind === 'not_approved')?.detail?.from
     if (typeof from === 'string' && (IN_REVIEW as string[]).includes(from)) back = from as (typeof IN_REVIEW)[number]
   }
-  const failed = await quietStep(reg, reviewOn, ['not_approved'], { status: back }, { kind: 'reopened', ...actor(admin), detail: { back_to: back } })
-  return failed ?? done(`Back in ${REVIEW_STATUS_LABEL[back]}.`)
+  const failed = await quietStep(reg, reviewOn, ['not_approved'], { status: back }, { kind: 'reopened', ...actor(admin), detail: { back_to: back, ...anywayOf(check, seen) } })
+  return failed ? refused(failed, admin, 'reopen', seen, id, reviewOn) : done(`Back in ${REVIEW_STATUS_LABEL[back]}.`)
 }
 
 /** Sends the last request for more again, unchanged (they lost the email, say). */
@@ -331,15 +411,18 @@ export async function resendInfoRequest(id: string): Promise<ActionResult> {
  * back would leave them a link that no longer opens. From before the review: back to To review
  * (nothing was emailed when it was approved, and its certificate keeps opening).
  */
-export async function undoApproval(id: string): Promise<ActionResult> {
+export async function undoApproval(id: string, check?: SeenCheck | null): Promise<ReviewResult> {
   const admin = await requirePortalAdmin('warranties')
   const found = await forReview(id)
   if ('error' in found) return { ok: false, error: found.error }
   const { reg, reviewOn, underReview } = found
+  const seen = seenOf(check)
+  if (movedSince(reg.status, seen, reviewOn)) return changedSince(reg, admin, 'undo', reviewOn)
   if (reg.status !== 'approved') return { ok: false, error: 'This warranty isn’t approved.' }
+  const anyway = anywayOf(check, seen)
   if (!underReview) {
-    const failed = await quietStep(reg, reviewOn, ['approved'], { status: 'submitted', approved_at: null }, { kind: 'approval_undone', ...actor(admin), detail: { back_to: 'submitted', before_review: true } })
-    return failed ?? done('Back in To review. Nobody was emailed.')
+    const failed = await quietStep(reg, reviewOn, ['approved'], { status: 'submitted', approved_at: null }, { kind: 'approval_undone', ...actor(admin), detail: { back_to: 'submitted', before_review: true, ...anyway } })
+    return failed ? refused(failed, admin, 'undo', seen, id, reviewOn) : done('Back in To review. Nobody was emailed.')
   }
   const events = await reviewEvents(id)
   const approval = events ? latestApproval(events) : null
@@ -352,9 +435,9 @@ export async function undoApproval(id: string): Promise<ActionResult> {
     from: ['approved'],
     patch: { status: back, approved_at: null },
     cancel: outboxIdsOf(approval),
-    event: { kind: 'approval_undone', ...actor(admin), detail: { back_to: back, cancelled: outboxIdsOf(approval) } },
+    event: { kind: 'approval_undone', ...actor(admin), detail: { back_to: back, cancelled: outboxIdsOf(approval), ...anyway } },
   })
-  if (!step.ok) return stepError(step)
+  if (!step.ok) return refused(step, admin, 'undo', seen, id, reviewOn)
   // Approving from Needs more info took back a request email still waiting to be tried again, so
   // they may never have had it: say how to send it.
   if (back === 'flagged') return done('Approval undone. The certificate email won’t go out. It’s back in Needs more info: if they never got the request, use Send the same request again.')
@@ -364,19 +447,23 @@ export async function undoApproval(id: string): Promise<ActionResult> {
 /**
  * The review's one way in for the photo viewer and Curtis Live: Approve ("approved"), Doesn't
  * qualify ("not_approved", which needs the reason), or back to To review ("submitted": takes back a
- * Doesn't qualify, or an approval while that can be undone). Asking for more is on the
- * registration's page, where the reviewer ticks what's missing.
+ * Doesn't qualify, or an approval while that can be undone). Asking for more is requestMoreInfo,
+ * with what's missing ticked: the registration's page, and Curtis Live's request_warranty_info.
+ * `check`: the status the viewer or Curtis showed (see changedSince).
  */
-export async function setRegistrationStatus(id: string, status: string, reason?: string | null, via: 'admin' | 'curtis_live' = 'admin'): Promise<ActionResult> {
+export async function setRegistrationStatus(id: string, status: string, reason?: string | null, via: 'admin' | 'curtis_live' = 'admin', check?: SeenCheck | null): Promise<ReviewResult> {
   if (!['approved', 'not_approved', 'submitted'].includes(status) || !REGISTRATION_STATUSES.some((s) => s.key === status)) return { ok: false, error: 'Unknown status' }
   if (typeof id !== 'string' || !UUID_RE.test(id)) return { ok: false, error: 'Registration not found' }
-  if (status === 'approved') return approveRegistration(id)
-  if (status === 'not_approved') return markNotApproved(id, typeof reason === 'string' ? reason : '', via)
-  await requirePortalAdmin('warranties')
+  if (status === 'approved') return approveRegistration(id, check)
+  if (status === 'not_approved') return markNotApproved(id, typeof reason === 'string' ? reason : '', via, check)
+  const admin = await requirePortalAdmin('warranties')
   const found = await getRegistration(id)
   if (!found) return { ok: false, error: 'Registration not found' }
-  if (found.reg.status === 'not_approved') return reopenRegistration(id)
-  if (found.reg.status === 'approved') return undoApproval(id)
+  const seen = seenOf(check)
+  const reviewOn = await reviewIsOn()
+  if (movedSince(found.reg.status, seen, reviewOn)) return changedSince(found.reg, admin, 'back', reviewOn)
+  if (found.reg.status === 'not_approved') return reopenRegistration(id, check)
+  if (found.reg.status === 'approved') return undoApproval(id, check)
   return { ok: false, error: `It’s in ${REVIEW_STATUS_LABEL[isReviewStatus(found.reg.status) ? found.reg.status : 'submitted']}, so there’s nothing to put back.` }
 }
 

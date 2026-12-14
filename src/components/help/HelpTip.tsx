@@ -164,8 +164,10 @@ export function HelpTip({ label, help, skin, className }: { label: string; help:
         onPointerLeave={(e) => e.pointerType === 'mouse' && hideSoon()}
         onFocus={(e) => e.currentTarget.matches(':focus-visible') && show(false)}
         onBlur={() => !state.pinned && hideSoon()}
+        // tap-target: on a touch screen, an invisible 40px square to tap, kept clear of a control just
+        // before it by help-tip (globals.css).
         className={twMerge(
-          'inline-grid shrink-0 cursor-help select-none place-items-center rounded-full align-middle normal-case tracking-normal transition',
+          'tap-target help-tip inline-grid [--tap:40px] shrink-0 cursor-help select-none place-items-center rounded-full align-middle normal-case tracking-normal transition',
           skin.trigger,
           className,
         )}

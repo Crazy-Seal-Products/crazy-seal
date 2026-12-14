@@ -10,7 +10,6 @@ import { contractorOrderCount } from '@/lib/pricing/order-count'
 import { unlockedIfGated } from '@/lib/onboarding/data'
 import { LockedDiscountNote } from '@/components/contractor/onboarding/LockedDiscountNote'
 import { gateDiscounts } from '@/lib/onboarding/gate'
-import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { editLock, termsOrderRequested } from '@/lib/quotes/locks'
 import { contractorPriceLabel, getPortalQuote, projectNamesFor, quotableProjects } from '@/lib/quotes/portal'
@@ -84,7 +83,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
           help="This is where you change a saved quote. Crazy Seal’s prices couldn’t load just now, so try again in a minute. Your saved quote hasn’t changed."
         />
         <Panel>
-          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
+          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute. If it keeps happening, ask Crazy Curtis to tell the Crazy Seal team.</p>
         </Panel>
       </>
     )

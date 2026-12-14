@@ -11,7 +11,6 @@ import {
   HardHat,
   Inbox,
   Package,
-  Phone,
   RefreshCw,
   ShieldCheck,
   ShoppingCart,
@@ -27,7 +26,7 @@ import { money, portalButton, portalGhostButton } from '@/components/portal/port
 import { INSTALL_STEPS, INSTALL_STEP_LABEL, PROJECT_STAGE_LABEL, type ProjectStage } from '@/lib/contractor/types'
 import type { DashboardData, FeedItem } from '@/lib/contractor/dashboard'
 import type { AccountSummary } from '@/lib/contractor/account-summary'
-import { PRO_STATUS_LABEL, SUPPORT_PHONE_TEL, type ProStatus } from '@/lib/pro/config'
+import { PRO_STATUS_LABEL, type ProStatus } from '@/lib/pro/config'
 import { useShowPrices } from '../prices'
 
 const EASE = [0.16, 1, 0.3, 1] as const
@@ -289,21 +288,21 @@ function AccountPanel({ account, canFile, canOrder, team }: { account: AccountSu
           <p className="text-sm text-[var(--p-muted)]">No Crazy Seal orders on this email yet.</p>
         )}
       </div>
-      <div className="mt-5 flex flex-wrap gap-2">
-        {canFile && (
-          <Link href="/portal/warranties/new/" className={portalButton}>
-            <FileCheck className="h-4 w-4" /> File a warranty
-          </Link>
-        )}
-        {canOrder && (
-          <Link href="/portal/orders/" className={portalGhostButton}>
-            <ShoppingCart className="h-4 w-4" /> Reorder
-          </Link>
-        )}
-        <a href={`tel:${SUPPORT_PHONE_TEL}`} className={portalGhostButton}>
-          <Phone className="h-4 w-4" /> Call Crazy Seal
-        </a>
-      </div>
+      {/* No Crazy Seal phone or email in the portal (the user, 2026-12-14): their rep gives them their own contact. */}
+      {(canFile || canOrder) && (
+        <div className="mt-5 flex flex-wrap gap-2">
+          {canFile && (
+            <Link href="/portal/warranties/new/" className={portalButton}>
+              <FileCheck className="h-4 w-4" /> File a warranty
+            </Link>
+          )}
+          {canOrder && (
+            <Link href="/portal/orders/" className={portalGhostButton}>
+              <ShoppingCart className="h-4 w-4" /> Reorder
+            </Link>
+          )}
+        </div>
+      )}
     </Panel>
   )
 }

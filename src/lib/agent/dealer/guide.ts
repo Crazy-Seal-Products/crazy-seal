@@ -65,7 +65,7 @@ export const PORTAL_TASKS: PortalTask[] = [
   {
     href: '/portal/rewards/',
     keywords: ['reward', 'rebate', 'status', 'pro status', 'discount level', 'tier', 'points'],
-    what: 'Your status, how close you are to a rebate, and who to call.',
+    what: 'Your status, how close you are to a rebate, and where to ask a question.',
     how: ['Open Grow › Rewards to see your status and how many more orders until your next rebate.'],
   },
   {

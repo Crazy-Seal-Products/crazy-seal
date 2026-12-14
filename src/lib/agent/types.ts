@@ -44,6 +44,8 @@ export interface ContractorActor {
   contractorRole: ContractorRole | null
   proUserId: string
   account: AccountViewer
+  /** Held at Get started (src/lib/onboarding/hold.ts): only Get started, See your branding, Account and Crazy Curtis open. */
+  held?: boolean
   /** Their company, when they work for one; null for the personal portal. */
   viewer: ContractorViewer | null
   /**

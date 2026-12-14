@@ -41,7 +41,6 @@ import {
 import type { NavGroup, NavIcon, PortalView } from '@/lib/contractor/nav'
 import { PORTAL_INTRO_COOKIE, PORTAL_LIGHT_CLASS, themeStyle, type PortalTheme } from '@/lib/contractor/theme'
 import { setPortalTheme } from '@/lib/contractor/theme-actions'
-import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { InfoTip, type Help } from './InfoTip'
 import { PortalCurtis, type PortalCurtisStatus } from './curtis/PortalCurtis'
 import { ProfileMenu, ProfileMenuItem, useCloseProfileMenu } from './ProfileMenu'
@@ -385,7 +384,6 @@ export function PortalFrame({
         nav,
         iconFor: (icon) => ICONS[icon],
         hasPage: Boolean(viewer.slug),
-        supportPhone: SUPPORT_PHONE,
       }),
     [viewer.firstName, viewer.contractorName, viewer.contractorId, viewer.slug, nav],
   )
@@ -438,7 +436,7 @@ export function PortalFrame({
                       <Link
                         href={item.href}
                         aria-current={active ? 'page' : undefined}
-                        className={`relative flex w-full items-center gap-3 rounded-xl px-3 text-left transition-colors hover:bg-white/[0.06] ${home ? 'py-2.5 text-[17px] font-semibold' : 'py-2 text-[15px] font-medium'}`}
+                        className={`relative flex w-full items-center gap-3 rounded-xl px-3 text-left transition-colors hover:bg-white/[0.06] pointer-coarse:min-h-11 ${home ? 'py-2.5 text-[17px] font-semibold' : 'py-2 text-[15px] font-medium'}`}
                         style={{ color: active ? t.primaryInk : home ? t.ink : itemColor }}
                       >
                         {active && (
@@ -525,7 +523,7 @@ export function PortalFrame({
                     href={`/contractor/${viewer.slug}/`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 sm:inline-flex"
+                    className="tap-target hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-semibold transition hover:bg-white/5 sm:inline-flex"
                     style={{ borderColor: m.line, color: m.ink }}
                   >
                     Your page <ExternalLink className="h-3.5 w-3.5" />
@@ -535,7 +533,7 @@ export function PortalFrame({
                 {!viewer.held && <ViewSwitch view={view} line={m.line} color={m.ink} />}
                 {view === 'full' && (
                   <TourButton
-                    className="h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
+                    className="tap-target h-8 rounded-full border pl-1 pr-1 text-xs font-semibold transition hover:bg-white/5 sm:pr-3"
                     style={{ borderColor: m.line, color: m.ink }}
                   />
                 )}
@@ -576,7 +574,8 @@ export function PortalFrame({
                     href={item.href}
                     aria-current={active ? 'page' : undefined}
                     data-tour={startsGroup ? `nav-m-${startsGroup}` : undefined}
-                    className="shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold"
+                    // tap-target: 44px tall to tap on a touch screen, in the row's own padding (globals.css).
+                    className="tap-target shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold"
                     style={active ? { background: `linear-gradient(180deg, ${m.primary}, ${m.primaryDeep})`, color: m.primaryInk } : { color: m.muted }}
                   >
                     {item.label}
@@ -737,7 +736,7 @@ function SideGroup({
           aria-expanded={open}
           aria-controls={open ? `${uid}-panel` : undefined}
           title={open ? `Fold up ${label}` : `Open ${label}`}
-          className="group/fold flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pl-3 pr-2 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fold-ring)]"
+          className="group/fold flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-lg py-1 pl-3 pr-2 pointer-coarse:min-h-11 text-left text-[15px] font-semibold tracking-[0.005em] transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--fold-ring)]"
           style={{ color: t.ink, ['--fold-ring' as string]: t.accent }}
         >
           <span className="min-w-0 flex-1 truncate">{label}</span>
@@ -756,7 +755,7 @@ function SideGroup({
             style={{ color: t.muted }}
           />
         </button>
-        {help && <InfoTip label={label} help={help} size="xs" className="ml-0.5" />}
+        {help && <InfoTip label={label} help={help} size="xs" className="ml-0.5 pointer-coarse:ml-2" />}
       </div>
       <AnimatePresence initial={false}>
         {open && (
@@ -821,7 +820,7 @@ function LightToggle({ light, line, color }: { light: boolean; line: string; col
       aria-label={label}
       disabled={pending}
       onClick={() => start(async () => void (await setPortalTheme(light ? 'crazy-seal' : 'light')))}
-      className="grid h-8 w-8 place-items-center rounded-full border transition hover:bg-white/5 disabled:opacity-50"
+      className="tap-target grid h-8 w-8 place-items-center rounded-full border transition hover:bg-white/5 disabled:opacity-50"
       style={{ borderColor: line, color }}
     >
       {light ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
@@ -862,7 +861,7 @@ function SignOutButton({ color }: { color: string }) {
       type="button"
       disabled={busy}
       onClick={signOut}
-      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition hover:bg-white/5 disabled:opacity-50"
+      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm transition hover:bg-white/5 disabled:opacity-50 pointer-coarse:min-h-11"
       style={{ color }}
     >
       <LogOut className="h-4 w-4" /> Sign out
@@ -881,7 +880,7 @@ function ViewAsBanner({ viewer }: { viewer: FrameViewer }) {
       </span>
       <form action="/api/admin/view-as/exit/" method="post">
         <input type="hidden" name="back" value={viewer.viewAs?.back ?? ''} />
-        <button type="submit" className="rounded-full bg-[#1d1300] px-3 py-1 text-amber-300 hover:bg-black">
+        <button type="submit" className="tap-target rounded-full bg-[#1d1300] px-3 py-1 text-amber-300 hover:bg-black">
           Back to admin
         </button>
       </form>

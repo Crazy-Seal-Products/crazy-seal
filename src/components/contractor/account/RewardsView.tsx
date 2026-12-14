@@ -1,15 +1,15 @@
 'use client'
 
 import Link from 'next/link'
-import { Mail, Phone } from 'lucide-react'
-import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton, type Help } from '@/components/portal/ui'
-import { REBATE_MILESTONES, SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_TEL, type ProStatus } from '@/lib/pro/config'
+import { MessageCircle } from 'lucide-react'
+import { Panel, PanelTitle, ViewHeader, portalButton, type Help } from '@/components/portal/ui'
+import { REBATE_MILESTONES, type ProStatus } from '@/lib/pro/config'
 import { StatusPills } from '@/components/contractor/dashboard/AccountSummary'
 
 const STEPS = `${REBATE_MILESTONES.slice(0, -1).join(', ')} and ${REBATE_MILESTONES[REBATE_MILESTONES.length - 1]}`
 
 const PAGE_HELP: Help = {
-  what: 'Your status with Crazy Seal, how close you are to a rebate, and how to reach us.',
+  what: 'Your status with Crazy Seal, how close you are to a rebate, and where to ask a question.',
   points: [
     'The tags at the top of this page are your status; “How status works” says how you get each one.',
     'Rebates aren’t paid by themselves yet: when you reach a step, talk to Crazy Seal about one.',
@@ -28,7 +28,8 @@ const METER_HELP: Help = {
 
 const STATUS_HELP = 'The tags at the top of this page, and how you get each one. You can have more than one. Member shows only when you have no other tag.'
 
-const CONTACT_HELP = 'Crazy Seal’s help line and email, Monday to Friday, 9 AM to 6 PM Eastern time. Tap the number to call us, or the email to write to us.'
+// No Crazy Seal phone or email in the portal (the user, 2026-12-14): a contractor's Crazy Seal rep gives them their own contact.
+const CONTACT_HELP = 'Crazy Curtis answers questions about your orders, rebates and the portal, and sends anything he can’t answer to the Crazy Seal team. Their answers come by email. Your Crazy Seal rep gives you their own contact.'
 
 /** Status pills and how they're earned, the rebate meter, and what every Pro gets (Pro Hub's Perks page). */
 export function RewardsView({
@@ -108,15 +109,12 @@ export function RewardsView({
         </Panel>
 
         <Panel>
-          <PanelTitle help={CONTACT_HELP}>Your Crazy Seal person</PanelTitle>
-          <p className="text-sm text-white/75">Questions on a job, a rebate, or a custom kit? M–F 9AM–6PM EST.</p>
+          <PanelTitle help={CONTACT_HELP}>Questions?</PanelTitle>
+          <p className="text-sm text-white/75">Questions on a job, a rebate, or a custom kit? Ask Crazy Curtis, or have him send it to the Crazy Seal team.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <a href={`tel:${SUPPORT_PHONE_TEL}`} className={portalButton}>
-              <Phone className="h-4 w-4" /> {SUPPORT_PHONE}
-            </a>
-            <a href={`mailto:${SUPPORT_EMAIL}`} className={portalGhostButton}>
-              <Mail className="h-4 w-4" /> {SUPPORT_EMAIL}
-            </a>
+            <Link href="/portal/support/" className={portalButton}>
+              <MessageCircle className="h-4 w-4" /> Ask Crazy Curtis
+            </Link>
           </div>
         </Panel>
       </div>

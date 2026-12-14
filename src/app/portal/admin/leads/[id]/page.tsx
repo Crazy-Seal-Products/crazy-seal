@@ -61,7 +61,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
   const people = (
     <BoxColumns>
       <BoxSection
-        title="Owner"
+        title="Rep"
         help={{
           what: 'The sales rep working this lead, so two people don’t call the same person.',
           points: [
@@ -78,7 +78,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
             {!owner && !perms.canClaim && !perms.canAssign && <p className="text-[11.5px] text-adm-muted">Nobody is working this lead yet. A sales rep can claim it.</p>}
           </div>
         ) : (
-          <p className="text-[12.5px] text-adm-muted">Owners start once the database update for lead owners (058) is applied.</p>
+          <p className="text-[12.5px] text-adm-muted">Reps start once the database update for lead owners (058) is applied.</p>
         )}
       </BoxSection>
       <BoxSection
@@ -194,7 +194,7 @@ export default async function AdminLeadPage({ params }: { params: Params }) {
         help={{
           what: 'Everything about this lead in one place.',
           points: [
-            'Owner and Referred to contractor: who is working it, and the contractor we passed it to.',
+            'Rep and Referred to contractor: who is working it, and the contractor we passed it to.',
             'What they asked, how to reach them, their quotes and any photos they sent.',
             'Where they came from, and whether the lead is in Zoho CRM.',
           ],

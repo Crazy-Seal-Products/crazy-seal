@@ -27,6 +27,8 @@ import { lessonKey } from '@/lib/portal/modules'
 import type { AgentTool, ContractorActor, ExecuteResult, Proposal } from '../types'
 import { searchPortalGuide } from './guide'
 import { DEMO_REFUSAL, isDemoEmail } from '@/lib/contractor/demo'
+import { onboardingHold } from '@/lib/onboarding/hold'
+import { GET_STARTED } from '@/lib/onboarding/steps'
 
 /**
  * Crazy Curtis's tools for contractors (docs/agents/architecture.md, section 7).
@@ -38,7 +40,8 @@ import { DEMO_REFUSAL, isDemoEmail } from '@/lib/contractor/demo'
  * and never Crazy Seal's own notes, costs or other contractors. Each tool is
  * open to the same capability as its page (src/lib/contractor/roles.ts). The
  * two writes (a new support request, a reply on one) only propose: the person
- * confirms the card.
+ * confirms the card. Someone held at Get started can still use every lookup
+ * and both writes; any other write refuses for them (refuseWhileHeld).
  */
 
 type Tool<I extends Record<string, unknown> = Record<string, unknown>> = AgentTool<I, ContractorActor>
@@ -824,7 +827,42 @@ const myTraining: Tool = {
   label: 'Checking your training…',
 }
 
-export const DEALER_TOOLS = [
+// ─── Held at Get started ─────────────────────────────────────────────────
+
+/**
+ * What Curtis is told, and the card's error says, when someone held at Get
+ * started (src/lib/onboarding/hold.ts) asks him to make or change something.
+ * The user, 2026-12-14: a new contractor finishes Get started before the rest
+ * of the portal, and Curtis isn't a way round it.
+ */
+export const HELD_REFUSAL = `Finish Get started first: it takes about 10 minutes. Open Get started in the menu (${GET_STARTED}). When it’s done, the rest of the portal opens.`
+
+/**
+ * The writes still open while held: a request to the Crazy Seal team and a
+ * reply on one (someone stuck getting started needs to reach the team).
+ */
+export const OPEN_WHILE_HELD_TOOLS: ReadonlySet<string> = new Set(['open_support_request', 'reply_to_support_request'])
+
+/**
+ * Every other write (one that makes or changes something real: a quote, an
+ * order, a warranty, a project, a customer…) refuses while the person is
+ * held at Get started, saying HELD_REFUSAL. The check is the tool's scope(),
+ * which the registry runs before the card is made (chatToolsFor) and again
+ * when its button is pressed (decideAction), with the hold read fresh each
+ * time. Lookups and answers are never held. A tool added to DEALER_TOOLS gets
+ * this whatever it is, so a new write can't forget it.
+ */
+export function refuseWhileHeld(tool: Tool): Tool {
+  if (tool.risk === 'read' || OPEN_WHILE_HELD_TOOLS.has(tool.name)) return tool
+  const own = tool.scope
+  return {
+    ...tool,
+    // A personal-portal account (no company) is never held (onboardingHold); staff in View as are, as the pages hold them.
+    scope: async (actor, input) => (actor.viewer && (await onboardingHold(actor.viewer)) ? HELD_REFUSAL : own ? own(actor, input) : true),
+  }
+}
+
+export const DEALER_TOOLS = ([
   portalHelp,
   productKnowledge,
   myAccount,
@@ -844,4 +882,4 @@ export const DEALER_TOOLS = [
   getTicket,
   openRequest,
   replyToRequest,
-] as unknown as AgentTool<Record<string, unknown>, ContractorActor>[]
+] as unknown as Tool[]).map(refuseWhileHeld)

@@ -839,7 +839,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/dealers/accelerator/",
   "on": "Welcome video (tab)",
-  "note": "The “Welcome to the Crazy Seal dealer portal” video. Everyone on a contractor’s team watches at least half of it, once, on a welcome page before their portal opens. • Upload the video file (MP4 or WebM), then press Save. It shows at once. YouTube and Vimeo links can’t be used: the portal counts how much of it each person played. • Skipping ahead doesn’t count. If someone’s phone can’t play it, they can carry on and watch it later. • Watching half of it also finishes the first getting-started step for their company. It’s at the top of Training too. • Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, get no welcome page, and watching it isn’t one of their steps. • Staff in View as can open the welcome page; nothing they watch counts."
+  "note": "The “Welcome to the Crazy Seal dealer portal” video. Everyone on a contractor’s team watches at least a quarter of it, once, on a welcome page before their portal opens. • Upload the video file (MP4 or WebM), then press Save. It shows at once. YouTube and Vimeo links can’t be used: the portal counts how much of it each person played. • Skipping ahead doesn’t count. If someone’s phone can’t play it, they can carry on and watch it later. • It’s the introduction, not a getting-started step: a new contractor goes on from it to Get started. It’s at the top of Training too. • Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, and get no welcome page. • Staff in View as can open the welcome page; nothing they watch counts."
  },
  {
   "where": "/portal/admin/dealers/applications/",
@@ -1623,7 +1623,7 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/admin/leads/:id/",
-  "on": "Owner",
+  "on": "Rep",
   "note": "The sales rep working this lead, so two people don’t call the same person. • Sales reps: press Claim to make it yours. Release gives it back, so another rep can take it. • Admins: pick a rep from the menu to give it to them, or Unclaimed to take it off them. They see it in the admin straight away. • If two reps press Claim at once, the first one gets it and the other is told who has it."
  },
  {
@@ -1659,7 +1659,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/leads/:id/",
   "on": "the lead’s details",
-  "note": "Everything about this lead in one place. • Owner and Referred to contractor: who is working it, and the contractor we passed it to. • What they asked, how to reach them, their quotes and any photos they sent. • Where they came from, and whether the lead is in Zoho CRM."
+  "note": "Everything about this lead in one place. • Rep and Referred to contractor: who is working it, and the contractor we passed it to. • What they asked, how to reach them, their quotes and any photos they sent. • Where they came from, and whether the lead is in Zoho CRM."
  },
  {
   "where": "/portal/admin/leads/:id/",
@@ -1709,7 +1709,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/leads/",
   "on": "Leads",
-  "note": "People who filled in a form on our website, asked for a quote, or were quoted by our team on the phone. Each one is a lead (someone who might buy). • People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person. • Each lead has an owner: the sales rep working it. Sales reps press Claim to take an unclaimed lead; then everyone sees it’s theirs and nobody else calls. • Admins can give a lead to a rep, or move it to another rep, with the Owner menu. • The status is where the lead is in the sales pipeline: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it. • Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card. • Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer. • The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. • The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam, and Closed for older leads) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today. A lead closed before the board began goes by the day it came in. • The Board shows every lead still open (New, Contacted, Qualified), whatever day it came in, so nothing you’re working drops off. Its closed stages (Closed, Spam) show the closed leads that came in on the dates picked. • The numbers are in the panel on the right (the Summary button on smaller screens). • “Never followed up”, “Unclaimed” and “Hot leads” count every date: they are your to-do list. “Show all” lists the leads still New. • When leads from other dates match the same filters and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too."
+  "note": "People who filled in a form on our website, asked for a quote, or were quoted by our team on the phone. Each one is a lead (someone who might buy). • People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person. • Each lead has a rep: the sales rep working it. Sales reps press Claim to take an unclaimed lead; then everyone sees it’s theirs and nobody else calls. • Admins can give a lead to a rep, or move it to another rep, with the Rep menu. • The status is where the lead is in the sales pipeline: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it. • Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card. • Website leads are also sent to Zoho CRM. Changing the rep or status here changes nothing in Zoho and emails no customer. • The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates. • The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam, and Closed for older leads) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today. A lead closed before the board began goes by the day it came in. • The Board shows every lead still open (New, Contacted, Qualified), whatever day it came in, so nothing you’re working drops off. Its closed stages (Closed, Spam) show the closed leads that came in on the dates picked. • The numbers are in the panel on the right (the Summary button on smaller screens). • “Never followed up”, “Unclaimed” and “Hot leads” count every date: they are your to-do list. “Show all” lists the leads still New. • When leads from other dates match the same filters and search (an open lead from last month, say), “Showing” says how many, and “Show all” lists them too."
  },
  {
   "where": "/portal/admin/leads/",
@@ -1788,7 +1788,7 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/admin/leads/",
-  "on": "Owner",
+  "on": "Rep",
   "note": "The sales rep working this lead. Sales reps press Claim to take an unclaimed one; admins pick a rep from the menu."
  },
  {
@@ -3759,7 +3759,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: CurtisLive",
   "on": "Curtis Live",
-  "note": "Curtis Live can build quotes, file support tickets, log notes and look up records while you talk. • Tap Talk and just talk with him: he answers out loud, asks for what’s missing, and tells you when something sounds off. The words show as you go. • You can visit other admin pages while talking. Use the call bar to mute, end or return to your work. • Work appears beside the conversation on desktop and replaces it on a phone. Ask Curtis to close a panel or bring it back. You can also ask for the admin menu or Activity. • Quotes are saved when you say so, and go to the customer only when you tell him to send and say yes (or press Send quote on the card). • Say “report what just happened” to draft a support ticket. Check the type and urgency, then say “yes, file the ticket” or press File ticket. The ticket button opens a form even if Curtis can’t answer. • Add a photo or PDF with the paperclip (a measurement sheet, a picture of the roof): he reads it. • He can only do what your role can. Look for his notes under Staff notes on the record and in My follow-ups. Saved quotes are in Quotes. • New conversation clears this page. What was saved, sent or logged stays in the admin."
+  "note": "Curtis Live can build quotes, file support tickets, log notes and look up records while you talk. • Tap Talk and just talk with him: he answers out loud, asks for what’s missing, and tells you when something sounds off. The words show as you go. • You can visit other admin pages while talking. Use the call bar to mute, end or return to your work. • Work appears beside the conversation on desktop and replaces it on a phone. Ask Curtis to close a panel or bring it back. You can also ask for the admin menu or Activity. • Quotes are saved when you say so, and go to the customer only when you tell him to send and say yes (or press Send quote on the card). • Say “report what just happened” to draft a support ticket. Check the type and urgency, then say “yes, file the ticket” or press File ticket. The ticket button opens a form even if Curtis can’t answer. • With the Warranties page he can approve a registration, ask the customer for more, mark one Doesn’t qualify (he asks you why) or undo either, move claims and transfers along, and fix a warranty’s details. Anything about a warranty that emails a customer or installer shows a card first, and goes only when you press its button. • Add a photo or PDF with the paperclip (a measurement sheet, a picture of the roof): he reads it. • He can only do what your role can. Look for his notes under Staff notes on the record and in My follow-ups. Saved quotes are in Quotes. • New conversation clears this page. What was saved, sent or logged stays in the admin."
  },
  {
   "where": "shared: StaffNotesPanel",
@@ -3804,7 +3804,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/admin/live/",
   "on": "Curtis Live (menu)",
-  "note": "Ask Curtis to open records, build quotes, log calls, add leads or check follow-ups."
+  "note": "Ask Curtis to open records, build quotes, log calls, add leads, review warranties or check follow-ups."
  },
  {
   "where": "shared: sidebar",
@@ -4374,17 +4374,17 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: LeadViewControls",
   "on": "Board or List",
-  "note": "Board puts each stage in its own column, like Zoho. List shows the leads in rows, one under the other. • We remember which one you picked, on any computer you sign in on."
+  "note": "Board puts each stage in its own column, like Zoho. List shows the leads in rows, one under the other. • We remember which one you picked, on any computer you sign in on. • On the Board, “Group by” (with the filters below the box’s title) makes a column for each stage or each rep."
  },
  {
   "where": "shared: LeadViewControls",
   "on": "Group by",
-  "note": "How the board makes its columns. • Stage: a column for each step, from New to Won. Drag a card to move the lead to another step. • Owner: a column for Unclaimed and one for each sales rep. Reps drag a card from Unclaimed to their own column to claim it; admins drag cards to assign them."
+  "note": "How the board makes its columns. • Stage: a column for each step, from New to Won. Drag a card to move the lead to another step. • Rep: a column for Unclaimed and one for each sales rep. Reps drag a card from Unclaimed to their own column to claim it; admins drag cards to assign them."
  },
  {
   "where": "shared: IntroVideoForm",
   "on": "Video file link",
-  "note": "Upload the video file below, and its link fills in here (or paste a link that ends in .mp4 or .webm). YouTube and Vimeo links can’t be used: the portal has to see how much of it each person watched. Everyone on a contractor’s team watches at least half of it once, on a welcome page, before their portal opens. Leave it empty and save to go back to “coming soon” (and no welcome page)."
+  "note": "Upload the video file below, and its link fills in here (or paste a link that ends in .mp4 or .webm). YouTube and Vimeo links can’t be used: the portal has to see how much of it each person watched. Everyone on a contractor’s team watches at least a quarter of it once, on a welcome page, before their portal opens. Leave it empty and save to go back to “coming soon” (and no welcome page)."
  },
  {
   "where": "shared: IntroVideoForm",
@@ -4649,7 +4649,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: warranty-review",
   "on": "Next to review and shortcuts",
-  "note": "“Next to review” opens the next registration waiting on us (To review or Resubmitted), oldest first, from every date. • Keyboard (not while you’re typing in a box): A approves, R asks for more, D marks it Doesn’t qualify, N opens the next one. • In the photo viewer: arrows go through the photos, Z zooms, Esc closes."
+  "note": "“Next to review” opens the next registration waiting on us (To review or Resubmitted), oldest first, from every date. • Keyboard (not while you’re typing in a box): A approves, R asks for more, D marks it Doesn’t qualify, N opens the next one. • In the photo viewer: arrows go through the photos, Z zooms, Esc closes. • If someone else changed this registration after you opened it, nothing is saved: it tells you who changed it, to what and why, and asks before you go ahead anyway."
  },
  {
   "where": "shared: PortalQuoteActions",
@@ -4664,7 +4664,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: PortalQuoteActions",
   "on": "Place order",
-  "note": "Sends this order to Crazy Seal. You don’t pay online: Crazy Seal checks the order and sends you a bill (invoice). • After this, you can’t change or delete the quote here. Call Crazy Seal to change it."
+  "note": "Sends this order to Crazy Seal. You don’t pay online: Crazy Seal checks the order and sends you a bill (invoice). • After this, you can’t change or delete the quote here. To change it, ask Crazy Curtis to send the change to the Crazy Seal team."
  },
  {
   "where": "shared: PortalQuoteActions",

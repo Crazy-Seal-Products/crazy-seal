@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useOptimistic, useState, useTransition } from 'react'
+import { useMemo, useOptimistic, useState, useTransition, type CSSProperties } from 'react'
 import Link from 'next/link'
 import { ChevronLeft, ChevronRight, CornerDownRight, DollarSign, Loader2, PhoneCall, Timer } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
@@ -19,7 +19,7 @@ import { OwnerInitials } from './OwnerBadge'
 
 /**
  * The Leads board, in the style of Zoho CRM's Kanban: one column per stage
- * (or per owner, with "Group by: Owner"), each headed by how many leads are
+ * (or per rep, with "Group by: Rep"), each headed by how many leads are
  * in it and their quotes added up. Cards show who, what, the quote, the
  * owner, how old the lead is and why it's hot.
  *
@@ -168,6 +168,103 @@ export function LeadBoard({
     return <p className="adm-glass rounded-[10px] px-3 py-6 text-center text-[12.5px] text-adm-muted">No columns for this choice. Pick Everyone above to see every rep’s leads.</p>
   }
 
+  // The Stage board in two rows (open steps, then closed); by rep, one row that wraps.
+  const rows =
+    group === 'status'
+      ? [
+          { key: 'open', label: 'Lead board: open steps', cols: shown.filter((c) => !c.closed) },
+          { key: 'closed', label: 'Lead board: closed', cols: shown.filter((c) => c.closed) },
+        ].filter((r) => r.cols.length > 0)
+      : [{ key: 'reps', label: 'Lead board', cols: shown }]
+
+  const column = (col: BoardColumn) => {
+    const dropOk = drag ? (() => {
+      const it = items.get(drag.id)
+      return Boolean(it && allowed(it.item, drag.from, col.key))
+    })() : false
+    return (
+      <section
+        key={col.key}
+        role="listitem"
+        aria-label={`${col.label}: ${col.count} lead${col.count === 1 ? '' : 's'}${col.value ? `, ${money0(col.value)} in quotes` : ''}`}
+        onDragOver={(e) => {
+          if (!dropOk) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'move'
+          if (over !== col.key) setOver(col.key)
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === col.key ? null : o))
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          const id = e.dataTransfer.getData('text/plain') || drag?.id
+          setOver(null)
+          setDrag(null)
+          if (id && dropOk) move(id, col.key)
+        }}
+        className={twMerge(
+          'adm-glass flex min-w-0 flex-col rounded-[10px] transition',
+          col.closed ? 'min-h-[7rem]' : 'min-h-[12rem]',
+          col.key !== activeKey && 'hidden md:flex',
+          drag && !dropOk && 'opacity-60',
+          over === col.key && 'ring-2 ring-adm-blue-bright/60',
+        )}
+      >
+        <header className="flex items-center gap-1.5 border-b border-adm-line px-2.5 py-2">
+          {group === 'status' ? (
+            <span aria-hidden="true" className={twMerge('h-2 w-2 shrink-0 rounded-full', STAGE_DOT[col.key] ?? 'bg-adm-muted')} />
+          ) : col.key === 'unclaimed' ? (
+            <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border border-dashed border-adm-muted" />
+          ) : (
+            <OwnerInitials owner={reps.find((r) => r.id === col.key) ?? { id: col.key, name: col.label, initials: col.label.slice(0, 2).toUpperCase(), active: false }} className="h-5 w-5 text-[9px]" />
+          )}
+          <h3 className="min-w-0 truncate text-[12.5px] font-semibold text-adm-ink">{col.label}</h3>
+          <InfoTip label={col.label} help={{ what: col.help, points: ['The numbers: how many leads are in this column, and their quotes added up.'] }} size="xs" className="-my-1 -ml-1" />
+          <span className="ml-auto shrink-0 text-right text-[11px] leading-tight tabular-nums text-adm-muted">
+            <span className="font-semibold text-adm-text">{col.count}</span>
+            {col.value > 0 && <span className="block">{money0(col.value)}</span>}
+          </span>
+        </header>
+        <ul className="flex flex-1 flex-col gap-1.5 p-1.5">
+          {col.items.map((item) => (
+            <Card
+              key={item.id}
+              item={item}
+              col={col.key}
+              group={group}
+              perms={perms}
+              reps={reps}
+              busy={busy === item.id}
+              draggable={menuTargets(item, col.key).length > 0}
+              targets={menuTargets(item, col.key)}
+              canOpenQuotes={canOpenQuotes}
+              onMove={(to) => move(item.id, to)}
+              onDragStart={() => setDrag({ id: item.id, from: col.key })}
+              onDragEnd={() => {
+                setDrag(null)
+                setOver(null)
+              }}
+            />
+          ))}
+          {col.items.length === 0 && (
+            <li className="grid flex-1 place-items-center rounded-md border border-dashed border-adm-line px-3 py-6 text-center text-[11.5px] text-adm-faint">
+              {drag && dropOk ? 'Drop it here' : 'Nothing here'}
+            </li>
+          )}
+          {col.count > col.items.length && seeAll[col.key] && (
+            <li className="pt-1 text-center">
+              <Link href={seeAll[col.key].href} className="text-[11.5px] font-medium text-adm-blue-bright hover:underline">
+                {/* Closed leads show by the dates picked, the list by every date: then it can hold more than the column. */}
+                {seeAll[col.key].exact ? `See all ${col.count} in the list` : 'See them in the list'}
+              </Link>
+            </li>
+          )}
+        </ul>
+      </section>
+    )
+  }
+
   return (
     <div>
       {/* Phones: one column at a time. */}
@@ -207,93 +304,23 @@ export function LeadBoard({
         </button>
       </div>
 
-      <div className="-mx-1 flex gap-2 overflow-x-auto overscroll-x-contain px-1 pb-3 md:snap-x" role="list" aria-label="Lead board">
-        {shown.map((col) => {
-          const dropOk = drag ? (() => {
-            const it = items.get(drag.id)
-            return Boolean(it && allowed(it.item, drag.from, col.key))
-          })() : false
-          return (
-            <section
-              key={col.key}
-              role="listitem"
-              aria-label={`${col.label}: ${col.count} lead${col.count === 1 ? '' : 's'}${col.value ? `, ${money0(col.value)} in quotes` : ''}`}
-              onDragOver={(e) => {
-                if (!dropOk) return
-                e.preventDefault()
-                e.dataTransfer.dropEffect = 'move'
-                if (over !== col.key) setOver(col.key)
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver((o) => (o === col.key ? null : o))
-              }}
-              onDrop={(e) => {
-                e.preventDefault()
-                const id = e.dataTransfer.getData('text/plain') || drag?.id
-                setOver(null)
-                setDrag(null)
-                if (id && dropOk) move(id, col.key)
-              }}
-              className={twMerge(
-                'adm-glass flex min-h-[18rem] w-full shrink-0 flex-col rounded-[10px] transition md:w-[17rem] md:snap-start',
-                col.key !== activeKey && 'hidden md:flex',
-                drag && !dropOk && 'opacity-60',
-                over === col.key && 'ring-2 ring-adm-blue-bright/60',
-              )}
-            >
-              <header className="flex items-center gap-1.5 border-b border-adm-line px-2.5 py-2">
-                {group === 'status' ? (
-                  <span aria-hidden="true" className={twMerge('h-2 w-2 shrink-0 rounded-full', STAGE_DOT[col.key] ?? 'bg-adm-muted')} />
-                ) : col.key === 'unclaimed' ? (
-                  <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full border border-dashed border-adm-muted" />
-                ) : (
-                  <OwnerInitials owner={reps.find((r) => r.id === col.key) ?? { id: col.key, name: col.label, initials: col.label.slice(0, 2).toUpperCase(), active: false }} className="h-5 w-5 text-[9px]" />
-                )}
-                <h3 className="min-w-0 truncate text-[12.5px] font-semibold text-adm-ink">{col.label}</h3>
-                <InfoTip label={col.label} help={{ what: col.help, points: ['The numbers: how many leads are in this column, and their quotes added up.'] }} size="xs" className="-my-1 -ml-1" />
-                <span className="ml-auto shrink-0 text-right text-[11px] leading-tight tabular-nums text-adm-muted">
-                  <span className="font-semibold text-adm-text">{col.count}</span>
-                  {col.value > 0 && <span className="block">{money0(col.value)}</span>}
-                </span>
-              </header>
-              <ul className="flex flex-1 flex-col gap-1.5 p-1.5">
-                {col.items.map((item) => (
-                  <Card
-                    key={item.id}
-                    item={item}
-                    col={col.key}
-                    group={group}
-                    perms={perms}
-                    reps={reps}
-                    busy={busy === item.id}
-                    draggable={menuTargets(item, col.key).length > 0}
-                    targets={menuTargets(item, col.key)}
-                    canOpenQuotes={canOpenQuotes}
-                    onMove={(to) => move(item.id, to)}
-                    onDragStart={() => setDrag({ id: item.id, from: col.key })}
-                    onDragEnd={() => {
-                      setDrag(null)
-                      setOver(null)
-                    }}
-                  />
-                ))}
-                {col.items.length === 0 && (
-                  <li className="grid flex-1 place-items-center rounded-md border border-dashed border-adm-line px-3 py-6 text-center text-[11.5px] text-adm-faint">
-                    {drag && dropOk ? 'Drop it here' : 'Nothing here'}
-                  </li>
-                )}
-                {col.count > col.items.length && seeAll[col.key] && (
-                  <li className="pt-1 text-center">
-                    <Link href={seeAll[col.key].href} className="text-[11.5px] font-medium text-adm-blue-bright hover:underline">
-                      {/* Closed leads show by the dates picked, the list by every date: then it can hold more than the column. */}
-                      {seeAll[col.key].exact ? `See all ${col.count} in the list` : 'See them in the list'}
-                    </Link>
-                  </li>
-                )}
-              </ul>
-            </section>
-          )
-        })}
+      {/* Every column fits the box, so nothing slides sideways: on the Stage board the open steps share
+          the first row and the closed ones (Won, Lost, Spam) a row below; by rep, the columns wrap. */}
+      <div className="space-y-2 pb-3">
+        {rows.map((row) => (
+          <div
+            key={row.key}
+            role="list"
+            aria-label={row.label}
+            style={{ '--cols': row.cols.length } as CSSProperties}
+            className={twMerge(
+              'grid gap-2',
+              row.key === 'reps' ? 'md:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))]' : 'md:grid-cols-2 @3xl:grid-cols-[repeat(var(--cols),minmax(0,1fr))]',
+            )}
+          >
+            {row.cols.map(column)}
+          </div>
+        ))}
       </div>
 
       <LiveRefresh paused={Boolean(drag) || busy !== null} mark={mark} />

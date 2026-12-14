@@ -5,14 +5,13 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowUpRight, BadgePercent, Calculator, FileText, Phone, Ruler, ShieldAlert } from 'lucide-react'
+import { ArrowUpRight, BadgePercent, Calculator, FileText, MessageCircle, Ruler, ShieldAlert } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { CATALOG_CATEGORIES, CATEGORY_INFO, COLOR_SWATCH, coverageLines, PRODUCT_LINE, type CatalogCategory, type ProductLineItem } from '@/lib/contractor/product-line'
 import { listUnitPrice, QUOTE_PRODUCTS, round2, variantFull, type PriceBasis } from '@/lib/pricing/engine'
 import type { ClientPricing } from '@/lib/pricing/load'
 import { bandLabel, PRODUCT_INFO, TAPE_ROLL_FT, type ClientPriceList, type ProductKey } from '@/lib/pricing/price-list-2027'
 import { usd, type Coverage } from '@/lib/pricing/types'
-import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { EASE_OUT_EXPO } from '@/components/motion'
 import { Panel } from '@/components/portal/ui'
 import { portalButton } from '@/components/portal/portal-styles'
@@ -306,8 +305,8 @@ function ProductCard({
           <p className="mt-4 rounded-xl bg-white/[0.04] px-3 py-2 text-xs text-[var(--p-muted,#9DA3AB)]">{item.sizes}</p>
         ) : notInStore ? (
           <p className="mt-4 flex items-center gap-2 rounded-xl px-3 py-2 text-xs ring-1" style={tint('var(--p-accent, #F9EA1C)')}>
-            <Phone className="h-3.5 w-3.5 shrink-0" />
-            Not in the online store right now. Call Crazy Seal at {SUPPORT_PHONE} to order.
+            <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+            Not in the online store right now. To order it, ask Crazy Curtis to send a request to the Crazy Seal team.
           </p>
         ) : (
           <div className="mt-4 overflow-hidden rounded-2xl border border-[var(--p-line,rgba(255,255,255,0.08))] bg-black/15">

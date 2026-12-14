@@ -169,7 +169,7 @@ export async function confirmOnboardingStep(step: unknown): Promise<OnboardingRe
 
 // ─── The welcome video (src/lib/onboarding/intro.ts) ───
 
-/** The fastest a player plays: half the video can't be played in less real time than this allows. */
+/** The fastest a player plays: the quarter can't be played in less real time than this allows. */
 const FASTEST = 2
 /** Slack for clocks and the network, in seconds. */
 const SLACK = 3
@@ -186,10 +186,11 @@ export async function startIntroVideo(): Promise<{ ok: boolean }> {
 
 /**
  * Saves that this person got through the welcome video: they played at
- * least half of it (`watched` seconds, counted by the player from what was
- * actually played, so skipping ahead doesn't count), or their phone couldn't
- * play it (`couldNotPlay`: let through, not held back). Watching it also
- * checks the half against the length saved with the video, and that enough
+ * least a quarter of it (INTRO_WATCH_SHARE; `watched` seconds, counted by
+ * the player from what was actually played, so skipping ahead doesn't
+ * count), or their phone couldn't play it (`couldNotPlay`: let through, not
+ * held back). Watching it also
+ * checks the quarter against the length saved with the video, and that enough
  * real time has passed since they started it. It's the introduction, not a
  * getting-started step: it saves for this person only.
  */
@@ -205,13 +206,13 @@ export async function finishIntroVideo(input: { watched?: unknown; url?: unknown
   const video = content.video
   if (!video) return { ok: true, message: 'There’s no welcome video yet' }
 
-  // Staff swapped the video while they watched the old one: their half was of a different video.
+  // Staff swapped the video while they watched the old one: their quarter was of a different video.
   if (typeof input?.url === 'string' && input.url !== video.url) return { ok: false, error: 'The welcome video was just changed. Reload this page to watch the new one.' }
   const couldNotPlay = input?.couldNotPlay === true
-  // The half is of the length saved with the video, never the length a caller sends.
+  // The quarter is of the length saved with the video, never the length a caller sends.
   const duration = video.duration
   const watched = typeof input?.watched === 'number' && Number.isFinite(input.watched) ? Math.max(0, input.watched) : 0
-  if (!couldNotPlay && watched < duration * INTRO_WATCH_SHARE - 0.5) return { ok: false, error: 'Watch at least half of the video first.' }
+  if (!couldNotPlay && watched < duration * INTRO_WATCH_SHARE - 0.5) return { ok: false, error: 'Watch at least a quarter of the video first.' }
 
   const view = await readIntroView(viewer.proUserId)
   if (view.failed) return { ok: false, error: TRY_AGAIN }

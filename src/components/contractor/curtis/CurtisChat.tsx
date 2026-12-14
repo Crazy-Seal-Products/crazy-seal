@@ -125,7 +125,7 @@ export function CurtisChat({
   const [restoring, setRestoring] = useState(false)
   // The last question's answer was still being written when the chat closed: waiting for it.
   const [catchingUp, setCatchingUp] = useState(false)
-  // Set when Curtis can't answer: the box sends to the team instead, with this said above it.
+  // Set when Curtis can't answer (why): the box sends to the team instead, with this said above it.
   const [fallback, setFallback] = useState<string | null>(curtis.available ? null : curtis.message)
   // The layout's status changes when a page refreshes (Curtis switched back on): follow it.
   const [seenStatus, setSeenStatus] = useState(curtis)
@@ -549,6 +549,7 @@ export function CurtisChat({
         }}
       >
         <div className={twMerge('space-y-2', mode === 'page' && 'mx-auto max-w-2xl')}>
+          {/* The server's message (curtisStatus, checkBeforeTurn, the chat route) says only why; this says, once, where their message goes. */}
           {fallback && (
             <div className="rounded-2xl bg-amber-300/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-amber-200 ring-1 ring-inset ring-amber-300/35">
               {fallback} <strong className="font-semibold">Type what you need below and it goes straight to the Crazy Seal team.</strong>{' '}

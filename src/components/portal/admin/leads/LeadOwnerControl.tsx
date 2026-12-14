@@ -73,7 +73,7 @@ export function LeadOwnerControl({
     return (
       <span className={twMerge('inline-flex flex-wrap items-center gap-1.5', className)}>
         <select
-          aria-label={`Owner of ${leadName}`}
+          aria-label={`Rep for ${leadName}`}
           value={value}
           disabled={pending}
           onChange={(e) => {
@@ -86,7 +86,8 @@ export function LeadOwnerControl({
             })
           }}
           className={twMerge(
-            'h-8 max-w-[11rem] rounded-md border border-adm-line bg-adm-input px-1.5 text-base text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:h-7 sm:text-[12px]',
+            'h-8 rounded-md border border-adm-line bg-adm-input px-1.5 text-base text-adm-ink focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 disabled:opacity-60 sm:h-7 sm:text-[12px]',
+            compact ? 'w-[6.5rem] @lg:w-[7.5rem]' : 'max-w-[11rem]',
             !owner && 'text-adm-muted',
           )}
         >

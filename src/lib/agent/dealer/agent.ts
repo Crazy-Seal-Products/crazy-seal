@@ -1,4 +1,5 @@
 import { getViewerState } from '@/lib/contractor/viewer'
+import { onboardingHold } from '@/lib/onboarding/hold'
 import { getViewAs } from '@/lib/pro/view-as'
 import type { AgentDefinition } from '../run'
 import type { ContractorActor } from '../types'
@@ -35,6 +36,8 @@ export async function contractorActor(): Promise<ContractorActor | null> {
   // A company that turned this account's access off: the personal portal, without the role's pages.
   const role = viewer?.role ?? null
   const viewAs = account.viewAs ? await getViewAs() : null
+  // Held at Get started: Curtis points them there rather than at pages that would send them back.
+  const held = viewer ? await onboardingHold(viewer).catch(() => false) : false
   return {
     kind: 'contractor',
     email: account.email.toLowerCase(),
@@ -45,5 +48,6 @@ export async function contractorActor(): Promise<ContractorActor | null> {
     account,
     viewer,
     viewAs: viewAs ? { adminEmail: viewAs.admin.email.toLowerCase(), adminName: viewAs.admin.name || viewAs.admin.email } : null,
+    held,
   }
 }

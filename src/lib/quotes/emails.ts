@@ -292,20 +292,31 @@ function separateBoxesBlock(): string {
 export const WARRANTY_REGISTER_URL = () => `${SITE()}/warranty/#warranty-form`
 
 /**
+ * The second order link under the "Track your order" button: Shopify's order status page, in the
+ * small grey note and link style of the on-its-way email (src/lib/orders/shipment-email.ts).
+ */
+function shopifyStatusLine(href: string): string {
+  return `<p style="margin:0 0 16px;font-size:13px;color:#555;">You can also see your order on <a href="${esc(href)}" target="_blank" rel="noopener noreferrer" style="color:#125F97;font-weight:bold;">Shopify’s order status page</a>.</p>`
+}
+
+/**
  * Sent once when a quote staff sent is paid (src/lib/quotes/confirmation):
  * thanks, the order number, a link to follow the order and its tracking
- * (`trackUrl`, from orderStatusLink), the separate-boxes notice, and how to
+ * (`trackUrl`: our order page, from orderLinks) with Shopify's order status
+ * page under it (`shopifyUrl`), the separate-boxes notice, and how to
  * register the roof's warranty once it's done, with the order number the
  * warranty form asks for.
  */
-export function quoteOrderConfirmationEmail(q: QuoteRow, order: { name: string; trackUrl: string | null }, opts: { replyTo?: string | null } = {}): EmailMessage {
+export function quoteOrderConfirmationEmail(q: QuoteRow, order: { name: string; trackUrl: string | null; shopifyUrl?: string | null }, opts: { replyTo?: string | null } = {}): EmailMessage {
   const first = q.name.split(/\s+/)[0] || 'there'
   const body =
     `<p>Hi ${esc(first)},</p>` +
     `<p>Thank you for your order! We’ve received your payment for Crazy Seal order <strong>${esc(order.name)}</strong> (quote ${esc(q.number)}).</p>` +
     separateBoxesBlock() +
     (order.trackUrl
-      ? `<p>Follow your order and every tracking number here:</p>` + button(order.trackUrl, 'Track your order')
+      ? `<p>Follow your order and every tracking number here:</p>` +
+        button(order.trackUrl, 'Track your order') +
+        (order.shopifyUrl && order.shopifyUrl !== order.trackUrl ? shopifyStatusLine(order.shopifyUrl) : '')
       : `<p>We’ll email your tracking numbers as soon as your order ships.</p>`) +
     `<p style="margin-top:22px;"><strong>Register your warranty.</strong> Once your roof is done, register it with your before and after photos. The form asks for your order number: <strong>${esc(order.name)}</strong>.</p>` +
     button(WARRANTY_REGISTER_URL(), 'Register your warranty') +

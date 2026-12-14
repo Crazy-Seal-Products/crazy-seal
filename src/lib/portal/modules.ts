@@ -112,7 +112,7 @@ export const PORTAL_MODULES: PortalModule[] = [
         points: [
           'How the six modules build on each other',
           'Where to find marketing, sales and install assets',
-          'Who to call when you need help: (800) 963-0131',
+          'Where to get help: ask Crazy Curtis, or your Crazy Seal rep',
         ],
       },
       {
@@ -172,7 +172,7 @@ export const PORTAL_MODULES: PortalModule[] = [
         summary: 'Small steps that set up a smooth launch.',
         checklist: [
           'Watch the overview video with your whole crew',
-          'Save the support line: (800) 963-0131',
+          'Save your Crazy Seal rep’s contact',
           'Download the 21½ Reasons PDF to your phone',
           'Set up your co-branded materials in White Label Studio',
           'Book time this week for Module 2: Marketing',

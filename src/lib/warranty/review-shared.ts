@@ -133,3 +133,113 @@ export const NOT_QUALIFY_MAX = 1000
 export const INFO_NOTE_MAX = 1000
 /** The longest internal note. */
 export const STAFF_NOTE_MAX = 2000
+
+// ─── Changed since you opened it (the owner's decision of 2026-12-14: "they can approve anyway") ───
+//
+// A decision carries the status the reviewer's page, photo viewer or Curtis Live last showed them.
+// When someone else changed the registration since, nothing happens: they're told who changed it, to
+// what, when, and the reason or note, and may still go ahead (the same decision again, with the status
+// they were told about as `seen` and `anyway`). So one reviewer never silently overrides another
+// (docs/statecharts/warranty-review, rule NoDecisionOverriddenUnseen).
+
+/** What the person deciding was shown. Without `seen` a decision acts as it always did. */
+export interface SeenCheck {
+  /** The status their page, photo viewer or Curtis showed them (submitted, flagged, …). */
+  seen?: string | null
+  /**
+   * They were told it changed and chose to go ahead: `seen` is then the status they were told about,
+   * so a change made after that is told again. Kept on the timeline line.
+   */
+  anyway?: boolean
+}
+
+/** The decisions that check it: Approve, Ask for more, Doesn't qualify, Put back, Undo approval, back to To review. */
+export type ReviewDecisionKind = 'approve' | 'ask' | 'deny' | 'reopen' | 'undo' | 'back'
+
+/** Who last changed a registration's status, to what, when, and the reason or note with it. */
+export interface StatusChange {
+  status: ReviewStatus
+  /** Their name (or email); null when nobody is on record. */
+  by: string | null
+  /** It was the person asking (in another tab, or through Curtis). */
+  you?: boolean
+  /** The customer or installer, on the add-photos page. */
+  customer?: boolean
+  at: string | null
+  /** Doesn't qualify's reason, or the note sent with a request for more. */
+  note: string | null
+}
+
+/** A decision refused because the registration changed since it was shown. */
+export interface ChangedSince extends StatusChange {
+  label: string
+  /** The decision can still be made from where it is now ("Approve anyway"); false: it can't (say, it's approved now). */
+  canGoAhead: boolean
+}
+
+/** What a review decision answers: as ActionResult, and when refused for a change since, what changed. */
+export type ReviewResult = { ok: true; message?: string } | { ok: false; error: string; changed?: ChangedSince }
+
+/** Can this decision be made from this status? (The same refusals the server actions make.) */
+export function decisionLands(decision: ReviewDecisionKind, status: string, underReview: boolean): boolean {
+  switch (decision) {
+    case 'approve':
+      return status !== 'approved'
+    case 'ask':
+      return underReview && status !== 'approved'
+    case 'deny':
+      return status !== 'not_approved' && !(underReview && status === 'approved')
+    case 'reopen':
+      return status === 'not_approved'
+    case 'undo':
+      return status === 'approved'
+    case 'back':
+      return status === 'not_approved' || status === 'approved'
+  }
+}
+
+/** The question and button for going ahead anyway. */
+export const ANYWAY: Record<ReviewDecisionKind, { question: string; button: string }> = {
+  approve: { question: 'Approve anyway?', button: 'Approve anyway' },
+  ask: { question: 'Send your request anyway?', button: 'Send anyway' },
+  deny: { question: 'Mark it Doesn’t qualify anyway?', button: 'Doesn’t qualify anyway' },
+  reopen: { question: 'Put it back anyway?', button: 'Put back anyway' },
+  undo: { question: 'Undo the approval anyway?', button: 'Undo anyway' },
+  back: { question: 'Put it back in To review anyway?', button: 'Put back anyway' },
+}
+
+/** "just now", "2 minutes ago", "3 hours ago", "2 days ago" ('' when there's no time). */
+export function timeAgo(at: string | null | undefined, now = Date.now()): string {
+  const t = at ? Date.parse(at) : NaN
+  if (!Number.isFinite(t)) return ''
+  const s = Math.max(0, Math.round((now - t) / 1000))
+  if (s < 45) return 'just now'
+  const m = Math.max(1, Math.round(s / 60))
+  if (m < 60) return `${m} minute${m === 1 ? '' : 's'} ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h} hour${h === 1 ? '' : 's'} ago`
+  const d = Math.round(h / 24)
+  return `${d} day${d === 1 ? '' : 's'} ago`
+}
+
+/** "Bob Reyes marked this Doesn’t qualify 2 minutes ago: “A repair, not a full coating”." */
+export function changeSentence(c: StatusChange, now = Date.now()): string {
+  const ago = timeAgo(c.at, now)
+  const when = ago ? ` ${ago}` : ''
+  const who = c.you ? 'You' : c.by || 'Someone else'
+  const clipped = c.note ? c.note.replace(/\s+/g, ' ').trim() : ''
+  const short = clipped.length > 200 ? `${clipped.slice(0, 199).trimEnd()}…` : clipped.replace(/[.\s]+$/, '')
+  const why = short ? `: “${short}”` : ''
+  switch (c.status) {
+    case 'approved':
+      return `${who} approved this${when}.`
+    case 'not_approved':
+      return `${who} marked this Doesn’t qualify${when}${why}.`
+    case 'flagged':
+      return `${who} asked the customer for more${when}${why}.`
+    case 'resubmitted':
+      return `${c.customer || !c.by ? 'The customer' : who} sent what was asked for${when}.`
+    default:
+      return `${who} put this back in To review${when}.`
+  }
+}

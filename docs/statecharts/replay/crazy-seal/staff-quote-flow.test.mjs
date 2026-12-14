@@ -470,6 +470,50 @@ test('the confirmation waits for its tracking link, and goes without it after a 
   assert.ok(mail().at(-1).html.includes('https://crazyseal.com/warranty/#warranty-form'))
 })
 
+// With a signing secret (as in production), the confirmation's button opens our own order page and
+// Shopify's order status page is the second link under it (the user's decision, 2026-12-14).
+test('with the order page signed, the confirmation links our order page first and Shopify’s order status page second', async () => {
+  process.env.ORDER_PAGE_SECRET = 'replay-order-page-secret'
+  try {
+    const { verifyOrderPageToken } = await import('@/lib/orders/links')
+    setup()
+    const made = await call()
+    const order = pay(draftOf(made.sent.payUrl).id)
+    orderArrives(order)
+    assert.equal(await confirmQuoteOrders({ orderIds: [order.id] }), 1)
+    const html = mail().at(-1).html
+    const number = order.id.split('/').pop()
+    const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'))
+    const ours = new URL(hrefs[0])
+    assert.equal(`${ours.origin}${ours.pathname}`, `https://crazyseal.com/order-status/${number}/`, 'the button is our order page')
+    assert.ok(verifyOrderPageToken(number, ours.searchParams.get('t')), 'signed for this order')
+    assert.match(html, /<a href="https:\/\/crazyseal\.com\/order-status\/\d+\/\?t=[^"]+"[^>]*>Track your order<\/a>/, 'it’s the Track your order button')
+    assert.equal(hrefs[1], `https://crazyseal.myshopify.com/orders/status/${number}`, 'Shopify’s order status page comes second')
+    assert.match(html, /You can also see your order on <a [^>]+>Shopify’s order status page<\/a>\./)
+    assert.equal(hrefs[2], 'https://crazyseal.com/warranty/#warranty-form')
+    const [line] = events('order_confirmation')
+    assert.equal(line.data.order_page, true)
+    assert.equal(line.data.shopify_status_page, true)
+    assert.match(line.summary, /tracking links \(our order page and Shopify’s\)/)
+
+    // Shopify doesn't answer: it waits for both links as it waited before, then goes with our page alone.
+    setup()
+    const later = await call()
+    const second = pay(draftOf(later.sent.payUrl).id)
+    orderArrives(second)
+    globalThis.__cs.shop.noStatusPage = true
+    assert.equal(await confirmQuoteOrders(), 0, 'waits for Shopify’s page')
+    advance(25 * HOUR)
+    assert.equal(await confirmQuoteOrders(), 1)
+    const alone = mail().at(-1).html
+    assert.ok(alone.includes(`https://crazyseal.com/order-status/${second.id.split('/').pop()}/?t=`), 'our order page')
+    assert.doesNotMatch(alone, /Shopify’s order status page/)
+    assert.doesNotMatch(alone, /We’ll email your tracking numbers/)
+  } finally {
+    delete process.env.ORDER_PAGE_SECRET
+  }
+})
+
 test('a contractor’s own portal quote is emailed again as it always was, with no new Shopify draft', async () => {
   setup({ admin: { email: 'lee@crazyseal.com', name: 'Lee', role: 'admin', via: 'staff' }, rep: null })
   const c = { id: randomUUID(), company: 'Roof Pros', email: 'casey@roofpros.example', phone: '3035550100', zip: '80022', payment_terms: 'card', pricing_tier_id: null, rep_id: null, shopify_customer_ids: [] }

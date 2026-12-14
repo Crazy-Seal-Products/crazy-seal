@@ -53,7 +53,7 @@ import { LeadOwnerControl } from '@/components/portal/admin/leads/LeadOwnerContr
 import { LeadStatusSelect } from '@/components/portal/admin/leads/LeadStatusSelect'
 import { LeadToaster } from '@/components/portal/admin/leads/LeadToaster'
 import { LiveRefresh } from '@/components/portal/admin/leads/LiveRefresh'
-import { LeadViewControls, ParamSelect } from '@/components/portal/admin/leads/LeadViewControls'
+import { LeadGroupControls, LeadViewControls, ParamSelect } from '@/components/portal/admin/leads/LeadViewControls'
 
 export const metadata: Metadata = { title: 'Leads' }
 
@@ -210,11 +210,11 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
           what: 'People who filled in a form on our website, asked for a quote, or were quoted by our team on the phone. Each one is a lead (someone who might buy).',
           points: [
             'People who may buy or work with us: quote requests, dealer inquiries and contact messages. Claim a lead to work it, so nobody else calls the same person.',
-            'Each lead has an owner: the sales rep working it. Sales reps press Claim to take an unclaimed lead; then everyone sees it’s theirs and nobody else calls.',
-            'Admins can give a lead to a rep, or move it to another rep, with the Owner menu.',
+            'Each lead has a rep: the sales rep working it. Sales reps press Claim to take an unclaimed lead; then everyone sees it’s theirs and nobody else calls.',
+            'Admins can give a lead to a rep, or move it to another rep, with the Rep menu.',
             'The status is where the lead is in the sales pipeline: New, Contacted, Qualified, Quoted, then Won or Lost. On the Board, drag a card to change it.',
             'Gold cards are hot: the buyer asked for a call, the quote is big, or its price lock is ending soon. After you call someone back, press “Called them” on the card.',
-            'Website leads are also sent to Zoho CRM. Changing the owner or status here changes nothing in Zoho and emails no customer.',
+            'Website leads are also sent to Zoho CRM. Changing the rep or status here changes nothing in Zoho and emails no customer.',
             'The list and the numbers start on Month to date: the leads that came in since the 1st of this month. Pick Today, Year to date (from January 1), or Custom for any dates.',
             ready
               ? 'The Board shows every lead still open (New, Contacted, Qualified, Quoted), whatever day it came in, so nothing you’re working drops off. Its closed stages (Won, Lost, Spam, and Closed for older leads) show the leads closed on the dates picked: win an old lead today and it’s in Won on Today. A lead closed before the board began goes by the day it came in.'
@@ -245,17 +245,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                 ],
               }}
             />
-            <LeadViewControls
-              view={view}
-              group={group}
-              grouping={data.ready}
-              hrefs={{
-                board: link({ view: 'board', group }),
-                list: link({ view: 'list', group: undefined }),
-                status: link({ view: 'board', group: 'status' }),
-                owner: link({ view: 'board', group: 'owner' }),
-              }}
-            />
+            <LeadViewControls view={view} group={group} hrefs={{ board: link({ view: 'board', group }), list: link({ view: 'list', group: undefined }) }} />
             {perms.canEditSettings && (
               <Link href={`${BASE}settings/`} className={BUTTON.default}>
                 <Settings aria-hidden="true" className="h-3.5 w-3.5" /> Settings
@@ -362,6 +352,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
         value={ready ? owner : type}
         toolbar={
           <>
+            {board && ready && <LeadGroupControls group={group} hrefs={{ status: link({ view: 'board', group: 'status' }), owner: link({ view: 'board', group: 'owner' }) }} />}
             {ready && <Segmented options={LEAD_TYPES.map((t) => ({ ...t, count: data.typeCounts[t.key] }))} value={type} param="type" base={BASE} params={params} />}
             {board !== 'status' && (
               <Segmented
@@ -404,7 +395,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                 scroll={false}
                 aria-pressed={hot}
                 className={twMerge(
-                  'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition',
+                  'inline-flex h-8 pointer-coarse:h-10 items-center gap-1.5 rounded-md border px-2.5 text-[12px] font-medium transition',
                   hot ? 'border-adm-gold/60 bg-adm-gold/15 text-adm-gold-text' : 'border-adm-line bg-adm-input text-adm-soft hover:text-adm-ink',
                 )}
               >
@@ -473,7 +464,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                   <Th className="hidden @sm:table-cell">Received</Th>
                   <Th>Lead</Th>
                   {ready && (
-                    <Th help="The sales rep working this lead. Sales reps press Claim to take an unclaimed one; admins pick a rep from the menu.">Owner</Th>
+                    <Th help="The sales rep working this lead. Sales reps press Claim to take an unclaimed one; admins pick a rep from the menu.">Rep</Th>
                   )}
                   <Th className="hidden @lg:table-cell" align="right" help="The lead’s quote: its newest open one, or its newest. Gold marks show why a lead is hot.">
                     Quote
@@ -481,8 +472,8 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                   <Th className="hidden @xl:table-cell" help="Quote (blue): wants a price or help to buy. Dealer (gold): a business that wants to work with us. Contact (grey): any other message.">
                     Type
                   </Th>
-                  <Th className="hidden @3xl:table-cell">Interested in</Th>
-                  <Th className="hidden @5xl:table-cell">Location</Th>
+                  <Th className="hidden @5xl:table-cell">Interested in</Th>
+                  <Th className="hidden @6xl:table-cell">Location</Th>
                   <Th className="hidden @6xl:table-cell" help="Where the lead came from: the quote builder, a staff quote, a contractor’s page, or a form on our website.">
                     Source
                   </Th>
@@ -500,7 +491,7 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                         <Td muted title={dateTime(r.createdAt)} className="hidden @sm:table-cell">
                           {dateShort(r.createdAt)}
                         </Td>
-                        <Td className="max-w-[9rem] @md:max-w-[16rem]">
+                        <Td className="max-w-[6.5rem] @sm:max-w-[9rem] @md:max-w-[16rem]">
                           <span className="flex items-center gap-1">
                             <CellLink href={`${BASE}${r.id}/`} className="block truncate">
                               {r.name}
@@ -542,10 +533,10 @@ export default async function AdminLeadsPage({ searchParams }: { searchParams: S
                         <Td className="hidden @xl:table-cell">
                           <Badge tone={t.tone}>{t.label}</Badge>
                         </Td>
-                        <Td muted className="hidden max-w-[12rem] truncate @3xl:table-cell @6xl:max-w-[16rem]">
+                        <Td muted className="hidden max-w-[12rem] truncate @5xl:table-cell @7xl:max-w-[16rem]">
                           {r.interest}
                         </Td>
-                        <Td muted className="hidden max-w-[10rem] truncate @5xl:table-cell">
+                        <Td muted className="hidden max-w-[10rem] truncate @6xl:table-cell">
                           {r.location || '—'}
                         </Td>
                         <Td muted className="hidden max-w-[12rem] truncate @6xl:table-cell" title={r.sourcePage ?? undefined}>

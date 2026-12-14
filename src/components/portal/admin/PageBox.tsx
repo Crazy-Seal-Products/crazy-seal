@@ -71,14 +71,15 @@ type ViewProps = Common & {
   children?: React.ReactNode
 }
 
-/** A button for the blue title bar (`actions`). */
+/** A button for the blue title bar (`actions`). tap-target: 44px to tap on a touch screen (globals.css). */
 export const BOX_BUTTON =
-  'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3 text-[13px] font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold'
+  'tap-target inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3 text-[13px] font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold'
 
 const noSubscribe = () => () => {}
 
+// tap-target: 44px tall to tap on a touch screen, in the row's own padding (globals.css).
 const TAB =
-  'relative flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold motion-reduce:transition-none @3xl:text-sm'
+  'tap-target relative flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold motion-reduce:transition-none @3xl:text-sm'
 
 export function PageBox(props: LinkProps | ViewProps) {
   return props.views ? <ViewBox {...props} /> : <LinkBox {...props} />

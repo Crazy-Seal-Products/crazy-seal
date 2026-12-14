@@ -1,7 +1,9 @@
 import { createAdminClient } from '@/lib/supabase/admin'
+import { overLimit, type RateRule } from '@/lib/security/rate-limit'
 import { fetchAndUpsertOrder } from '@/lib/shopify/sync'
 import { orderPageUrl } from './links'
 import { separateBoxesNoticeText } from './notice'
+import { shopifyStatusPageUrl } from './shopify-status'
 import { boxesOf, deliverySummary, isDone, lastExpectedDelivery, liveShipments, separateBoxesNoticeApplies, shipmentsFromFulfillments, type DeliverySummary, type Shipment } from './shipments'
 
 /**
@@ -196,6 +198,94 @@ export async function loadCustomerOrder(legacyId: string, opts: { live?: boolean
     shipTo: a ? { name: a.name || a.firstName || null, place } : null,
     syncedAt: row.synced_at,
   }
+}
+
+// ─── The order page for an order not copied yet ───
+
+/** What the order page (/order-status/<id>/) shows for a link whose signature checked out. */
+export type OrderPageResult =
+  | { kind: 'order'; order: CustomerOrderView }
+  /** A real order that isn't in our copy yet: "still setting up", with Shopify's page when it's known. */
+  | { kind: 'pending'; shopifyStatusUrl: string | null }
+  /** No such order (Shopify says so, or it was deleted): the page's "this link doesn't work". */
+  | { kind: 'missing' }
+
+/** How long the page waits for Shopify, in all, for an order not copied yet. */
+const NEW_ORDER_WAIT_MS = 5_000
+/** Below this, there's no time left to ask Shopify for its order status page as well. */
+const STATUS_PAGE_MIN_MS = 500
+/**
+ * How often the page may ask Shopify for one order that isn't copied yet: the signed link already
+ * says which order it is, so this only keeps reloads (or a link passed around) from hammering
+ * Shopify while it's down. Each try is one fetch, and its order status page when the fetch fails.
+ */
+const NEW_ORDER_FETCHES: RateRule = { max: 10, windowSeconds: 600 }
+
+/** True when the copy has this order, deleted (a live one is read by readOrder). */
+async function deletedInCopy(legacyId: string): Promise<boolean> {
+  const { data, error } = await createAdminClient().from('shopify_orders').select('shopify_id').eq('legacy_resource_id', legacyId).not('deleted_at', 'is', null).limit(1)
+  if (error) throw new Error(`shopify_orders: ${error.message}`)
+  return Boolean(data?.length)
+}
+
+/** `work`, or `fallback` when it takes longer than `ms`. `work` must not reject. */
+async function within<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), Math.max(0, ms))
+  })
+  try {
+    return await Promise.race([work, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * The order page for a signed link (the caller checks the signature first). An order in our copy is
+ * shown as always (loadCustomerOrder, live). One that isn't copied yet, such as a brand-new order
+ * whose quote order confirmation went out before the webhook copied it, is copied from Shopify
+ * on the spot with fetchAndUpsertOrder: the same one-off fetch staff make when they open an order
+ * that isn't copied yet (src/lib/portal/admin/details.ts), written through upsert_shopify_orders
+ * like every other path (.claude/skills/verify-shopify-copy-model). Only where the site is
+ * deployed (a local run reads the production database, and a page view there shouldn't write to
+ * it), at most NEW_ORDER_FETCHES per order, waiting at most NEW_ORDER_WAIT_MS.
+ *
+ * When that can't be done, the page says it's still being set up ("pending"), with Shopify's order
+ * status page when Shopify gives it. An order Shopify says doesn't exist, or one deleted in our
+ * copy, is "missing".
+ */
+export async function loadOrderPage(legacyId: string): Promise<OrderPageResult> {
+  if (!/^\d{1,20}$/.test(legacyId)) return { kind: 'missing' }
+  const shown = await loadCustomerOrder(legacyId, { live: true })
+  if (shown) return { kind: 'order', order: shown }
+  if (await deletedInCopy(legacyId)) return { kind: 'missing' }
+
+  if (!process.env.VERCEL) return { kind: 'pending', shopifyStatusUrl: null }
+  if (await overLimit('order-page-new-order', `order:${legacyId}`, NEW_ORDER_FETCHES)) return { kind: 'pending', shopifyStatusUrl: null }
+
+  const gid = `gid://shopify/Order/${legacyId}`
+  const deadline = Date.now() + NEW_ORDER_WAIT_MS
+  const copied = await within<'copied' | 'gone' | 'failed' | 'late'>(
+    fetchAndUpsertOrder(gid).then(
+      (node) => (node ? 'copied' : 'gone'),
+      (err) => {
+        console.error('[order-page] copying a new order failed', legacyId, err instanceof Error ? err.message : err)
+        return 'failed'
+      },
+    ),
+    NEW_ORDER_WAIT_MS,
+    'late',
+  )
+  if (copied === 'gone') return { kind: 'missing' }
+  if (copied === 'copied') {
+    const order = await loadCustomerOrder(legacyId)
+    if (order) return { kind: 'order', order }
+  }
+  // Not shown after all: Shopify's own page, if it answers in the time left.
+  const left = deadline - Date.now()
+  const shopifyStatusUrl = left >= STATUS_PAGE_MIN_MS ? await within(shopifyStatusPageUrl(gid), left, null) : null
+  return { kind: 'pending', shopifyStatusUrl }
 }
 
 /** "Tue, Dec 8", with the year when it isn't this year in Eastern time ("Mon, Apr 6, 2020": the copy goes back to 2019). */

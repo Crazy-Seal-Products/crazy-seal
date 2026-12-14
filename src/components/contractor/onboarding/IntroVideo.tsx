@@ -12,7 +12,7 @@ import { TrackedVideo } from './TrackedVideo'
 const HELP: Help = {
   what: 'A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it.',
   points: [
-    'Everyone on your team watches at least half of it once, on the welcome page, when they first open the portal.',
+    'Everyone on your team watches at least a quarter of it once, on the welcome page, when they first open the portal.',
     'Watch it again here any time, on a phone or a computer. Tap the picture to play it.',
   ],
 }

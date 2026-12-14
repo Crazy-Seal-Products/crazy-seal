@@ -6,7 +6,7 @@
 \*   order; finishing the last makes the company Qualified (qualifyIfDone). Staff mark it Qualified,
 \*   or take it away, which also clears the steps so they start again.
 \*
-\*   One person's welcome video. Each person on a team plays at least half the welcome video once,
+\*   One person's welcome video. Each person on a team plays at least a quarter of the welcome video once,
 \*   before the rest of their portal opens, in one or two tabs; or says their phone can't play it
 \*   ("couldn't play"), which lets them through. Staff can replace or remove the video meanwhile.
 \*
@@ -39,7 +39,7 @@
 \* is a request whose step is already done: no write, straight to qualifyIfDone. Staff's take-away
 \* is its read, the delete, then the write. View as, which never counts, is outside the model:
 \* tests/onboarding/onboarding.test.mjs and the replay check it. The welcome video's
-\* half-and-time checks are one step (they only make a save wait); a reload of the tab picks up a
+\* quarter-and-time checks are one step (they only make a save wait); a reload of the tab picks up a
 \* replaced video.
 EXTENDS Naturals, FiniteSets
 
@@ -198,7 +198,7 @@ NotesStart(t) ==
     /\ view' = "started"
     /\ UNCHANGED <<video, vchanges, tb, everWatched>> /\ UNCHANGED company
 
-\* finishIntroVideo's reads: the video and this person's view. "watch": half of it played (and long
+\* finishIntroVideo's reads: the video and this person's view. "watch": a quarter of it played (and long
 \* enough since the start); "cnp": the player can't play the file. Done when there's no video; refused
 \* when the video was replaced; a watch with no start noted notes it and asks them to keep watching.
 \* Saved when not done yet, or (a watch) when the save was "couldn't play".

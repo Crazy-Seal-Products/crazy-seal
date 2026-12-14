@@ -159,7 +159,7 @@ export function OrdersView({
           points: [
             'It shows orders from your company’s store accounts, your team’s, and your own.',
             'Quotes that went to checkout but aren’t paid yet are listed on their own, above the orders.',
-            'Don’t see an order? It may be under another email. Call Crazy Seal.',
+            'Don’t see an order? It may be under another email. Ask Crazy Curtis to send it to the Crazy Seal team.',
           ],
         }}
       >
@@ -352,7 +352,7 @@ export function OrdersView({
             </span>
             <p className="relative mt-4 text-base font-semibold text-[var(--p-ink)]">No orders yet</p>
             <p className="relative mx-auto mt-1 max-w-md text-sm text-[var(--p-muted)]">
-              Orders placed on crazyseal.com with your email (or your company’s store account) show here. Call Crazy Seal if you’ve ordered before and don’t see them.
+              Orders placed on crazyseal.com with your email (or your company’s store account) show here. Ordered before and don’t see them? Ask Crazy Curtis to send it to the Crazy Seal team.
             </p>
           </div>
         )}

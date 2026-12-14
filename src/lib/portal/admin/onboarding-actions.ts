@@ -221,7 +221,7 @@ async function trainingEditor() {
 /**
  * The portal's welcome video: an uploaded video file (its link), never a
  * YouTube or Vimeo link, because the portal has to see how much each person
- * played: half of it opens their portal (src/lib/onboarding/intro.ts). Saving
+ * played: a quarter of it opens their portal (src/lib/onboarding/intro.ts). Saving
  * it puts it on the welcome page, at the start of getting started and on
  * Training at once; an empty link takes it away ("coming soon" again, and
  * nobody is sent to the welcome page). `duration` is the file's length in
@@ -233,7 +233,7 @@ export async function saveIntroVideo(input: { url?: unknown; title?: unknown; po
   const posterRaw = typeof input?.poster === 'string' ? input.poster.trim().slice(0, 600) : ''
   if (url && !introVideoFile(url)) return { ok: false, error: 'Upload a video file (MP4). YouTube and Vimeo links can’t be used here: the portal has to see how much of it each person watched.' }
   const duration = introDuration(input?.duration)
-  // Without its length nobody's half could be checked, so the video isn't saved (contractors would be stuck).
+  // Without its length nobody's quarter could be checked, so the video isn't saved (contractors would be stuck).
   if (url && !duration) return { ok: false, error: 'The video’s length couldn’t be read. Export it as an MP4 (H.264) and upload it again.' }
   if (posterRaw && !/^https:\/\/\S+$/.test(posterRaw)) return { ok: false, error: 'The picture needs a link that starts with https://, or leave it empty.' }
   const title = typeof input?.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 120) : INTRO_VIDEO_TITLE

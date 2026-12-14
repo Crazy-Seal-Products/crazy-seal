@@ -153,7 +153,7 @@ const LIVE: Item = {
   label: LIVE_NAME,
   icon: Mic,
   section: 'help',
-  help: 'Ask Curtis to open records, build quotes, log calls, add leads or check follow-ups.',
+  help: 'Ask Curtis to open records, build quotes, log calls, add leads, review warranties or check follow-ups.',
 }
 
 const GROUPS: Group[] = [
@@ -479,7 +479,8 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
         {(!onLive || liveNav) && <aside
           data-tour="admin-sidebar"
           className={twMerge(
-            'adm-sidebar sticky top-0 z-40 hidden h-screen shrink-0 border-r transition-[width] duration-200 lg:flex',
+            // A touch screen (a tablet held sideways): 40px rows to tap, as in the phone's drawer; the list scrolls if they don't fit.
+            'adm-sidebar sticky top-0 z-40 hidden h-screen shrink-0 border-r transition-[width] duration-200 lg:flex pointer-coarse:[&_nav_a]:min-h-10 pointer-coarse:[&_nav_button]:min-h-10',
             collapsed === null ? 'w-[68px] xl:w-[240px]' : collapsed ? 'w-[68px]' : 'w-[240px]',
           )}
         >
@@ -525,7 +526,7 @@ export function AdminShell({ admin, sections, badges, sync, activity, railOpen, 
                 <button
                   data-drawer-close
                   onClick={closeMenu}
-                  className="absolute right-3 top-5 grid h-8 w-8 place-items-center rounded-full bg-white/10"
+                  className="tap-target absolute right-3 top-5 grid h-8 w-8 place-items-center rounded-full bg-white/10"
                   aria-label="Close menu"
                 >
                   <X className="h-4 w-4" />
@@ -655,7 +656,7 @@ function NavToggle({ collapsed, onClick, className }: { collapsed: boolean; onCl
       aria-expanded={!collapsed}
       title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
       className={twMerge(
-        'absolute -right-3 top-3 grid h-6 w-6 place-items-center rounded-full border border-[rgb(120_175_240/0.45)] bg-[#174a86] text-[#dbe6f3] shadow-[0_2px_10px_-2px_rgb(0_0_0/0.6)] transition hover:bg-[#2f80d8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
+        'tap-target absolute -right-3 top-3 grid h-6 w-6 place-items-center rounded-full border border-[rgb(120_175_240/0.45)] bg-[#174a86] text-[#dbe6f3] shadow-[0_2px_10px_-2px_rgb(0_0_0/0.6)] transition hover:bg-[#2f80d8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold',
         className,
       )}
     >
@@ -809,7 +810,7 @@ function Sidebar({
         {!collapsed && (
           <form action={adminSignOut}>
             <button
-              className="grid h-8 w-8 place-items-center rounded-full text-[#9fb6d3] transition hover:bg-white/10 hover:text-white"
+              className="tap-target grid h-8 w-8 place-items-center rounded-full text-[#9fb6d3] transition hover:bg-white/10 hover:text-white"
               aria-label="Sign out"
               title="Sign out"
             >
@@ -1007,7 +1008,7 @@ function FoldingGroup({
               aria-controls={open ? `${id}-panel` : undefined}
               aria-label={`${page.name} pages`}
               title={open ? `Fold away the ${page.name} pages` : `Show the ${page.name} pages`}
-              className="group/fold grid h-[clamp(28px,3.6vh,34px)] w-7 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
+              className="group/fold grid h-[clamp(28px,3.6vh,34px)] w-7 shrink-0 place-items-center rounded-lg transition-colors hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold pointer-coarse:w-10"
             >
               {chevron}
             </button>
@@ -1117,7 +1118,7 @@ function QuickLink({ link, collapsed }: { link: (typeof QUICK_LINKS)[number]; co
       className={
         collapsed
           ? twMerge(ROW, 'justify-center text-[#b9cde6] hover:bg-white/[0.07] hover:text-white')
-          : 'flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg bg-white/[0.06] px-1 text-[11.5px] font-medium text-[#dbe6f3] shadow-[inset_0_0_0_1px_rgb(120_175_240/0.22)] transition hover:bg-white/[0.12] hover:text-white'
+          : 'flex h-8 min-w-0 items-center justify-center gap-1 rounded-lg bg-white/[0.06] px-1 pointer-coarse:h-10 text-[11.5px] font-medium text-[#dbe6f3] shadow-[inset_0_0_0_1px_rgb(120_175_240/0.22)] transition hover:bg-white/[0.12] hover:text-white'
       }
     >
       <Icon strokeWidth={1.9} className={collapsed ? 'h-[18px] w-[18px] shrink-0' : 'h-3.5 w-3.5 shrink-0'} />
@@ -1154,9 +1155,11 @@ function TopBar({
 }) {
   const [section, page] = crumbs(pathname)
   const sales = sections.includes('orders') || sections.includes('customers')
-  const iconBtn = 'grid h-8 w-8 shrink-0 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink'
+  // tap-target: on a touch screen each has an invisible 44px square to tap (globals.css); a mouse sees no change.
+  const iconBtn = 'tap-target grid h-8 w-8 shrink-0 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink'
   return (
-    <header className="sticky top-0 z-30 flex h-12 items-center gap-1.5 border-b border-adm-line bg-adm-bg/70 px-3 backdrop-blur-xl max-[359px]:gap-1 max-[359px]:px-2 sm:gap-2 sm:px-4 lg:px-5">
+    // Touch screens from 360px wide: 8px between the buttons, so each one's 44px tap square gets 40px of it.
+    <header className="sticky top-0 z-30 flex h-12 items-center gap-1.5 border-b border-adm-line bg-adm-bg/70 px-3 backdrop-blur-xl max-[359px]:gap-1 max-[359px]:px-2 pointer-coarse:min-[360px]:gap-2 sm:gap-2 sm:px-4 lg:px-5">
       <button onClick={onMenu} data-tour="admin-menu" className={twMerge(iconBtn, liveNav === undefined && 'lg:hidden')} aria-expanded={liveNav} aria-label={liveNav ? 'Close menu' : 'Open menu'}>
         <Menu className="h-4 w-4" />
       </button>
@@ -1188,7 +1191,7 @@ function TopBar({
       </Form>
       )}
       {sales && <SyncButton sync={sync} />}
-      <TourButton className="h-8 rounded-md border border-adm-line px-1 text-[12px] font-semibold text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink sm:pr-2.5" />
+      <TourButton className="tap-target h-8 rounded-md border border-adm-line px-1 text-[12px] font-semibold text-adm-soft transition hover:border-adm-blue-bright/50 hover:text-adm-ink sm:pr-2.5" />
       <button
         onClick={onToggleTheme}
         className={iconBtn}
@@ -1255,7 +1258,7 @@ function SyncButton({ sync }: { sync: AdminShellProps['sync'] }) {
         title={sync.error ? `${label}. Last sync error: ${sync.error}` : `${label}. Pull the latest orders and customers from Shopify`}
         suppressHydrationWarning
         className={twMerge(
-          'relative inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-md border text-[12px] font-medium transition disabled:opacity-70 sm:w-auto sm:px-2.5',
+          'tap-target relative inline-flex h-8 w-8 items-center justify-center gap-1.5 rounded-md border text-[12px] font-medium transition disabled:opacity-70 sm:w-auto sm:px-2.5',
           sync.error ? 'border-red-400/40 text-adm-red' : 'border-adm-line text-adm-soft hover:border-adm-blue-bright/50 hover:text-adm-ink',
         )}
       >

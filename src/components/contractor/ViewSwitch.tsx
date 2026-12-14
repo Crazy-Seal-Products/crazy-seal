@@ -61,7 +61,7 @@ export function ViewSwitch({ view, line, color }: { view: PortalView; line: stri
         aria-label={label}
         disabled={pending}
         onClick={() => switchTo(full ? 'simple' : 'full')}
-        className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition hover:bg-white/5 disabled:opacity-60 sm:h-8 sm:px-3"
+        className="tap-target inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-xs font-semibold transition hover:bg-white/5 disabled:opacity-60 sm:h-8 sm:px-3"
         style={{ borderColor: line, color }}
       >
         <Icon className={`h-3.5 w-3.5 ${pending ? 'animate-spin' : ''}`} />

@@ -12,6 +12,9 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
 process.env.NEXT_PUBLIC_SITE_URL = 'https://crazyseal.com'
 process.env.PDF_SECRET = 'render-secret'
+// The order page's links are signed with PDF_SECRET here (src/lib/orders/links.ts), whatever the shell has.
+delete process.env.ORDER_PAGE_SECRET
+delete process.env.ORDER_PAGE_SECRET_PREVIOUS
 process.env.LEAD_NOTIFICATION_EMAIL = 'staff@crazyseal.com'
 process.env.GMAIL_CLIENT_ID = 'id'
 process.env.GMAIL_CLIENT_SECRET = 'secret'
@@ -191,7 +194,9 @@ export async function renderEmails() {
 
   // ── Added in Wave 1 (2026-12-08): the sales rep's phone-call flow. The quote a rep sends, with its
   // price lock and pay link; the same without a pay link (payment terms, and one staff must finish);
-  // and the order confirmation once it's paid, with tracking and the warranty link. ──
+  // and the order confirmation once it's paid, with tracking and the warranty link. Since
+  // 2026-12-14 the confirmation's tracking button is our own order page, with Shopify's order
+  // status page as a second link under it. ──
   await scenario('quote sent by a sales rep, and its order confirmation', async () => {
     world({ sales_reps: [{ id: 'rep-1', name: 'Amber', staff_email: 'amber@crazyseal.com', is_active: true }], quotes: [], quote_events: [] })
     const e = await import('@/lib/quotes/emails')
@@ -209,7 +214,8 @@ export async function renderEmails() {
     await e.emailQuoteSent(q, { payUrl: q.invoice_url, how: 'pay', repName: rep.name, replyTo: rep.email })
     await e.emailQuoteSent({ ...q, status: 'open', invoice_url: null, shopify_draft_order_id: null, audience: 'contractor', handoff: 'terms' }, { payUrl: null, how: 'terms', repName: rep.name, replyTo: rep.email })
     await e.emailQuoteSent({ ...q, status: 'open', invoice_url: null, shopify_draft_order_id: null, rep_id: null }, { payUrl: null, how: 'rep' })
-    await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1042', trackUrl: 'https://render.myshopify.com/orders/status/1042' }, { replyTo: rep.email }))
+    const { orderPageUrl } = await import('@/lib/orders/links')
+    await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1042', trackUrl: orderPageUrl('gid://shopify/Order/1042'), shopifyUrl: 'https://render.myshopify.com/orders/status/1042' }, { replyTo: rep.email }))
     await sendEmail(e.quoteOrderConfirmationEmail({ ...q, status: 'ordered' }, { name: '#1043', trackUrl: null }))
     return { emails: await settle() }
   })

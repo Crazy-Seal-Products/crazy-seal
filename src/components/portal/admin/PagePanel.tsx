@@ -76,7 +76,7 @@ export function OpenPagePanel({ label, className }: { label: string; className?:
       type="button"
       onClick={api.open}
       className={twMerge(
-        'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3 text-[13px] font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold min-[1440px]:hidden',
+        'tap-target inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-white/30 bg-white/10 px-3 text-[13px] font-semibold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold min-[1440px]:hidden',
         className,
       )}
       aria-label={`Show ${label.toLowerCase()}`}
@@ -110,7 +110,7 @@ export function PagePanelView({
           type="button"
           data-drawer-close
           onClick={close.onClick}
-          className="ml-auto grid h-7 w-7 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:bg-white/10 hover:text-adm-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
+          className="tap-target ml-auto grid h-7 w-7 place-items-center rounded-md border border-adm-line text-adm-soft transition hover:bg-white/10 hover:text-adm-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-adm-gold"
           aria-label={close.label}
           title={close.label}
         >

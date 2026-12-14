@@ -11,7 +11,9 @@
 \*   src/lib/orders/customer-order.ts        the customer's order page asks Shopify again for an order
 \*                                           still on its way when the copy is ten minutes old; the
 \*                                           webhook asks again a minute later for the shipment email
-\*                                           (fetchAndUpsertOrder, like the webhook): ReadFetches/ReadWrites
+\*                                           (fetchAndUpsertOrder, like the webhook): ReadFetches/ReadWrites.
+\*                                           A signed link to an order not copied yet fetches and
+\*                                           writes it (loadOrderPage), as details.ts: StaffOpensNew
 \*
 \* Fixed = TRUE is the code on branch fix/shopify-copy: a write replaces a stored order only when
 \* Shopify's updated_at is the same or newer and never clears a delete (upsert_shopify_orders), and the

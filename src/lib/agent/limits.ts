@@ -155,24 +155,26 @@ export const UNAVAILABLE_MESSAGE: Record<Unavailable, string> = {
 }
 
 /**
- * Who the plain form's tickets reach: staff file for the developers; contractors (Crazy Curtis in
- * the contractor portal) send theirs to the Crazy Seal team.
+ * Who is told: staff (the admin's Curtis, with a ticket form below the chat) or contractors (Crazy
+ * Curtis in the contractor portal).
  */
 export type Audience = 'staff' | 'contractor'
 
-const TICKETS_GO_TO: Record<Audience, string> = { staff: 'the developers', contractor: 'the Crazy Seal team' }
-
-/** A message written for staff, for this audience. */
-function forAudience(message: string, audience: Audience): string {
-  if (audience === 'staff') return message
-  // Their panel's form is the "Send a ticket" tab, not a form below the chat.
-  return message.replaceAll('the developers', TICKETS_GO_TO[audience]).replaceAll('File a ticket below', 'Use “Send a ticket”').replaceAll('file a ticket', 'send a ticket')
+/**
+ * For contractors, only why Curtis can't answer. When he can't, the portal chat's own box sends what
+ * they type to the Crazy Seal team, and the chat says that once, in bold, after this message
+ * (src/components/contractor/curtis/CurtisChat.tsx): a message that said it too read it twice.
+ */
+const UNAVAILABLE_WHY: Record<Unavailable, string> = {
+  env_off: 'Crazy Curtis is switched off for now.',
+  off: 'Crazy Curtis is switched off for now.',
+  not_configured: 'Crazy Curtis can’t reach his AI right now.',
 }
 
 /**
  * Whether staff (or, with audience 'contractor', contractors in their portal) get Curtis, or the
  * plain form, and why not. CURTIS=off and the usage page's switch turn off both; CURTIS_PORTAL=off
- * turns off only the contractors' chat (their "Send a ticket" form keeps working).
+ * turns off only the contractors' chat (their chat box then sends to the Crazy Seal team).
  */
 export async function curtisStatus(audience: Audience = 'staff'): Promise<{ available: true; reason: null; message: null } | { available: false; reason: Unavailable; message: string }> {
   const off = (name: string) => (process.env[name] ?? '').trim().toLowerCase() === 'off'
@@ -184,7 +186,7 @@ export async function curtisStatus(audience: Audience = 'staff'): Promise<{ avai
         : !isConfigured(assistantSettings(audience === 'contractor' ? 'dealer' : 'staff').model)
           ? 'not_configured'
           : null
-  return reason ? { available: false, reason, message: forAudience(UNAVAILABLE_MESSAGE[reason], audience) } : { available: true, reason: null, message: null }
+  return reason ? { available: false, reason, message: audience === 'staff' ? UNAVAILABLE_MESSAGE[reason] : UNAVAILABLE_WHY[reason] } : { available: true, reason: null, message: null }
 }
 
 // ─── Counting ───
@@ -204,7 +206,8 @@ export type LimitHit =
       status: 429 | 503
     }
 
-const STAFF_FORM = 'You can still file a ticket: it goes straight to the developers.'
+/** After why, what staff can do instead. Contractors are told by their chat (UNAVAILABLE_WHY). */
+const STAFF_FORM = ' You can still file a ticket: it goes straight to the developers.'
 
 /**
  * Before a message goes to the model: the switch, the chat's length, the
@@ -215,7 +218,7 @@ export async function checkBeforeTurn(input: { agent: string; who: string; turns
   const audience = input.audience ?? 'staff'
   const status = await curtisStatus(audience)
   if (!status.available) return { ok: false, limit: 'off', message: status.message, fallback: true, status: 503 }
-  const FORM = forAudience(STAFF_FORM, audience)
+  const FORM = audience === 'staff' ? STAFF_FORM : ''
   const limits = limitsWithFloors(await agentSettings(), input.floors)
   if (input.turnsSoFar >= limits.turnsPerChat) {
     return { ok: false, limit: 'turns', message: 'This chat is getting long. Start a new chat so I can keep up.', fallback: false, status: 429 }
@@ -223,10 +226,10 @@ export async function checkBeforeTurn(input: { agent: string; who: string; turns
   const who = input.who.toLowerCase()
   const [burst, day] = await Promise.all([hit(`${input.agent}-msg-5m`, who, 300), hit(`${input.agent}-msg-day`, who, DAY)])
   if (burst > limits.userMessagesPer5Min) {
-    return { ok: false, limit: 'user_rate', message: `You’re sending messages quickly. Give me a minute. ${FORM}`, fallback: false, status: 429 }
+    return { ok: false, limit: 'user_rate', message: `You’re sending messages quickly. Give me a minute.${FORM}`, fallback: false, status: 429 }
   }
   if (day > limits.userMessagesPerDay) {
-    return { ok: false, limit: 'user_day', message: `That’s all the messages I can take from you today. ${FORM}`, fallback: true, status: 429 }
+    return { ok: false, limit: 'user_day', message: `That’s all the messages I can take from you today.${FORM}`, fallback: true, status: 429 }
   }
   const [tokens, cost, allTokens, allCost] = await Promise.all([
     peek(`${input.agent}-tokens-day`, who, DAY),
@@ -234,17 +237,17 @@ export async function checkBeforeTurn(input: { agent: string; who: string; turns
     peek(`${input.agent}-tokens-day`, 'all', DAY),
     peek(`${input.agent}-cost-day`, 'all', DAY),
   ])
-  if (tokens >= limits.userTokensPerDay) return { ok: false, limit: 'user_tokens', message: `You’ve used today’s share of my time. ${FORM}`, fallback: true, status: 429 }
-  if (cost >= toMicros(limits.userCostPerDayUsd)) return { ok: false, limit: 'user_cost', message: `You’ve used today’s share of my time. ${FORM}`, fallback: true, status: 429 }
+  if (tokens >= limits.userTokensPerDay) return { ok: false, limit: 'user_tokens', message: `You’ve used today’s share of my time.${FORM}`, fallback: true, status: 429 }
+  if (cost >= toMicros(limits.userCostPerDayUsd)) return { ok: false, limit: 'user_cost', message: `You’ve used today’s share of my time.${FORM}`, fallback: true, status: 429 }
   if (allTokens >= limits.globalTokensPerDay || allCost >= toMicros(limits.globalCostPerDayUsd)) {
     console.error(`[agent] ${input.agent}: today's overall limit reached`)
-    return { ok: false, limit: allTokens >= limits.globalTokensPerDay ? 'global_tokens' : 'global_cost', message: `I’ve reached today’s limit for everyone. ${FORM}`, fallback: true, status: 429 }
+    return { ok: false, limit: allTokens >= limits.globalTokensPerDay ? 'global_tokens' : 'global_cost', message: `I’ve reached today’s limit for everyone.${FORM}`, fallback: true, status: 429 }
   }
   // Everyone's hourly count goes up last, only for a message that passed every other limit, so one
   // person (or a stuck page retrying) can't use up everyone's hour.
   if ((await hit(`${input.agent}-msg-hour`, 'all', 3600)) > limits.globalMessagesPerHour) {
     console.error(`[agent] ${input.agent}: everyone's hourly message limit reached`)
-    return { ok: false, limit: 'global_rate', message: `I’m very busy right now. ${FORM}`, fallback: true, status: 429 }
+    return { ok: false, limit: 'global_rate', message: `I’m very busy right now.${FORM}`, fallback: true, status: 429 }
   }
   return { ok: true }
 }

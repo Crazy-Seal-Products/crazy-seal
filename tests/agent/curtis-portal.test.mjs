@@ -6,6 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { readFileSync } from 'node:fs'
 import { request, setup } from '../helpers.mjs'
 
 process.chdir(path.resolve(import.meta.dirname, '../..'))
@@ -13,15 +14,17 @@ process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://db.test'
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'publishable'
 delete process.env.PORTAL_ADMIN_USERS
 
-const { DEALER_TOOLS } = await import('@/lib/agent/dealer/tools')
+const { DEALER_TOOLS, HELD_REFUSAL, OPEN_WHILE_HELD_TOOLS, refuseWhileHeld } = await import('@/lib/agent/dealer/tools')
+const { onboardingHold } = await import('@/lib/onboarding/hold')
 const { contractorActor, CURTIS_DEALER } = await import('@/lib/agent/dealer/agent')
 const { CURTIS_DEALER_PROMPT_VERSION } = await import('@/lib/agent/dealer/prompt')
 const { searchPortalGuide, searchPortalNotes } = await import('@/lib/agent/dealer/guide')
-const { visibleTools } = await import('@/lib/agent/registry')
+const { chatToolsFor, decideAction, visibleTools } = await import('@/lib/agent/registry')
 const { saveProposal } = await import('@/lib/agent/actions')
 const { createSession } = await import('@/lib/pro/auth')
 const { resetLocalRateLimits } = await import('@/lib/security/rate-limit')
-const { forgetAgentSettings } = await import('@/lib/agent/limits')
+const { checkBeforeTurn, curtisStatus, forgetAgentSettings } = await import('@/lib/agent/limits')
+const { curtisFor, NO_ACCOUNT } = await import('@/lib/agent/dealer/status')
 const { POST: chat } = await import('@/app/api/portal/curtis/chat/route')
 const { POST: confirmPortal } = await import('@/app/api/portal/curtis/actions/[id]/route')
 const { POST: confirmAdmin } = await import('@/app/api/admin/curtis/actions/[id]/route')
@@ -218,7 +221,7 @@ test('staff in View as are named on a request, and a reply only goes on the acco
   assert.match(await tool('get_support_request').run(actor, { number: 52 }, ctx), /isn’t one of theirs/)
 })
 
-test('switched off for the portal, the chat tells them their message goes to the Crazy Seal team instead, worded for contractors', async () => {
+test('switched off for the portal, the chat says why once, and once that their message goes to the Crazy Seal team', async () => {
   await world(OWNER)
   process.env.CURTIS_PORTAL = 'off'
   try {
@@ -226,14 +229,121 @@ test('switched off for the portal, the chat tells them their message goes to the
     assert.equal(res.status, 503)
     const body = await res.json()
     assert.equal(body.fallback, true)
-    assert.match(body.error, /the Crazy Seal team/)
-    assert.match(body.error, /Use “Send a ticket”/)
-    assert.doesNotMatch(body.error, /developers|below/)
+    // Only why: the chat's note adds, once, where their message goes (it used to say it twice).
+    assert.equal(body.error, 'Crazy Curtis is switched off for now.')
+    assert.equal((await curtisFor((await contractorActor()).account)).status.message, 'Crazy Curtis is switched off for now.')
   } finally {
     delete process.env.CURTIS_PORTAL
   }
+  // Every other way into the note says only why too: a base view's chat, no AI, and today's limits.
+  assert.equal(NO_ACCOUNT, 'This portal has no account yet, so Curtis can’t keep a chat.')
+  const KEYS = ['OPENAI_API_KEY', 'AI_GATEWAY_API_KEY', 'VERCEL_OIDC_TOKEN', 'VERCEL', 'AI_DEALER_MODEL']
+  const kept = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]))
+  try {
+    for (const k of KEYS) delete process.env[k]
+    forgetAgentSettings()
+    assert.deepEqual(await curtisStatus('contractor'), { available: false, reason: 'not_configured', message: 'Crazy Curtis can’t reach his AI right now.' })
+    process.env.AI_GATEWAY_API_KEY = 'gw-key'
+    globalThis.__cs.db.tables.agent_settings.push({ id: true, curtis_on: true, limits: { userMessagesPerDay: 1 } })
+    forgetAgentSettings()
+    assert.equal((await checkBeforeTurn({ agent: 'curtis-dealer', who: 'chase@roadside.test', turnsSoFar: 0, audience: 'contractor' })).ok, true)
+    const day = await checkBeforeTurn({ agent: 'curtis-dealer', who: 'chase@roadside.test', turnsSoFar: 0, audience: 'contractor' })
+    assert.deepEqual([day.limit, day.fallback, day.message], ['user_day', true, 'That’s all the messages I can take from you today.'])
+    const staff = await checkBeforeTurn({ agent: 'curtis-staff', who: 'amber@crazyseal.com', turnsSoFar: 0 })
+    assert.equal(staff.ok, true, 'staff keep their own counters and wording')
+  } finally {
+    for (const k of KEYS) {
+      if (kept[k] === undefined) delete process.env[k]
+      else process.env[k] = kept[k]
+    }
+    forgetAgentSettings()
+  }
+  // The note itself says it, once.
+  const chatSource = readFileSync(path.resolve('src/components/contractor/curtis/CurtisChat.tsx'), 'utf8')
+  assert.equal(chatSource.match(/goes straight to the Crazy Seal team\.<\/strong>/g)?.length, 1)
+  for (const file of ['src/lib/agent/limits.ts', 'src/lib/agent/dealer/status.ts', 'src/app/api/portal/curtis/chat/route.ts']) {
+    assert.doesNotMatch(readFileSync(path.resolve(file), 'utf8'), /Type (your message|what you need)[^'`]*Crazy Seal team/, file)
+  }
+  // A turn whose AI can't be reached (run.ts) sends them to the note too: only why.
+  assert.match(readFileSync(path.resolve('src/lib/agent/run.ts'), 'utf8'), /notConfigured: 'I can’t reach my AI right now\.',/)
   globalThis.__cs.cookies.clear()
   assert.equal((await chat(request('/api/portal/curtis/chat/', { method: 'POST', body: { message: 'hi' } }))).status, 401)
+})
+
+// ─── held at Get started (src/lib/onboarding/hold.ts) ───
+
+/** A new company: onboarding switched on, no step done, no Crazy Seal order. */
+const NEW_COMPANY = { contractor_onboarding: [], contractor_onboarding_steps: [], shopify_orders: [], shopify_customers: [] }
+const LIMITS = { toolCallsPerTurn: 6, toolTimeoutMs: 15_000, decisionTimeoutMs: 1_000, proposalMinutes: 30 }
+
+/** A write that makes something real (as a quote or order tool would), wrapped as every tool in DEALER_TOOLS is. */
+function realWrite(ran, scope) {
+  const proposal = { title: 'Make this quote?', lines: [], confirmLabel: 'Make quote', action: 'Make a quote for Pat', input: {} }
+  return refuseWhileHeld({
+    name: 'make_quote',
+    description: 'Makes a quote',
+    family: 'lookup',
+    risk: 'write',
+    parameters: { type: 'object', properties: {} },
+    parse: () => ({}),
+    allowed: () => true,
+    ...(scope ? { scope } : {}),
+    propose: async () => (ran.push('propose'), proposal),
+    execute: async () => (ran.push('execute'), { ok: true, message: 'Made' }),
+  })
+}
+
+test('held at Get started, Curtis makes or changes nothing real; lookups, answers and requests to the Crazy Seal team still work', async () => {
+  const db = await world(OWNER, NEW_COMPANY)
+  const actor = await contractorActor()
+  assert.equal(await onboardingHold(actor.viewer), true, 'a new company with no order: held at Get started')
+  assert.match(HELD_REFUSAL, /^Finish Get started first: it takes about 10 minutes\. /)
+  assert.match(HELD_REFUSAL, /\/portal\/get-started\//, 'and where to go')
+
+  // Today his only writes are the two to the Crazy Seal team; any other write in his list is held.
+  assert.deepEqual(DEALER_TOOLS.filter((t) => t.risk !== 'read').map((t) => t.name).sort(), [...OPEN_WHILE_HELD_TOOLS].sort())
+  const ran = []
+  const write = realWrite(ran)
+  assert.equal(await write.scope(actor, {}), HELD_REFUSAL)
+  assert.equal(refuseWhileHeld(tool('my_quotes')), tool('my_quotes'), 'a lookup is never wrapped')
+
+  // Asked in chat: refused before any card is made, said plainly to the model.
+  const audits = []
+  const { chatTools } = chatToolsFor({ tools: [write], actor, ctx: { ...ctx, limits: LIMITS }, families: null, onProposal: () => assert.fail('no card'), onAudit: (e) => audits.push(e) })
+  await assert.rejects(chatTools[0].run({}), (err) => err.message === HELD_REFUSAL)
+  assert.deepEqual(ran, [], 'no card, nothing made')
+  assert.equal(audits.at(-1).outcome, 'denied')
+
+  // A card from before they were held (staff took Qualified away since): its button refuses too.
+  const proposal = { title: 'Make this quote?', lines: [], confirmLabel: 'Make quote', action: 'Make a quote for Pat', input: {} }
+  const saved = await saveProposal({ agent: CURTIS_DEALER.id, conversationId: null, actor, tool: 'make_quote', risk: 'write', proposal, minutes: 30 })
+  const pressed = await decideAction({ tools: [write], actor, actionId: saved.row.id, decision: 'confirm', onAudit: () => {} })
+  assert.deepEqual([pressed.ok, pressed.status, pressed.error], [false, 403, HELD_REFUSAL])
+  assert.deepEqual(ran, [], 'nothing ran')
+  assert.equal(db.tables.agent_actions.find((r) => r.id === saved.row.id).status, 'proposed', 'not claimed')
+
+  // Lookups and answers still work.
+  assert.deepEqual(JSON.parse(await tool('my_quotes').run(actor, tool('my_quotes').parse({}), ctx)).showing.map((q) => q.number).sort(), ['Q-2001', 'Q-2002'])
+  assert.ok(searchPortalGuide('how do I register a warranty', { role: 'owner' }).length > 0)
+  // A request to the Crazy Seal team still goes (someone stuck getting started needs one), and a reply on it.
+  const id = await card(db, OWNER, tool('open_support_request').parse({ subject: 'Stuck on Get started', details: 'Place practice order does nothing.' }))
+  assert.equal((await decide(confirmPortal, id, { decision: 'confirm' })).status, 200)
+  assert.equal(db.tables.support_tickets.length, 1)
+  assert.equal(await tool('reply_to_support_request').scope(actor, { number: db.tables.support_tickets[0].number, reply: 'Thanks' }), true)
+
+  // Not held: a sales rep (they can't do every step), and an account on no team.
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession(REP))
+  assert.equal(await write.scope(await contractorActor(), {}), true)
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession(SOLO))
+  assert.equal(await write.scope(await contractorActor(), {}), true)
+
+  // Get started finished (Qualified): the write is offered again, with its own check.
+  globalThis.__cs.cookies.set('cs_pro_session', await createSession(OWNER))
+  db.tables.contractor_onboarding.push({ contractor_id: US, qualified_at: '2026-12-14T00:00:00Z', qualified_by: 'onboarding' })
+  const owner = await contractorActor()
+  assert.equal(await onboardingHold(owner.viewer), false)
+  assert.equal(await write.scope(owner, {}), true)
+  assert.equal(await realWrite([], async () => 'Not your quote.').scope(owner, {}), 'Not your quote.', 'its own check still applies')
 })
 
 test('his chats carry on only in his panel: the Support page lists only its own agent’s chats', async () => {

@@ -4,9 +4,22 @@ import React, { useEffect, useEffectEvent, useRef, useState, useTransition } fro
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Ban, Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, MailQuestion, Maximize2, RotateCcw, Send, ShieldCheck, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { AlertTriangle, Ban, Check, ChevronLeft, ChevronRight, ExternalLink, Loader2, MailQuestion, Maximize2, RotateCcw, Send, ShieldCheck, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
-import { DEFAULT_INFO_ITEMS, INFO_ITEMS, INFO_NOTE_MAX, NOT_QUALIFY_MAX, REVIEW_STATUS_LABEL, type InfoItem, type ReviewStatus } from '@/lib/warranty/review-shared'
+import {
+  ANYWAY,
+  DEFAULT_INFO_ITEMS,
+  INFO_ITEMS,
+  INFO_NOTE_MAX,
+  NOT_QUALIFY_MAX,
+  REVIEW_STATUS_LABEL,
+  type ChangedSince,
+  type InfoItem,
+  type ReviewDecisionKind,
+  type ReviewResult,
+  type ReviewStatus,
+  type SeenCheck,
+} from '@/lib/warranty/review-shared'
 import { approveRegistration, markNotApproved, reopenRegistration, requestMoreInfo, resendCertificate, resendInfoRequest, undoApproval } from '@/lib/portal/admin/warranty-actions'
 import type { ActionResult } from './controls'
 import { Modal } from './modal'
@@ -325,7 +338,9 @@ const STATUS_PILL: Record<string, string> = {
  * more, or Doesn't qualify. Approving one under the review emails the certificate (after a confirm);
  * asking for more emails the customer a link to add it; Doesn't qualify asks why and saves that as a
  * staff note, and emails nobody. Keyboard: A approves, R asks for more, D doesn't qualify, N opens
- * the next one waiting.
+ * the next one waiting. Each decision sends the status this page showed: when someone else changed it
+ * since, nothing happens and it says who, to what and why, with "Approve anyway" (or the like) and
+ * Cancel (the owner's decision of 2026-12-14).
  */
 export function ReviewDesk(props: DeskProps) {
   const { id, status, reviewOn, underReview, email, nextHref } = props
@@ -340,6 +355,8 @@ export function ReviewDesk(props: DeskProps) {
   const reasonRef = useRef<HTMLTextAreaElement>(null)
   const [denying, setDenying] = useState(false)
   const [reason, setReason] = useState('')
+  // Someone else changed it since this page loaded: what changed, and how to go ahead anyway.
+  const [changed, setChanged] = useState<{ decision: ReviewDecisionKind; info: ChangedSince; message: string; goAhead: () => void } | null>(null)
   const decided = status === 'approved' || status === 'not_approved'
   const canApprove = status !== 'approved'
   const canAsk = underReview && status !== 'approved'
@@ -357,6 +374,7 @@ export function ReviewDesk(props: DeskProps) {
     setNote(props.request?.note ?? '')
     setDenying(false)
     setReason('')
+    setChanged(null)
   }
 
   function run(action: () => Promise<ActionResult>, then?: (r: ActionResult) => void) {
@@ -369,10 +387,35 @@ export function ReviewDesk(props: DeskProps) {
     })
   }
 
+  /**
+   * A decision, sent with the status this page shows. Changed since: nothing happened, and the dialog
+   * says who changed it; going ahead sends it again with the status they were told about.
+   */
+  function decide(decision: ReviewDecisionKind, call: (check: SeenCheck) => Promise<ReviewResult>, then?: (r: ReviewResult) => void, check: SeenCheck = { seen: status }) {
+    setResult(null)
+    setChanged(null)
+    start(async () => {
+      const r = await call(check)
+      if (!r.ok && r.changed?.canGoAhead) {
+        const info = r.changed
+        setChanged({ decision, info, message: r.error, goAhead: () => decide(decision, call, then, { seen: info.status, anyway: true }) })
+      } else if (!r.ok && r.changed) {
+        // It can't be done from where it is now (say, it's approved): just what happened.
+        setResult({ ok: false, error: `Changed since you opened it: ${r.error}` })
+      } else {
+        setResult(r)
+        then?.(r)
+      }
+      // The page shows it as it is now (after a change since, too).
+      router.refresh()
+    })
+  }
+
   const approve = (andNext: boolean) => {
     setConfirming(false)
-    run(
-      () => approveRegistration(id),
+    decide(
+      'approve',
+      (check) => approveRegistration(id, check),
       (r) => {
         if (r.ok && andNext && nextHref) router.push(nextHref)
       },
@@ -391,16 +434,18 @@ export function ReviewDesk(props: DeskProps) {
     setTimeout(() => reasonRef.current?.focus(), 50)
   }
   const sendRequest = () =>
-    run(
-      () => requestMoreInfo(id, { items, note }),
+    decide(
+      'ask',
+      (check) => requestMoreInfo(id, { items, note }, check),
       (r) => {
         if (r.ok) setAsking(false)
       },
     )
   const deny = () => {
     if (!reason.trim()) return setResult({ ok: false, error: 'Say why it doesn’t qualify.' })
-    run(
-      () => markNotApproved(id, reason),
+    decide(
+      'deny',
+      (check) => markNotApproved(id, reason, 'admin', check),
       (r) => {
         if (r.ok) {
           setDenying(false)
@@ -566,7 +611,7 @@ export function ReviewDesk(props: DeskProps) {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm(`Take back Doesn’t qualify? It goes back to ${props.notApproved?.backTo ?? 'To review'}. Nobody is emailed. The staff note with your reason stays.`)) run(() => reopenRegistration(id))
+              if (window.confirm(`Take back Doesn’t qualify? It goes back to ${props.notApproved?.backTo ?? 'To review'}. Nobody is emailed. The staff note with your reason stays.`)) decide('reopen', (check) => reopenRegistration(id, check))
             }}
             disabled={pending}
             className={twMerge(BUTTON.default, 'w-fit')}
@@ -604,7 +649,7 @@ export function ReviewDesk(props: DeskProps) {
                   const question = underReview
                     ? `Undo this approval? The certificate email hasn’t gone yet, and it won’t go. The registration goes back to ${props.undoBackTo ?? 'To review'}, where it was before.`
                     : 'Undo this approval? It goes back to To review. Nobody is emailed, and its certificate (emailed when it came in) keeps working.'
-                  if (window.confirm(question)) run(() => undoApproval(id))
+                  if (window.confirm(question)) decide('undo', (check) => undoApproval(id, check))
                 }}
                 disabled={pending}
                 className={BUTTON.danger}
@@ -723,7 +768,11 @@ export function ReviewDesk(props: DeskProps) {
           size="xs"
           help={{
             what: '“Next to review” opens the next registration waiting on us (To review or Resubmitted), oldest first, from every date.',
-            points: ['Keyboard (not while you’re typing in a box): A approves, R asks for more, D marks it Doesn’t qualify, N opens the next one.', 'In the photo viewer: arrows go through the photos, Z zooms, Esc closes.'],
+            points: [
+              'Keyboard (not while you’re typing in a box): A approves, R asks for more, D marks it Doesn’t qualify, N opens the next one.',
+              'In the photo viewer: arrows go through the photos, Z zooms, Esc closes.',
+              'If someone else changed this registration after you opened it, nothing is saved: it tells you who changed it, to what and why, and asks before you go ahead anyway.',
+            ],
           }}
         />
       </div>
@@ -753,6 +802,43 @@ export function ReviewDesk(props: DeskProps) {
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               )}
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {changed && (
+        <Modal
+          title="Changed since you opened it"
+          icon={<AlertTriangle className="h-4 w-4 text-adm-gold-text" />}
+          onClose={() => {
+            setChanged(null)
+            router.refresh()
+          }}
+        >
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 p-4 text-[13px] leading-relaxed text-adm-text">
+            <p className="[overflow-wrap:anywhere]">
+              {changed.message} <strong className="text-adm-ink">{ANYWAY[changed.decision].question}</strong>
+            </p>
+            {changed.decision === 'approve' && underReview && (
+              <p className="text-[12px] text-adm-muted [overflow-wrap:anywhere]">Approving emails the warranty certificate to {email}. A sent email can’t be taken back.</p>
+            )}
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setChanged(null)
+                  router.refresh()
+                }}
+                className={BUTTON.default}
+                autoFocus
+              >
+                Cancel
+              </button>
+              <button type="button" onClick={changed.goAhead} disabled={pending} className={changed.decision === 'deny' || changed.decision === 'undo' ? twMerge(BUTTON.danger, 'border-red-500 bg-red-600 font-semibold text-white hover:bg-red-500') : BUTTON.gold}>
+                {pending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {ANYWAY[changed.decision].button}
+              </button>
             </div>
           </div>
         </Modal>

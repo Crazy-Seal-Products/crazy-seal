@@ -123,7 +123,7 @@ export type LeadView = (typeof LEAD_VIEWS)[number]['key']
 
 export const BOARD_GROUPS = [
   { key: 'status', label: 'Stage' },
-  { key: 'owner', label: 'Owner' },
+  { key: 'owner', label: 'Rep' },
 ] as const
 export type BoardGroup = (typeof BOARD_GROUPS)[number]['key']
 

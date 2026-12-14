@@ -7,7 +7,6 @@ import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
 import { unlockedIfGated } from '@/lib/onboarding/data'
 import { gateDiscounts } from '@/lib/onboarding/gate'
-import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listContractorQuotes } from '@/lib/quotes/data'
 import { contractorPriceLabel, projectNamesFor, quotableProjects } from '@/lib/quotes/portal'
 import { PortalQuoteBuilder } from '@/components/quotes/PortalQuoteBuilder'
@@ -75,7 +74,7 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
           help="This is where you price the Crazy Seal materials for a roof. Crazy Seal’s prices couldn’t load just now, so try again in a minute."
         />
         <Panel>
-          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute, or call Crazy Seal at {SUPPORT_PHONE}.</p>
+          <p className="text-sm text-[var(--p-muted)]">Prices aren’t available right now. Try again in a minute. If it keeps happening, ask Crazy Curtis to tell the Crazy Seal team.</p>
         </Panel>
       </>
     )

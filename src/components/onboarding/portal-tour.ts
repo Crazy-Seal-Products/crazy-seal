@@ -23,7 +23,6 @@ export function portalTourSteps({
   nav,
   iconFor,
   hasPage,
-  supportPhone,
 }: {
   firstName: string
   contractorName: string
@@ -33,7 +32,6 @@ export function portalTourSteps({
   iconFor: (icon: NavIcon) => LucideIcon
   /** The company has a public page on crazyseal.com (the "Your page" button). */
   hasPage: boolean
-  supportPhone: string
 }): TourStep[] {
   const hrefs = new Set(nav.flatMap((g) => g.items.map((i) => i.href)))
   const groups = nav.filter((g) => g.label && g.items.length)
@@ -118,7 +116,7 @@ export function portalTourSteps({
       id: 'feedback',
       target: ['[data-tour="portal-feedback"]'],
       title: 'Ask Crazy Curtis',
-      body: `Stuck? Tap Crazy Curtis, here in the corner, to ask a question or send us a ticket. He can look up your orders, warranties and jobs too. Our answers come by email, and Curtis can show them to you. Rather talk? Call ${supportPhone}.`,
+      body: 'Stuck? Tap Crazy Curtis, here in the corner, to ask a question or send us a ticket. He can look up your orders, warranties and jobs too. Our answers come by email, and Curtis can show them to you.',
     },
     {
       id: 'finish',

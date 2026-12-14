@@ -15,8 +15,9 @@ import { InfoTip } from './ui'
  * Opens the full-screen photo review on the registrations listed on the
  * page: Approve, or Doesn't qualify with the reason (keys A and D), saving
  * through the Warranties page's own server actions (Approve emails the
- * certificate for a registration under the review). Ask for more opens the
- * registration's page, where the reviewer ticks what's missing.
+ * certificate for a registration under the review), each sent with the status
+ * the viewer showed. Ask for more opens the registration's page, where the
+ * reviewer ticks what's missing.
  */
 export function ReviewLauncher({
   registrations,
@@ -38,9 +39,12 @@ export function ReviewLauncher({
       throw new Error(r.error)
     }
   }
-  const decide: ReviewDecision = async (id, decision, reason) => {
-    const r = await setRegistrationStatus(id, decision === 'approve' ? 'approved' : 'not_approved', reason ?? null)
-    return r.ok ? null : r.error
+  // Sent with the status the viewer showed: when someone else changed it since, nothing is saved and
+  // the viewer says who, with Approve anyway (or Doesn't qualify anyway) and Cancel.
+  const decide: ReviewDecision = async (id, decision, reason, check) => {
+    const r = await setRegistrationStatus(id, decision === 'approve' ? 'approved' : 'not_approved', reason ?? null, 'admin', check)
+    if (r.ok) return null
+    return r.changed ? { message: r.error, changed: r.changed } : r.error
   }
   return (
     <>

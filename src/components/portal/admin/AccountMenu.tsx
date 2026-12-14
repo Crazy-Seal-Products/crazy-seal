@@ -34,7 +34,8 @@ export function AccountMenu({ admin, compact = false }: { admin: Who; compact?: 
         title={compact ? `${admin.name} · your account` : 'Your account'}
         className={twMerge(
           'flex min-w-0 items-center gap-2.5 rounded-lg text-left transition hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
-          compact ? 'p-0.5' : '-my-1 -ml-1.5 flex-1 px-1.5 py-1',
+          // tap-target: the icon-only sidebar's round button gets a 44px square to tap on a touch screen (globals.css).
+          compact ? 'tap-target p-0.5' : '-my-1 -ml-1.5 flex-1 px-1.5 py-1',
         )}
       >
         <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-adm-gold-bright to-adm-gold text-[11.5px] font-bold text-adm-gold-ink ring-2 ring-[rgb(245_197_66/0.25)]">

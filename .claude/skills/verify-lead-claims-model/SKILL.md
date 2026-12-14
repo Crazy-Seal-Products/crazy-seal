@@ -23,6 +23,9 @@ That a refused claim names who has the lead ("This lead went to Mike Ward just n
 
 ## Coverage
 
+**Later on 2026-12-14: Curtis Live's half of `AssignOnlyOverTheOwnerSeen` is fixed in the code** (the user: "unless it's an admin, Curtis should definitely not reassign leads, and should let the person know"). `update_lead` takes `owner_seen` (who find_leads showed has the lead) and refuses, saying who has it now, when that's out of date; a Sales rep's assign, unassign or claim of another rep's lead is refused with whose it is; and taking a lead from the rep who has it is a card ("Take … from Ann Lee and give it to Bob?") pinned to the owner it read (`expect_owner`), so a claim landing before the press is refused by `assignLead`. The replay's Curtis test is now "holds"; `today-curtis.cfg` still describes the old code until the model gets the same switch. Stage moves stay last-write-wins and Undo can still revert someone else's move (needs a 058 change; the user hasn't asked for it).
+
+
 Built and confirmed on `bc78356d` (production on 2026-12-14, "Deploy: the week's work in one go"). Migration 058 is applied there. Name a newer commit here only after you confirm the model still describes the code.
 
 What breaks today, and why (the replay plays each one on the real code):

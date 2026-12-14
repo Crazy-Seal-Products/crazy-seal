@@ -4,16 +4,17 @@ import { deliverDue, queue } from '@/lib/outbox'
 import { toQuote } from './data'
 import { quoteOrderConfirmationEmail, quoteRep } from './emails'
 import { addQuoteEvent } from './events'
-import { orderStatusLink } from './order-links'
+import { orderLinks } from './order-links'
 import type { QuoteRow } from './types'
 
 /**
  * The order confirmation for a quote a sales rep sent (the phone-call flow):
  * once the buyer pays and the quote turns ordered (link_quote_order, or the
  * app finding its draft paid), the buyer gets one email with the order
- * number, a link to follow the order and its tracking (orderStatusLink), the
- * notice that it may come in more than one box, and the warranty
- * registration link. Shopify still sends its own receipt.
+ * number, the links to follow the order and its tracking (orderLinks: our
+ * order page, and Shopify's order status page as a second link), the notice
+ * that it may come in more than one box, and the warranty registration link.
+ * Shopify still sends its own receipt.
  *
  * Only quotes staff handled in the phone-call flow (staffHandled: sent, made
  * in the staff builder, its pay link handed to staff, or taken by a rep)
@@ -30,7 +31,7 @@ import type { QuoteRow } from './types'
  */
 
 export const CONFIRM_WINDOW_DAYS = 7
-/** How long a confirmation waits for its tracking link before it goes without one. */
+/** How long a confirmation waits for Shopify's order status page before it goes without it. */
 export const TRACKING_WAIT_HOURS = 24
 /**
  * A line that says staff took the quote to the customer in the phone-call flow: they emailed it
@@ -102,15 +103,19 @@ async function confirm({ orderIds, now = Date.now(), limit = 25 }: { orderIds?: 
   for (const quote of due) {
     const orderId = quote.shopify_order_id!
     const name = (await orderName(orderId)) ?? orderNameFromEvents(rows, quote) ?? 'your order'
-    const [trackUrl, rep] = await Promise.all([orderStatusLink({ shopifyOrderId: orderId }), quoteRep(quote.rep_id)])
-    // No tracking link this time (Shopify didn't answer): left for the next run, which comes with the
-    // next webhook, staff page or Shopify catch-up, for up to TRACKING_WAIT_HOURS; after that it goes
-    // without one ("we'll email your tracking numbers").
-    if (!trackUrl && quote.ordered_at && now - Date.parse(quote.ordered_at) < TRACKING_WAIT_HOURS * 3_600_000) {
-      console.warn(`[quotes] order confirmation for ${quote.number} waits: no tracking link yet`)
+    const [links, rep] = await Promise.all([orderLinks({ shopifyOrderId: orderId }), quoteRep(quote.rep_id)])
+    // No Shopify order status page this time (Shopify didn't answer): left for the next run, which
+    // comes with the next webhook, staff page or Shopify catch-up, for up to TRACKING_WAIT_HOURS, so
+    // the email carries both links. After that it goes with our order page alone, or, when no link
+    // can be made at all, without one ("we'll email your tracking numbers").
+    if (!links.shopify && quote.ordered_at && now - Date.parse(quote.ordered_at) < TRACKING_WAIT_HOURS * 3_600_000) {
+      console.warn(`[quotes] order confirmation for ${quote.number} waits: no Shopify order status page yet`)
       continue
     }
-    const message = quoteOrderConfirmationEmail(quote, { name, trackUrl }, { replyTo: rep.email })
+    // Our order page leads; Shopify's is the second link (or the only one, when ours can't be signed).
+    const trackUrl = links.page ?? links.shopify
+    const shopifyUrl = links.page ? links.shopify : null
+    const message = quoteOrderConfirmationEmail(quote, { name, trackUrl, shopifyUrl }, { replyTo: rep.email })
     const queued = await queue([
       { kind: 'email', topic: 'quote.order_confirmation', dedupeKey: `quote:${quote.id}:order-confirmation:${orderId}`, subject: { table: 'quotes', id: quote.id }, payload: message },
     ])
@@ -128,9 +133,10 @@ async function confirm({ orderIds, now = Date.now(), limit = 25 }: { orderIds?: 
       sent = (await deliverDue({ ids: queued.ids })).sent > 0
     }
     queuedCount++
-    await addQuoteEvent(quote.id, 'order_confirmation', `Order confirmation for ${name} ${sent ? 'emailed' : 'queued (it will be tried again)'} to ${quote.email}: tracking ${trackUrl ? 'link' : 'to follow'} and the warranty registration link`, {
+    const tracking = trackUrl ? (shopifyUrl ? 'tracking links (our order page and Shopify’s)' : 'tracking link') : 'tracking to follow'
+    await addQuoteEvent(quote.id, 'order_confirmation', `Order confirmation for ${name} ${sent ? 'emailed' : 'queued (it will be tried again)'} to ${quote.email}: ${tracking} and the warranty registration link`, {
       actor: 'Order confirmation',
-      data: { shopify_order_id: orderId, name, to: quote.email, sent, tracking: Boolean(trackUrl) },
+      data: { shopify_order_id: orderId, name, to: quote.email, sent, tracking: Boolean(trackUrl), order_page: Boolean(links.page), shopify_status_page: Boolean(links.shopify) },
     })
   }
   return queuedCount

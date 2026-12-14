@@ -23,10 +23,19 @@
 \*     and waits for its next try), for a registration from before the review too (markNotApproved);
 \*   - Curtis Live's approval shows its card ("Approve and email") instead of running at once
 \*     (admin-tools.ts set_warranty_status: direct only when it isn't an approval).
-\* What still breaks with it, and why, is in .claude/skills/verify-warranty-review-model/SKILL.md:
-\* undoing an approval while a resend or "email me my certificate" lands, or while its email is tried;
-\* a request email being sent as the decision lands; the add-photos page writing the photo lists it
-\* read; and a decision landing on another reviewer's decision made after they looked.
+\* That patch shipped at f11d2a1c (the deploy of 2026-12-14), so Fixed = TRUE is production now.
+\*
+\* Told = TRUE is the "approve anyway" patch (the owner's decision of 2026-12-14: "They can approve
+\* anyway"): each decision (Approve, Ask for more, Doesn't qualify) carries the status the reviewer's
+\* page, photo viewer or Curtis showed them (`seen`), and its step is from that status only. Changed
+\* since, nothing happens: they're told who changed it, to what and why (`told`), and either cancel or
+\* go ahead anyway, which is the same request again with the status they were told about as `seen`.
+\* Told = FALSE is the code at f11d2a1c, where nothing tells the server what they saw.
+\*
+\* What still breaks, and why, is in .claude/skills/verify-warranty-review-model/SKILL.md: undoing an
+\* approval while a resend or "email me my certificate" lands, or while its email is tried; a request
+\* email being sent as the decision lands; the add-photos page writing the photo lists it read; and
+\* (Told = FALSE) a decision landing on another reviewer's decision made after they looked.
 \*
 \* Code this model describes (bc78356d):
 \*   src/lib/portal/admin/warranty-actions.ts   approveRegistration, requestMoreInfo, markNotApproved,
@@ -46,8 +55,8 @@
 \* Abstractions. Each request is cut at the awaits that matter: one step for its reads (taken
 \* together), then one step per write. Taking reads together only removes interleavings, so a break
 \* the model finds can happen. A reviewer's reads also stand for the moment they looked at the page
-\* (`seen`): the photo viewer and the registration page show the status they loaded, and nothing
-\* tells the server what that was. The demo-company guard, the staff note (written just before the
+\* (`seen`): the photo viewer and the registration page show the status they loaded (Told = FALSE:
+\* nothing tells the server what that was; Told = TRUE: the decision sends it). The demo-company guard, the staff note (written just before the
 \* status step and deleted if the step is refused) and the timeline are left out; the installer's copy
 \* of an email behaves like the customer's and is one row with it. A reviewer's read that would be
 \* refused (already approved, say) changes nothing, so it isn't a step. Each outbox row fails at most
@@ -55,7 +64,8 @@
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
-    Fixed,      \* this folder's patch (FALSE: the code at bc78356d)
+    Fixed,      \* the take-back and Curtis card patch (FALSE: the code at bc78356d; TRUE since f11d2a1c)
+    Told,       \* the "approve anyway" patch (FALSE: the code at f11d2a1c)
     Old,        \* the registration was filed before the review began (review_required = false)
     Staff,      \* who reviews it at the same time; "Curtis" is Curtis Live (set_warranty_status)
     Customers,  \* who sends something on the add-photos link: "C1" the customer, "C2" the installer
@@ -83,7 +93,8 @@ OpsOf(s) == IF s = "Curtis" THEN {"approve", "deny", "back"} ELSE {"approve", "a
 VARIABLES
     reg,    \* the registration: [st, reason, denyFrom, apNo, apFrom, resent, reqNo, answered, photos, landed]
     rows,   \* the outbox rows about it, in the order queued: [kind, by, ap, st, tried]
-    ss,     \* ss[s]: reviewer s's request in flight: [pc, seen: the status they looked at, back, ap, ok]
+    ss,     \* ss[s]: reviewer s's request in flight: [pc, op, seen: the status they looked at, told: the
+            \* status they were told it changed to, back, ap, ok]
     acts,   \* acts[s]: actions reviewer s has started
     cs,     \* cs[c]: the add-photos submission from c: [pc, seen: the photos its read found]
     lk,     \* the customer's certificate request: "ready", "queue" or "done"
@@ -92,7 +103,7 @@ VARIABLES
 
 vars == <<reg, rows, ss, acts, cs, lk, nt, bad>>
 
-Idle == [pc |-> "idle", back |-> "none", ap |-> 0, seen |-> "none", ok |-> TRUE]
+Idle == [pc |-> "idle", op |-> "none", back |-> "none", ap |-> 0, seen |-> "none", told |-> "none", ok |-> TRUE]
 
 \* An outbox row as a step queues it. kind: "cert" (carries the certificate link: warranty.approved,
 \* confirmation, certificate_link) or "info" (warranty.info_request). by: "approve", "resend", "link"
@@ -170,9 +181,29 @@ Starts(s, op) ==
     /\ op \in OpsOf(s)
     /\ LET r == ReadFor(s, op) IN
        /\ r.pc # "idle"
-       /\ ss' = [ss EXCEPT ![s] = r]
+       /\ ss' = [ss EXCEPT ![s] = [r EXCEPT !.op = op]]
     /\ acts' = [acts EXCEPT ![s] = @ + 1]
     /\ UNCHANGED <<reg, rows, cs, lk, nt, bad>>
+
+\* Told: the step lands only from the status the reviewer saw (warranty-actions.ts fromSeen, and the
+\* read's check before it). Changed since, and the decision could still be made from where it is now
+\* (decisionLands), they're told who changed it and to what; otherwise it's refused as before.
+Unseen(s) == Told /\ reg.st # ss[s].seen
+ToldOf(s) == [Idle EXCEPT !.pc = "told", !.op = ss[s].op, !.told = reg.st]
+
+\* "Approve anyway" (or the like): the same request again (its reads, then its step), with the status
+\* they were told about as the one they saw. A change made after they were told is told again.
+GoesAnyway(s) ==
+    /\ ss[s].pc = "told"
+    /\ LET r == ReadFor(s, ss[s].op) IN
+       ss' = [ss EXCEPT ![s] = IF r.pc = "idle" THEN Idle ELSE [r EXCEPT !.op = ss[s].op, !.seen = ss[s].told]]
+    /\ UNCHANGED <<reg, rows, acts, cs, lk, nt, bad>>
+
+\* Cancel: nothing happens; the page shows the status as it is now.
+Cancels(s) ==
+    /\ ss[s].pc = "told"
+    /\ ss' = [ss EXCEPT ![s] = Idle]
+    /\ UNCHANGED <<reg, rows, acts, cs, lk, nt, bad>>
 
 \* A decision's request has finished: a request-for-more email, or (Doesn't qualify) a certificate
 \* email, still waiting to go while the decision stands.
@@ -185,7 +216,7 @@ LeftCert(st, rs) == st = "not_approved" /\ \E i \in DOMAIN rs : rs[i].kind = "ce
 \* every waiting one.
 ApproveSteps(s) ==
     /\ ss[s].pc = "astep"
-    /\ IF reg.st \in Reviewable
+    /\ IF reg.st \in Reviewable /\ ~Unseen(s)
        THEN LET take == Fixed \/ reg.st = "flagged" IN
             /\ rows' = Append(rows, [NewRow("cert", "approve") EXCEPT !.ap = reg.apNo + 1])
             /\ reg' = [reg EXCEPT !.st = "approved", !.apNo = @ + 1, !.apFrom = reg.st, !.resent = FALSE]
@@ -193,7 +224,7 @@ ApproveSteps(s) ==
             /\ bad' = [bad EXCEPT !.unconfirmed = @ \/ ~ss[s].ok,
                                   !.leftInfo = @ \/ (~take /\ LeftInfo("approved", rows')),
                                   !.overridden = @ \/ Overrides(s)]
-       ELSE /\ ss' = [ss EXCEPT ![s] = Idle]
+       ELSE /\ ss' = [ss EXCEPT ![s] = IF reg.st \in Reviewable THEN ToldOf(s) ELSE Idle]
             /\ UNCHANGED <<reg, rows, bad>>
     /\ UNCHANGED <<acts, cs, lk, nt>>
 
@@ -208,22 +239,24 @@ ApproveTakesBack(s) ==
 \* approveRegistration for one from before the review (quietStep): the status only, nobody emailed.
 QuietApproves(s) ==
     /\ ss[s].pc = "qapprove"
-    /\ IF reg.st \in BeforeFrom
+    /\ IF reg.st \in BeforeFrom /\ ~Unseen(s)
        THEN /\ reg' = [reg EXCEPT !.st = "approved"]
             /\ bad' = [bad EXCEPT !.overridden = @ \/ Overrides(s)]
-       ELSE UNCHANGED <<reg, bad>>
-    /\ ss' = [ss EXCEPT ![s] = Idle]
+            /\ ss' = [ss EXCEPT ![s] = Idle]
+       ELSE /\ ss' = [ss EXCEPT ![s] = IF reg.st \in BeforeFrom THEN ToldOf(s) ELSE Idle]
+            /\ UNCHANGED <<reg, bad>>
     /\ UNCHANGED <<rows, acts, cs, lk, nt>>
 
 \* requestMoreInfo: warranty_review_step from REVIEWABLE to Needs more info, the request email with it.
 AskSteps(s) ==
     /\ ss[s].pc = "rstep"
-    /\ IF reg.st \in Reviewable
+    /\ IF reg.st \in Reviewable /\ ~Unseen(s)
        THEN /\ reg' = [reg EXCEPT !.st = "flagged", !.reqNo = @ + 1]
             /\ rows' = Append(rows, NewRow("info", "request"))
             /\ bad' = [bad EXCEPT !.overridden = @ \/ Overrides(s)]
-       ELSE UNCHANGED <<reg, rows, bad>>
-    /\ ss' = [ss EXCEPT ![s] = Idle]
+            /\ ss' = [ss EXCEPT ![s] = Idle]
+       ELSE /\ ss' = [ss EXCEPT ![s] = IF reg.st \in Reviewable THEN ToldOf(s) ELSE Idle]
+            /\ UNCHANGED <<reg, rows, bad>>
     /\ UNCHANGED <<acts, cs, lk, nt>>
 
 \* markNotApproved: the reason is saved as a staff note first (left out), then warranty_review_step
@@ -233,14 +266,14 @@ AskSteps(s) ==
 \* registration.
 DenySteps(s) ==
     /\ ss[s].pc = "dstep"
-    /\ IF reg.st \in (IF Old THEN OldDenyFrom ELSE InReview)
+    /\ IF reg.st \in (IF Old THEN OldDenyFrom ELSE InReview) /\ ~Unseen(s)
        THEN LET take == ~Old \/ Fixed IN
             /\ reg' = [reg EXCEPT !.st = "not_approved", !.reason = TRUE, !.denyFrom = reg.st]
             /\ ss' = [ss EXCEPT ![s] = IF take THEN [Idle EXCEPT !.pc = "dtake"] ELSE Idle]
             /\ bad' = [bad EXCEPT !.leftInfo = @ \/ (~take /\ LeftInfo("not_approved", rows)),
                                   !.leftCert = @ \/ (~take /\ LeftCert("not_approved", rows)),
                                   !.overridden = @ \/ Overrides(s)]
-       ELSE /\ ss' = [ss EXCEPT ![s] = Idle]
+       ELSE /\ ss' = [ss EXCEPT ![s] = IF reg.st \in (IF Old THEN OldDenyFrom ELSE InReview) THEN ToldOf(s) ELSE Idle]
             /\ UNCHANGED <<reg, bad>>
     /\ UNCHANGED <<rows, acts, cs, lk, nt>>
 
@@ -364,6 +397,7 @@ Next ==
     \/ \E s \in Staff, op \in {"approve", "ask", "deny", "back", "resend"} : Starts(s, op)
     \/ \E s \in Staff : \/ ApproveSteps(s) \/ ApproveTakesBack(s) \/ QuietApproves(s) \/ AskSteps(s)
                         \/ DenySteps(s) \/ DenyTakesBack(s) \/ Reopens(s) \/ QuietUndoes(s) \/ Undoes(s) \/ Resends(s)
+                        \/ GoesAnyway(s) \/ Cancels(s)
     \/ \E c \in Customers : CustomerReads(c) \/ CustomerSends(c)
     \/ LinkReads \/ LinkQueues \/ NotifyReads \/ NotifySends
     \/ \E i \in DOMAIN rows : Claims(i) \/ Delivers(i)
@@ -419,8 +453,8 @@ NoRequestSentAfterDecision == ~bad.infoAfter
 EmailingApprovalIsConfirmed == ~bad.unconfirmed
 
 \* A reviewer's Approve, Ask for more or Doesn't qualify never lands on a decision (Approved, Doesn't
-\* qualify) that someone else made after they looked at the registration: they're told someone else
-\* just changed it (warranty-actions.ts MOVED), as a Doesn't qualify is once something was approved.
+\* qualify) that someone else made after they looked at the registration (or were told about it):
+\* they're told who changed it, and may then go ahead anyway (Told).
 NoDecisionOverriddenUnseen == ~bad.overridden
 
 \* A registration from before the review: approving it emails nobody, and nobody is asked for more.

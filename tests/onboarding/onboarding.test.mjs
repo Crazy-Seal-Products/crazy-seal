@@ -218,7 +218,7 @@ test('a welcome video is a secure video file (the portal counts what was played)
   const v = content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4', duration: 100.27 })
   assert.equal(v.title, content.INTRO_VIDEO_TITLE)
   assert.equal(v.duration, 100.3)
-  assert.equal(content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4', duration: 'x' }), null, 'no length: not used, so nobody waits on a half that can’t be reached')
+  assert.equal(content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4', duration: 'x' }), null, 'no length: not used, so nobody waits on a quarter that can’t be reached')
   assert.equal(content.normalizeIntroVideo({ url: 'https://media.crazyseal.com/a.mp4' }), null)
   assert.equal(content.introDuration(3), null, 'too short to believe')
   assert.equal(content.introDuration(90000), null, 'too long to believe')
@@ -352,27 +352,29 @@ test('staff in View as can open practice but nothing they do counts', async () =
   nothingReal(db)
 })
 
-// ─── the welcome page: half the video, once per person, before the portal ───
+// ─── the welcome page: a quarter of the video, once per person, before the portal ───
 
-test('each person watches half the welcome video once, before the portal; it’s the introduction, not a step', async () => {
+test('each person watches a quarter of the welcome video once, before the portal; it’s the introduction, not a step', async () => {
   const db = await world({ video: VIDEO })
   assert.equal(await intro.needsWelcome(await signedIn()), true, 'the owner goes to the welcome page first')
   assert.match((await actions.confirmOnboardingStep('video')).error, /isn’t done this way/, 'no tapping past it')
 
-  assert.match((await actions.finishIntroVideo({ watched: 30 })).error, /half/, 'less than half')
-  assert.match((await actions.finishIntroVideo({ watched: 6, duration: 10 })).error, /half/, 'the length saved with the video counts, not the player’s')
+  // A quarter, not half (the user, 2026-12-14): the player, the bar and the server read one number.
+  assert.equal(content.INTRO_WATCH_SHARE, 0.25)
+  assert.match((await actions.finishIntroVideo({ watched: 20 })).error, /a quarter/, 'less than a quarter')
+  assert.match((await actions.finishIntroVideo({ watched: 6, duration: 10 })).error, /a quarter/, 'the length saved with the video counts, not the player’s')
   assert.equal((await actions.startIntroVideo()).ok, true)
-  const soon = await actions.finishIntroVideo({ watched: 50 })
-  assert.equal(soon.ok, false, 'half of a 100 s video can’t be played a second after starting it')
+  const soon = await actions.finishIntroVideo({ watched: 26 })
+  assert.equal(soon.ok, false, 'a quarter of a 100 s video can’t be played a second after starting it')
   assert.ok(soon.retryIn > 0)
   assert.equal(db.tables.contractor_intro_views[0].done_at ?? null, null)
 
   db.tables.contractor_intro_views[0].started_at = ago(60)
-  const r = await actions.finishIntroVideo({ watched: 51.24 })
+  const r = await actions.finishIntroVideo({ watched: 26.24 })
   assert.equal(r.ok, true, r.error)
   const row = db.tables.contractor_intro_views.find((v) => v.pro_user_id === 'pro-owner')
   assert.equal(row.outcome, 'watched')
-  assert.equal(row.watched_seconds, 51.2)
+  assert.equal(row.watched_seconds, 26.2)
   assert.equal(row.video_url, VIDEO.url)
   assert.equal(row.contractor_id, US)
   assert.ok(row.done_at)
@@ -516,7 +518,7 @@ test('the welcome save keeps when they started, never goes from watched back to 
   const started = ago(90)
   db.tables.contractor_intro_views.push({ pro_user_id: 'pro-owner', contractor_id: US, started_at: started, done_at: null, outcome: null })
   const swapped = await actions.finishIntroVideo({ watched: 60, url: 'https://media.crazyseal.com/site-assets/training/intro-video/old.mp4' })
-  assert.match(swapped.error, /changed\. Reload/, 'half of the old video isn’t half of the new one')
+  assert.match(swapped.error, /changed\. Reload/, 'a quarter of the old video isn’t a quarter of the new one')
   assert.equal(db.tables.contractor_intro_views[0].done_at, null)
   assert.equal((await actions.finishIntroVideo({ watched: 60, url: VIDEO.url })).ok, true)
   assert.equal(db.tables.contractor_intro_views[0].started_at, started, 'saving keeps when they started')
@@ -561,7 +563,7 @@ test('staff save the welcome video only as an uploaded file with its length', as
   db.tables.staff.push({ id: 'staff-admin', auth_user_id: 'auth-admin', name: 'Sam Admin', email: 'sam@crazyseal.com', role: 'admin', is_active: true })
   globalThis.__cs.staffUserId = 'auth-admin'
   assert.match((await admin.saveIntroVideo({ url: 'https://www.youtube.com/watch?v=C5FvTulPDaY', duration: 100 })).error, /YouTube and Vimeo links can’t be used/)
-  assert.match((await admin.saveIntroVideo({ url: VIDEO.url })).error, /length couldn’t be read/, 'without its length nobody could reach the half')
+  assert.match((await admin.saveIntroVideo({ url: VIDEO.url })).error, /length couldn’t be read/, 'without its length nobody could reach the quarter')
   assert.equal(db.tables.accelerator_program[0].intro_video, null)
   assert.equal((await admin.saveIntroVideo({ url: VIDEO.url, title: 'Welcome', duration: 100.27 })).ok, true)
   assert.equal(db.tables.accelerator_program[0].intro_video.duration, 100.3)

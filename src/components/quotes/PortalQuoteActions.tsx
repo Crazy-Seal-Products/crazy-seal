@@ -60,7 +60,7 @@ const CHECKOUT_HELP: Help = {
 
 const TERMS_ORDER_HELP: Help = {
   what: 'Sends this order to Crazy Seal. You don’t pay online: Crazy Seal checks the order and sends you a bill (invoice).',
-  points: ['After this, you can’t change or delete the quote here. Call Crazy Seal to change it.'],
+  points: ['After this, you can’t change or delete the quote here. To change it, ask Crazy Curtis to send the change to the Crazy Seal team.'],
 }
 
 /** A quiet note in the side panel. */

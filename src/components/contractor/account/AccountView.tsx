@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { LogOut } from 'lucide-react'
 import { Panel, PanelTitle, ViewHeader, portalButton, portalGhostButton, portalInput } from '@/components/portal/ui'
-import { MIN_PASSWORD_LENGTH, SUPPORT_PHONE } from '@/lib/pro/config'
+import { MIN_PASSWORD_LENGTH } from '@/lib/pro/config'
 import { CONTRACTOR_SIGN_IN } from '@/lib/contractor/next-path'
 import type { PortalThemeKey } from '@/lib/contractor/theme'
 import { ThemePicker } from './ThemePicker'
@@ -47,7 +47,7 @@ export function AccountView({
               ? 'Here you can see your details, change your password, and pick how the portal looks.'
               : 'Here you can see their details and pick how the portal looks. Staff can’t change a password here.',
             ...(signOutVisible ? ['Sign out: signs you out on this phone or computer. Do it on a shared one when you’re done.'] : []),
-            `Need your name, email or phone changed? Call Crazy Seal at ${SUPPORT_PHONE}.`,
+            'Need your name, email or phone changed? Ask Crazy Curtis to send it to the Crazy Seal team.',
           ],
         }}
       >

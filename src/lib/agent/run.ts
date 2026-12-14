@@ -111,11 +111,12 @@ const TIMED_OUT = 'That took me too long. Try again, or file a ticket below.'
 const notConfiguredText = (to: string) => `I can’t reach my AI right now. File a ticket below and it goes straight to ${to}.`
 /**
  * The same messages for a contractor: their panel's form is the "Send a ticket" tab (not "below"),
- * and its tickets go to the Crazy Seal team.
+ * and its tickets go to the Crazy Seal team. notConfigured says only why: their chat's box then
+ * sends to the Crazy Seal team, and the chat says so once (CurtisChat).
  */
 const PORTAL_WORDS = {
   timedOut: 'That took me too long. Try again, or use “Send a ticket”.',
-  notConfigured: (to: string) => `I can’t reach my AI right now. Use “Send a ticket” and it goes straight to ${to}.`,
+  notConfigured: 'I can’t reach my AI right now.',
   refused: 'Sorry, I can’t help with that one. You can use “Send a ticket” to ask the Crazy Seal team.',
   escalate: (to: string) => `Want a person? Send a ticket and ${to} will pick it up.`,
 }
@@ -150,6 +151,9 @@ function contractorContext(actor: ContractorActor, input: TurnInput, notes: stri
       ? `Company: ${company.contractorName}. Their role there: ${ROLE_INFO[company.role].label} (${ROLE_INFO[company.role].summary})`
       : 'Not on a contractor company’s team: the personal portal (their own orders, warranties, rewards, training and support).',
     ...(actor.viewAs ? [`Crazy Seal staff (${actor.viewAs.adminName}) are using this account with View as. Help them as you would the account.`] : []),
+    ...(actor.held
+      ? ['They haven’t finished Get started yet (about 10 minutes of practice steps). Until they do, their portal opens only Get started (/portal/get-started/), See your branding, Account and Crazy Curtis: for anything else, help them finish Get started first rather than sending them to another page.']
+      : []),
     // The address without its query string: a link someone was sent can't put words in here.
     `They are on: ${input.page.label} (${input.page.path.split(/[?#]/)[0].replace(/[^\w/.~-]/g, '')})`,
     attached.length
@@ -411,7 +415,7 @@ async function runAgentTurn<A extends AnyActor>(def: AgentDefinition<A>, actor: 
     // chat with Try again and File a ticket (one failed answer isn't the AI being down; the chat
     // opens the form itself after two in a row). A turn that took too long stays in the chat too.
     if (def.live) send({ t: 'error', message: `${timedOut ? 'That took too long.' : FAILED} ${LIVE_TICKET_HELP}`, retry: !timedOut && !notConfigured || undefined })
-    else if (notConfigured) send({ t: 'error', message: (portal ? PORTAL_WORDS.notConfigured : notConfiguredText)(ticketsGoTo), fallback: true })
+    else if (notConfigured) send({ t: 'error', message: portal ? PORTAL_WORDS.notConfigured : notConfiguredText(ticketsGoTo), fallback: true })
     else send({ t: 'error', message: timedOut ? (portal ? PORTAL_WORDS.timedOut : TIMED_OUT) : FAILED, retry: !timedOut || undefined })
   } finally {
     clearTimeout(timer)

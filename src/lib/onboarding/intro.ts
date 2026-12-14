@@ -10,11 +10,12 @@ import { GET_STARTED, openWhileHeld } from './steps'
 
 /**
  * The portal's welcome page (/portal/welcome/): before the rest of the
- * portal opens, each person on a contractor's team plays at least half the
- * welcome video, once. The user, 2026-12-14: an introductory page "that
- * forces the watcher to at least watch half the video before they can move
- * on", saved so they aren't asked again, and the only introduction the
- * simple portal gives (the menu tour is for View all).
+ * portal opens, each person on a contractor's team plays at least a quarter
+ * of the welcome video (INTRO_WATCH_SHARE), once. The user, 2026-12-14: an
+ * introductory page "that forces the watcher to at least watch half the video
+ * before they can move on", then, the same day, a quarter: "I think they'll
+ * get the point by 25%". Saved so they aren't asked again, and the only
+ * introduction the simple portal gives (the menu tour is for View all).
  *
  * Saved per person (contractor_intro_views, 070), so it stays with them when
  * their account moves company. It's the introduction, before Get started,
@@ -126,7 +127,7 @@ export async function needsWelcome(viewer: ContractorViewer): Promise<boolean> {
   if (!introApplies(viewer)) return false
   try {
     const content = await getOnboardingContent()
-    // A video is only used with its length (normalizeIntroVideo), so the half can always be reached.
+    // A video is only used with its length (normalizeIntroVideo), so the quarter can always be reached.
     if (!content.video?.duration) return false
     const view = await readIntroView(viewer.proUserId)
     return view.available && !view.failed && !view.doneAt

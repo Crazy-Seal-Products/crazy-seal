@@ -28,6 +28,8 @@ Last confirmed on 2026-12-14 against `bc78356d` (production `main`, with order t
 
 The gap below (an order deleted before it was ever copied) now has more ways in, since more requests fetch an order, but it still needs an order deleted in Shopify while one of those fetches is in flight.
 
+Added on 2026-12-14 (the quote order confirmation now links our own order page, which can be emailed before the order is copied), not rechecked with TLC: the customer's order page (`loadOrderPage` in `src/lib/orders/customer-order.ts`), opened with a signed link to an order that isn't in the copy, fetches and writes that one order with `fetchAndUpsertOrder`, the same call `details.ts` makes, so it is the model's `StaffOpensNew` (an order not copied yet, fetched then written through `upsert_shopify_orders`). It doesn't run for an order deleted in the copy, only where the site is deployed (`VERCEL`), at most 10 times per order in 10 minutes (`order-page-new-order` in `rate_limits`), and the page waits at most 5 seconds; a fetch still in flight then may write later, as any slow fetch can. It never moves the refresh's starting point. The model didn't change; `tests/orders/order-page.test.mjs` covers the page with a fake Shopify and database. It is one more way into the gap below.
+
 Name a newer commit here only after you confirm the model still describes the code.
 
 | Model action | Code |
@@ -36,7 +38,7 @@ Name a newer commit here only after you confirm the model still describes the co
 | `HookFetches`, `HookWrites` | `fetchAndUpsertOrder`, called by the orders/* webhook: ask Shopify, then write |
 | `DeleteO` with webhooks | `markShopifyDeleted` from orders/delete |
 | `RefreshFetches`, `RefreshWrites`, `RefreshEnds` | `src/lib/portal/admin/refresh.ts`: start from its own row in `shopify_sync_state` (`orders_refresh`), fetch, write in batches, and when it reads to the end save the time it asked Shopify less 60 seconds (`cursor := pulledAt`, read from `From - 1`) |
-| `StaffOpensNew` | `src/lib/portal/admin/details.ts` fetching an order that isn't copied yet (the Pro Hub's customer fetch in `src/lib/shopify/commerce.ts` writes the same way; neither moves the refresh's starting point now) |
+| `StaffOpensNew` | `src/lib/portal/admin/details.ts` fetching an order that isn't copied yet (the Pro Hub's customer fetch in `src/lib/shopify/commerce.ts` writes the same way, and so does the customer's order page for a signed link to an order not copied yet, `loadOrderPage` in `src/lib/orders/customer-order.ts`; none moves the refresh's starting point now) |
 | `ReadFetches`, `ReadWrites` | Other `fetchAndUpsertOrder` calls on an order already copied, with or without webhooks: the customer's order page refreshing an order still on its way when the copy is ten minutes old (`src/lib/orders/customer-order.ts`), and the webhook's second read a minute later for the shipment email (`emailAboutShipments` in the webhook route). The `fulfillments/*` and `fulfillment_events/*` webhooks call `fetchAndUpsertOrder` for the order, the same as `HookFetches`/`HookWrites`. The refresh also queues the shipment email after each write; that writes nothing to the copy. |
 
 Not modeled, and covered elsewhere:

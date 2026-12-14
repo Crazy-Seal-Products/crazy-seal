@@ -188,7 +188,7 @@ export function ColumnChart({
       </div>
 
       <details className="group border-t border-adm-line-soft text-[11.5px]">
-        <summary className="cursor-pointer list-none px-3 py-1 text-adm-muted hover:text-adm-ink [&::-webkit-details-marker]:hidden">
+        <summary className="cursor-pointer list-none px-3 py-1 text-adm-muted hover:text-adm-ink pointer-coarse:py-[11px] [&::-webkit-details-marker]:hidden">
           <span className="group-open:hidden">Show data table</span>
           <span className="hidden group-open:inline">Hide data table</span>
         </summary>

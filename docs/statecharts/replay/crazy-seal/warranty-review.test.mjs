@@ -7,7 +7,8 @@
 //
 // A race is played by holding one request's query until another request has finished, in the order
 // of the model's trace. Each test is named after the model's rule it checks:
-//   "holds"  the rule holds on that path (today, and with this folder's patch);
+//   "holds"  the rule holds on that path (with this folder's patch: NoDecisionOverriddenUnseen's
+//            "holds" tests are the "approve anyway" patch, told*.cfg; they fail on f11d2a1c);
 //   "fixed"  the rule broke on that path at bc78356d and holds with the patch (the test fails on
 //            bc78356d's code);
 //   "breaks" the rule still breaks on that path: the test asserts what the code does, so it fails
@@ -136,23 +137,84 @@ test('holds: Ann approves while Bob’s Doesn’t qualify is on its way; Bob is 
   assert.equal(row.status, 'approved')
 })
 
-test('breaks NoDecisionOverriddenUnseen: Bob marks it Doesn’t qualify while Ann has it open in the photo viewer; her Approve lands over his decision and emails the certificate', async () => {
-  // TLC's shortest path (today.cfg, 4 steps): Ann looks at it (To review), Bob's Doesn't qualify
-  // lands, Ann's approval lands from Doesn't qualify (REVIEWABLE includes it, for a reviewer
-  // changing their mind). The server reads the registration when Ann presses Approve, but nothing
-  // tells it what Ann was looking at.
-  const { row } = world()
+test('holds NoDecisionOverriddenUnseen: Bob marks it Doesn’t qualify while Ann has it open in the photo viewer; her Approve is refused and says so, and “Approve anyway” goes through', async () => {
+  // TLC's shortest path at f11d2a1c (today.cfg, 4 steps): Ann looks at it (To review), Bob's Doesn't
+  // qualify lands, Ann's approval lands from Doesn't qualify (REVIEWABLE includes it, for a reviewer
+  // changing their mind) and emails the certificate. With the decision sending the status the viewer
+  // showed (told.cfg), the approval is refused and Ann is told who changed it, to what and why; she
+  // may still approve, after being told (the owner's decision of 2026-12-14).
+  const { db, row } = world()
   // Ann opened the photo viewer on the To review queue: Kelly's shows To review.
   const shown = row.status
+  assert.equal(shown, 'submitted')
   assert.equal((await bob(() => actions.markNotApproved(REG, 'Looks like a repair'))).ok, true)
   assert.equal(row.status, 'not_approved')
   // Ann reaches Kelly's in the viewer and presses A twice (setRegistrationStatus, as the viewer does).
-  const approved = await ann(() => actions.setRegistrationStatus(REG, 'approved'))
-  assert.equal(shown, 'submitted')
-  assert.equal(approved.ok, true, 'today: lands over Bob’s decision, which Ann never saw')
+  const told = await ann(() => actions.setRegistrationStatus(REG, 'approved', null, 'admin', { seen: shown }))
+  assert.equal(told.ok, false)
+  assert.equal(told.error, 'Bob Tran marked this Doesn’t qualify just now: “Looks like a repair”.')
+  assert.equal(told.changed.status, 'not_approved')
+  assert.equal(told.changed.label, 'Doesn’t qualify')
+  assert.equal(told.changed.by, 'Bob Tran')
+  assert.equal(told.changed.canGoAhead, true)
+  assert.equal(row.status, 'not_approved', 'Bob’s decision stands')
+  await runAfter()
+  assert.deepEqual(toKelly(), [], 'and nothing was emailed')
+  // Ann reads it and presses Approve anyway: from the status she was told about.
+  const anyway = await ann(() => actions.setRegistrationStatus(REG, 'approved', null, 'admin', { seen: told.changed.status, anyway: true }))
+  assert.equal(anyway.ok, true, anyway.error)
   assert.equal(row.status, 'approved')
   await runAfter()
   assert.deepEqual(toKelly(), [CERTIFICATE])
+  const line = db.tables.warranty_review_events.findLast((e) => e.kind === 'approved')
+  assert.equal(line.detail.anyway, true, 'the timeline says she went ahead anyway')
+  assert.equal(line.detail.from, 'not_approved')
+})
+
+test('holds NoDecisionOverriddenUnseen: Bob’s Doesn’t qualify lands between Ann’s read and her approval’s step; the step is from what she saw, so she’s told', async () => {
+  // The read sees To review (as Ann's page did); Bob's decision lands while her approval waits for its
+  // step; warranty_review_step is from To review only, so it's refused, and the answer says who.
+  const { db, row } = world()
+  const held = pauseAt(db, step((a) => a.p_patch?.status === 'approved'))
+  const approving = ann(() => actions.approveRegistration(REG, { seen: 'submitted' }))
+  await held.reached
+  assert.equal((await bob(() => actions.markNotApproved(REG, 'Duplicate of an older one'))).ok, true)
+  held.release()
+  const told = await approving
+  assert.equal(told.ok, false)
+  assert.match(told.error, /^Bob Tran marked this Doesn’t qualify just now: “Duplicate of an older one”\.$/)
+  assert.equal(row.status, 'not_approved')
+  assert.equal(db.tables.outbox.filter((o) => o.topic === 'warranty.approved').length, 0, 'no certificate queued')
+})
+
+test('holds NoDecisionOverriddenUnseen: a change made after Ann was told is told again, not overridden', async () => {
+  // Ann (seen To review) is told Bob asked for more; before she presses Ask anyway, Bob marks it
+  // Doesn't qualify. Her "anyway" carries the status she was told (Needs more info), so it's refused.
+  const { row } = world()
+  assert.equal((await bob(() => actions.requestMoreInfo(REG, { items: ['before_photos'], note: 'Whole roof, please' }))).ok, true)
+  const told = await ann(() => actions.approveRegistration(REG, { seen: 'submitted' }))
+  assert.equal(told.error, 'Bob Tran asked the customer for more just now: “Whole roof, please”.')
+  assert.equal((await bob(() => actions.markNotApproved(REG, 'A repair'))).ok, true)
+  const again = await ann(() => actions.approveRegistration(REG, { seen: told.changed.status, anyway: true }))
+  assert.equal(again.ok, false)
+  assert.equal(again.error, 'Bob Tran marked this Doesn’t qualify just now: “A repair”.')
+  assert.equal(row.status, 'not_approved')
+})
+
+test('holds NoDecisionOverriddenUnseen: one from before the review: Bob’s Doesn’t qualify doesn’t land over Ann’s approval he never saw', async () => {
+  // TLC (today-old.cfg, 4 steps): Bob looks (To review), Ann approves (the status only), Bob's
+  // Doesn't qualify lands from Approved (allowed for one from before the review).
+  const { db, row } = world({ old: true })
+  row.status = 'submitted'
+  assert.equal((await ann(() => actions.approveRegistration(REG, { seen: 'submitted' }))).ok, true)
+  const told = await bob(() => actions.setRegistrationStatus(REG, 'not_approved', 'Not our product', 'admin', { seen: 'submitted' }))
+  assert.equal(told.ok, false)
+  assert.equal(told.error, 'Ann Reyes approved this just now.')
+  assert.equal(told.changed.canGoAhead, true, 'one from before the review can still be marked Doesn’t qualify')
+  assert.equal(row.status, 'approved')
+  assert.equal(db.tables.staff_notes.length, 0, 'no staff note for a decision that didn’t happen')
+  assert.equal((await bob(() => actions.setRegistrationStatus(REG, 'not_approved', 'Not our product', 'admin', { seen: 'approved', anyway: true }))).ok, true)
+  assert.equal(row.status, 'not_approved')
 })
 
 test('fixed NoCertificateLeftForDoesntQualify: an old registration’s resent certificate that failed is taken back when it’s marked Doesn’t qualify', async () => {

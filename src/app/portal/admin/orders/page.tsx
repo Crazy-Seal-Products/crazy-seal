@@ -28,6 +28,8 @@ import {
 export const metadata: Metadata = { title: 'Orders' }
 
 const BASE = '/portal/admin/orders/'
+/** The list's narrowest width (a 320px phone): a little less padding in the columns it shows. */
+const TIGHT = '@max-xs:px-2'
 /** The title bar's words for each tab. */
 const TAB_TITLE: Record<OrderTab, string> = {
   all: 'All orders',
@@ -140,9 +142,11 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
         {data.rows.length ? (
           <Table>
             <THead>
-              <Th>Order</Th>
+              {/* Narrowest phones: the three columns shown give up a little padding, so the customer's
+                  payment and shipping badges (“Partially refunded”) fit whole under the name. */}
+              <Th className={TIGHT}>Order</Th>
               <Th className="hidden @sm:table-cell">{daily ? 'Time' : 'Date'}</Th>
-              <Th>Customer</Th>
+              <Th className={TIGHT}>Customer</Th>
               <Th className="hidden @5xl:table-cell">Items</Th>
               <Th
                 className="hidden @2xl:table-cell"
@@ -155,28 +159,32 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
                 Payment
               </Th>
               <Th className="hidden @md:table-cell" help="Has the order shipped? “Fulfilled” means shipped. Gold marks orders still to ship, and red marks cancelled orders.">Fulfillment</Th>
-              <Th align="right" help="What the order is worth now: the total with tax and shipping, after refunds. Cancelled orders show $0.">
+              <Th align="right" className={TIGHT} help="What the order is worth now: the total with tax and shipping, after refunds. Cancelled orders show $0.">
                 Total
               </Th>
             </THead>
             <TBody>
               {data.rows.map((o) => (
                 <Tr key={o.shopify_id}>
-                  <Td>
+                  <Td className={TIGHT}>
                     <CellLink href={`${BASE}${legacyId(o.shopify_id)}/`}>{o.name}</CellLink>
                     <span className="block text-[11px] text-adm-muted @sm:hidden">{daily ? timeOfDay(o.shopify_created_at) : dateShort(o.shopify_created_at)}</span>
                   </Td>
                   <Td muted className="hidden @sm:table-cell">
                     {daily ? timeOfDay(o.shopify_created_at) : dateShort(o.shopify_created_at)}
                   </Td>
-                  <Td className="max-w-[6.5rem] truncate @xs:max-w-[8rem] @md:max-w-[13rem]">
-                    {o.customer_shopify_id ? (
-                      <CellLink href={`/portal/admin/customers/${legacyId(o.customer_shopify_id)}/`} className="font-medium text-adm-text">
-                        {o.customer_display_name ?? o.email}
-                      </CellLink>
-                    ) : (
-                      o.customer_display_name ?? o.email ?? '—'
-                    )}
+                  {/* Below md the badges set the column's width and the name is cut short to fit it (w-0
+                      min-w-full: it takes the column's width without widening it), so the badges always show whole. */}
+                  <Td className={`${TIGHT} @md:max-w-[13rem] @md:truncate`}>
+                    <span className="block w-0 min-w-full truncate @md:contents">
+                      {o.customer_shopify_id ? (
+                        <CellLink href={`/portal/admin/customers/${legacyId(o.customer_shopify_id)}/`} className="font-medium text-adm-text">
+                          {o.customer_display_name ?? o.email}
+                        </CellLink>
+                      ) : (
+                        o.customer_display_name ?? o.email ?? '—'
+                      )}
+                    </span>
                     <span className="mt-0.5 flex flex-wrap gap-1 @md:hidden">
                       <FinancialBadge status={o.financial_status} />
                       <FulfillmentBadge status={o.fulfillment_status} cancelled={Boolean(o.cancelled_at)} />
@@ -198,7 +206,7 @@ export default async function AdminOrdersPage({ searchParams }: { searchParams: 
                   <Td className="hidden @md:table-cell">
                     <FulfillmentBadge status={o.fulfillment_status} cancelled={Boolean(o.cancelled_at)} />
                   </Td>
-                  <Td align="right" className="font-semibold text-adm-ink">
+                  <Td align="right" className={`${TIGHT} font-semibold text-adm-ink`}>
                     {money(o.cancelled_at ? 0 : o.current_total_price ?? o.total_price)}
                   </Td>
                 </Tr>

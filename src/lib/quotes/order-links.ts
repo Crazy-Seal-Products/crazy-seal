@@ -1,46 +1,28 @@
-import { shopifyAdminGraphql } from '@/lib/shopify/admin'
+import { orderPageUrl } from '@/lib/orders/links'
+import { shopifyStatusPageUrl } from '@/lib/orders/shopify-status'
 
 /**
  * Where a buyer follows their order and its tracking, for the order
- * confirmation a paid quote sends (src/lib/quotes/confirmation.ts).
+ * confirmation a paid quote sends (src/lib/quotes/confirmation.ts): both
+ * Crazy Seal's own signed order page (/order-status/<id>/?t=…,
+ * src/lib/orders/links.ts), the main link, and Shopify's order status page,
+ * a second one.
  *
- * ─── THE ONE PLACE TO SWITCH TO OUR OWN ORDER PAGE ───
- * Today this is Shopify's order status page (Order.statusPageUrl, read from
- * Shopify). Wave 1's order tracking work (branch wave1/6-order-tracking)
- * adds Crazy Seal's own signed order page and its helper
- * `orderPageUrl(order: string): string | null` in src/lib/orders/links.ts
- * (null when it can't sign one). Once that is merged, make orderStatusLink's
- * first line:
- *
- *   const ours = orderPageUrl(order.shopifyOrderId); if (ours) return ours
- *
- * (import { orderPageUrl } from '@/lib/orders/links') and keep the Shopify
- * page below as the fallback. Nothing else needs to change.
+ * The confirmation can go out before the order reaches our copy of Shopify
+ * (the app can find the paid draft before the webhook copies the order). Our
+ * page copies that one order from Shopify when it's opened, or says it's
+ * still being set up and offers Shopify's page meanwhile (loadOrderPage in
+ * src/lib/orders/customer-order.ts).
  */
 
-const ORDER_STATUS_PAGE = /* GraphQL */ `
-  query QuoteOrderStatusPage($id: ID!) {
-    order(id: $id) {
-      id
-      statusPageUrl
-    }
-  }
-`
-
-/** The order's tracking page for its buyer, or null when there's none to give (the email then says tracking will follow). */
-export async function orderStatusLink(order: { shopifyOrderId: string }): Promise<string | null> {
-  return shopifyStatusPageUrl(order.shopifyOrderId)
+export interface OrderLinks {
+  /** Our order page, or null when no link can be signed (no signing secret set). */
+  page: string | null
+  /** Shopify's order status page, or null when Shopify can't be asked or has none. */
+  shopify: string | null
 }
 
-/** Shopify's order status page (read only). Null when Shopify can't be asked or has none. */
-async function shopifyStatusPageUrl(shopifyOrderId: string): Promise<string | null> {
-  if (!/^gid:\/\/shopify\/Order\/\d+$/.test(shopifyOrderId)) return null
-  try {
-    const data = await shopifyAdminGraphql<{ order: { id: string; statusPageUrl: string | null } | null }>(ORDER_STATUS_PAGE, { id: shopifyOrderId })
-    const url = data.order?.statusPageUrl ?? null
-    return url && /^https:\/\//.test(url) ? url : null
-  } catch (err) {
-    console.error('[quotes] order status page lookup failed', shopifyOrderId, err)
-    return null
-  }
+/** Both links for an order, by its Shopify gid. Never throws. */
+export async function orderLinks(order: { shopifyOrderId: string }): Promise<OrderLinks> {
+  return { page: orderPageUrl(order.shopifyOrderId), shopify: await shopifyStatusPageUrl(order.shopifyOrderId) }
 }

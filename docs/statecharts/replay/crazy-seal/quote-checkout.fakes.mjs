@@ -119,9 +119,9 @@ export async function shopifyAdminGraphql(query, variables) {
     d.input.tags = [...new Set([...(d.input.tags ?? []), ...variables.tags])]
     return { tagsAdd: { node: { id: d.id }, userErrors: [] } }
   }
-  // The order confirmation's tracking link (src/lib/quotes/order-links.ts): Shopify's order status
-  // page for an order the fake holds.
-  if (/QuoteOrderStatusPage/.test(query)) {
+  // The order confirmation's second link (src/lib/quotes/order-links.ts, read by
+  // src/lib/orders/shopify-status.ts): Shopify's order status page for an order the fake holds.
+  if (/query OrderStatusPage\b/.test(query)) {
     const o = shop.orders.find((x) => x.id === variables.id)
     // shop.noStatusPage: Shopify answers without one (its API down or slow).
     return { order: o ? { id: o.id, statusPageUrl: shop.noStatusPage ? null : `https://crazyseal.myshopify.com/orders/status/${o.id.split('/').pop()}` } : null }

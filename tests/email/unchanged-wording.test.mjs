@@ -9,6 +9,10 @@
 // and the contractor's copy of a portal registration's approval, asked on 2026-12-10) from the review's
 // own work; the sales rep's 5 from Wave 1's phone-call flow (2026-12-08). Whitespace counts.
 //
+// Changed on purpose on 2026-12-14 (the user's decision, "make sure it does both"): the quote order
+// confirmation's "Track your order" button now opens our own order page (/order-status/<id>/?t=…),
+// with Shopify's order status page as a second link under it. Only that email's html changed.
+//
 // What may differ, and nothing else:
 //   - a special character is written as its HTML entity (escaping; it displays the same),
 //   - a certificate link ends its path with a slash before ?t= (it opens without a redirect),

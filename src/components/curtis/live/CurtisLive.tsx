@@ -878,6 +878,7 @@ export function CurtisLive({
               'Work appears beside the conversation on desktop and replaces it on a phone. Ask Curtis to close a panel or bring it back. You can also ask for the admin menu or Activity.',
               'Quotes are saved when you say so, and go to the customer only when you tell him to send and say yes (or press Send quote on the card).',
               'Say “report what just happened” to draft a support ticket. Check the type and urgency, then say “yes, file the ticket” or press File ticket. The ticket button opens a form even if Curtis can’t answer.',
+              'With the Warranties page he can approve a registration, ask the customer for more, mark one Doesn’t qualify (he asks you why) or undo either, move claims and transfers along, and fix a warranty’s details. Anything about a warranty that emails a customer or installer shows a card first, and goes only when you press its button.',
               'Add a photo or PDF with the paperclip (a measurement sheet, a picture of the roof): he reads it.',
               'He can only do what your role can. Look for his notes under Staff notes on the record and in My follow-ups. Saved quotes are in Quotes.',
               'New conversation clears this page. What was saved, sent or logged stays in the admin.',

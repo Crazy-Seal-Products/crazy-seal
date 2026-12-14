@@ -119,7 +119,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/account/",
   "on": "Your account",
-  "note": "Your own sign-in to this portal. It belongs to you, not to your company. • You sign in with your email and your password. • Here you can see your details, change your password, and pick how the portal looks. • Here you can see their details and pick how the portal looks. Staff can’t change a password here. • Sign out: signs you out on this phone or computer. Do it on a shared one when you’re done. • Need your name, email or phone changed? Call Crazy Seal at …."
+  "note": "Your own sign-in to this portal. It belongs to you, not to your company. • You sign in with your email and your password. • Here you can see your details, change your password, and pick how the portal looks. • Here you can see their details and pick how the portal looks. Staff can’t change a password here. • Sign out: signs you out on this phone or computer. Do it on a shared one when you’re done. • Need your name, email or phone changed? Ask Crazy Curtis to send it to the Crazy Seal team."
  },
  {
   "where": "/portal/account/",
@@ -134,7 +134,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/rewards/",
   "on": "Rewards",
-  "note": "Your status with Crazy Seal, how close you are to a rebate, and how to reach us. • The tags at the top of this page are your status; “How status works” says how you get each one. • Rebates aren’t paid by themselves yet: when you reach a step, talk to Crazy Seal about one. • Orders here are your Crazy Seal orders under the email you sign in with."
+  "note": "Your status with Crazy Seal, how close you are to a rebate, and where to ask a question. • The tags at the top of this page are your status; “How status works” says how you get each one. • Rebates aren’t paid by themselves yet: when you reach a step, talk to Crazy Seal about one. • Orders here are your Crazy Seal orders under the email you sign in with."
  },
  {
   "where": "/portal/rewards/",
@@ -148,8 +148,8 @@ export const HELP_NOTES: HelpNote[] = [
  },
  {
   "where": "/portal/rewards/",
-  "on": "Your Crazy Seal person",
-  "note": "Crazy Seal’s help line and email, Monday to Friday, 9 AM to 6 PM Eastern time. Tap the number to call us, or the email to write to us."
+  "on": "Questions?",
+  "note": "Crazy Curtis answers questions about your orders, rebates and the portal, and sends anything he can’t answer to the Crazy Seal team. Their answers come by email. Your Crazy Seal rep gives you their own contact."
  },
  {
   "where": "/portal/account/",
@@ -539,7 +539,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: IntroVideo",
   "on": "Welcome video",
-  "note": "A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it. • Everyone on your team watches at least half of it once, on the welcome page, when they first open the portal. • Watch it again here any time, on a phone or a computer. Tap the picture to play it."
+  "note": "A short welcome video: how you make money with Crazy Seal, and how this portal helps you do it. • Everyone on your team watches at least a quarter of it once, on the welcome page, when they first open the portal. • Watch it again here any time, on a phone or a computer. Tap the picture to play it."
  },
  {
   "where": "shared: OnboardingCard",
@@ -574,12 +574,12 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "shared: WelcomeIntro",
   "on": "Welcome video",
-  "note": "A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it. • Watch at least half of it to continue. You only do this once. • Skipping ahead doesn’t count: the bar counts the parts you’ve played. • Then a new company does four short practice steps in Get started, and the rest of the portal opens. • You can keep watching to the end, or watch it again any time on Training. • If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer."
+  "note": "A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it. • Watch at least a quarter of it to continue. You only do this once. • Skipping ahead doesn’t count: the bar counts the parts you’ve played. • Then a new company does four short practice steps in Get started, and the rest of the portal opens. • You can keep watching to the end, or watch it again any time on Training. • If it won’t play on this phone or browser, tap Continue anyway. You can watch it later on a computer."
  },
  {
   "where": "/portal/orders/",
   "on": "Orders / … order… in progress / Everything has shipped",
-  "note": "What your company bought from the Crazy Seal store, newest first, and whether it’s paid and shipped. • It shows orders from your company’s store accounts, your team’s, and your own. • Quotes that went to checkout but aren’t paid yet are listed on their own, above the orders. • Don’t see an order? It may be under another email. Call Crazy Seal."
+  "note": "What your company bought from the Crazy Seal store, newest first, and whether it’s paid and shipped. • It shows orders from your company’s store accounts, your team’s, and your own. • Quotes that went to checkout but aren’t paid yet are listed on their own, above the orders. • Don’t see an order? It may be under another email. Ask Crazy Curtis to send it to the Crazy Seal team."
  },
  {
   "where": "/portal/orders/",
@@ -1739,7 +1739,7 @@ export const HELP_NOTES: HelpNote[] = [
  {
   "where": "/portal/quotes/",
   "on": "Place order",
-  "note": "Sends this order to Crazy Seal. You don’t pay online: Crazy Seal checks the order and sends you a bill (invoice). • After this, you can’t change or delete the quote here. Call Crazy Seal to change it."
+  "note": "Sends this order to Crazy Seal. You don’t pay online: Crazy Seal checks the order and sends you a bill (invoice). • After this, you can’t change or delete the quote here. To change it, ask Crazy Curtis to send the change to the Crazy Seal team."
  },
  {
   "where": "/portal/quotes/",

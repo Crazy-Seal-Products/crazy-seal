@@ -1,9 +1,10 @@
 'use client'
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Ban, Check, ChevronLeft, ChevronRight, Loader2, Maximize2, Quote, ShieldAlert, Star, X } from 'lucide-react'
+import { AlertTriangle, ArrowRight, Ban, Check, ChevronLeft, ChevronRight, Loader2, Maximize2, Quote, ShieldAlert, Star, X } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { jobTypeOf, REGISTRATION_STATUSES } from '@/lib/warranty/classification'
+import { ANYWAY, type ChangedSince, type SeenCheck } from '@/lib/warranty/review-shared'
 
 export interface ReviewRegistration {
   id: string
@@ -26,8 +27,17 @@ export interface ReviewRegistration {
   review_required?: boolean | null
 }
 
-/** Approve, or Doesn't qualify with the reason. Resolves to an error to show, or null once saved. */
-export type ReviewDecision = (id: string, decision: 'approve' | 'deny', reason?: string) => Promise<string | null>
+/** Someone else changed it since the viewer showed it: the sentence that says who, and what changed. */
+export interface DecisionChanged {
+  message: string
+  changed: ChangedSince
+}
+
+/**
+ * Approve, or Doesn't qualify with the reason, sent with the status the viewer showed (`check`).
+ * Resolves to an error to show, what changed since it was shown (nothing was saved), or null once saved.
+ */
+export type ReviewDecision = (id: string, decision: 'approve' | 'deny', reason?: string, check?: SeenCheck) => Promise<string | DecisionChanged | null>
 
 interface Slide {
   url: string
@@ -336,8 +346,11 @@ export function WarrantyReviewLightbox({
   const [unlabeledIndex, setUnlabeledIndex] = useState(0)
   const [zoom, setZoom] = useState<Slide | null>(null)
   const [saving, setSaving] = useState(false)
-  // What was decided in this viewer, so going back to one shows it before the page reloads.
+  // What was decided in this viewer (or found changed by someone else), so it shows before the page reloads.
   const [decided, setDecided] = useState<Record<string, string>>({})
+  // Someone else changed the one showing since the viewer opened: nothing was saved. Says who, with
+  // "Approve anyway" (or "Doesn’t qualify anyway") and Cancel; the keys never press it.
+  const [changed, setChanged] = useState<{ id: string; decision: 'approve' | 'deny'; reason?: string; message: string; info: ChangedSince } | null>(null)
   // Doesn't qualify asks for the reason before it saves.
   const [denying, setDenying] = useState(false)
   // An approval that emails the certificate (a registration under the review) takes a second press, as the
@@ -368,9 +381,11 @@ export function WarrantyReviewLightbox({
       setDenying(false)
       setReason('')
       setError(null)
+      setChanged(null)
     }
   }
 
+  const asking = changed && current && changed.id === current.id ? changed : null
   const slides = useMemo(() => (current ? slidesFor(current) : []), [current])
   const beforeSlides = slides.filter((s) => s.label === 'Before')
   const afterSlides = slides.filter((s) => s.label === 'After')
@@ -394,7 +409,12 @@ export function WarrantyReviewLightbox({
       if (e.key === 'Escape') {
         e.preventDefault()
         if (zoom) setZoom(null)
-        else if (denying) {
+        else if (asking) {
+          // Cancel the "changed since" question: nothing is saved.
+          setChanged(null)
+          setDenying(false)
+          setError(null)
+        } else if (denying) {
           setDenying(false)
           setError(null)
         } else onClose()
@@ -442,7 +462,7 @@ export function WarrantyReviewLightbox({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [afterSlides, beforeSlides, compare, denying, onClose, registrations.length, slides, zoom])
+  }, [afterSlides, beforeSlides, compare, denying, asking, onClose, registrations.length, slides, zoom])
 
   /** Approve, or for one whose approval emails the certificate, the first press asks and the second sends. */
   function approve() {
@@ -459,8 +479,12 @@ export function WarrantyReviewLightbox({
     void decide('approve')
   }
 
-  /** Saves the decision, then moves to the next registration (or closes after the last). */
-  async function decide(decision: 'approve' | 'deny', why?: string) {
+  /**
+   * Saves the decision, sent with the status the viewer shows, then moves to the next registration
+   * (or closes after the last). Changed since by someone else: nothing is saved; it shows the status
+   * as it is now, and asks.
+   */
+  async function decide(decision: 'approve' | 'deny', why?: string, check?: SeenCheck) {
     const entry = currentRef.current
     const i = indexRef.current
     if (!entry || savingRef.current) return
@@ -468,9 +492,16 @@ export function WarrantyReviewLightbox({
     setSaving(true)
     setError(null)
     try {
-      const failed = await onDecide(entry.id, decision, why)
-      if (failed) {
+      const failed = await onDecide(entry.id, decision, why, check ?? { seen: decided[entry.id] ?? entry.status })
+      if (typeof failed === 'string') {
         setError(failed)
+        return
+      }
+      if (failed) {
+        const info = failed.changed
+        setDecided((d) => ({ ...d, [entry.id]: info.status }))
+        if (info.canGoAhead) setChanged({ id: entry.id, decision, reason: why, message: failed.message, info })
+        else setError(`Changed since you opened it: ${failed.message}`)
         return
       }
       setDecided((d) => ({ ...d, [entry.id]: decision === 'approve' ? 'approved' : 'not_approved' }))
@@ -482,6 +513,21 @@ export function WarrantyReviewLightbox({
       savingRef.current = false
       setSaving(false)
     }
+  }
+
+  /** "Approve anyway" (or "Doesn’t qualify anyway"): the same decision, from the status they were just told about. */
+  function goAhead() {
+    const entry = currentRef.current
+    if (!asking || !entry || asking.id !== entry.id || savingRef.current) return
+    setChanged(null)
+    void decide(asking.decision, asking.reason, { seen: asking.info.status, anyway: true })
+  }
+
+  /** Cancel: nothing is saved. The status shown is the one it has now. */
+  function cancelChanged() {
+    setChanged(null)
+    setDenying(false)
+    setError(null)
   }
 
   function confirmDeny() {
@@ -500,10 +546,12 @@ export function WarrantyReviewLightbox({
     indexRef.current = index
     currentRef.current = current
     keysRef.current = {
+      // While it asks about a change since, only its buttons go ahead: A and D do nothing.
       approve: () => {
-        if (!denying) approve()
+        if (!denying && !asking) approve()
       },
       deny: () => {
+        if (asking) return
         setError(null)
         setApproving(null)
         setDenying(true)
@@ -790,7 +838,43 @@ export function WarrantyReviewLightbox({
             </span>
           </div>
 
-          {denying ? (
+          {asking ? (
+            <div role="alertdialog" aria-labelledby="changed-title" aria-describedby="changed-text" className="space-y-2 rounded-xl bg-amber-400/[0.08] p-2.5 ring-1 ring-inset ring-amber-300/30">
+              <p id="changed-title" className="flex items-center gap-1.5 text-[13px] font-semibold text-amber-50">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                Changed since you opened it
+              </p>
+              <p id="changed-text" className="text-[12.5px] leading-snug text-amber-100/90 [overflow-wrap:anywhere]">
+                {asking.message} <strong className="font-semibold text-white">{ANYWAY[asking.decision].question}</strong>
+              </p>
+              {asking.decision === 'approve' && current.review_required && (
+                <p className="text-[11px] leading-snug text-amber-100/60">Approving emails the customer their certificate, and an email can’t be taken back.</p>
+              )}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={cancelChanged}
+                  disabled={saving}
+                  autoFocus
+                  className="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-white/[0.06] text-[13px] font-medium text-zinc-200 ring-1 ring-inset ring-white/[0.1] transition hover:bg-white/[0.12] disabled:opacity-40"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={goAhead}
+                  disabled={saving}
+                  className={twMerge(
+                    'inline-flex h-10 min-w-0 flex-[2] items-center justify-center gap-1.5 rounded-lg px-2 text-center text-[13px] font-semibold leading-tight shadow-sm transition active:scale-[0.98] disabled:opacity-50',
+                    asking.decision === 'approve' ? 'bg-emerald-500 text-emerald-950 shadow-emerald-950/40 hover:bg-emerald-400' : 'bg-rose-500 text-white shadow-rose-950/40 hover:bg-rose-400',
+                  )}
+                >
+                  {saving ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : asking.decision === 'approve' ? <Check className="h-4 w-4 shrink-0" /> : <Ban className="h-4 w-4 shrink-0" />}
+                  {ANYWAY[asking.decision].button}
+                </button>
+              </div>
+            </div>
+          ) : denying ? (
             <div className="space-y-2 rounded-xl bg-rose-500/[0.07] p-2.5 ring-1 ring-inset ring-rose-400/30">
               <label htmlFor="deny-reason" className="block text-[13px] font-semibold text-rose-50">
                 Why doesn’t it qualify?

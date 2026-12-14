@@ -35,6 +35,12 @@ import { ResearchNext } from '@/components/portal/admin/prospects/ResearchNext'
 export const metadata: Metadata = { title: 'Prospects' }
 
 const BASE = '/portal/admin/prospects/'
+/**
+ * A select filter with its "?": never wider than the toolbar. On a narrow phone the select gives way
+ * (its words are cut short) so the "?" after it stays in view.
+ */
+const FILTER = 'inline-flex min-w-0 max-w-full items-center gap-0.5'
+const SELECT = 'min-w-0 [&>select]:min-w-0'
 
 const TABS = [
   { key: 'queue', label: 'To research' },
@@ -190,8 +196,8 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Se
 
   const stateOptions = [{ key: '', label: 'Every state' }, ...summary.stateList.map((s) => ({ key: s, label: `${s} · ${STATE_NAMES[s] ?? s}` }))]
   const stateSelect = (
-    <span className="inline-flex items-center gap-0.5">
-      <ParamSelect label="State" value={stateOk} options={stateOptions} hrefs={Object.fromEntries(stateOptions.map((o) => [o.key, link({ state: o.key || undefined })]))} />
+    <span className={FILTER}>
+      <ParamSelect label="State" className={SELECT} value={stateOk} options={stateOptions} hrefs={Object.fromEntries(stateOptions.map((o) => [o.key, link({ state: o.key || undefined })]))} />
       <InfoTip
         label="State"
         help="Show only companies in one state. When the list had no address, the state was worked out from the map pin or the phone’s area code, and shows with a “?” after it."
@@ -359,28 +365,28 @@ export default async function ProspectsPage({ searchParams }: { searchParams: Se
               {fitSegments}
               {stateSelect}
               {tab === 'all' && (
-                <span className="inline-flex items-center gap-0.5">
-                  <ParamSelect label="Stage" value={stage} options={STAGE_FILTERS} hrefs={Object.fromEntries(STAGE_FILTERS.map((o) => [o.key, link({ stage: o.key || undefined })]))} />
+                <span className={FILTER}>
+                  <ParamSelect label="Stage" className={SELECT} value={stage} options={STAGE_FILTERS} hrefs={Object.fromEntries(STAGE_FILTERS.map((o) => [o.key, link({ stage: o.key || undefined })]))} />
                   <InfoTip label="Stage" help="Show only companies in one stage: Not checked, Researching, Good fit, Reached out, Talking, Won or Not a fit." />
                 </span>
               )}
               {(tab === 'queue' || tab === 'all') && (
-                <span className="inline-flex items-center gap-0.5">
-                  <ParamSelect label="Size" value={size} options={SIZES} hrefs={Object.fromEntries(SIZES.map((o) => [o.key, link({ size: o.key || undefined })]))} />
+                <span className={FILTER}>
+                  <ParamSelect label="Size" className={SELECT} value={size} options={SIZES} hrefs={Object.fromEntries(SIZES.map((o) => [o.key, link({ size: o.key || undefined })]))} />
                   <InfoTip label="Size" help="Only companies with at least this many staff, as the list or research says. Companies whose size is unknown are left out when you pick one." />
                 </span>
               )}
               {tab === 'all' && (
                 <>
-                  <span className="inline-flex items-center gap-0.5">
-                    <ParamSelect label="Checked" value={checked} options={CHECKED_FILTERS} hrefs={Object.fromEntries(CHECKED_FILTERS.map((o) => [o.key, link({ checked: o.key || undefined })]))} />
+                  <span className={FILTER}>
+                    <ParamSelect label="Checked" className={SELECT} value={checked} options={CHECKED_FILTERS} hrefs={Object.fromEntries(CHECKED_FILTERS.map((o) => [o.key, link({ checked: o.key || undefined })]))} />
                     <InfoTip
                       label="Checked"
                       help="Never checked: nobody has saved research on it. Checked: someone has. Checked over a year ago: time to look again. Check again due: marked Need more info, and its check-again day has come."
                     />
                   </span>
-                  <span className="inline-flex items-center gap-0.5">
-                    <ParamSelect label="Sort" value={sort} options={SORTS} hrefs={Object.fromEntries(SORTS.map((o) => [o.key, link({ sort: o.key === 'fit' ? undefined : o.key })]))} />
+                  <span className={FILTER}>
+                    <ParamSelect label="Sort" className={SELECT} value={sort} options={SORTS} hrefs={Object.fromEntries(SORTS.map((o) => [o.key, link({ sort: o.key === 'fit' ? undefined : o.key })]))} />
                     <InfoTip label="Sort" help="The order of the list: best fit guess first, most recently checked first, most staff first, or by name." />
                   </span>
                 </>

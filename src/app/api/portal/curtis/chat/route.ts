@@ -6,6 +6,7 @@ import { agentTurnResponse, conversationView } from '@/lib/agent/run'
 import { checkBeforeTurn } from '@/lib/agent/limits'
 import { writeAudit } from '@/lib/agent/audit'
 import { CURTIS_DEALER, contractorActor } from '@/lib/agent/dealer/agent'
+import { NO_ACCOUNT } from '@/lib/agent/dealer/status'
 import { isDealerCurtisChat } from '@/lib/agent/dealer/prompt'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
 
@@ -13,8 +14,9 @@ import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
  * Crazy Curtis in the contractor portal (docs/agents/architecture.md, section
  * 7). Any signed-in portal account, from this site only. Every limit is
  * checked before the message reaches the model (with the contractors' own
- * counters, 'curtis-dealer'); a refusal that should send them to the plain
- * "Send a ticket" form says so (fallback: true).
+ * counters, 'curtis-dealer'); a refusal after which the chat's box should
+ * send to the Crazy Seal team instead says so (fallback: true). Its message
+ * says only why: the chat adds, once, where their message goes.
  */
 
 export const maxDuration = 120
@@ -34,7 +36,7 @@ export async function POST(request: NextRequest) {
   if (!actor) return NextResponse.json({ error: 'Your session ended. Sign in again.' }, { status: 401 })
   // A base view (View as of someone with no account) has no account to keep the chat under.
   if (!actor.account.hasAccount) {
-    return NextResponse.json({ error: 'This portal has no account yet, so Curtis can’t keep a chat. Type your message and it goes to the Crazy Seal team.', fallback: true }, { status: 400 })
+    return NextResponse.json({ error: NO_ACCOUNT, fallback: true }, { status: 400 })
   }
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null
   const message = typeof body?.message === 'string' ? body.message.trim() : ''

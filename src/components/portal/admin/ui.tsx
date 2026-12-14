@@ -93,7 +93,8 @@ export function Panel({
             </h2>
           )}
           {meta && <span className={twMerge('text-adm-muted', big ? 'text-[12.5px] leading-snug' : 'min-w-12 flex-1 basis-0 truncate text-[11.5px]')}>{meta}</span>}
-          {actions && <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">{actions}</div>}
+          {/* tap-children: a link here ("View all") gets a 40px square to tap on a touch screen (globals.css). */}
+          {actions && <div className="tap-children ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5 [--tap:40px]">{actions}</div>}
         </header>
       )}
       <div className={twMerge('min-w-0 flex-1', bodyClassName)}>{children}</div>
@@ -502,10 +503,10 @@ export function Toolbar({ children, className }: { children: React.ReactNode; cl
 /** The rounded strip segmented controls sit in (Segmented, RangeControl). */
 export const SEGMENTS = twMerge('flex max-w-full flex-wrap gap-y-0.5 rounded-md border bg-adm-input p-0.5', BORDER)
 
-/** One segment: gold when it's the one on. */
+/** One segment: gold when it's the one on. 40px tall on a touch screen, so a thumb can hit it. */
 export function segmentClass(active: boolean) {
   return twMerge(
-    'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-medium transition',
+    'flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-medium transition pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:justify-center',
     active
       ? 'bg-gradient-to-b from-adm-gold-bright to-adm-gold font-semibold text-adm-gold-ink shadow-[0_1px_8px_-2px_rgb(245_197_66/0.5)]'
       : 'text-adm-soft hover:text-adm-ink',
@@ -581,7 +582,7 @@ export function SearchBox({
         defaultValue={value}
         placeholder={placeholder}
         className={twMerge(
-          'h-8 w-full rounded-md border bg-adm-input pl-8 pr-2.5 text-base text-adm-ink placeholder:text-adm-faint sm:text-[12.5px] focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25',
+          'h-8 w-full rounded-md border bg-adm-input pl-8 pr-2.5 text-base text-adm-ink placeholder:text-adm-faint sm:text-[12.5px] focus:border-adm-blue-bright focus:outline-none focus:ring-2 focus:ring-adm-blue-bright/25 pointer-coarse:min-h-10',
           BORDER,
         )}
       />
@@ -610,7 +611,7 @@ export function Pagination({
 }) {
   const btn = (disabled: boolean) =>
     twMerge(
-      'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[12px] font-medium transition',
+      'inline-flex h-7 items-center gap-1 rounded-md border px-2 text-[12px] font-medium transition pointer-coarse:min-h-10',
       BORDER,
       disabled ? 'pointer-events-none opacity-35' : 'text-adm-soft hover:bg-adm-ink/[0.05] hover:text-adm-ink',
     )
@@ -657,7 +658,7 @@ export function ExternalButton({ href, children }: { href: string; children: Rea
       target="_blank"
       rel="noopener noreferrer"
       className={twMerge(
-        'inline-flex h-8 items-center gap-1.5 rounded-md border bg-adm-input px-2.5 text-[12px] font-medium text-adm-soft transition hover:border-adm-blue-bright/60 hover:text-adm-ink',
+        'inline-flex h-8 items-center gap-1.5 rounded-md border bg-adm-input px-2.5 text-[12px] font-medium text-adm-soft transition hover:border-adm-blue-bright/60 hover:text-adm-ink pointer-coarse:min-h-10',
         BORDER,
       )}
     >

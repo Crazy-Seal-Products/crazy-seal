@@ -75,7 +75,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
 
   const { viewer } = state
   const asked = (await headers()).get('x-cs-portal-path')
-  // Each person on a team watches half the welcome video before the rest of the portal (src/lib/onboarding/intro.ts).
+  // Each person on a team watches a quarter of the welcome video before the rest of the portal (src/lib/onboarding/intro.ts).
   if (await needsWelcome(viewer)) redirect(welcomeFor(asked))
   // Then a new contractor finishes Get started before the rest. Each page's guard checks it too: this
   // layout doesn't run again when they move between pages.

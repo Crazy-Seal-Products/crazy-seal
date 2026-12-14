@@ -1,10 +1,10 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowRight, FileCheck, Package, Phone, RefreshCw, ShieldCheck, ShoppingCart } from 'lucide-react'
+import { ArrowRight, FileCheck, Package, RefreshCw, ShieldCheck, ShoppingCart } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { Panel, PanelTitle, StatTile, portalButton, portalGhostButton } from '@/components/portal/ui'
-import { PRO_STATUS_LABEL, SUPPORT_PHONE_TEL, type ProStatus } from '@/lib/pro/config'
+import { PRO_STATUS_LABEL, type ProStatus } from '@/lib/pro/config'
 import type { AccountSummary as Summary } from '@/lib/contractor/account-summary'
 
 const PILL: Record<ProStatus, string> = {
@@ -142,9 +142,6 @@ export function AccountSummary({ summary, compact = false }: { summary: Summary;
                 <Link href="/portal/orders/" className={portalGhostButton}>
                   <ShoppingCart className="h-4 w-4" /> Reorder
                 </Link>
-                <a href={`tel:${SUPPORT_PHONE_TEL}`} className={portalGhostButton}>
-                  <Phone className="h-4 w-4" /> Call Crazy Seal
-                </a>
               </div>
             </Panel>
           )}

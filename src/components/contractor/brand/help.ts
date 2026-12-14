@@ -19,7 +19,7 @@ export const HELP = {
     ],
   },
   identity: 'Who you are, as customers see you: your company name, your page’s address, a short tagline and your logo.',
-  companyName: 'Your company name comes from Crazy Seal’s dealer list. To change it, call Crazy Seal: changing it also changes your page’s address.',
+  companyName: 'Your company name comes from Crazy Seal’s dealer list. To change it, ask Crazy Curtis to send it to the Crazy Seal team: changing it also changes your page’s address.',
   pageAddress: 'Your own page, where customers find you on the map and ask you for a quote. It shows your brand, with only a small “Powered by Crazy Seal” at the bottom. Crazy Seal turns it on.',
   tagline: 'A short line under your company name at the top of your page, like “Flat roofs, sealed for good.” It also goes on your flyers and proposals.',
   logo: 'Your company logo. It goes on your page, the Find a Contractor map, your proposals and everything in your marketing kit, always on a white tile so it reads on any color. A PNG with a see-through background looks best; an all-white logo won’t show on the white tile, so use a colored version. Nothing changes until you tap Publish brand.',
@@ -37,7 +37,7 @@ export const HELP = {
   contact: 'How customers reach you. These go on your page and on every post, story and flyer in your kit.',
   phone: 'The number on your page’s Call buttons, the Find a Contractor map, your proposals and your marketing kit. It also changes the company phone Crazy Seal has for you.',
   website: 'Your own website, if you have one, like yourcompany.com. It goes on your flyers and posts. Leave it empty and they show your page’s address instead.',
-  email: 'The email on your flyers. It’s the company email Crazy Seal has for you; to change it, call Crazy Seal.',
+  email: 'The email on your flyers. It’s the company email Crazy Seal has for you; to change it, ask Crazy Curtis to send it to the Crazy Seal team.',
   preview: {
     what: 'A live look at the top of your page on the website, and its last line, with your changes, before you publish.',
     points: [

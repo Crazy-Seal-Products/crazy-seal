@@ -151,19 +151,28 @@ test('holds AssignOnlyOverTheOwnerSeen: on the page, an admin’s pick from a st
   assert.deepEqual(history(db), ['claim - -> Ann Lee (Ann Lee)'])
 })
 
-test('breaks AssignOnlyOverTheOwnerSeen: Curtis Live gives away a lead a rep claimed after find_leads showed it unclaimed', async () => {
-  // today-curtis.cfg's shortest trace: Ann claims; Ada asks Curtis (from what find_leads showed her);
-  // update_lead reads the owner as it runs and passes that as `expect`.
+test('holds AssignOnlyOverTheOwnerSeen: Curtis Live never gives away a lead a rep claimed after find_leads showed it unclaimed', async () => {
+  // today-curtis.cfg's shortest trace: Ann claims; Ada asks Curtis (from what find_leads showed her).
+  // Since 2026-12-14 update_lead takes owner_seen (what find_leads showed) and pins its card to the
+  // owner it read, so both ways round Ann keeps her lead and Ada is told who has it.
   const db = world()
   const found = await curtis(Ada, 'find_leads', { query: 'Dana' })
   assert.equal(found[0].owner, null, 'find_leads shows Ada the lead unclaimed')
   assert.equal((await asStaff(Ann, () => claimLead(LEAD))).ok, true, 'Ann claims it and starts calling Dana')
-  const r = await curtis(Ada, 'update_lead', { lead_id: LEAD, action: 'assign', rep: 'Bob' })
-  // Today: it lands over Ann's claim, and Ada is told only "Assigned to Bob Reyes".
-  assert.deepEqual(r, { ok: true, message: 'Assigned to Bob Reyes' })
-  assert.equal(lead(db).owner_staff_id, BOB)
-  assert.deepEqual(history(db), ['claim - -> Ann Lee (Ann Lee)', 'reassign Ann Lee -> Bob Reyes (Ada Park)'])
-  // On the page the same pick is refused (the test above): `expect` there is the owner Ada saw.
+  const tool = [...ADMIN_TOOLS, ...STAFF_TOOLS].find((t) => t.name === 'update_lead')
+  const said = await asStaff(Ada, () => tool.propose(curtisActor(Ada), tool.parse({ lead_id: LEAD, action: 'assign', rep: 'Bob', owner_seen: 'unclaimed' }), { agent: 'curtis-live', conversationId: null }))
+  assert.match(String(said), /^It changed since you looked: Ann Lee has it now, not unclaimed\./)
+  assert.equal(lead(db).owner_staff_id, ANN)
+  // The other order: Curtis's card is made while it's unclaimed, then Ann claims, then it runs.
+  const db2 = world()
+  const card = await asStaff(Ada, () => tool.propose(curtisActor(Ada), tool.parse({ lead_id: LEAD, action: 'assign', rep: 'Bob', owner_seen: 'unclaimed' }), { agent: 'curtis-live', conversationId: null }))
+  assert.equal(card.input.expect_owner, 'none')
+  assert.equal((await asStaff(Ann, () => claimLead(LEAD))).ok, true)
+  const r = await asStaff(Ada, () => tool.execute(curtisActor(Ada), tool.parse(card.input), { agent: 'curtis-live', conversationId: null }))
+  assert.equal(r.ok, false)
+  assert.match(r.error, /Ann Lee/)
+  assert.equal(lead(db2).owner_staff_id, ANN)
+  assert.deepEqual(history(db2), ['claim - -> Ann Lee (Ann Lee)'])
 })
 
 test('holds RepsWorkOnlyTheirOwnOrUnclaimed: a rep can’t release, move, refer, mark called or assign another rep’s lead', async () => {
@@ -184,7 +193,7 @@ test('holds RepsWorkOnlyTheirOwnOrUnclaimed: a rep can’t release, move, refer,
   assert.match(tries.claim.error, /^This lead went to Ann Lee /)
   // Through Curtis Live too: the same server actions, the same answers.
   assert.equal((await curtis(Bob, 'update_lead', { lead_id: LEAD, action: 'status', status: 'lost' })).error, 'This is Ann Lee’s lead. Ask them or an admin to change it.')
-  assert.equal((await curtis(Bob, 'update_lead', { lead_id: LEAD, action: 'assign', rep: 'Bob' })).error, 'Only admins assign leads. Sales reps claim their own.')
+  assert.match(String(await asStaff(Bob, () => [...ADMIN_TOOLS, ...STAFF_TOOLS].find((t) => t.name === 'update_lead').propose(curtisActor(Bob), { lead_id: LEAD, action: 'assign', rep: 'Bob' }, { agent: 'curtis-live', conversationId: null }))), /^Only an admin can give a lead to a rep or take it from one\. Ann Lee has it\./)
   assert.equal(lead(db).owner_staff_id, ANN)
   assert.equal(lead(db).status, 'new')
   assert.deepEqual(history(db), [])

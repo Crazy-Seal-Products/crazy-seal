@@ -758,6 +758,53 @@ h1, h2, h3 {
   cursor: auto;
 }
 
+/* Touch screens: a row that opens a record is at least 44px tall to tap (a mouse keeps the dense rows),
+   and every select is at least 40px, like the buttons and fields beside it (BUTTON, inputCls). */
+@media (pointer: coarse) {
+  .cs-admin tr:has(a[data-row-link]) > td {
+    height: 44px;
+  }
+  .cs-admin select:not([multiple], [size]) {
+    min-height: 40px;
+  }
+  /* The contractor map's zoom buttons (MapLibre's own). */
+  .cs-admin .maplibregl-ctrl-group button {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* Touch screens: a small control (an icon button, a "?") gets an invisible square at least 44px across,
+   centred on it, so a thumb can hit it. How it looks doesn't change, and a mouse never gets it.
+   .tap-children does the same for the links and buttons directly inside it. The control is made
+   relative for its ::after unless a utility positions it (utilities win over this layer). Not for an
+   element with an ::after of its own, or one that clips its overflow, which would cut the square off.
+   The square reaches over whatever is closer than half the extra, so keep neighbours that far away.
+   --tap changes the size. */
+@layer components {
+  @media (pointer: coarse) {
+    .tap-target,
+    .tap-children > :is(a, button) {
+      position: relative;
+    }
+    .tap-target::after,
+    .tap-children > :is(a, button)::after {
+      content: '';
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: max(100%, var(--tap, 44px));
+      height: max(100%, var(--tap, 44px));
+      transform: translate(-50%, -50%);
+    }
+    /* A "?" (HelpTip) straight after a control, or after a group of them (segments, a select and its
+       label), keeps 8px clear of it, so the "?"'s square doesn't take taps meant for the control. */
+    :is(a, button, select, input, label, nav, :has(a, button, select, input)) + .help-tip {
+      margin-left: 0.5rem;
+    }
+  }
+}
+
 /* iPhones zoom the page into any field under 16px when it's tapped. Phones get 16px fields from their
    text-base classes, but one held sideways is wide enough for the smaller sm: sizes: on a touch screen
    that short, fields stay at 16px. */

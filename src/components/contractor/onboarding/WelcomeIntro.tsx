@@ -17,7 +17,7 @@ import { TrackedVideo, useIntroSave, type VideoProblem, type WatchProgress } fro
 const HELP: Help = {
   what: 'A short welcome video from Crazy Seal: how you make money with Crazy Seal, and how this portal helps you do it.',
   points: [
-    'Watch at least half of it to continue. You only do this once.',
+    'Watch at least a quarter of it to continue. You only do this once.',
     'Skipping ahead doesn’t count: the bar counts the parts you’ve played.',
     'Then a new company does four short practice steps in Get started, and the rest of the portal opens.',
     'You can keep watching to the end, or watch it again any time on Training.',
@@ -43,9 +43,10 @@ function length(seconds: number | null): string {
  * The welcome page (/portal/welcome/): the welcome video on its own page,
  * before Get started and the rest of the portal. The video sits in a centred
  * card with soft rounded corners and a shadow; under it, how much has been
- * watched and the half that opens Continue. Continue opens once half of it
- * has been played and saved (finishIntroVideo), and goes to Get started for
- * a new contractor, or their portal; a phone that can't play it can carry on.
+ * watched and the mark at a quarter that opens Continue. Continue opens once
+ * a quarter of it (INTRO_WATCH_SHARE) has been played and saved
+ * (finishIntroVideo), and goes to Get started for a new contractor, or their
+ * portal; a phone that can't play it can carry on.
  * Staff in View as of a real contractor see it as the contractor would, but
  * nothing is saved and Continue is open for them; in a "New contractor demo"
  * they go through it as the contractor would. Back to admin ends the view.
@@ -69,7 +70,7 @@ export function WelcomeIntro({
   toGetStarted: boolean
   /** They got through it before (watching it again): Continue is open. */
   done: boolean
-  /** They watched half before (nothing more to save; someone let through because it couldn't play still saves it). */
+  /** They watched a quarter before (nothing more to save; someone let through because it couldn't play still saves it). */
   watched: boolean
   /** Who's looking: the contractor, staff in View as, or staff in a demo (welcomeFrame). */
   frame: WelcomeFrame
@@ -83,7 +84,7 @@ export function WelcomeIntro({
   const [leaving, setLeaving] = useState(false)
   const save = useIntroSave({ url: video.url, skip: staffView || watched, mark })
   const pct = p.duration > 0 ? Math.min(100, Math.round((p.watched / p.duration) * 100)) : 0
-  const half = Math.round(INTRO_WATCH_SHARE * 100)
+  const needed = Math.round(INTRO_WATCH_SHARE * 100)
   const saved = save.state.status === 'saved'
   const open = done || staffView || saved
   // As it was when the page opened: saving their watch refreshes the page, which then says "watched".
@@ -131,7 +132,7 @@ export function WelcomeIntro({
         'Nothing you watch here is saved.'
       ) : (
         <span className="inline-flex items-center gap-1.5">
-          <Play className="h-3.5 w-3.5 shrink-0 text-[var(--p-primary)]" /> Watch at least half to continue
+          <Play className="h-3.5 w-3.5 shrink-0 text-[var(--p-primary)]" /> Watch at least a quarter to continue
         </span>
       )}
     </span>
@@ -152,8 +153,8 @@ export function WelcomeIntro({
         aria-valuenow={shown}
       >
         <div className="h-full rounded-full bg-[var(--p-primary)] bg-[image:var(--p-primary-grad)] transition-[width] duration-500" style={{ width: `${shown}%` }} />
-        {/* The half that opens Continue. */}
-        <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-[var(--p-ink)] opacity-40" style={{ left: `${half}%` }} />
+        {/* The mark at a quarter that opens Continue. */}
+        <div aria-hidden="true" className="absolute inset-y-0 w-0.5 bg-[var(--p-ink)] opacity-40" style={{ left: `${needed}%` }} />
       </div>
       {save.state.status === 'failed' && (
         <p role="alert" className="mt-2 flex flex-wrap items-center gap-2 text-sm text-red-300">
@@ -190,7 +191,7 @@ export function WelcomeIntro({
       <div className="flex w-full flex-col items-center gap-2 text-center">
         <button type="button" disabled={!open || leaving} onClick={go} className={twMerge(portalButton, 'w-full px-6 py-3 text-base sm:w-auto sm:min-w-64')}>
           {leaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-          {open ? 'Continue' : `Watch ${half}% to continue`} {open && !leaving && <ArrowRight className="h-4 w-4" />}
+          {open ? 'Continue' : `Watch ${needed}% to continue`} {open && !leaving && <ArrowRight className="h-4 w-4" />}
         </button>
         <p className="text-xs text-[var(--p-muted)]">{nextLine}</p>
       </div>
@@ -225,7 +226,7 @@ export function WelcomeIntro({
         {(demo || staffView) && (
           <p className="mb-4 w-full max-w-3xl rounded-2xl bg-[color-mix(in_oklab,var(--p-accent)_12%,transparent)] px-4 py-2.5 text-center text-sm text-[var(--p-ink)] ring-1 ring-[color-mix(in_oklab,var(--p-accent)_30%,transparent)] [@media(orientation:landscape)_and_(max-height:540px)]:hidden">
             {demo
-              ? `This is a demo company: you’re seeing a new contractor’s first day.${open ? '' : ' Watch half the video to go on, as they would.'} It’s saved in this demo only.`
+              ? `This is a demo company: you’re seeing a new contractor’s first day.${open ? '' : ' Watch a quarter of the video to go on, as they would.'} It’s saved in this demo only.`
               : `You’re viewing as ${contractorName}. Each person on their team sees this page once, before their portal. Nothing you watch here is saved.`}
           </p>
         )}
@@ -266,7 +267,7 @@ export function WelcomeIntro({
                 setP(next)
                 save.progress(next)
               }}
-              onHalf={save.half}
+              onEnough={save.enough}
               onProblem={setProblem}
             />
             <div className="px-2 pb-1.5 pt-3 sm:px-3 [@media(orientation:landscape)_and_(max-height:540px)]:hidden">{progress}</div>

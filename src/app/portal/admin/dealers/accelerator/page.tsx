@@ -175,12 +175,12 @@ export default async function AdminAcceleratorPage() {
             icon: <Clapperboard />,
             meta: onboarding.video ? 'Live in the portal' : 'Contractors see “coming soon”',
             help: {
-              what: 'The “Welcome to the Crazy Seal dealer portal” video. Everyone on a contractor’s team watches at least half of it, once, on a welcome page before their portal opens.',
+              what: 'The “Welcome to the Crazy Seal dealer portal” video. Everyone on a contractor’s team watches at least a quarter of it, once, on a welcome page before their portal opens.',
               points: [
                 'Upload the video file (MP4 or WebM), then press Save. It shows at once. YouTube and Vimeo links can’t be used: the portal counts how much of it each person played.',
                 'Skipping ahead doesn’t count. If someone’s phone can’t play it, they can carry on and watch it later.',
-                'Watching half of it also finishes the first getting-started step for their company. It’s at the top of Training too.',
-                'Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, get no welcome page, and watching it isn’t one of their steps.',
+                'It’s the introduction, not a getting-started step: a new contractor goes on from it to Get started. It’s at the top of Training too.',
+                'Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, and get no welcome page.',
                 'Staff in View as can open the welcome page; nothing they watch counts.',
               ],
             },

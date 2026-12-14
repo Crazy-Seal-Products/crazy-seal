@@ -663,3 +663,85 @@ test('the portal by the account’s own email: one from before the review keeps 
   assert.equal(viewOnly.registrations.find((r) => r.id === asked.id).moreInfoUrl, null, 'left out on the server, not just its button')
   assert.ok(viewOnly.registrations.find((r) => r.id === OLD).certificateUrl)
 })
+
+// ─── Changed since you opened it (the owner's decision of 2026-12-14: "they can approve anyway") ───
+
+const { changeSentence, decisionLands, timeAgo } = await import('@/lib/warranty/review-shared')
+const minutesAgo = (m) => new Date(Date.now() - m * 60_000).toISOString()
+/** Bob, another reviewer, changed it in his own browser: the row and its timeline line. */
+function bobDid(db, row, kind, patch, note = null, at = minutesAgo(2)) {
+  Object.assign(row, patch)
+  db.tables.warranty_review_events.push({ id: `e-${db.tables.warranty_review_events.length}`, registration_id: row.id, kind, actor_type: 'staff', actor_email: 'bob@crazyseal.com', actor_name: 'Bob Reyes', note, detail: {}, created_at: at })
+}
+
+test('what a reviewer is told when it changed since they opened it: who, to what, when and why', () => {
+  const now = Date.parse('2026-12-14T12:00:00Z')
+  const at = (m) => new Date(now - m * 60_000).toISOString()
+  assert.equal(changeSentence({ status: 'not_approved', by: 'Bob Reyes', at: at(2), note: 'A repair, not a full coating.' }, now), 'Bob Reyes marked this Doesn’t qualify 2 minutes ago: “A repair, not a full coating”.')
+  assert.equal(changeSentence({ status: 'approved', by: 'Bob Reyes', you: true, at: at(0.2), note: null }, now), 'You approved this just now.')
+  assert.equal(changeSentence({ status: 'flagged', by: 'Bob Reyes', at: at(90), note: null }, now), 'Bob Reyes asked the customer for more 2 hours ago.')
+  assert.equal(changeSentence({ status: 'resubmitted', by: null, customer: true, at: at(60 * 49), note: 'here you go' }, now), 'The customer sent what was asked for 2 days ago.')
+  assert.equal(changeSentence({ status: 'submitted', by: null, at: null, note: null }, now), 'Someone else put this back in To review.')
+  assert.equal(timeAgo(at(1), now), '1 minute ago')
+  assert.equal(timeAgo(null, now), '')
+  // Whether going ahead is still possible from there: the actions' own refusals.
+  assert.equal(decisionLands('approve', 'not_approved', true), true)
+  assert.equal(decisionLands('approve', 'approved', true), false)
+  assert.equal(decisionLands('deny', 'approved', true), false, 'under the review an approval stands')
+  assert.equal(decisionLands('deny', 'approved', false), true, 'one from before the review can still be turned down')
+  assert.equal(decisionLands('ask', 'not_approved', false), false, 'nobody is asked for more on one from before the review')
+  assert.equal(decisionLands('reopen', 'approved', true), false)
+  assert.equal(decisionLands('back', 'approved', true), true)
+})
+
+test('each decision sent with the status the page showed: changed since, nothing happens and it says who; “anyway” goes ahead from what they were told', async () => {
+  const db = await world()
+  const row = await registered(db)
+  // Bob asked for more in his browser while Amber had the page open (To review).
+  bobDid(db, row, 'info_requested', { status: 'flagged' }, 'Whole roof, from a ladder')
+  const ask = await actions.requestMoreInfo(row.id, { items: ['before_photos'] }, { seen: 'submitted' })
+  assert.deepEqual(ask, {
+    ok: false,
+    error: 'Bob Reyes asked the customer for more 2 minutes ago: “Whole roof, from a ladder”.',
+    changed: { status: 'flagged', label: 'Needs more info', by: 'Bob Reyes', you: false, customer: false, at: ask.changed.at, note: 'Whole roof, from a ladder', canGoAhead: true },
+  })
+  const deny = await actions.markNotApproved(row.id, 'A repair', 'admin', { seen: 'submitted' })
+  assert.equal(deny.ok, false)
+  assert.equal(deny.changed.canGoAhead, true)
+  assert.equal(db.tables.staff_notes.length, 0, 'no staff note for a decision that didn’t happen')
+  assert.equal(row.status, 'flagged')
+  assert.equal(db.tables.outbox.filter((o) => o.topic === 'warranty.info_request').length, 0, 'and nothing was sent')
+  // Doesn't qualify anyway: from the status she was told about.
+  assert.equal((await actions.markNotApproved(row.id, 'A repair', 'admin', { seen: 'flagged', anyway: true })).ok, true)
+  assert.equal(row.status, 'not_approved')
+  assert.equal(db.tables.warranty_review_events.at(-1).detail.anyway, true)
+  // Her own decision, from another tab that still shows Needs more info: "You".
+  const back = await actions.setRegistrationStatus(row.id, 'submitted', null, 'admin', { seen: 'flagged' })
+  assert.equal(back.error, 'You marked this Doesn’t qualify just now: “A repair”.')
+  assert.equal(back.changed.you, true)
+  // Undo approval when it isn't approved any more: told, and it can't go ahead from there.
+  const undo = await actions.undoApproval(row.id, { seen: 'approved' })
+  assert.equal(undo.changed.canGoAhead, false)
+  assert.equal(row.status, 'not_approved')
+  // What it shows now is what it is: Put back goes through.
+  assert.equal((await actions.reopenRegistration(row.id, { seen: 'not_approved' })).ok, true)
+  assert.equal(row.status, 'flagged')
+  // Without the status (an older caller): as it always was.
+  assert.equal((await actions.approveRegistration(row.id)).ok, true)
+  assert.equal(row.status, 'approved')
+})
+
+test('the same status as shown goes straight through; before 060 the change is read from the registration itself', async () => {
+  const db = await world({ review: false })
+  const row = db.tables.warranty_registrations.find((r) => r.id === LEGACY)
+  assert.equal((await actions.setRegistrationStatus(LEGACY, 'not_approved', 'Junk', 'admin', { seen: 'approved' })).ok, true)
+  assert.equal(row.status, 'not_approved')
+  // Bob approved it again in his browser (before 060 there's no timeline: the row says who and when).
+  Object.assign(row, { status: 'approved', reviewed_by_name: 'Bob Reyes', reviewed_by_email: 'bob@crazyseal.com', approved_at: minutesAgo(5) })
+  const told = await actions.setRegistrationStatus(LEGACY, 'submitted', null, 'admin', { seen: 'not_approved' })
+  assert.equal(told.error, 'Bob Reyes approved this 5 minutes ago.')
+  assert.equal(told.changed.canGoAhead, true, 'back to To review can still undo it')
+  assert.equal(row.status, 'approved')
+  assert.equal((await actions.setRegistrationStatus(LEGACY, 'submitted', null, 'admin', { seen: 'approved', anyway: true })).ok, true)
+  assert.equal(row.status, 'submitted')
+})

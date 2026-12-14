@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { toRow, type OutboxJob, type Queued } from '@/lib/outbox'
 import type { WarrantyMailInput } from '@/lib/email/warranty'
-import { infoItem, readInfoRequest, type InfoRequest, type ReviewStatus } from './review-shared'
+import { infoItem, isReviewStatus, readInfoRequest, readNotApproved, type InfoRequest, type ReviewStatus, type StatusChange } from './review-shared'
 
 /**
  * The warranty review on the server (migration 060; see review-shared.ts for the statuses).
@@ -164,6 +164,74 @@ export async function reviewEvents(registrationId: string): Promise<ReviewEvent[
     return null
   }
   return (data ?? []) as ReviewEvent[]
+}
+
+// ─── Who changed it (a decision refused because it changed since it was shown) ───
+
+/** The registration's columns a change is read from (the review's, when 060 is applied). */
+export interface ChangeRow {
+  id: string
+  status: string | null
+  review_required?: boolean | null
+  reviewed_by_name?: string | null
+  reviewed_by_email?: string | null
+  reviewed_at?: string | null
+  approved_at?: string | null
+  info_requested_at?: string | null
+  resubmitted_at?: string | null
+  not_approved_at?: string | null
+  not_approved_reason?: unknown
+}
+
+/** The registration as it is right now (not a cached read): after a step was refused, say. */
+export async function readChangeRow(id: string): Promise<ChangeRow | null> {
+  const { data, error } = await createAdminClient().from('warranty_registrations').select('*').eq('id', id).maybeSingle<ChangeRow>()
+  return error ? null : data ?? null
+}
+
+/** The status a timeline line left the registration in, or null for a line that didn't change it. */
+function statusAfter(e: ReviewEvent): ReviewStatus | null {
+  if (e.kind === 'approved') return 'approved'
+  if (e.kind === 'not_approved') return 'not_approved'
+  if (e.kind === 'info_requested') return 'flagged'
+  if (e.kind === 'resubmitted') return 'resubmitted'
+  if (e.kind !== 'reopened' && e.kind !== 'approval_undone') return null
+  const back = e.detail?.back_to
+  return isReviewStatus(back) ? back : 'submitted'
+}
+
+/**
+ * Who last changed the registration's status, when, and the reason or note with it: its latest
+ * timeline line that changed the status, when that line left it as it is now; otherwise (before 060,
+ * or a change the timeline doesn't have) what the registration itself says. `viewer` is who's asking
+ * (it says "You" when it was them).
+ */
+export async function lastChange(reg: ChangeRow, viewer?: string | null): Promise<StatusChange> {
+  const status: ReviewStatus = isReviewStatus(reg.status) ? reg.status : 'submitted'
+  const events = await reviewEvents(reg.id)
+  const last = [...(events ?? [])].reverse().find((e) => statusAfter(e) !== null)
+  const me = viewer?.trim().toLowerCase() || null
+  if (last && statusAfter(last) === status) {
+    const why = status === 'not_approved' ? last.note ?? readNotApproved(reg.not_approved_reason)?.note ?? null : status === 'flagged' ? last.note : null
+    return {
+      status,
+      by: last.actor_name || last.actor_email || null,
+      you: !!me && last.actor_type !== 'customer' && last.actor_email?.toLowerCase() === me,
+      customer: last.actor_type === 'customer',
+      at: last.created_at,
+      note: why,
+    }
+  }
+  const at = { approved: reg.approved_at, not_approved: reg.not_approved_at, flagged: reg.info_requested_at, resubmitted: reg.resubmitted_at, submitted: null }[status] ?? null
+  const staff = status === 'approved' || status === 'not_approved' || status === 'flagged'
+  return {
+    status,
+    by: staff ? reg.reviewed_by_name || reg.reviewed_by_email || null : null,
+    you: staff && !!me && reg.reviewed_by_email?.toLowerCase() === me,
+    customer: status === 'resubmitted',
+    at,
+    note: status === 'not_approved' ? readNotApproved(reg.not_approved_reason)?.note ?? null : null,
+  }
 }
 
 export interface SentEmail {
