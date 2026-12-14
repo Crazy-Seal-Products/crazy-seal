@@ -32,6 +32,12 @@ const faint = <span className="font-normal text-adm-faint">—</span>
 /** "1 order", "3 orders". */
 const orderCount = (n: number) => `${num(n)} ${n === 1 ? 'order' : 'orders'}`
 
+/** Getting started, for the list: Qualified, or how many steps they've done. */
+export interface OnboardingBadge {
+  qualified: boolean
+  steps: number
+}
+
 /**
  * Contractors: the map and the list in sync, as two parts of the page's box. The map has every
  * listed contractor's pin; the list shows 25 at a time with each contractor's spending. Pointing
@@ -45,6 +51,7 @@ export function ContractorsBoard({
   empty,
   quietDays,
   referralsReady,
+  onboarding = {},
 }: {
   rows: ContractorBoardRow[]
   range: { label: string; full: string; query: string }
@@ -52,6 +59,8 @@ export function ContractorsBoard({
   quietDays: number
   /** Migration 058 is applied, so leads our team referred count as open leads. */
   referralsReady: boolean
+  /** Getting started: "Qualified" or "Getting started" under each name that has either. */
+  onboarding?: Record<string, OnboardingBadge>
 }) {
   const [hover, setHover] = useState<string | null>(null)
   const [limit, setLimit] = useState(PAGE)
@@ -204,6 +213,11 @@ export function ContractorsBoard({
                         <Badge tone={TEAM_BADGE[c.team].tone}>{TEAM_BADGE[c.team].label}</Badge>
                       </span>
                     </span>
+                    {onboarding[c.id] && (
+                      <span className="mt-0.5 flex" title={onboarding[c.id].qualified ? 'Finished getting started, or marked Qualified' : `${onboarding[c.id].steps} getting-started steps done`}>
+                        {onboarding[c.id].qualified ? <Badge tone="good">Qualified</Badge> : <Badge tone="warn">Getting started</Badge>}
+                      </span>
+                    )}
                   </Td>
                   <Td className="hidden @6xl:table-cell">
                     <Badge tone={c.segment === 'rv' ? 'good' : 'gold'} dot={false}>

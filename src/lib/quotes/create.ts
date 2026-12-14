@@ -2,6 +2,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { decideHandoff, missingInfo, offerExpiresAt, priceQuote, roofSummary, type PriceResult } from '@/lib/pricing/engine'
 import { loadPricing, type PricingContext } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { discountsUnlocked } from '@/lib/onboarding/data'
+import { gateDiscounts, type GatedDiscount } from '@/lib/onboarding/gate'
 import { getPricingSettings } from '@/lib/pricing/settings'
 import { discountLabel, HANDOFF_LABEL, usd, type RoofInputs, type ShipTo } from '@/lib/pricing/types'
 import { closeCheckoutFirst, NO_DRAFT } from './checkout'
@@ -14,7 +16,9 @@ import { movedCompanyMessage } from '@/lib/contractor/moved'
 /**
  * Creating and repricing quotes. Every price comes from the engine
  * (src/lib/pricing/engine.ts) run on the server with the price list's costs
- * and, for a contractor, their order count. A quote's price is a live offer:
+ * and, for a contractor, their order count and tier, less any of those that
+ * need onboarding's Qualified while they aren't (src/lib/onboarding/gate.ts).
+ * A quote's price is a live offer:
  * it holds pricing_settings.offer_hours (72) from priced_at
  * (expires_at = priced_at + offer_hours). Once it expires it can be
  * refreshed: repricing makes a new revision (revision + 1, priced_at now, a
@@ -87,18 +91,66 @@ function price(
   })
 }
 
-/** Settings, tiers, price book and catalog, and the contractor's order count, or a QuoteError. */
-async function pricingFor(contractor: QuoteContractor | null | undefined): Promise<{ ctx: PricingContext; orderCount: number | null }> {
+/**
+ * Settings, tiers, price book and catalog, and the contractor's order count,
+ * or a QuoteError. `engine` is the contractor as the engine prices them: their
+ * tier and order count less what the onboarding gate locks (`locked`) until
+ * they're Qualified.
+ */
+async function pricingFor(contractor: QuoteContractor | null | undefined): Promise<{
+  ctx: PricingContext
+  orderCount: number | null
+  engine: { contractor: QuoteContractor | null; orderCount: number | null }
+  /** The contractor as they'd be priced without the gate, to tell whether `locked` changed the price. */
+  raw: { contractor: QuoteContractor | null; orderCount: number | null }
+  locked: GatedDiscount[]
+}> {
   try {
     const [ctx, orderCount] = await Promise.all([
       loadPricing(),
       contractor ? contractorOrderCount({ id: contractor.id, shopify_customer_ids: contractor.shopify_customer_ids ?? [] }) : Promise.resolve(null),
     ])
-    return { ctx, orderCount }
+    if (!contractor) return { ctx, orderCount, engine: { contractor: null, orderCount }, raw: { contractor: null, orderCount }, locked: [] }
+    // Qualified (or keeping their discounts) only matters while Pricing picks a discount that needs it; otherwise it isn't read at all.
+    const gated = ctx.settings.qualified_discounts
+    const unlocked = gated.length ? await discountsUnlocked(contractor.id, { strict: true }) : true
+    const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
+    return {
+      ctx,
+      orderCount,
+      engine: { contractor: { ...contractor, pricing_tier_id: own.contractorTierId }, orderCount: own.orderCount },
+      raw: { contractor, orderCount },
+      locked: own.locked,
+    }
   } catch (err) {
     console.error('[quotes] pricing load failed', err)
     throw new QuoteError('Prices aren’t available right now. Try again in a minute.')
   }
+}
+
+type PriceArgs = Omit<Parameters<typeof price>[1], 'contractor' | 'orderCount'>
+
+/**
+ * The locked discounts that made this price higher: priced again without the
+ * gate, it would cost less. Only those are recorded on the quote's history
+ * (and so offer its early refresh once the contractor is Qualified,
+ * src/lib/onboarding/requote.ts); a tier smaller than the live offer, or a
+ * staff price, records nothing.
+ */
+function lockedThatCounts(ctx: PricingContext, q: PriceArgs, r: PriceResult, raw: { contractor: QuoteContractor | null; orderCount: number | null }, locked: GatedDiscount[]): GatedDiscount[] {
+  if (!locked.length) return []
+  return price(ctx, { ...q, ...raw }).total < r.total ? locked : []
+}
+
+/**
+ * What the quote would cost if it were priced again now, with its own answers
+ * and staff price: read only (nothing is saved, no checkout is closed). Throws
+ * a QuoteError when prices can't be loaded.
+ */
+export async function priceQuoteAsNow(quote: QuoteRow): Promise<PriceResult> {
+  const contractor = await contractorFor(quote)
+  const { ctx, engine } = await pricingFor(contractor)
+  return price(ctx, { audience: quote.audience, inputs: quote.inputs, phone: quote.phone, shipTo: quote.ship_to, ...engine, override: quote.price_override })
 }
 
 const discountText = (q: Pick<QuoteRow, 'tier_name' | 'discount_pct'>) => (q.discount_pct > 0 ? discountLabel(q.tier_name, q.discount_pct) : 'full price')
@@ -133,9 +185,11 @@ export function sameShipTo(a: ShipTo | null | undefined, b: ShipTo | null | unde
 }
 
 export async function createQuote(input: NewQuote, actor: string): Promise<QuoteRow> {
-  const { ctx, orderCount } = await pricingFor(input.contractor)
+  const { ctx, orderCount, engine, raw, locked: gatedOut } = await pricingFor(input.contractor)
   const override = input.override ?? null
-  const r = price(ctx, { audience: input.audience, inputs: input.inputs, phone: input.buyer.phone, shipTo: input.buyer.shipTo, contractor: input.contractor, orderCount, override })
+  const args: PriceArgs = { audience: input.audience, inputs: input.inputs, phone: input.buyer.phone, shipTo: input.buyer.shipTo, override }
+  const r = price(ctx, { ...args, ...engine })
+  const locked = lockedThatCounts(ctx, args, r, raw, gatedOut)
   if (!r.lines.length) throw new QuoteError('We couldn’t price materials for this roof. Call us and we’ll quote it.')
 
   const now = new Date()
@@ -181,7 +235,17 @@ export async function createQuote(input: NewQuote, actor: string): Promise<Quote
     : ''
   await addQuoteEvent(quote.id, 'created', `${quote.number} created: ${roofSummary(quote.inputs)}, ${usd(quote.total)} (${discountText(quote)}, ${r.basis.label.toLowerCase()}), offer good ${ctx.settings.offer_hours} hours${staffPrice}`, {
     actor,
-    data: { total: quote.total, tier: quote.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, source: quote.source, ...(override ? { override } : {}), ...input.createdData },
+    data: {
+      total: quote.total,
+      tier: quote.tier_name,
+      discount: r.discount_kind,
+      basis: r.basis.label,
+      orders: orderCount,
+      source: quote.source,
+      ...(override ? { override } : {}),
+      ...(locked.length ? { locked } : {}),
+      ...input.createdData,
+    },
   })
   if (r.unavailable.length) await addQuoteEvent(quote.id, 'handoff', `The store had nothing to price for: ${r.unavailable.join(', ')}`, { actor: 'Quote builder', data: { unavailable: r.unavailable } })
   else if (quote.handoff) await addQuoteEvent(quote.id, 'handoff', `Goes to staff: ${HANDOFF_LABEL[quote.handoff]}`, { actor: 'Quote builder', data: { handoff: quote.handoff } })
@@ -240,11 +304,13 @@ export async function repriceQuote(
   if (changes && read.revision !== changes.fromRevision) throw new QuoteError(CHANGED_SINCE)
   const override = opts.override !== undefined ? opts.override : read.price_override
   const contractor = await contractorFor(read)
-  const { ctx, orderCount } = await pricingFor(contractor)
+  const { ctx, orderCount, engine, raw, locked: gatedOut } = await pricingFor(contractor)
   const now = Date.now()
   const inputs = changes ? changes.inputs : read.inputs
   const shipTo = changes ? changes.shipTo : read.ship_to
-  const r = price(ctx, { audience: read.audience, inputs, phone: read.phone, shipTo, contractor, orderCount, override })
+  const args: PriceArgs = { audience: read.audience, inputs, phone: read.phone, shipTo, override }
+  const r = price(ctx, { ...args, ...engine })
+  const locked = lockedThatCounts(ctx, args, r, raw, gatedOut)
   if (!r.lines.length) throw new QuoteError('Nothing on this quote can be priced right now.')
 
   const expires = offerExpiresAt(now, ctx.settings.offer_hours)
@@ -282,7 +348,7 @@ export async function repriceQuote(
     `${changes ? `Changed to ${roofSummary(next.inputs)} and repriced` : 'Repriced'} as revision ${revision}: ${usd(next.total)} (${change}; ${discountText(next)}), offer good ${ctx.settings.offer_hours} hours${opts.reason ? `. ${opts.reason}` : ''}`,
     {
       actor: opts.actor,
-      data: { revision, total: next.total, previous_total: read.total, discount_pct: next.discount_pct, tier: next.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, expires_at: next.expires_at },
+      data: { revision, total: next.total, previous_total: read.total, discount_pct: next.discount_pct, tier: next.tier_name, discount: r.discount_kind, basis: r.basis.label, orders: orderCount, expires_at: next.expires_at, ...(locked.length ? { locked } : {}) },
     },
   )
   if (r.unavailable.length) await addQuoteEvent(next.id, 'handoff', `The store had nothing to price for: ${r.unavailable.join(', ')}`, { actor: 'Quote builder', data: { unavailable: r.unavailable } })

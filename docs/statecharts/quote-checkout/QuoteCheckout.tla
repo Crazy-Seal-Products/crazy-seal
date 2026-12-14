@@ -220,9 +220,13 @@ RefreshOnLink ==
     /\ linkChanged' = (linkChanged \/ audience = "contractor")
     /\ UNCHANGED <<ov, reoffered, asked>>
 
-\* The portal's Refresh (refreshPortalQuote, quotes.create): only once the offer has ended.
+\* The portal's Refresh (refreshPortalQuote, quotes.create): once the offer has ended, or (since
+\* 2026-12-08, Fixed) while it's live when the quote was priced without a contractor discount that
+\* needed onboarding's Qualified and the contractor is Qualified now (lockedSincePriced). The model
+\* doesn't track Qualified, so it lets that early refresh happen any time; it's the same step as
+\* Save changes with the same answers (ContractorEdits), so it adds no state.
 ContractorRefreshes ==
-    /\ "reprice" \in Actors /\ audience = "contractor" /\ ~live /\ Reprices(overrideStored, FALSE, overrideStored)
+    /\ "reprice" \in Actors /\ audience = "contractor" /\ (~live \/ Fixed) /\ Reprices(overrideStored, FALSE, overrideStored)
     /\ UNCHANGED <<ov, reoffered, asked, linkChanged>>
 
 \* The portal builder's Save changes (updatePortalQuote, quotes.create): repriceQuote with the new

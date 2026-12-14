@@ -12,7 +12,8 @@ import { dateShort, dayKey, money0, num, pct } from '@/lib/portal/admin/format'
 import { one, pick, type SearchParams } from '@/lib/portal/admin/params'
 import { datesLabel, parsePeriod, periodLabel, periodParams } from '@/lib/portal/admin/ranges'
 import { ActionButton } from '@/components/portal/admin/controls'
-import { ContractorsBoard, type ContractorBoardRow } from '@/components/portal/admin/ContractorsBoard'
+import { ContractorsBoard, type ContractorBoardRow, type OnboardingBadge } from '@/components/portal/admin/ContractorsBoard'
+import { onboardingSummaries } from '@/lib/onboarding/data'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
 import { BoxSection, PageBox } from '@/components/portal/admin/PageBox'
 import { PagePanel, PanelHeading, PanelNote, PanelStat } from '@/components/portal/admin/PagePanel'
@@ -29,6 +30,8 @@ const FILTERS = [
   { key: 'noaccount', label: 'No account' },
   { key: 'pipeline', label: 'Open leads or quotes' },
   { key: 'quiet', label: 'Gone quiet' },
+  { key: 'qualified', label: 'Qualified' },
+  { key: 'unqualified', label: 'Not qualified' },
 ] as const
 
 /** The title bar's words for each tab. */
@@ -38,6 +41,8 @@ const FILTER_TITLE: Record<(typeof FILTERS)[number]['key'], string> = {
   noaccount: 'Contractors with no account',
   pipeline: 'Contractors with open leads or quotes',
   quiet: 'Contractors gone quiet',
+  qualified: 'Qualified contractors',
+  unqualified: 'Contractors not qualified yet',
 }
 
 const TYPES = [
@@ -54,8 +59,13 @@ const SCOPES = [
 
 type Filter = (typeof FILTERS)[number]['key']
 
-const test = (f: Filter, d: ContractorBoardRow) =>
-  f === 'pipeline'
+/** `qualified`: the ids of contractors who finished getting started or were marked Qualified (065). */
+const test = (f: Filter, d: ContractorBoardRow, qualified: ReadonlySet<string>) =>
+  f === 'qualified'
+    ? qualified.has(d.id)
+    : f === 'unqualified'
+      ? !qualified.has(d.id)
+      : f === 'pipeline'
     ? d.pipeline.open > 0
     : f === 'quiet'
       ? d.pipeline.quiet
@@ -85,6 +95,8 @@ const ORDER: Record<Filter, (a: ContractorBoardRow, b: ContractorBoardRow) => nu
   noaccount: activeFirst,
   pipeline: (a, b) => b.pipeline.openQuoteValue - a.pipeline.openQuoteValue || b.pipeline.open - a.pipeline.open,
   quiet: (a, b) => (b.pipeline.idle ?? -1) - (a.pipeline.idle ?? -1),
+  qualified: activeFirst,
+  unqualified: activeFirst,
 }
 
 export default async function AdminContractorsPage({ searchParams }: { searchParams: SearchParams }) {
@@ -109,6 +121,14 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
       return null
     }),
   ])
+  // Getting started (065): Qualified, or steps done. Empty before 065 is applied, or if it can't be read.
+  const onboarding = await onboardingSummaries(records.map((d) => d.id)).catch((err) => {
+    console.error('[contractors] onboarding', err)
+    return { available: false, byId: new Map<string, { qualifiedAt: string | null; steps: number }>() }
+  })
+  const qualified = new Set([...onboarding.byId].filter(([, o]) => o.qualifiedAt).map(([id]) => id))
+  const badges: Record<string, OnboardingBadge> = {}
+  for (const [id, o] of onboarding.byId) if (o.qualifiedAt || o.steps) badges[id] = { qualified: Boolean(o.qualifiedAt), steps: o.steps }
   const since = coverage.first ? dateShort(coverage.first) : 'the start of the history'
   // "Month to date", or Custom's dates; in full, "Month to date, Dec 1 – Dec 13".
   const rangeLabel = periodLabel(period.key, w, today)
@@ -136,7 +156,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
       (!q || [d.name, d.contact, d.email, d.city, d.state, d.zip, d.slug, d.repName, ...d.reps].some((v) => v?.toLowerCase().includes(q))),
   )
   // Names are already in order; ties keep it.
-  const rows = searched.filter((d) => test(filter, d)).sort((a, b) => ORDER[filter](a, b) || a.name.localeCompare(b.name))
+  const rows = searched.filter((d) => test(filter, d, qualified)).sort((a, b) => ORDER[filter](a, b) || a.name.localeCompare(b.name))
   const params = {
     q: one(sp.q),
     scope: myRepId && scope === 'all' ? 'all' : undefined,
@@ -267,6 +287,16 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
           sub={`${num(s.count - s.withShopify)} with no Shopify match`}
           help="Contractors with at least one Shopify customer record linked to them. We only see a contractor’s spending through these links."
         />
+        {onboarding.available && (
+          <PanelStat
+            label="Qualified"
+            value={num(qualified.size)}
+            sub="finished getting started, or marked Qualified"
+            href={tab('qualified')}
+            active={filter === 'qualified'}
+            help="Contractors who finished the getting-started steps in their portal, or whom staff marked Qualified on their page. Discounts that need Qualified (set on the Pricing page) apply to them."
+          />
+        )}
         <PanelHeading>Leads and quotes</PanelHeading>
         <PanelStat
           label="Open leads or quotes"
@@ -303,13 +333,19 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
             '“Open leads or quotes”: they have leads nobody has priced, or quotes that aren’t ordered yet.',
             `“Gone quiet”: they have open leads or quotes, but nobody on their team has done anything in their portal, or ordered, for ${QUIET_DAYS} days or more. The count starts from their oldest open lead or quote if that came in later.`,
             'The list starts with active contractors (they have signed in to the Pro Hub at least once and have spent money with us), biggest spenders first, then everyone else by lifetime spend. “Open leads or quotes” puts the biggest open quotes first, and “Gone quiet” the longest quiet.',
+            '“Qualified”: they finished getting started in their portal, or someone marked them Qualified. “Not qualified”: everyone else. Under a name, “Getting started” means they have done some of the steps.',
             'Open a contractor for the rest: where they came from, their Shopify links, whether they’re listed and on the map, and all their orders.',
           ],
         }}
         helpLabel="Filter tabs"
         meta={`${num(rows.length)} ${rows.length === 1 ? 'contractor' : 'contractors'}${scope === 'mine' ? ' · yours' : ''}${type === 'all' ? '' : ` · ${typeLabel}`}${q ? ` matching “${one(sp.q)}”` : ''}`}
         tabsLabel="Contractor filters"
-        tabs={FILTERS.map((f) => ({ key: f.key, label: f.label, count: searched.filter((d) => test(f.key, d)).length, href: tab(f.key) }))}
+        tabs={FILTERS.filter((f) => onboarding.available || (f.key !== 'qualified' && f.key !== 'unqualified')).map((f) => ({
+          key: f.key,
+          label: f.label,
+          count: searched.filter((d) => test(f.key, d, qualified)).length,
+          href: tab(f.key),
+        }))}
         value={filter}
         toolbar={
           <>
@@ -371,6 +407,7 @@ export default async function AdminContractorsPage({ searchParams }: { searchPar
           range={{ label: rangeLabel, full: rangeFull, query: dateQuery }}
           quietDays={quietDays}
           referralsReady={pipelines?.referralsReady ?? false}
+          onboarding={badges}
           empty={scope === 'mine' && !scoped.length ? 'No contractors are assigned to you yet. A contractor’s rep is set on their page, under Pricing & account.' : undefined}
         />
 

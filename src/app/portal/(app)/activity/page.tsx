@@ -22,6 +22,7 @@ const ENTITIES: { key: string; label: string }[] = [
   { key: 'warranties', label: 'Warranties' },
   { key: 'team', label: 'Team' },
   { key: 'brand', label: 'Your brand' },
+  { key: 'onboarding', label: 'Getting started' },
   { key: 'session', label: 'Crazy Seal visits' },
 ]
 

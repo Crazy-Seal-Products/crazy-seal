@@ -9,7 +9,8 @@ import { getPortalView } from '@/lib/contractor/portal-view'
 import { PREVIEW_COMPANY_ID } from '@/lib/contractor/provision'
 import { VIEW_AS_HOME } from '@/lib/pro/view-as'
 import { refreshIfStale } from '@/lib/portal/admin/refresh'
-import { cookies } from 'next/headers'
+import { cookies, headers } from 'next/headers'
+import { needsWelcome, welcomeFor } from '@/lib/onboarding/intro'
 import { PORTAL_INTRO_COOKIE, PORTAL_THEME_COOKIE, portalThemeFor } from '@/lib/contractor/theme'
 import { PortalFrame } from '@/components/contractor/PortalFrame'
 import { curtisFor } from '@/lib/agent/dealer/status'
@@ -69,6 +70,8 @@ export default async function ContractorPortalLayout({ children }: { children: R
   }
 
   const { viewer } = state
+  // Each person on a team watches half the welcome video before the rest of the portal (src/lib/onboarding/intro.ts).
+  if (await needsWelcome(viewer)) redirect(welcomeFor((await headers()).get('x-cs-portal-path')))
   // Quote requests from the contractor's Crazy Seal page become customers and projects. Not on a View as
   // page load (opening a view changes nothing by itself); the contractor's next visit does it.
   if (!viewer.viewAs && can(viewer, 'projects.view')) await importWebsiteLeads(viewer.contractor.id)

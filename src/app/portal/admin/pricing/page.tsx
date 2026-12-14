@@ -15,6 +15,12 @@ import { PricingTabs, type PricingView } from '@/components/portal/admin/pricing
 import { SummaryRow } from '@/components/portal/admin/pricing/PricingSummary'
 import { SettingsForm } from '@/components/portal/admin/pricing/SettingsForm'
 import { TiersEditor } from '@/components/portal/admin/pricing/TiersEditor'
+import { QualifiedDiscountsForm } from '@/components/portal/admin/onboarding/QualifiedDiscountsForm'
+import { qualifiedCount } from '@/lib/onboarding/data'
+import { getOnboardingContent } from '@/lib/onboarding/content'
+
+// Ticking a discount in Needs Qualified first checks every contractor's discount (src/lib/onboarding/keep.ts).
+export const maxDuration = 120
 
 export const metadata: Metadata = { title: 'Pricing' }
 
@@ -37,7 +43,7 @@ export default async function PricingPage() {
   const admin = await requirePortalAdmin('pricing')
   // The Change log is for Developers only (while one views the admin as someone else, they see what that person sees).
   const developer = admin.role === TOP_ROLE
-  const [settings, tiers, book, log, usageRows] = await Promise.all([
+  const [settings, tiers, book, log, usageRows, qualified, onboarding] = await Promise.all([
     getPricingSettings(),
     listTiers(),
     getPriceBook(),
@@ -47,6 +53,8 @@ export default async function PricingPage() {
       .select('pricing_tier_id')
       .not('pricing_tier_id', 'is', null)
       .then((r) => r.data ?? []),
+    qualifiedCount(),
+    getOnboardingContent(),
   ])
   const catalog = await getQuoteCatalog().catch((err) => {
     console.error('[pricing] catalog load failed', err)
@@ -118,6 +126,20 @@ export default async function PricingPage() {
         ],
       },
     },
+    {
+      id: 'qualified',
+      meta: qualified == null ? 'Contractor discounts that wait for getting started' : `${num(qualified)} contractor${qualified === 1 ? ' is' : 's are'} Qualified`,
+      help: {
+        what: 'Contractor discounts that a contractor gets only once they’re Qualified: they finished the short getting-started steps in their portal, or staff marked them Qualified on their page.',
+        points: [
+          'Nothing ticked: no discount waits for Qualified. This is how it starts.',
+          'Ticked: a new contractor doesn’t get that discount on quotes until they’re Qualified. Quotes already priced keep their price.',
+          'Contractors who already get it when you tick it keep their discounts: all of them, including any you tick later. They still go through getting started like everyone.',
+          'To give someone their discounts now, use Keep their discounts (or Mark Qualified) on their page.',
+          'The sale everyone gets, public tiers and a staff price still apply as usual.',
+        ],
+      },
+    },
     ...(developer
       ? [
           {
@@ -127,7 +149,7 @@ export default async function PricingPage() {
               what: 'Every change to prices, costs, tiers and settings, newest first, with who made it and when. Only Developers see it.',
               points: [
                 'cost: a product size in the Price book. tier: a tier. settings: the settings or the Price list.',
-                'contractor: one contractor’s tier, payment terms or sales rep.',
+                'contractor: one contractor’s tier, payment terms, sales rep or Qualified.',
               ],
             },
           },
@@ -146,7 +168,7 @@ export default async function PricingPage() {
             `Each quote starts from the Price list. RV roofs and roofs under ${firstBand} sq ft pay retail prices. Bigger roofs pay lower “project” prices, by size.`,
             'Then the quote gets the single best discount it can. Discounts never add together.',
             'Changes count for new quotes and quotes priced again. A saved quote keeps its price until it is repriced.',
-            'The tabs switch between the price list, margins, price book, settings and tiers. The summary is in the panel on the right (the Summary button on smaller screens).',
+            'The tabs switch between the price list, margins, price book, settings, tiers and the discounts that need Qualified. The summary is in the panel on the right (the Summary button on smaller screens).',
             logged,
           ],
         }}
@@ -204,6 +226,13 @@ export default async function PricingPage() {
           sub="Sizes with their own cost, a fixed price, or turned off"
           help="Product sizes in the Price book with their own cost, a fixed markup, or switched off. Most sizes have none and use the Price list."
         />
+        <SummaryRow
+          label="Needs Qualified"
+          view="qualified"
+          value={settings.qualified_discounts.length ? num(settings.qualified_discounts.length) : 'None'}
+          sub={qualified == null ? 'Discounts that wait for getting started' : `${num(qualified)} contractor${qualified === 1 ? '' : 's'} Qualified`}
+          help="Contractor discounts a contractor gets only once they’re Qualified (they finished getting started in their portal, or staff marked them). See Needs Qualified."
+        />
       </PagePanel>
 
       <div className="mt-4">
@@ -220,6 +249,16 @@ export default async function PricingPage() {
             ),
             settings: <SettingsForm settings={settings} />,
             tiers: <TiersEditor tiers={tiers} usage={usage} />,
+            qualified: (
+              <div className="max-w-2xl @lg:px-3">
+                <QualifiedDiscountsForm initial={settings.qualified_discounts} available={settings.has_onboarding_gate} />
+                {settings.has_onboarding_gate && !onboarding.video && (
+                  <p className="border-t border-adm-line px-3 py-2 text-[12px] text-adm-muted">
+                    No welcome video yet. Until one is added in Contractors &gt; Training, contractors finish getting started without watching it.
+                  </p>
+                )}
+              </div>
+            ),
             ...(developer ? {
               'change-log': log.length ? (
                 <ul className="divide-y divide-adm-line">

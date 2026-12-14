@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T09:35:20.009Z",
+  "generatedAt": "2026-12-14T09:44:59.814Z",
   "routes": [
     {
       "path": "/",
@@ -647,6 +647,26 @@
       "admin": false
     },
     {
+      "path": "/portal/get-started/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/get-started/order/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/get-started/quote/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/get-started/warranty/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
       "path": "/portal/jobs/",
       "dynamic": false,
       "admin": false
@@ -828,6 +848,11 @@
     },
     {
       "path": "/portal/warranty/",
+      "dynamic": false,
+      "admin": false
+    },
+    {
+      "path": "/portal/welcome/",
       "dynamic": false,
       "admin": false
     },

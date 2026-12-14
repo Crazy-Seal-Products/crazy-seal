@@ -7,6 +7,9 @@ import { requirePortal } from '@/lib/contractor/guard'
 import { getContractorViewer } from '@/lib/contractor/viewer'
 import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { unlockedIfGated } from '@/lib/onboarding/data'
+import { LockedDiscountNote } from '@/components/contractor/onboarding/LockedDiscountNote'
+import { gateDiscounts } from '@/lib/onboarding/gate'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listQuoteEvents } from '@/lib/quotes/events'
 import { editLock, termsOrderRequested } from '@/lib/quotes/locks'
@@ -58,15 +61,17 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
     )
   }
 
-  const [ctx, orderCount, quotable] = await Promise.all([
-    loadPricing().catch((err) => {
-      console.error('[portal quotes] pricing load failed', err)
-      return null
-    }),
+  const pricingLoad = loadPricing().catch((err) => {
+    console.error('[portal quotes] pricing load failed', err)
+    return null
+  })
+  const [ctx, orderCount, unlocked, quotable] = await Promise.all([
+    pricingLoad,
     contractorOrderCount(viewer.contractor).catch((err) => {
       console.error('[portal quotes] order count failed', err)
       return null
     }),
+    unlockedIfGated(viewer.contractor.id, pricingLoad.then((p) => p?.settings)),
     quotableProjects(viewer),
   ])
   if (!ctx) {
@@ -93,15 +98,19 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
   }
 
   const c = viewer.contractor
-  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: c.pricing_tier_id, paymentTerms: c.payment_terms, orderCount })
+  // Their tier and order count, less what needs onboarding's Qualified (the server prices it the same way).
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
+  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })
 
   return (
-    <PortalQuoteBuilder
+    <>
+      <LockedDiscountNote locked={own.locked} />
+      <PortalQuoteBuilder
       key={`${quote.id}:${quote.revision}`}
       pricing={pricing}
       projects={projects}
       initialProjectId={null}
-      tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount, portalDiscountName)}
+      tierLabel={contractorPriceLabel({ pricing_tier_id: own.contractorTierId }, ctx.tiers, ctx.settings, own.orderCount, portalDiscountName)}
       terms={c.payment_terms === 'terms'}
       contractorName={viewer.contractorName}
       editing={{
@@ -116,6 +125,7 @@ export default async function EditPortalQuotePage({ params }: { params: Params }
         notes: quote.notes,
         checkoutOpen: Boolean(quote.shopify_draft_order_id),
       }}
-    />
+      />
+    </>
   )
 }

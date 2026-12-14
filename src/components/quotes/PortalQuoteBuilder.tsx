@@ -34,7 +34,9 @@ import { EMPTY_ROOF, usePricePreview, type RoofDraft } from './RoofQuestions'
  * open it from one: ?project=<id>) to prefill a new quote's roof and ship-to
  * from it; a roof with no project opens it with just its size (?sqft=<n>).
  * The server prices the quote again whenever it's saved. Leaving with
- * unsaved work asks first.
+ * unsaved work asks first. With `practice` (getting started's practice kit,
+ * /portal/get-started/quote/) Save hands the answers to practice.save
+ * instead: nothing goes into Quotes.
  */
 
 /** A saved quote the builder opens on ("Edit quote"). */
@@ -97,6 +99,12 @@ export function draftFromInputs(i: RoofInputs): RoofDraft {
 }
 
 const EMPTY_SHIP: ShipTo = { street: '', city: '', state: '', zip: '' }
+
+/** Getting started's practice kit: where Save goes instead, and the last practice kit's answers to start from. */
+export interface PracticeBuilder {
+  save: (answers: { inputs: RoofInputs; projectId: null; shipTo: ShipTo | null; notes: string }) => Promise<{ ok: true } | { ok: false; error: string }>
+  initial?: { inputs: RoofInputs; shipTo: ShipTo | null } | null
+}
 
 interface Form {
   projectId: string
@@ -301,6 +309,7 @@ export function PortalQuoteBuilder({
   contractorName,
   recent,
   editing = null,
+  practice = null,
 }: {
   pricing: ClientPricing
   projects: QuoteProjectOption[]
@@ -315,8 +324,11 @@ export function PortalQuoteBuilder({
   recent?: React.ReactNode
   /** Editing this saved quote rather than making a new one. */
   editing?: EditingQuote | null
+  /** Getting started's practice kit (not saved as a quote). */
+  practice?: PracticeBuilder | null
 }) {
   const [first] = useState<Form>(() => {
+    if (practice?.initial) return { projectId: '', draft: draftFromInputs(practice.initial.inputs), ship: { ...EMPTY_SHIP, ...(practice.initial.shipTo ?? {}) }, notes: '' }
     if (editing) return { projectId: editing.projectId ?? '', draft: draftFromInputs(editing.inputs), ship: { ...EMPTY_SHIP, ...(editing.shipTo ?? {}) }, notes: editing.notes ?? '' }
     const p = projects.find((x) => x.id === initialProjectId) ?? null
     const draft = !p && initialSqft ? { ...EMPTY_ROOF, sqft: String(initialSqft) } : portalDraftFromProject(p)
@@ -379,6 +391,12 @@ export function PortalQuoteBuilder({
     const at = form
     const answers = { inputs, projectId: projectId || null, shipTo: ship.street || ship.city || ship.zip ? ship : null, notes }
     start(async () => {
+      if (practice) {
+        // Practice: practice.save checks it and moves on; nothing is saved as a quote.
+        const p = await practice.save({ ...answers, projectId: null })
+        if (!p.ok) setError(p.error)
+        return
+      }
       const r = saved ? await updatePortalQuote(saved.id, { ...answers, revision: saved.revision }) : await createPortalQuote(answers)
       if (!r.ok) return setError(r.error)
       if (r.quote) setSaved(r.quote)
@@ -411,11 +429,11 @@ export function PortalQuoteBuilder({
   return (
     <>
       <Link
-        href={saved ? `/portal/quotes/${saved.id}/` : project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
+        href={practice ? '/portal/get-started/' : saved ? `/portal/quotes/${saved.id}/` : project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
         onClick={confirmLeave}
         className="group mb-4 inline-flex items-center gap-1.5 text-sm text-[var(--p-muted)] transition hover:text-[var(--p-ink)]"
       >
-        <ArrowLeft className="h-4 w-4 transition group-hover:-translate-x-0.5" /> {saved ? `Quote ${saved.number}` : project ? project.name : 'All quotes'}
+        <ArrowLeft className="h-4 w-4 transition group-hover:-translate-x-0.5" /> {practice ? 'All steps' : saved ? `Quote ${saved.number}` : project ? project.name : 'All quotes'}
       </Link>
       <ViewHeader
         kicker={saved ? `Quote builder · ${saved.number}` : 'Quote builder'}
@@ -694,10 +712,11 @@ export function PortalQuoteBuilder({
                 offerHours={pricing.settings.offer_hours}
                 error={error}
                 notice={saveState === 'saved' ? notice : null}
-                cancelHref={project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
+                cancelHref={practice ? '/portal/get-started/' : project ? `/portal/projects/${project.id}/` : '/portal/quotes/'}
                 onSave={save}
                 onDiscard={discard}
                 onLeave={confirmLeave}
+                practice={Boolean(practice)}
               />
             }
           />

@@ -11,6 +11,8 @@ import { DashboardView, type MonthBar } from '@/components/contractor/dashboard/
 import { InvitationBanner } from '@/components/contractor/dashboard/InvitationBanner'
 import { SimpleHome } from '@/components/contractor/dashboard/SimpleHome'
 import { curtisFor } from '@/lib/agent/dealer/status'
+import { OnboardingCard } from '@/components/contractor/onboarding/OnboardingCard'
+import { loadOnboardingView } from '@/lib/onboarding/view'
 
 export const metadata: Metadata = { title: 'Dashboard' }
 
@@ -33,13 +35,24 @@ function lastTwelveMonths(orders: { createdAt: string | null; total: number | nu
   return months.map(({ label, total, count }) => ({ label, total: Math.round(total), count }))
 }
 
+/** Getting started's card (wave2/10): on a contractor's team, until the company is Qualified. Never blocks the page. */
+function loadOnboarding(viewer: Awaited<ReturnType<typeof requireAccount>>['viewer']) {
+  if (!viewer) return Promise.resolve(null)
+  return loadOnboardingView(viewer).catch((err) => {
+    console.error('[portal] onboarding', err)
+    return null
+  })
+}
+
 /**
  * The portal's home. In the simple portal (everyone's default): big buttons
  * for building a kit, quotes, orders, warranties and help (SimpleHome). With
  * View all: the dashboard, laid out like Thermo's dealer dashboard. On a
  * contractor's team: the company's numbers, projects, quotes and activity,
- * plus the person's own Pro Hub account (orders, warranties, rewards). For an
- * account on no team: everything Pro Hub's home showed, in the same design.
+ * plus the person's own Pro Hub account (orders, warranties, rewards), with
+ * getting started's next step on top until the company is Qualified (then a
+ * Qualified badge). For an account on no team: everything Pro Hub's home
+ * showed, in the same design.
  */
 export default async function PortalDashboardPage() {
   const { account, viewer } = await requireAccount('dashboard.view')
@@ -47,7 +60,12 @@ export default async function PortalDashboardPage() {
   const view = await getPortalView(account, viewer?.contractor.id ?? null)
 
   if (view === 'simple') {
-    const [data, invitation, state] = await Promise.all([loadSimpleHome(account.user, viewer), viewer ? Promise.resolve(null) : getPendingInvitation(), getViewerState()])
+    const [data, invitation, state, onboarding] = await Promise.all([
+      loadSimpleHome(account.user, viewer),
+      viewer ? Promise.resolve(null) : getPendingInvitation(),
+      getViewerState(),
+      loadOnboarding(viewer),
+    ])
     return (
       <SimpleHome
         firstName={account.firstName}
@@ -73,15 +91,17 @@ export default async function PortalDashboardPage() {
             accessSummary={invitation.access ? accessSummary(invitation.access) : null}
           />
         )}
+        {onboarding && <OnboardingCard view={onboarding} />}
       </SimpleHome>
     )
   }
 
-  const [summary, company, orders, invitation] = await Promise.all([
+  const [summary, company, orders, invitation, onboarding] = await Promise.all([
     loadAccountSummary(account.user),
     viewer ? getDashboard(viewer) : Promise.resolve(null),
     showOrders ? loadPortalOrders(account.user, viewer?.contractor ?? null).catch(() => null) : Promise.resolve(null),
     viewer ? Promise.resolve(null) : getPendingInvitation(),
+    loadOnboarding(viewer),
   ])
 
   const place = viewer ? [viewer.contractor.city, viewer.contractor.state].filter(Boolean).join(', ') : ''
@@ -97,6 +117,7 @@ export default async function PortalDashboardPage() {
           accessSummary={invitation.access ? accessSummary(invitation.access) : null}
         />
       )}
+      {onboarding && <OnboardingCard view={onboarding} />}
       <DashboardView
         firstName={account.firstName}
         kicker={kicker}

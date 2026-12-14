@@ -5,6 +5,8 @@ import { requirePortal } from '@/lib/contractor/guard'
 import { can } from '@/lib/contractor/roles'
 import { clientPricing, loadPricing } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { unlockedIfGated } from '@/lib/onboarding/data'
+import { gateDiscounts } from '@/lib/onboarding/gate'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { listContractorQuotes } from '@/lib/quotes/data'
 import { contractorPriceLabel, projectNamesFor, quotableProjects } from '@/lib/quotes/portal'
@@ -12,6 +14,7 @@ import { PortalQuoteBuilder } from '@/components/quotes/PortalQuoteBuilder'
 import { PortalQuotesTable } from '@/components/quotes/PortalQuoteParts'
 import { portalDiscountName, quoteListRows } from '@/components/quotes/portal-quote-rows'
 import { Panel, ViewHeader } from '@/components/portal/ui'
+import { LockedDiscountNote } from '@/components/contractor/onboarding/LockedDiscountNote'
 
 export const metadata: Metadata = { title: 'New quote' }
 
@@ -30,8 +33,9 @@ const MAX_SQFT = 2_000_000
  * record with no project) fills in just the roof size. Prices come from the
  * price list (retail or the roof's project band) less the contractor's best
  * discount: the live offer, their order-count level (their Crazy Seal orders)
- * or their assigned tier (contractors.pricing_tier_id). The latest quotes
- * show under the builder.
+ * or their assigned tier (contractors.pricing_tier_id), less any that need
+ * onboarding's Qualified while they aren't (LockedDiscountNote says so). The
+ * latest quotes show under the builder.
  */
 export default async function NewPortalQuotePage({ searchParams }: { searchParams: SearchParams }) {
   const viewer = await requirePortal('quotes.create')
@@ -42,16 +46,18 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   const seesQuotes = can(viewer, 'quotes.view')
   const mine = !can(viewer, 'sales.view_all')
 
-  const [ctx, orderCount, projects, quotes] = await Promise.all([
-    loadPricing().catch((err) => {
-      console.error('[portal quotes] pricing load failed', err)
-      return null
-    }),
+  const pricingLoad = loadPricing().catch((err) => {
+    console.error('[portal quotes] pricing load failed', err)
+    return null
+  })
+  const [ctx, orderCount, unlocked, projects, quotes] = await Promise.all([
+    pricingLoad,
     // Only the preview's discount depends on it; the server counts again when the quote is saved.
     contractorOrderCount(viewer.contractor).catch((err) => {
       console.error('[portal quotes] order count failed', err)
       return null
     }),
+    unlockedIfGated(viewer.contractor.id, pricingLoad.then((p) => p?.settings)),
     quotableProjects(viewer),
     seesQuotes
       ? listContractorQuotes(viewer.contractor.id, { createdBy: mine ? viewer.proUserId : null, limit: RECENT }).catch((err) => {
@@ -76,7 +82,9 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
   }
 
   const c = viewer.contractor
-  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: c.pricing_tier_id, paymentTerms: c.payment_terms, orderCount })
+  // Their tier and order count, less what needs onboarding's Qualified (the server prices it the same way).
+  const own = gateDiscounts({ contractorTierId: c.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
+  const pricing = clientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: c.payment_terms, orderCount: own.orderCount })
   const names = quotes.length ? await projectNamesFor(viewer, quotes.map((q) => q.project_id ?? '')) : new Map<string, string>()
 
   // A link to quote a project that's complete, lost or not this viewer's: say so rather than
@@ -92,6 +100,7 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
           That project is complete, lost or not one of yours, so this quote won’t be on it. Pick another project below, or leave it without one.
         </p>
       )}
+      <LockedDiscountNote locked={own.locked} />
       {roofSqft && (
         <p role="status" className="mb-4 rounded-xl bg-white/[0.04] px-4 py-3 text-sm text-[var(--p-muted)] ring-1 ring-white/[0.07]">
           The roof’s size, {roofSqft.toLocaleString('en-US')} sq ft, is filled in. Pick what you’re sealing below to see it.
@@ -102,7 +111,7 @@ export default async function NewPortalQuotePage({ searchParams }: { searchParam
         projects={projects}
         initialProjectId={projects.some((p) => p.id === projectParam) ? projectParam : null}
         initialSqft={roofSqft}
-        tierLabel={contractorPriceLabel(c, ctx.tiers, ctx.settings, orderCount, portalDiscountName)}
+        tierLabel={contractorPriceLabel({ pricing_tier_id: own.contractorTierId }, ctx.tiers, ctx.settings, own.orderCount, portalDiscountName)}
         terms={c.payment_terms === 'terms'}
         contractorName={viewer.contractorName}
         recent={

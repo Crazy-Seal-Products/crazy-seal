@@ -3,6 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getProUser, sessionTrusted, type ProUser } from '@/lib/pro/auth'
 import { getViewAs, NO_ACCOUNT_ID } from '@/lib/pro/view-as'
 import { linkAsOwner, matchContractor } from './link'
+import { carryOnboarding, snapshotOnboarding } from '@/lib/onboarding/carry'
 import { isAutoCompany, previewCompany, provisionCompany, releaseAutoCompany } from './provision'
 import { can, normalizeAccess, type AccessKey, type Capability, type ContractorRole } from './roles'
 import { contractorName, type MemberRow, type PortalContractor } from './types'
@@ -144,12 +145,15 @@ export const getViewerState = cache(async (): Promise<ViewerState> => {
   // contractor with no owner: move them there (only while the automatic company is still empty).
   if (member && !viewAs && member.role === 'owner' && isAutoCompany(contractor)) {
     const match = await matchContractor(user)
+    // Getting started done on the automatic company goes with them: read before the release deletes it (best effort).
+    const onboarding = match.kind === 'match' ? await snapshotOnboarding(contractor.id) : null
     if (match.kind === 'match' && (await releaseAutoCompany(user.id))) {
       const moved = await linkAsOwner(user, match.contractorId, 'sign_in')
       const real = moved ? await contractorById(moved.contractor_id) : null
       if (moved && real) {
         member = moved
         contractor = real
+        await carryOnboarding(onboarding, real.id)
       }
     }
   }

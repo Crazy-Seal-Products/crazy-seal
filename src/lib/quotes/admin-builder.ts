@@ -2,6 +2,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { contactName } from '@/lib/contractors/types'
 import { clientPricing, loadPricing, type ClientPricing, type PricingContext } from '@/lib/pricing/load'
 import { contractorOrderCount } from '@/lib/pricing/order-count'
+import { unlockedIfGated } from '@/lib/onboarding/data'
+import { gateDiscounts } from '@/lib/onboarding/gate'
 import type { ShipTo } from '@/lib/pricing/types'
 import type { RepRoster } from '@/lib/portal/admin/reps'
 import type { QuoteContractor } from './create'
@@ -173,15 +175,19 @@ export async function adminQuoteContractorContext(
   const found = await quoteContractorRecord(id)
   if (!found) return null
   const { record: c, contractor } = found
-  const [ctx, orderCount, projects] = await Promise.all([
-    opts.ctx ?? loadPricing(),
+  const pricingLoad = opts.ctx ? Promise.resolve(opts.ctx) : loadPricing()
+  const [ctx, orderCount, unlocked, projects] = await Promise.all([
+    pricingLoad,
     // Only the preview's discount depends on it; createQuote counts again when the quote is saved.
     contractorOrderCount({ id: c.id, shopify_customer_ids: contractor.shopify_customer_ids ?? [] }).catch((err) => {
       console.error('[admin quotes] order count failed', err)
       return null
     }),
+    unlockedIfGated(c.id, pricingLoad.then((p) => p.settings)),
     openProjects(c.id),
   ])
+  // The discounts that need onboarding's Qualified are left out until they are, as createQuote prices it.
+  const own = gateDiscounts({ contractorTierId: contractor.pricing_tier_id, orderCount }, { gated: ctx.settings.qualified_discounts, unlocked, jobLevels: ctx.settings.job_discounts, tiers: ctx.tiers, offerPct: ctx.settings.offer_discount_pct })
   const name = displayName(c)
   return {
     contractor: {
@@ -197,9 +203,9 @@ export async function adminQuoteContractorContext(
       paymentTerms: contractor.payment_terms,
       repName: c.rep_id ? (opts.roster.reps.find((r) => r.id === c.rep_id)?.name ?? null) : null,
       orderCount,
-      priceLabel: contractorPriceLabel(contractor, ctx.tiers, ctx.settings, orderCount),
+      priceLabel: contractorPriceLabel({ pricing_tier_id: own.contractorTierId }, ctx.tiers, ctx.settings, own.orderCount) + (own.locked.length ? ' (contractor discount locked until Qualified)' : ''),
       projects,
     },
-    pricing: adminClientPricing(ctx, { audience: 'contractor', contractorTierId: contractor.pricing_tier_id, paymentTerms: contractor.payment_terms, orderCount }, opts.showCost),
+    pricing: adminClientPricing(ctx, { audience: 'contractor', contractorTierId: own.contractorTierId, paymentTerms: contractor.payment_terms, orderCount: own.orderCount }, opts.showCost),
   }
 }

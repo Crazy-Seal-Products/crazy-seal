@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { ArrowUpRight, GraduationCap, ListOrdered, Settings2 } from 'lucide-react'
+import { ArrowUpRight, Clapperboard, GraduationCap, ListOrdered, Settings2 } from 'lucide-react'
 import { requirePortalAdmin } from '@/lib/portal/admin/auth'
 import { getAcceleratorAdmin } from '@/lib/portal/admin/accelerator'
 import { toPortalModule } from '@/lib/portal/accelerator'
@@ -14,6 +14,8 @@ import { AddModuleButton } from '@/components/portal/admin/accelerator/AddModule
 import { ModuleRowControls } from '@/components/portal/admin/accelerator/ModuleRowControls'
 import { ProgramForm } from '@/components/portal/admin/accelerator/ProgramForm'
 import { MODULE_ICON_META } from '@/components/portal/admin/accelerator/icons'
+import { IntroVideoForm } from '@/components/portal/admin/onboarding/IntroVideoForm'
+import { getOnboardingContent } from '@/lib/onboarding/content'
 
 export const metadata: Metadata = { title: 'Training' }
 
@@ -21,7 +23,7 @@ const BASE = '/portal/admin/dealers/accelerator/'
 
 export default async function AdminAcceleratorPage() {
   await requirePortalAdmin('accelerator')
-  const { program, modules } = await getAcceleratorAdmin()
+  const [{ program, modules }, onboarding] = await Promise.all([getAcceleratorAdmin(), getOnboardingContent()])
 
   let number = 0
   const rows = modules.map((row) => {
@@ -162,6 +164,33 @@ export default async function AdminAcceleratorPage() {
                   <p className="border-t border-adm-line px-3 py-2 text-[11px] text-adm-faint">
                     Saved {ago(program.updated_at)}
                     {program.updated_by && ` by ${program.updated_by}`}
+                  </p>
+                )}
+              </div>
+            ),
+          },
+          {
+            id: 'welcome',
+            label: 'Welcome video',
+            icon: <Clapperboard />,
+            meta: onboarding.video ? 'Live in the portal' : 'Contractors see “coming soon”',
+            help: {
+              what: 'The “Welcome to the Crazy Seal dealer portal” video. Everyone on a contractor’s team watches at least half of it, once, on a welcome page before their portal opens.',
+              points: [
+                'Upload the video file (MP4 or WebM), then press Save. It shows at once. YouTube and Vimeo links can’t be used: the portal counts how much of it each person played.',
+                'Skipping ahead doesn’t count. If someone’s phone can’t play it, they can carry on and watch it later.',
+                'Watching half of it also finishes the first getting-started step for their company. It’s at the top of Training too.',
+                'Until there’s a video, contractors see “Intro video coming soon” with Crazy Curtis, get no welcome page, and watching it isn’t one of their steps.',
+                'Staff in View as can open the welcome page; nothing they watch counts.',
+              ],
+            },
+            content: (
+              <div className="max-w-xl @lg:px-3">
+                <IntroVideoForm initial={onboarding.video} available={onboarding.available} />
+                {onboarding.video?.updatedAt && (
+                  <p className="border-t border-adm-line px-3 py-2 text-[11px] text-adm-faint">
+                    Saved {ago(onboarding.video.updatedAt)}
+                    {onboarding.video.updatedBy && ` by ${onboarding.video.updatedBy}`}
                   </p>
                 )}
               </div>

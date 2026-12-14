@@ -20,7 +20,9 @@ import { ProjectPhotoPicker } from './ProjectPhotoPicker'
  * (/api/upload/presign); the form posts to /api/portal/warranty/register or
  * /claim. Opened for a project, its gallery's before and after photos (claim
  * photos for a claim) come pre-picked (ProjectPhotoPicker), so nothing is
- * uploaded twice.
+ * uploaded twice. With `practice` (getting started's practice warranty) the
+ * registration form uploads nothing and files nothing: practice.submit gets
+ * the answers, with how many photos were picked.
  */
 
 export interface ProjectChoice {
@@ -382,16 +384,25 @@ function FormError({ error }: { error: string | null }) {
   )
 }
 
+/** Getting started's practice warranty: where the answers go instead, and what shows when it's done. */
+export interface PracticeWarrantyForm {
+  submit: (answers: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; error: string }>
+  done: React.ReactNode
+}
+
 export function RegisterWarrantyForm({
   projects,
   orders,
   prefill,
   installer,
+  practice = null,
 }: {
   projects: ProjectChoice[]
   orders: OrderChoice[]
   prefill: WarrantyPrefill | null
   installer: { name: string; phone: string; email: string }
+  /** Practice: no uploads, nothing filed (/portal/get-started/warranty/). */
+  practice?: PracticeWarrantyForm | null
 }) {
   const router = useRouter()
   const [projectId, setProjectId] = useState(prefill?.projectId ?? '')
@@ -408,6 +419,7 @@ export function RegisterWarrantyForm({
   const [done, setDone] = useState<{ certificateUrl: string | null } | null>(null)
   const { formRef, valid, schedule } = useStepValidity()
 
+  if (done && practice) return <>{practice.done}</>
   if (done) {
     return (
       <Done
@@ -437,6 +449,22 @@ export function RegisterWarrantyForm({
     if (!rating) return setError('Rate this Crazy Seal job.')
     setSubmitting(true)
     try {
+      if (practice) {
+        // Practice: the photos stay on this device, and nothing is filed or emailed.
+        const r = await practice.submit({
+          order_number: orderNumber,
+          name: `${String(form.get('first_name') ?? '').trim()} ${String(form.get('last_name') ?? '').trim()}`.trim(),
+          email: form.get('email'),
+          project_type: projectType,
+          before_photos: beforeFiles.length + beforeChosen.length,
+          after_photos: afterFiles.length + afterChosen.length,
+          rating,
+          warranty_consent: form.get('warranty_consent') === 'on',
+        })
+        if (!r.ok) return setError(r.error)
+        setDone({ certificateUrl: null })
+        return
+      }
       const [beforeUploaded, afterUploaded] = await Promise.all([uploadPhotos(beforeFiles, 'warranty'), uploadPhotos(afterFiles, 'warranty')])
       if ((beforeFiles.length && !beforeUploaded.length) || (afterFiles.length && !afterUploaded.length)) {
         setError('Some photos didn’t upload. Check your connection and submit again; photos that already uploaded won’t upload twice.')
@@ -503,7 +531,15 @@ export function RegisterWarrantyForm({
         >
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-[var(--p-accent)]" />
           <span>
-            You’re filing for the <strong className="text-[var(--p-ink)]">RV or roof owner</strong>. The 50 year certificate goes to them.
+            {practice ? (
+              <>
+                Practice: use made-up details. On a real one you fill this in for the <strong className="text-[var(--p-ink)]">RV or roof owner</strong>, and their 50 year certificate goes to them. Nothing is sent here.
+              </>
+            ) : (
+              <>
+                You’re filing for the <strong className="text-[var(--p-ink)]">RV or roof owner</strong>. The 50 year certificate goes to them.
+              </>
+            )}
           </span>
         </motion.p>
 
@@ -530,7 +566,7 @@ export function RegisterWarrantyForm({
           </div>
         </StepPanel>
 
-        <StepPanel n={n('owner')} step={s('owner')} done={isDone('owner')} delay={0.08}>
+        <StepPanel n={n('owner')} step={practice ? { ...s('owner'), hint: 'Made-up details are fine' } : s('owner')} done={isDone('owner')} delay={0.08}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Owner’s first name" required>
               <input name="first_name" className={input} required maxLength={60} defaultValue={prefill?.firstName} />
@@ -538,7 +574,7 @@ export function RegisterWarrantyForm({
             <Field label="Owner’s last name" required>
               <input name="last_name" className={input} required maxLength={60} defaultValue={prefill?.lastName} />
             </Field>
-            <Field label="Owner’s email" required help={HELP.ownerEmail}>
+            <Field label="Owner’s email" required help={practice ? 'On a real one, we email the warranty certificate here. In practice nothing is sent, so any email will do.' : HELP.ownerEmail}>
               <input name="email" type="email" className={input} required maxLength={160} defaultValue={prefill?.email} />
             </Field>
             <Field label="Owner’s phone" required>
@@ -608,7 +644,7 @@ export function RegisterWarrantyForm({
                 label={fromProject?.before.length ? photoLabel('Add more before photos') : photoLabel('Before photos', true, HELP.before)}
                 hint="The roof before Crazy Seal"
                 inputLabel="Upload before photos"
-                folder="warranty"
+                folder={practice ? undefined : 'warranty'}
                 files={beforeFiles}
                 onChange={setBeforeFiles}
               />
@@ -626,7 +662,7 @@ export function RegisterWarrantyForm({
                 label={fromProject?.after.length ? photoLabel('Add more after photos') : photoLabel('After photos', true, HELP.after)}
                 hint="The finished roof"
                 inputLabel="Upload after photos"
-                folder="warranty"
+                folder={practice ? undefined : 'warranty'}
                 files={afterFiles}
                 onChange={setAfterFiles}
               />

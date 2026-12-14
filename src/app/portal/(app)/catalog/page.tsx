@@ -9,6 +9,7 @@ import { portalDiscountName } from '@/components/quotes/portal-quote-rows'
 import { CatalogTabs } from '@/components/contractor/catalog/CatalogTabs'
 import { CatalogView } from '@/components/contractor/catalog/CatalogView'
 import { PriceList } from '@/components/contractor/catalog/PriceList'
+import { LockedDiscountNote } from '@/components/contractor/onboarding/LockedDiscountNote'
 import { ViewHeader, type Help } from '@/components/portal/ui'
 import { portalButton, portalGhostButton } from '@/components/portal/portal-styles'
 
@@ -59,10 +60,11 @@ export default async function PortalCatalogPage({ searchParams }: { searchParams
           </Link>
         )}
       </ViewHeader>
+      <LockedDiscountNote locked={data.locked} />
       <CatalogTabs
         initial={sp.tab === 'prices' ? 'prices' : 'catalog'}
         catalog={<CatalogView pricing={data.pricing} priceList={data.priceList} coverage={data.coverage} discount={discount} canQuote={canQuote} />}
-        prices={<PriceList settings={data.settings} orders={data.orderCount} discount={data.discount} canQuote={canQuote} />}
+        prices={<PriceList settings={data.settings} orders={data.orderCount} discount={data.discount} canQuote={canQuote} levelsWait={data.levelsWait} />}
       />
     </>
   )

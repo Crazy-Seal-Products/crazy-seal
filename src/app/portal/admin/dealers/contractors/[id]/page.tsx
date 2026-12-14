@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { StaffNotesPanel } from '@/components/curtis/live/StaffNotesPanel'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { ArrowUpRight, CircleCheck, Inbox, Palette, Plus, ShoppingBag, SquareKanban, Store, UsersRound } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, Flag, Inbox, Palette, Plus, ShoppingBag, SquareKanban, Store, UsersRound } from 'lucide-react'
 import { twMerge } from 'tailwind-merge'
 import { linkContractorCustomer, resendQuote, unlinkContractorCustomer } from '@/lib/portal/admin/contractor-actions'
 import { adminCan, requirePortalAdmin } from '@/lib/portal/admin/auth'
@@ -20,6 +20,7 @@ import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
 import { BUTTON } from '@/components/portal/admin/styles'
 import { OpenPortalButton, openPortalHelp } from '@/components/portal/admin/contractor-portal/OpenPortalButton'
 import { ContractorPortalPanels } from '@/components/portal/admin/contractor-portal/ContractorPortalPanels'
+import { ContractorOnboardingPanel, onboardingHelp } from '@/components/portal/admin/onboarding/ContractorOnboardingPanel'
 import { getPipelineParts } from '@/components/portal/admin/contractor-pipeline/PipelinePanel'
 import { RangeControl } from '@/components/portal/admin/RangeControl'
 import { BackLink, Badge, CellLink, Empty, InfoTip, PageHeader, Table, Tag, TBody, Td, Th, THead, Tr } from '@/components/portal/admin/ui'
@@ -208,6 +209,14 @@ export default async function AdminContractorPage({ params, searchParams }: { pa
             title: 'Portal and account',
             help: 'Their team on the contractor portal (who can sign in, and what each person can do), and their pricing tier, sales rep and payment terms.',
             content: <ContractorPortalPanels contractorId={c.id} name={c.name} />,
+          },
+          {
+            id: 'onboarding',
+            label: 'Getting started',
+            icon: <Flag />,
+            title: 'Getting started',
+            help: onboardingHelp(c.name),
+            content: <ContractorOnboardingPanel contractorId={c.id} name={c.name} />,
           },
           {
             id: 'orders',

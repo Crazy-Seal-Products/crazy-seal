@@ -168,9 +168,12 @@ test('what each switch opens, page by page', () => {
   const opensQuote = (g) => can(g, 'quotes.view') || can(g, 'orders.create')
   const opens = (g) => pages.filter((r) => (r === '/portal/quotes/[id]/' ? opensQuote(g) : passes(g, r)))
   // Brand studio's marketing kit is everyone's with Resources, read-only (wave2/12); changing the brand takes brand.manage.
-  const always = ['/portal/', '/portal/account/', '/portal/brand/', '/portal/resources/', '/portal/rewards/', '/portal/support/', '/portal/training/', '/portal/training/[slug]/']
+  // Getting started (wave2/10): the hub and its steps are every account's; each step says when their access can't do it.
+  const gettingStarted = ['/portal/get-started/', '/portal/get-started/quote/', '/portal/get-started/warranty/']
+  const always = ['/portal/', '/portal/account/', '/portal/brand/', '/portal/resources/', '/portal/rewards/', '/portal/support/', '/portal/training/', '/portal/training/[slug]/', ...gettingStarted]
   const plus = (...extra) => [...always, ...extra].sort()
-  const prices = ['/portal/catalog/', '/portal/customer-view/', '/portal/systems/']
+  // The practice order shows the practice kit's real prices, so it goes with See prices.
+  const prices = ['/portal/catalog/', '/portal/customer-view/', '/portal/get-started/order/', '/portal/systems/']
   const quotes = ['/portal/quotes/', '/portal/quotes/[id]/', '/portal/quotes/[id]/edit/', '/portal/quotes/new/']
   assert.deepEqual(opens(member()), plus())
   assert.deepEqual(opens(member('quotes')), plus(...quotes, ...prices))
