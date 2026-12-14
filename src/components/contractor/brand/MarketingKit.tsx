@@ -65,6 +65,7 @@ export function MarketingKit({
   links,
   onEditBrand,
   standardColors,
+  companyKey,
 }: {
   brand: StudioBrand
   segment: Segment
@@ -73,6 +74,8 @@ export function MarketingKit({
   onEditBrand: (() => void) | null
   /** Their brand is still on the standard navy look: the kit nudges them to pick their own colors. */
   standardColors: boolean
+  /** The company's own key (its page address), so a nudge put away is per company, not per name. */
+  companyKey?: string
 }) {
   const [showOthers, setShowOthers] = useState(false)
   // Every piece, posts, stories and flyers together (no kinds to pick between).
@@ -90,8 +93,9 @@ export function MarketingKit({
           ? { text: 'Your kit has no phone number for customers to call.', what: 'your phone' }
           : null
   // Put away per company (Crazy Seal staff viewing several companies on one browser see each one's own).
-  const [navyHidden, hideNavy] = useNudge(`brand-studio:keep-navy:${brand.name}`)
-  const [websiteHidden, hideWebsite] = useNudge(`brand-studio:no-website:${brand.name}`)
+  // (By its page address: two companies can share a name, and each New contractor demo is a new company.)
+  const [navyHidden, hideNavy] = useNudge(`brand-studio:keep-navy:${companyKey ?? brand.name}`)
+  const [websiteHidden, hideWebsite] = useNudge(`brand-studio:no-website:${companyKey ?? brand.name}`)
   // One nudge at a time: what's missing first, then the standard colors, then their own website
   // (without one, the kit prints their page's address, crazyseal.com/contractor/…, or none at all
   // while their page isn't public).

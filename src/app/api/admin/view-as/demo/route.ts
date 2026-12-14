@@ -3,6 +3,8 @@ import { adminCan, getPortalAdmin } from '@/lib/portal/admin/auth'
 import { adminPage, endViewAs, startViewAs } from '@/lib/pro/view-as'
 import { freshDemo } from '@/lib/contractor/demo'
 import { CROSS_ORIGIN, sameOrigin } from '@/lib/security/origin'
+import { PORTAL_THEME_COOKIE } from '@/lib/contractor/theme'
+import { cookies } from 'next/headers'
 
 /**
  * Admin-only: "New contractor demo" on the View as page. Deletes this staff
@@ -36,6 +38,9 @@ export async function POST(request: NextRequest) {
     console.error('[view-as demo]', err)
     return NextResponse.json({ error: 'Couldn’t start a demo. Try again in a moment.' }, { status: 500 })
   }
+  // A new contractor's portal has the standard look: the Look picked in this browser (Account, one
+  // cookie for the browser, not per portal) goes, so it doesn't carry into the demo.
+  ;(await cookies()).delete(PORTAL_THEME_COOKIE)
   // No "Crazy Seal visits" line: a new contractor's Activity starts empty.
   return NextResponse.redirect(new URL('/portal/', url), 303)
 }

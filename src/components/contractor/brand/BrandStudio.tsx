@@ -226,7 +226,7 @@ export function BrandStudio({
 
       {tab === 'kit' ? (
         <div role="tabpanel" aria-label="Marketing kit" className="pb-10 md:pb-16">
-          <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} standardColors={standardColors} />
+          <MarketingKit brand={brand} segment={company.segment} onOpen={setOpen} links={links} onEditBrand={canManage ? () => switchTab('brand') : null} standardColors={standardColors} companyKey={company.slug} />
         </div>
       ) : (
         <div role="tabpanel" aria-label="Your brand" className="space-y-5 pb-10 md:pb-16">

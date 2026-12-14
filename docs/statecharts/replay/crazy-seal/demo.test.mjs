@@ -13,14 +13,17 @@ import assert from 'node:assert/strict'
 
 process.env.SUPABASE_SECRET_KEY = 'replay-only-secret'
 
-const { createTeamDb } = await import('./contractor-team.fakes.mjs')
+const { asBrowser, createTeamDb } = await import('./contractor-team.fakes.mjs')
 const { POST: pressDemo } = await import('@/app/api/admin/view-as/demo/route')
 const demo = await import('@/lib/contractor/demo')
 const { getViewerState } = await import('@/lib/contractor/viewer')
 const { getPortalView } = await import('@/lib/contractor/portal-view')
 const team = await import('@/lib/contractor/team-actions')
 const { createProject } = await import('@/lib/contractor/project-actions')
-const { placePortalOrder } = await import('@/lib/quotes/portal-actions')
+const { placePortalOrder, deletePortalQuote } = await import('@/lib/quotes/portal-actions')
+const { emailStaff } = await import('@/lib/quotes/emails')
+const { PORTAL_THEME_COOKIE } = await import('@/lib/contractor/theme')
+const { inviteMember } = await import('@/lib/contractor/invite')
 const { createCheckout } = await import('@/lib/quotes/checkout')
 const { requestHandoff } = await import('@/lib/quotes/handoff')
 const { createTicket } = await import('@/lib/support/tickets')
@@ -54,6 +57,17 @@ function world() {
     ai_conversations: [],
     support_tickets: [],
   })
+  // contractors.import_key is UNIQUE (021), checked at the insert itself, as Postgres does.
+  db.unique.contractors = [['import_key']]
+  // Postgres's own rules the reset leans on: one company per import_key (unique, above), a seat's company
+  // must exist (foreign key), and created_at is the real time now (the double-press and leftover windows).
+  db.hooks.before.push(({ table, op, query }) => {
+    if (op !== 'insert') return
+    const rows = [query.payload ?? []].flat()
+    if (table === 'contractors' || table === 'pro_users') for (const r of rows) r.created_at = new Date().toISOString()
+    if (table === 'contractor_members' && rows.some((r) => !db.tables.contractors.some((c) => c.id === r.contractor_id)))
+      Object.assign(query, { failWith: { code: '23503', message: 'insert or update on table "contractor_members" violates foreign key constraint' } })
+  })
   db.hooks.after.push(({ table, op }) => {
     if (op !== 'delete') return
     if (table === 'contractors') {
@@ -83,6 +97,13 @@ async function press(admin = AMBER) {
   const state = await getViewerState()
   assert.equal(state.status, 'ok')
   return state.viewer
+}
+
+/** Time passes: the demos made so far are older than a double press (and their logins than a failed start's). */
+function later(db) {
+  const ago = (ms) => new Date(Date.now() - ms).toISOString()
+  for (const c of db.tables.contractors) if (demo.isDemoContractor(c)) c.created_at = ago(60_000)
+  for (const u of db.tables.pro_users) if (demo.isDemoEmail(u.email)) u.created_at = ago(5 * 60_000)
 }
 
 const demoRows = (db) => ({
@@ -117,6 +138,7 @@ test('every press deletes the last demo and everything done in it, and starts ov
   db.tables.quotes.push({ id: 'e0000000-0000-4000-8000-0000000000d1', contractor_id: first.contractor.id, number: 'Q-1002', name: 'Demo quote', status: 'open', audience: 'contractor', total: 800, created_by_pro_user: first.proUserId, created_at: '2026-12-14T00:00:00Z' })
   db.tables.ai_conversations.push({ id: 'chat-1', pro_user_id: first.proUserId, assistant: 'dealer' })
 
+  later(db)
   const second = await press()
   assert.notEqual(second.contractor.id, first.contractor.id, 'a new company')
   assert.notEqual(second.proUserId, first.proUserId, 'a new login, so everything a browser remembers per login starts fresh too')
@@ -146,6 +168,7 @@ test('each staff member has their own demo; pressing it never touches another\'s
   // Someone put a real login on Amber's demo team (staff can't from the admin list, but say they could).
   db.tables.contractor_members.push({ pro_user_id: OLI, contractor_id: amber.contractor.id, role: 'admin', status: 'active', created_at: '2026-12-14T00:00:00Z', updated_at: '2026-12-14T00:00:00Z', accepted_at: '2026-12-14T00:00:00Z', access: null })
   globalThis.__ct.jar = new Map()
+  later(db)
   await press(AMBER)
   assert.ok(db.tables.contractors.some((c) => c.id === bo.contractor.id), 'Bo’s demo stays')
   assert.ok(db.tables.pro_users.some((u) => u.id === bo.proUserId))
@@ -158,8 +181,9 @@ test('a login left over from a start that failed part way is found and deleted n
   await press()
   // A start that made its login, then failed: the login is still there, on no team.
   const prefix = db.tables.pro_users.find((u) => demo.isDemoEmail(u.email)).email.split('.')[0]
-  db.tables.pro_users.push({ id: 'a0000000-0000-4000-8000-0000000000ff', email: `${prefix}.deadbeef@${demo.DEMO_EMAIL_DOMAIN}`, display_name: 'Sam Sample', created_at: '2026-12-14T00:00:00Z' })
+  db.tables.pro_users.push({ id: 'a0000000-0000-4000-8000-0000000000ff', email: `${prefix}.deadbeef@${demo.DEMO_EMAIL_DOMAIN}`, display_name: 'Sam Sample', created_at: new Date(Date.now() - 3_600_000).toISOString() })
   globalThis.__ct.jar = new Map()
+  later(db)
   await press()
   assert.deepEqual(demoRows(db), { companies: 1, logins: 1 })
 })
@@ -222,4 +246,72 @@ test('nobody can sign in to a demo login: it has no password and no session, and
   assert.equal(row.password_hash ?? null, null, 'no password')
   assert.equal(globalThis.__ct.db.tables.pro_sessions.length, 0, 'no session: staff get in only through View as')
   assert.ok(row.email.endsWith('.invalid'), 'sign-in and reset links go to an address that never takes mail (sendEmail refuses it: tests/email)')
+})
+
+test('a double click (two presses at once, or a second within a few seconds) opens the same new demo, not two broken ones', async () => {
+  const db = world()
+  // Two tabs at once, from one staff member's browser pair.
+  const a = new Map()
+  const b = new Map()
+  const [va, vb] = await Promise.all([asBrowser(a, () => press()), asBrowser(b, () => press())])
+  assert.equal(va.contractor.id, vb.contractor.id, 'both tabs show the same demo')
+  assert.equal(va.proUserId, vb.proUserId)
+  assert.deepEqual(demoRows(db), { companies: 1, logins: 1 }, 'and nothing half-made is left behind')
+  // A second press a moment later opens it again rather than deleting it.
+  const again = await asBrowser(new Map(), () => press())
+  assert.equal(again.contractor.id, va.contractor.id)
+  // Once a few seconds have passed, a press starts over.
+  later(db)
+  const fresh = await asBrowser(new Map(), () => press())
+  assert.notEqual(fresh.contractor.id, va.contractor.id)
+  assert.deepEqual(demoRows(db), { companies: 1, logins: 1 })
+})
+
+test('a demo quote never emails Crazy Seal staff: not a freight quote, not deleting one that was with staff', async () => {
+  const db = world()
+  const viewer = await press()
+  db.tables.outbox = []
+  const quote = {
+    id: 'e0000000-0000-4000-8000-0000000000f1', contractor_id: viewer.contractor.id, number: 'Q-4001', token: 'f'.repeat(32), name: 'Sam Sample', email: viewer.email,
+    status: 'open', audience: 'contractor', source: 'portal', handoff: 'freight', inputs: {}, lines: [], total: 4200, subtotal_full: 4200, discount_pct: 0, discount_total: 0,
+    shipping: 'freight', revision: 1, created_by_pro_user: viewer.proUserId, project_id: null, shopify_draft_order_id: null, shopify_order_id: null, checkout_at: null,
+    priced_at: '2026-12-14T00:00:00Z', expires_at: '2099-01-01T00:00:00Z', created_at: '2026-12-14T00:00:00Z',
+  }
+  db.tables.quotes.push(quote)
+  assert.equal(await emailStaff(quote, 'Contractor quote needs staff: freight to quote'), false)
+  const deleted = await deletePortalQuote(quote.id)
+  assert.equal(deleted.ok, true, deleted.error)
+  assert.equal(db.tables.outbox.length, 0, 'no email queued for staff')
+  assert.equal(globalThis.__ct.mail.length, 0, 'and none sent')
+})
+
+test('a quote saved in the old demo while it was being deleted goes with it too', async () => {
+  const db = world()
+  const first = await press()
+  // Saved from another tab between the reset's "delete its quotes" and "delete the company": no company left.
+  db.tables.quotes.push({ id: 'e0000000-0000-4000-8000-0000000000f2', contractor_id: null, number: 'Q-5001', name: 'Stray', status: 'open', audience: 'contractor', total: 100, created_by_pro_user: first.proUserId, created_at: '2026-12-14T00:00:00Z' })
+  later(db)
+  await press()
+  assert.equal(db.tables.quotes.filter((q) => q.id === 'e0000000-0000-4000-8000-0000000000f2').length, 0)
+  assert.ok(db.tables.quotes.some((q) => q.id === Q_OLI), 'a real one stays')
+})
+
+test('a new demo has the standard look: the browser\'s Look choice is cleared', async () => {
+  world()
+  globalThis.__ct.jar.set(PORTAL_THEME_COOKIE, 'sky')
+  await press()
+  assert.equal(globalThis.__ct.jar.has(PORTAL_THEME_COOKIE), false)
+})
+
+test('a real contractor is never told it is a demo: when the check can\'t tell, it says try again', async () => {
+  const db = world()
+  assert.equal(await demo.demoCompanyRefusal(M), null, 'a real company: nothing held back')
+  db.hooks.before.push(({ table, op, query }) => {
+    if (table === 'contractors' && op === 'select' && String(query.columns ?? '').trim() === 'import_key') Object.assign(query, { failWith: { code: '57014', message: 'canceling statement due to statement timeout' } })
+  })
+  assert.equal(await demo.demoCompanyRefusal(M), demo.DEMO_UNSURE)
+  const r = await inviteMember({ contractorId: M, email: 'new.person@example.com', role: 'admin', invitedBy: OLI, inviterName: 'Oli', origin: 'https://crazyseal.com' })
+  assert.equal(r.ok, false)
+  assert.equal(r.error, demo.DEMO_UNSURE, 'not the demo message')
+  assert.equal(globalThis.__ct.mail.length, 0)
 })

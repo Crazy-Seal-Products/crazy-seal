@@ -12,6 +12,7 @@ import { refreshIfStale } from '@/lib/portal/admin/refresh'
 import { cookies } from 'next/headers'
 import { PORTAL_INTRO_COOKIE, PORTAL_THEME_COOKIE, portalThemeFor } from '@/lib/contractor/theme'
 import { PortalFrame } from '@/components/contractor/PortalFrame'
+import { isDemoContractor } from '@/lib/contractor/demo'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,6 +58,7 @@ export default async function ContractorPortalLayout({ children }: { children: R
           theme,
           viewAs: account.viewAs ? { adminName: account.viewAs.adminName, back: VIEW_AS_HOME, mark: account.viewAs.mark } : null,
           introKey: intro.introKey,
+          newAccount: !account.user.last_login_at,
         }}
       >
         {children}
@@ -88,13 +90,17 @@ export default async function ContractorPortalLayout({ children }: { children: R
         viewAs: viewer.viewAs
           ? {
               adminName: viewer.viewAs.adminName,
-              // The stand-in company of an account on no team has no admin page.
-              back: viewer.contractor.id === PREVIEW_COMPANY_ID ? VIEW_AS_HOME : `/portal/admin/dealers/contractors/${viewer.contractor.id}/`,
+              // The stand-in company of an account on no team has no admin page, nor has a New contractor demo.
+              back:
+                viewer.contractor.id === PREVIEW_COMPANY_ID || isDemoContractor(viewer.contractor)
+                  ? VIEW_AS_HOME
+                  : `/portal/admin/dealers/contractors/${viewer.contractor.id}/`,
               mark: viewer.viewAs.mark,
             }
           : null,
         introKey: intro.introKey,
         prices: can(viewer, 'prices.view'),
+        newAccount: !viewer.user.last_login_at,
       }}
     >
       {children}

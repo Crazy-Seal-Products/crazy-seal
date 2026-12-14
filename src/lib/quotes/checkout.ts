@@ -8,7 +8,7 @@ import { getQuote, toQuote } from './data'
 import { emailStaff } from './emails'
 import { addQuoteEvent } from './events'
 import { isActive, isExpired, type QuoteRow } from './types'
-import { DEMO_REFUSAL, isDemoCompanyId } from '@/lib/contractor/demo'
+import { demoCompanyRefusal } from '@/lib/contractor/demo'
 
 /**
  * Checkout for a quote: a Shopify draft order at the quote's own prices, whose
@@ -518,7 +518,8 @@ async function releaseClaim(claimed: QuoteRow, before: QuoteRow, extra: Record<s
 
 export async function createCheckout(quote: QuoteRow, opts: { actor: string; staff?: boolean }): Promise<CheckoutResult> {
   // A View as demo's quote (src/lib/contractor/demo.ts) never reaches Shopify, from the portal or its buyer link.
-  if (await isDemoCompanyId(quote.contractor_id)) return { ok: false, error: DEMO_REFUSAL }
+  const demo = await demoCompanyRefusal(quote.contractor_id)
+  if (demo) return { ok: false, error: demo }
   const db = createAdminClient()
   let current: QuoteRow = quote
   let claimed: QuoteRow | null = null

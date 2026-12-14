@@ -120,6 +120,8 @@ export interface FrameViewer {
   introKey: string
   /** Sees dollar amounts (prices.view): false for a Team member without See prices. Missing means yes. */
   prices?: boolean
+  /** Never signed in yet (a New contractor demo, or View as of a brand-new login): the intro says Welcome, not Welcome back. */
+  newAccount?: boolean
 }
 
 type Phase = 'intro' | 'settling' | 'ready'
@@ -231,7 +233,7 @@ function IntroOverlay({ viewer }: { viewer: FrameViewer }) {
         animate={{ opacity: 1, y: 0, letterSpacing: '0.4em' }}
         transition={{ duration: 1.1, ease: EASE, delay: 0.6 }}
       >
-        Welcome back, {viewer.firstName}
+        {viewer.newAccount ? 'Welcome' : 'Welcome back'}, {viewer.firstName}
       </motion.p>
       <motion.p
         className="absolute bottom-10 flex items-center gap-2 text-[11px] tracking-[0.25em]"
@@ -300,7 +302,7 @@ export function PortalFrame({
   // Phones: the welcome tour points at each menu group's first button in the row at the top.
   const groupStarts = new Map(nav.map((g) => [g.items[0]?.href, navTourId(g.label)]))
   // The sidebar's groups this browser folded up (all open until someone folds one).
-  const folded = useFoldedGroups()
+  const folded = useFoldedGroups(viewer.introKey)
   // The tour's "fold up the menu" step points at the first group's name.
   const firstGroup = nav.find((g) => g.label)?.label ?? null
   // Menu items a shade lighter than the theme's muted grey-blue, so they read easily.
@@ -424,6 +426,7 @@ export function PortalFrame({
                     label={group.label}
                     help={group.help ? { what: group.help, points: group.items.map((i) => `${i.label}: ${i.help}`) } : null}
                     folded={folded.includes(id)}
+                    onFold={(fold) => setGroupFolded(viewer.introKey, id, fold)}
                     hasActive={group.items.some((i) => i.href === current)}
                     visible={showContent}
                     theme={t}
@@ -568,18 +571,21 @@ export function PortalFrame({
 }
 
 /**
- * Remembers which sidebar groups this browser folded up, as a JSON list of group ids ("roofs",
- * "sell"). Every group starts open, so a new group shows until someone folds it.
+ * Remembers which sidebar groups this person folded up in this browser, as a JSON list of group ids
+ * ("roofs", "sell"), per login and company (the intro's key): a shared computer, or staff's View as of
+ * several portals (a New contractor demo among them), keeps each one's own. Every group starts open,
+ * so a new group shows until someone folds it.
  */
-const FOLDED_KEY = 'cs_portal_folded_groups_v1'
+const foldedKey = (scope: string) => `cs_portal_folded_groups_v2:${scope}`
 const foldedListeners = new Set<() => void>()
 /** Stands in for localStorage when the browser blocks it, so folding still works on this page. */
-let foldedFallback: string | null = null
+const foldedFallback = new Map<string, string>()
 
-function foldedSnapshot(): string | null {
-  if (foldedFallback !== null) return foldedFallback
+function foldedSnapshot(scope: string): string | null {
+  const fallback = foldedFallback.get(scope)
+  if (fallback !== undefined) return fallback
   try {
-    return window.localStorage.getItem(FOLDED_KEY)
+    return window.localStorage.getItem(foldedKey(scope))
   } catch {
     return null
   }
@@ -589,7 +595,7 @@ function subscribeFolded(onChange: () => void) {
   foldedListeners.add(onChange)
   // Folding in another tab.
   const onStorage = (e: StorageEvent) => {
-    if (e.key === FOLDED_KEY) onChange()
+    if (e.key?.startsWith('cs_portal_folded_groups_v2:')) onChange()
   }
   window.addEventListener('storage', onStorage)
   return () => {
@@ -608,14 +614,14 @@ function parseFolded(raw: string | null): string[] {
   }
 }
 
-function setGroupFolded(id: string, fold: boolean) {
-  const rest = parseFolded(foldedSnapshot()).filter((g) => g !== id)
+function setGroupFolded(scope: string, id: string, fold: boolean) {
+  const rest = parseFolded(foldedSnapshot(scope)).filter((g) => g !== id)
   const value = JSON.stringify(fold ? [...rest, id] : rest)
   try {
-    window.localStorage.setItem(FOLDED_KEY, value)
-    foldedFallback = null
+    window.localStorage.setItem(foldedKey(scope), value)
+    foldedFallback.delete(scope)
   } catch {
-    foldedFallback = value
+    foldedFallback.set(scope, value)
   }
   foldedListeners.forEach((l) => l())
 }
@@ -624,8 +630,8 @@ function setGroupFolded(id: string, fold: boolean) {
  * The groups folded in this browser. The server can't see localStorage, so it and the hydrating
  * render show every group open; React then swaps in the stored list, so the two renders agree.
  */
-function useFoldedGroups(): string[] {
-  const raw = useSyncExternalStore(subscribeFolded, foldedSnapshot, () => null)
+function useFoldedGroups(scope: string): string[] {
+  const raw = useSyncExternalStore(subscribeFolded, () => foldedSnapshot(scope), () => null)
   return useMemo(() => parseFolded(raw), [raw])
 }
 
@@ -639,6 +645,7 @@ function SideGroup({
   label,
   help,
   folded,
+  onFold,
   hasActive,
   visible,
   theme: t,
@@ -650,6 +657,8 @@ function SideGroup({
   /** What the group holds; its "?" sits beside the name (a button can't hold another). */
   help: Help | null
   folded: boolean
+  /** Fold (true) or open (false) this group, remembered for this person. */
+  onFold: (fold: boolean) => void
   hasActive: boolean
   /** False during the branded intro, while the menu fades in. */
   visible: boolean
@@ -672,7 +681,7 @@ function SideGroup({
           data-tour={tour}
           onClick={() => {
             setAnimated(true)
-            setGroupFolded(id, open)
+            onFold(open)
           }}
           aria-expanded={open}
           aria-controls={open ? `${uid}-panel` : undefined}

@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { deleteCompanyUploads } from '@/lib/storage/uploads'
 
 /**
  * A brand-new contractor, on demand, for staff to walk through the portal
@@ -69,13 +70,27 @@ function loginPrefixFor(staffEmail: string): string {
   return createHash('sha256').update(staffEmail.trim().toLowerCase()).digest('hex').slice(0, 10)
 }
 
-/** Whether this company is a demo (one lookup), for code that has only its id: invites, checkout, staff requests. */
-export async function isDemoCompanyId(id: string | null | undefined): Promise<boolean> {
-  if (!id) return false
+/** What a demo check says when it couldn't tell (the lookup failed): refuse, but not with the demo message. */
+export const DEMO_UNSURE = 'Something went wrong. Try again in a moment.'
+
+/**
+ * For code that has only a company id (invites, checkout, staff emails and
+ * requests): DEMO_REFUSAL for a demo company, DEMO_UNSURE when the lookup
+ * failed (so nothing leaves on a guess, and a real contractor isn't told
+ * they're a demo), else null.
+ */
+export async function demoCompanyRefusal(id: string | null | undefined): Promise<string | null> {
+  if (!id) return null
   const { data, error } = await createAdminClient().from('contractors').select('import_key').eq('id', id).maybeSingle<{ import_key: string | null }>()
-  // Can't tell: say yes, so nothing leaves on a guess (the caller refuses, and the person tries again).
-  if (error) return true
-  return isDemoKey(data?.import_key)
+  if (error) return DEMO_UNSURE
+  return isDemoKey(data?.import_key) ? DEMO_REFUSAL : null
+}
+
+/** Ids of every demo login, for admin lists that leave them out (Crazy Curtis chats). */
+export async function demoLoginIds(): Promise<string[]> {
+  const { data, error } = await createAdminClient().from('pro_users').select('id, email').like('email', `%@${DEMO_EMAIL_DOMAIN}`).limit(1000)
+  if (error) throw new Error(`pro_users: ${error.message}`)
+  return ((data ?? []) as { id: string; email: string }[]).filter((u) => isDemoEmail(u.email)).map((u) => u.id)
 }
 
 /** Ids of every demo company, for admin lists that leave them out. */
@@ -85,14 +100,34 @@ export async function demoContractorIds(): Promise<string[]> {
   return ((data ?? []) as { id: string; import_key: string | null }[]).filter((c) => isDemoKey(c.import_key)).map((c) => c.id)
 }
 
+/** A start younger than this is the same press (a double click, two tabs): the second opens the first's demo. */
+export const DOUBLE_PRESS_MS = 10_000
+/** A demo login on no current demo, older than this, is left over from a start that failed: the next reset deletes it. */
+const LEFTOVER_MS = 2 * 60_000
+const SETTLE_TRIES = 20
+const SETTLE_WAIT_MS = 250
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** The staff member's current demo company, if any. */
+async function currentDemo(key: string): Promise<{ id: string; created_at: string } | null> {
+  const { data, error } = await createAdminClient().from('contractors').select('id, import_key, created_at').eq('import_key', key).maybeSingle<{ id: string; import_key: string | null; created_at: string }>()
+  if (error) throw new Error(`contractors: ${error.message}`)
+  return data && isDemoKey(data.import_key) ? { id: data.id, created_at: data.created_at } : null
+}
+
 /**
  * Deletes a staff member's demo and everything in it. Only ever rows marked
  * as a demo: the company by its demo import_key, logins by their demo
  * address. Order matters: quotes first (they'd outlive the company, their
  * contractor_id set to null), then the company (its team, jobs, customers,
  * roofs, documents, activity go with it: ON DELETE CASCADE, and 050's team
- * guard lets a company's own seats go with it), then its logins (their
- * sessions go with them).
+ * guard lets a company's own seats go with it), then any quote one of its
+ * logins saved meanwhile (from another tab, between those two steps), then
+ * its logins (their sessions and Crazy Curtis chats go with them). The files
+ * it uploaded go last, best effort. A login left over from a failed start is
+ * deleted once it's a couple of minutes old (a younger one is another press
+ * still being made).
  */
 export async function clearDemo(staffEmail: string): Promise<{ companies: number; logins: number }> {
   const db = createAdminClient()
@@ -103,7 +138,11 @@ export async function clearDemo(staffEmail: string): Promise<{ companies: number
 
   const [seats, leftovers] = await Promise.all([
     ids.length ? db.from('contractor_members').select('pro_user_id').in('contractor_id', ids) : Promise.resolve({ data: [], error: null }),
-    db.from('pro_users').select('id, email').like('email', `${loginPrefixFor(staffEmail)}.%@${DEMO_EMAIL_DOMAIN}`),
+    db
+      .from('pro_users')
+      .select('id, email')
+      .like('email', `${loginPrefixFor(staffEmail)}.%@${DEMO_EMAIL_DOMAIN}`)
+      .lt('created_at', new Date(Date.now() - LEFTOVER_MS).toISOString()),
   ])
   if (seats.error) throw new Error(`contractor_members: ${seats.error.message}`)
   if (leftovers.error) throw new Error(`pro_users: ${leftovers.error.message}`)
@@ -119,32 +158,66 @@ export async function clearDemo(staffEmail: string): Promise<{ companies: number
     if (gone.error) throw new Error(`contractors: ${gone.error.message}`)
   }
   if (logins.size) {
+    // A quote saved from the old demo between the two deletes above is left with no company: its login's.
+    const strays = await db.from('quotes').delete().in('created_by_pro_user', [...logins]).is('contractor_id', null)
+    if (strays.error) throw new Error(`quotes: ${strays.error.message}`)
     // A real login someone added to a demo's team stays: only demo addresses are deleted.
     const gone = await db.from('pro_users').delete().in('id', [...logins]).like('email', `%@${DEMO_EMAIL_DOMAIN}`)
     if (gone.error) throw new Error(`pro_users: ${gone.error.message}`)
   }
+  for (const id of ids) await deleteCompanyUploads(id).catch((e) => console.error('[demo] uploads', e))
   return { companies: ids.length, logins: logins.size }
 }
 
 export interface DemoAccount {
   proUserId: string
   contractorId: string
-  email: string
+}
+
+/** The demo another press is making: waits (a few seconds at most) for its owner seat, then opens that one. */
+async function settled(companyId: string): Promise<DemoAccount> {
+  const db = createAdminClient()
+  for (let i = 0; i < SETTLE_TRIES; i++) {
+    const { data } = await db
+      .from('contractor_members')
+      .select('pro_user_id')
+      .eq('contractor_id', companyId)
+      .eq('role', 'owner')
+      .eq('status', 'active')
+      .limit(1)
+      .maybeSingle<{ pro_user_id: string }>()
+    if (data) return { proUserId: data.pro_user_id, contractorId: companyId }
+    await sleep(SETTLE_WAIT_MS)
+  }
+  throw new Error('the demo another press was making never got its owner')
+}
+
+/** Deletes rows this start made, by id (never by key or prefix: those could be another press's). */
+async function undo(db: ReturnType<typeof createAdminClient>, made: { company?: string; login?: string }) {
+  if (made.company) await db.from('contractors').delete().eq('id', made.company).like('import_key', `${DEMO_KEY_PREFIX}%`)
+  if (made.login) await db.from('pro_users').delete().eq('id', made.login).like('email', `%@${DEMO_EMAIL_DOMAIN}`)
 }
 
 /**
  * A fresh demo for this staff member: their last one deleted, then a new
  * company (hidden from the public, Crazy Seal's default prices and card
  * payment, like any new contractor) and its owner login, active, with new
- * ids. If any step fails, whatever was made is deleted again.
+ * ids. A second press of the same click (within DOUBLE_PRESS_MS, or two
+ * tabs racing) opens the same new demo rather than deleting it: the unique
+ * import_key lets only one company per staff member exist, and the press
+ * that loses the race opens the winner's. If a step fails, only the rows
+ * this start made are deleted again.
  */
 export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
+  const key = demoKeyFor(staffEmail)
+  const existing = await currentDemo(key)
+  if (existing && Date.now() - Date.parse(existing.created_at) < DOUBLE_PRESS_MS) return settled(existing.id)
   await clearDemo(staffEmail)
+
   const db = createAdminClient()
   const tag = randomBytes(4).toString('hex')
   const prefix = loginPrefixFor(staffEmail)
   const email = `${prefix}.${tag}@${DEMO_EMAIL_DOMAIN}`
-
   const { data: user, error } = await db
     .from('pro_users')
     .insert({ email, display_name: `${DEMO_FIRST} ${DEMO_LAST}`, business_name: DEMO_COMPANY })
@@ -152,28 +225,35 @@ export async function freshDemo(staffEmail: string): Promise<DemoAccount> {
     .single<{ id: string }>()
   if (error || !user) throw new Error(`pro_users insert: ${error?.message ?? 'no row'}`)
 
-  try {
-    const { data: company, error: cError } = await db
-      .from('contractors')
-      .insert({
-        slug: `demo-${prefix}-${tag}`,
-        company: DEMO_COMPANY,
-        first_name: DEMO_FIRST,
-        last_name: DEMO_LAST,
-        email,
-        is_listed: false,
-        import_key: demoKeyFor(staffEmail),
-        source: 'admin',
-        notes: 'A demo for View as’s “New contractor demo”: deleted and made again each time it is pressed. Never listed.',
-      })
-      .select('id')
-      .single<{ id: string }>()
-    if (cError || !company) throw new Error(`contractors insert: ${cError?.message ?? 'no row'}`)
-    const { error: mError } = await db.from('contractor_members').insert({ pro_user_id: user.id, contractor_id: company.id, role: 'owner', status: 'active' })
-    if (mError) throw new Error(`contractor_members insert: ${mError.message}`)
-    return { proUserId: user.id, contractorId: company.id, email }
-  } catch (err) {
-    await clearDemo(staffEmail).catch((e) => console.error('[demo] cleaning up a failed start', e))
-    throw err
+  const { data: company, error: cError } = await db
+    .from('contractors')
+    .insert({
+      slug: `demo-${prefix}-${tag}`,
+      company: DEMO_COMPANY,
+      first_name: DEMO_FIRST,
+      last_name: DEMO_LAST,
+      email,
+      is_listed: false,
+      import_key: key,
+      source: 'admin',
+      notes: 'A demo for View as’s “New contractor demo”: deleted and made again each time it is pressed. Never listed.',
+    })
+    .select('id')
+    .single<{ id: string }>()
+  if (cError || !company) {
+    await undo(db, { login: user.id }).catch((e) => console.error('[demo] undo', e))
+    // Another press made this staff member's demo at the same moment: open that one.
+    if (cError?.code === '23505') {
+      const other = await currentDemo(key)
+      if (other) return settled(other.id)
+    }
+    throw new Error(`contractors insert: ${cError?.message ?? 'no row'}`)
   }
+
+  const { error: mError } = await db.from('contractor_members').insert({ pro_user_id: user.id, contractor_id: company.id, role: 'owner', status: 'active' })
+  if (mError) {
+    await undo(db, { company: company.id, login: user.id }).catch((e) => console.error('[demo] undo', e))
+    throw new Error(`contractor_members insert: ${mError.message}`)
+  }
+  return { proUserId: user.id, contractorId: company.id }
 }

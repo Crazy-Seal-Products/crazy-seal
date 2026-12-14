@@ -451,10 +451,16 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
      values ('dededede-dede-4ede-8ede-dededede0005', 'Q-DEMO', 'demo' || repeat('9', 28), 'contractor', 'portal', 'Demo quote', '3f2a9c01de.0badf00d@demo.crazyseal.invalid', '{}', '[]'::jsonb, 100, 0, 0, 'free', 100, now(), now() + interval '1 day', 1, 'open', '${DEMO_CO}', '${DEMO_USER}')`,
   )
   await db.query(`insert into quote_events (quote_id, kind, summary) values ('dededede-dede-4ede-8ede-dededede0005', 'created', 'Priced')`)
+  // A quote saved in the demo from another tab between the reset's first two deletes: no company left.
+  await db.query(
+    `insert into quotes (id, number, token, audience, source, name, email, inputs, lines, subtotal_full, discount_pct, discount_total, shipping, total, priced_at, expires_at, revision, status, contractor_id, created_by_pro_user)
+     values ('dededede-dede-4ede-8ede-dededede0006', 'Q-STRAY', 'stray' || repeat('9', 27), 'contractor', 'portal', 'Stray', '3f2a9c01de.0badf00d@demo.crazyseal.invalid', '{}', '[]'::jsonb, 100, 0, 0, 'free', 100, now(), now() + interval '1 day', 1, 'open', null, '${DEMO_USER}')`,
+  )
   let cleared = 'ok'
   try {
     await db.query(`delete from quotes where contractor_id = '${DEMO_CO}'`)
     await db.query(`delete from contractors where id = '${DEMO_CO}' and import_key like 'demo:%'`)
+    await db.query(`delete from quotes where created_by_pro_user in ('${DEMO_USER}', '${REAL_USER}') and contractor_id is null`)
     await db.query(`delete from pro_users where id in ('${DEMO_USER}', '${REAL_USER}') and email like '%@demo.crazyseal.invalid'`)
   } catch (e) {
     cleared = e.message
@@ -468,7 +474,7 @@ ok(settingsSaved === true && (await one(`select offer_hours from pricing_setting
       (select count(*) from contractor_activity where contractor_id = '${DEMO_CO}')::int a,
       (select count(*) from roof_facilities where contractor_id = '${DEMO_CO}')::int f,
       (select count(*) from roof_assets where contractor_id = '${DEMO_CO}')::int r,
-      (select count(*) from quotes where id = 'dededede-dede-4ede-8ede-dededede0005')::int q,
+      (select count(*) from quotes where id in ('dededede-dede-4ede-8ede-dededede0005', 'dededede-dede-4ede-8ede-dededede0006'))::int q,
       (select count(*) from quote_events where quote_id = 'dededede-dede-4ede-8ede-dededede0005')::int qe,
       (select count(*) from pro_users where id = '${DEMO_USER}')::int u,
       (select count(*) from pro_sessions where pro_user_id = '${DEMO_USER}')::int s,

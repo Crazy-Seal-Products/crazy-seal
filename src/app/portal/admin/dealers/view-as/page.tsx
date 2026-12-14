@@ -25,6 +25,7 @@ import {
   Tr,
 } from '@/components/portal/admin/ui'
 import { PORTAL_BADGE } from '@/components/portal/admin/portal-state'
+import { isDemoEmail } from '@/lib/contractor/demo'
 
 export const metadata: Metadata = { title: 'View as' }
 
@@ -216,8 +217,14 @@ export default async function AdminViewAsPage({ searchParams }: { searchParams: 
                 <Tr key={`${v.created_at}-${v.admin_email}`}>
                   <Td>{v.admin_name || v.admin_email}</Td>
                   <Td muted>
-                    {v.pro_user_email}
-                    {!v.pro_user_id && <span className="text-adm-faint"> · base view</span>}
+                    {isDemoEmail(v.pro_user_email) ? (
+                      'New contractor demo'
+                    ) : (
+                      <>
+                        {v.pro_user_email}
+                        {!v.pro_user_id && <span className="text-adm-faint"> · base view</span>}
+                      </>
+                    )}
                   </Td>
                   <Td muted>{`${dateShort(v.created_at)} · ${ago(v.created_at)}`}</Td>
                 </Tr>

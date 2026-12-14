@@ -7,6 +7,7 @@ import { discountLabel, HANDOFF_LABEL, usd } from '@/lib/pricing/types'
 import { SUPPORT_PHONE } from '@/lib/pro/config'
 import { quoteUrl } from './token'
 import type { QuoteRow } from './types'
+import { DEMO_REFUSAL, demoCompanyRefusal } from '@/lib/contractor/demo'
 
 /**
  * Quote emails, sent through the site's Gmail sender (src/lib/email/gmail):
@@ -152,6 +153,9 @@ export async function emailStaff(
   detail?: string,
   opts: { key?: string; withoutOutbox?: () => Promise<boolean>; link?: boolean } = {},
 ): Promise<boolean> {
+  // A View as demo's quote (src/lib/contractor/demo.ts) tells staff nothing: a demo freight quote, a
+  // change, a delete. Only a company known to be a demo: a lookup that fails never loses a real email.
+  if ((await demoCompanyRefusal(q.contractor_id)) === DEMO_REFUSAL) return false
   const message = await quoteStaffEmail(q, headline, detail, { link: opts.link })
   const queued = await queue([{ kind: 'email', topic: 'quote.staff', dedupeKey: `quote:${q.id}:staff:${opts.key ?? randomUUID()}`, subject: { table: 'quotes', id: q.id }, payload: message }])
   if (!queued.queued) {
