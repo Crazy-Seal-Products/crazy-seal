@@ -12,6 +12,7 @@ import {
   Phone,
   Repeat,
   ShoppingCart,
+  Smartphone,
   Sparkles,
   Timer,
   TrendingUp,
@@ -230,6 +231,16 @@ export default async function ProfessionalsPage() {
               variant="dark"
             />
             <PortalShowcase />
+            {/* The portal goes on a phone's home screen like an app (src/lib/home-screen; the account menu's Add to home screen). */}
+            <div className="mx-auto mt-8 flex max-w-3xl flex-col items-center gap-4 rounded-2xl bg-white/[0.06] px-5 py-4 text-center ring-1 ring-white/15 sm:flex-row sm:text-left">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent-light to-accent-dark text-white shadow-glow-accent">
+                <Smartphone className="h-5 w-5" />
+              </span>
+              <p className="text-sm leading-relaxed text-white/75">
+                <span className="font-bold text-white">On your phone, too.</span> Add the portal to your phone’s home screen and open it with
+                one tap, like an app. Quotes, orders and warranties are right there on the job site, and there’s nothing to download.
+              </p>
+            </div>
             <div className="mt-10 flex flex-wrap items-center justify-center gap-3">
               <LinkButton href={PORTAL_SIGN_IN} variant="accent" size="lg">
                 <Sparkles className="w-4 h-4" />

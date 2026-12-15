@@ -23,44 +23,48 @@ export interface PortalScreen {
   icon: LucideIcon
 }
 
+/**
+ * The tour's screens: the current portal (View all, the light look), shot with made-up data for a made-up
+ * contractor. Each tab's words say only what that page does today.
+ */
 export const PORTAL_SCREENS: PortalScreen[] = [
   {
     id: 'dashboard',
     label: 'Dashboard',
     title: 'Your whole business at a glance',
-    desc: 'Program progress, open leads, jobs, rewards and your partner tier — the moment you sign in.',
+    desc: 'Open jobs and quotes, new requests from your page, what’s installing and which orders still need a warranty, all on your Dashboard.',
     src: '/portal/screens/dashboard.webp',
     icon: LayoutDashboard,
   },
   {
     id: 'modules',
-    label: 'Modules',
+    label: 'Training',
     title: 'A six-module Accelerator Program',
-    desc: 'Welcome, marketing, sales, kits, installation and warranty — with progress that saves as you go.',
+    desc: 'Welcome, marketing, sales, kits, installation and warranty: short videos, ready-made assets, checklists and quick checks, with progress that saves as you go.',
     src: '/portal/screens/modules.webp',
     icon: GraduationCap,
   },
   {
     id: 'lesson',
-    label: 'Lesson player',
+    label: 'Lessons',
     title: 'Bite-sized lessons with real assets',
-    desc: 'Short videos, downloadable brochures, checklists and quick checks — follow the sidebar from start to finish.',
+    desc: 'A short video with the brochures and pages that go with it, then Mark complete and on to the next lesson.',
     src: '/portal/screens/lesson.webp',
     icon: PlayCircle,
   },
   {
     id: 'white-label',
-    label: 'White Label',
-    title: 'Your brand on every touchpoint',
-    desc: 'Upload your logo, pick your colors and get a co-branded presentation page, brochure and quote email.',
+    label: 'Brand studio',
+    title: 'Your brand, front and center',
+    desc: 'Add your logo and pick your colors once. Your own page, your proposals and a marketing kit of posts, stories and flyers carry your brand, with Crazy Seal only a small “Powered by”.',
     src: '/portal/screens/white-label.webp',
     icon: Palette,
   },
   {
     id: 'leads',
-    label: 'Leads',
-    title: 'Referrals land in your pipeline',
-    desc: 'Customers who ask Crazy Seal for an installer show up here next to your own leads.',
+    label: 'Leads & quotes',
+    title: 'Leads, quotes and jobs on one screen',
+    desc: 'Quote requests from your page on crazyseal.com land here as leads, next to your open quotes and jobs, each with its next step.',
     src: '/portal/screens/leads.webp',
     icon: Inbox,
   },
